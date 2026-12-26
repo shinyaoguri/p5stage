@@ -72,6 +72,7 @@ export {
   validateSketchFiles,
 } from "./files";
 export type { SketchFiles } from "./files";
+export type { Localized, LocalizedLanguage } from "./localized";
 
 export {
   DEFAULT_SKETCH_FILES,

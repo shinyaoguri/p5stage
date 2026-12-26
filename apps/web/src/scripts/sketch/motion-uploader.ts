@@ -14,6 +14,8 @@
  * 要らなくなった。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
 import { MAX_MOTION_BYTES, type SketchFiles } from "@p5stage/shared";
 
 import type { CapturedMotion } from "../preview-host";
@@ -22,6 +24,8 @@ import {
   rejectionMessage,
   type ThumbnailUploadResult,
 } from "./thumbnail-uploader";
+
+const t = savingMessages(pageLocale());
 
 export interface MotionUploaderOptions {
   /**
@@ -33,8 +37,6 @@ export interface MotionUploaderOptions {
   /** 差し替えられる送信関数 (テスト用)。既定は `fetch`。 */
   send?: typeof fetch;
 }
-
-const FAILED = "動きを登録できませんでした";
 
 export class MotionUploader {
   readonly #record: MotionUploaderOptions["record"];
@@ -106,7 +108,7 @@ export class MotionUploader {
     try {
       return await this.#upload(sketchId, revision, video, false);
     } catch {
-      return { ok: false, message: `${FAILED} (接続を確認してください)` };
+      return { ok: false, message: t.motionOffline };
     }
   }
 
@@ -117,7 +119,7 @@ export class MotionUploader {
     auto: boolean
   ): Promise<ThumbnailUploadResult> {
     if (video.size === 0 || video.size > MAX_MOTION_BYTES) {
-      return { ok: false, message: `${FAILED} (動画が大きすぎます)` };
+      return { ok: false, message: t.motionTooLarge };
     }
 
     const query = new URLSearchParams({ rev: revision });
@@ -131,7 +133,10 @@ export class MotionUploader {
       }
     );
     if (!response.ok) {
-      return { ok: false, message: await rejectionMessage(response, FAILED) };
+      return {
+        ok: false,
+        message: await rejectionMessage(response, t.motionFailed),
+      };
     }
     const body = (await response.json().catch(() => null)) as {
       motion?: unknown;

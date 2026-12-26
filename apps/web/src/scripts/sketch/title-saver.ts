@@ -20,7 +20,10 @@
  * 並べて送ると後から打った名前が先に着き、途中の名前で上書きされうるため。
  */
 
-import { apiMessage } from "../ui/page-locale";
+import { savingMessages } from "../../lib/i18n/saving";
+import { apiMessage, pageLocale } from "../ui/page-locale";
+
+const t = savingMessages(pageLocale());
 
 /** 手が止まってから送るまで。 */
 const SAVE_DELAY_MS = 800;
@@ -31,8 +34,7 @@ export interface TitleSaverOptions {
 }
 
 /** Gist の見出しを書き換えられなかったときの文言。名前そのものは変わっている。 */
-export const GIST_TITLE_ERROR =
-  "Gist の見出しを新しい名前にできませんでした。次の保存で揃います";
+export const GIST_TITLE_ERROR = t.titleGistBehind;
 
 export class TitleSaver {
   readonly #onError: TitleSaverOptions["onError"];
@@ -128,12 +130,12 @@ export class TitleSaver {
       );
       if (!response.ok) {
         const body: unknown = await response.json().catch(() => null);
-        this.#onError?.(apiMessage(body) ?? "名前を保存できませんでした");
+        this.#onError?.(apiMessage(body) ?? t.titleFailed);
         return;
       }
       this.#sent.set(pending.sketchId, pending.title);
     } catch {
-      this.#onError?.("名前を保存できませんでした。接続を確認してください");
+      this.#onError?.(t.titleOffline);
       return;
     }
     await this.writeGistTitle(pending.sketchId);

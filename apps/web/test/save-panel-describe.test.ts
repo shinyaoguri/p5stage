@@ -13,11 +13,12 @@ import {
   describeSync,
   isResumable,
   saveButtonTitle,
-  SKIPPED_SYNTAX_ERROR_MESSAGE,
 } from "../src/scripts/sketch/save-panel";
 import type { SyncView } from "../src/scripts/sketch/save-sync";
 import type { SaveState } from "../src/scripts/sketch/sketch-saver";
 import { formatSavedAt } from "../src/scripts/ui/format-saved-at";
+
+const SKIPPED = "構文エラーのため、最後の実行は自動保存していません";
 
 const DIRTY: SaveState = {
   status: "dirty",
@@ -63,7 +64,7 @@ describe("saveButtonTitle", () => {
 describe("describeSaveState — 構文エラーで外した実行 (#959)", () => {
   it("未保存の変更に続けて、最後の実行を自動保存していないことを言う", () => {
     expect(describeSaveState({ ...DIRTY, skippedRun: "syntax-error" })).toBe(
-      `未保存の変更があります。${SKIPPED_SYNTAX_ERROR_MESSAGE}`
+      `未保存の変更があります。${SKIPPED}`
     );
   });
 
@@ -75,7 +76,7 @@ describe("describeSaveState — 構文エラーで外した実行 (#959)", () =>
       skippedRun: "syntax-error",
     };
     expect(describeSaveState(saved)).toBe(
-      `保存しました (${formatSavedAt(DRAFT_AT)})。${SKIPPED_SYNTAX_ERROR_MESSAGE}`
+      `保存しました (${formatSavedAt(DRAFT_AT)})。${SKIPPED}`
     );
   });
 
@@ -167,7 +168,7 @@ describe("describeSync — 作者の操作が要るときだけ言う (#1041 / #
       sync: { ...PENDING, stopped: "diverged" },
     };
     expect(describeSaveState(saved)).toBe(
-      `保存しました (${formatSavedAt(DRAFT_AT)})。${SKIPPED_SYNTAX_ERROR_MESSAGE}。Gist が p5stage の外で変更されたため、Gist への同期を止めています。${REMEDY}`
+      `保存しました (${formatSavedAt(DRAFT_AT)})。${SKIPPED}。Gist が p5stage の外で変更されたため、Gist への同期を止めています。${REMEDY}`
     );
   });
 

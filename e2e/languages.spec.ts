@@ -7,7 +7,19 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { login, loginAsFreshViewer, openAccountMenu } from "./helpers";
+import {
+  expectGeneration,
+  login,
+  loginAsFreshViewer,
+  openAccountMenu,
+  openAssets,
+  openEditor,
+  openInspector,
+  openSettings,
+  replaceEditorContent,
+  setProjectName,
+  settingsDrawer,
+} from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
 const OFFERED = {
@@ -43,6 +55,8 @@ const WRITTEN_BY_AUTHORS = [
   ".sketch-description",
   ".sketch-file",
   ".fork-source a",
+  // スタジオの画面 (#1313) で訳す。
+  "#studio-submit-dialog",
 ].join(",");
 
 /** 英語の画面に残った日本語。言語の切り替えのリンクと、作者が書いた文字を除く。 */
@@ -55,6 +69,8 @@ function untranslated(page: Page): Promise<string[]> {
       if (element.closest(skipped) !== null) continue;
       for (const name of ["aria-label", "title", "placeholder", "alt"])
         found.push(element.getAttribute(name) ?? "");
+      for (const pseudo of ["::before", "::after"])
+        found.push(getComputedStyle(element, pseudo).content);
       for (const node of element.childNodes)
         if (node.nodeType === Node.TEXT_NODE)
           found.push(node.textContent?.trim() ?? "");
@@ -177,6 +193,64 @@ test.describe("英語を既定にした環境", () => {
     });
     await page.goto("/api/auth/callback?error=access_denied");
     await expect(page).toHaveURL((url) => url.pathname === "/ja/edit");
+  });
+
+  test("エディタは、設定・資料・知らせまで英語だけで出る", async ({ page }) => {
+    await openEditor(page);
+    expect(await untranslated(page)).toEqual([]);
+
+    await openSettings(page);
+    expect(await untranslated(page)).toEqual([]);
+    await settingsDrawer(page).getByRole("button", { name: "Close" }).click();
+
+    await page.locator("#reference-open").click();
+    await expect(page.locator("#reference-query")).toBeEnabled();
+    expect(await untranslated(page)).toEqual([]);
+
+    // ログインしていないまま保存すると、断りと、書きかけが残ることを言う。
+    await page.locator("#reference-close").click();
+    await openInspector(page);
+    await page.locator("#save").click();
+    await expect(page.locator(".toast, dialog[open]").first()).toBeVisible();
+    expect(await untranslated(page)).toEqual([]);
+  });
+
+  test("エディタで保存した作品も英語だけで出て、作品ページと行き来できる", async ({
+    page,
+  }) => {
+    await page.goto("/edit");
+    await loginAsFreshViewer(page);
+    await page.locator("#terms-accept").click();
+    await expect(page).toHaveURL((url) => url.pathname === "/edit");
+    await expectGeneration(page, 1);
+    await setProjectName(page, "Moonlit sea");
+    await page.locator("#save").click();
+    await expect(page.locator("#save")).toHaveAttribute(
+      "data-save-status",
+      "saved"
+    );
+    expect(await untranslated(page)).toEqual([]);
+
+    await openAssets(page);
+    expect(await untranslated(page)).toEqual([]);
+    await expect(page.locator("#sketch-page-exit")).toHaveAttribute(
+      "href",
+      /^\/s\//
+    );
+  });
+
+  test("言語を切り替えても、書きかけのコードを失わない", async ({ page }) => {
+    await openEditor(page);
+    await replaceEditorContent(page, "// kept across languages");
+
+    await openAccountMenu(page);
+    await page.locator("a.language-link").click();
+    await expect(page).toHaveURL((url) => url.pathname === "/ja/edit");
+    await expectGeneration(page, 1);
+    await expect(page.locator(".monaco-editor .view-lines")).toContainText(
+      "kept across languages"
+    );
+    expect(await strayLinks(page)).toEqual([]);
   });
 
   test("日本語のページのリンクは、日本語のまま移る", async ({ page }) => {

@@ -103,6 +103,6 @@ describe("reloadQuestion", () => {
   it("下書きに残っていなければ危険の問いにする", () => {
     const question = reloadQuestion(false);
     expect(question.danger).toBe(true);
-    expect(question.body.join("")).toContain("戻せません");
+    expect(question.body.join("")).toContain("先に保存");
   });
 });

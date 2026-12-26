@@ -8,6 +8,7 @@
 import {
   ACTIVITY_INTERVAL_MS,
   CAPTURE_MEDIA,
+  ENTRY_FILE,
   PROTOCOL_VERSION,
   envelope,
   getTransition,
@@ -28,6 +29,7 @@ import {
 
 import { buildSketchHtml, MissingEntryFileError } from "./build-html";
 import { captureSketch } from "./capture";
+import { runnerLanguage } from "./language";
 import {
   activityBridgeScript,
   consoleBridgeScript,
@@ -185,7 +187,11 @@ function main(): void {
     void fileServer.then((server) => server.release(generation));
   };
 
-  const stage = new SketchStage(document.body, { onRetired: releaseFileUrls });
+  const language = runnerLanguage(window.location.hash);
+  const stage = new SketchStage(document.body, {
+    onRetired: releaseFileUrls,
+    language,
+  });
   const pointer = new PointerRelay();
 
   const run = async (
@@ -202,7 +208,11 @@ function main(): void {
       server.release(generation);
       report(
         "error",
-        `スケッチのファイルを用意できませんでした: ${String(error)}`
+        `${
+          language === "en"
+            ? "Couldn't prepare the sketch's files"
+            : "スケッチのファイルを用意できませんでした"
+        }: ${String(error)}`
       );
       return;
     }
@@ -230,7 +240,7 @@ function main(): void {
           permissionBridgeScript(window.location.origin),
           // カメラ・マイクを使ったことも同じく先に包んで聞く (#1042)。
           mediaUseBridgeScript(window.location.origin),
-          consoleBridgeScript(window.location.origin),
+          consoleBridgeScript(window.location.origin, language),
           fileLoaderBridgeScript(buildRuntimeUrlMap(servedUrls, baseUrl)),
         ],
         resolveFileUrl: (name) => rewriteUrls.get(name) ?? null,
@@ -240,8 +250,14 @@ function main(): void {
       report(
         "error",
         error instanceof MissingEntryFileError
-          ? error.message
-          : `スケッチを組み立てられませんでした: ${String(error)}`
+          ? language === "en"
+            ? `${ENTRY_FILE} is missing`
+            : error.message
+          : `${
+              language === "en"
+                ? "Couldn't build the sketch"
+                : "スケッチを組み立てられませんでした"
+            }: ${String(error)}`
       );
       return;
     }
@@ -258,7 +274,14 @@ function main(): void {
         onSwapped: () => toHost({ type: "rendered", gen: generation }),
       })
       .catch((error: unknown) => {
-        report("error", `スケッチを差し替えられませんでした: ${String(error)}`);
+        report(
+          "error",
+          `${
+            language === "en"
+              ? "Couldn't show the new run"
+              : "スケッチを差し替えられませんでした"
+          }: ${String(error)}`
+        );
         return false;
       });
 

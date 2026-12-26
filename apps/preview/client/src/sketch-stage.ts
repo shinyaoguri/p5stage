@@ -18,6 +18,7 @@ import {
   type LayerPlan,
   type LayerStyle,
   type TransitionPlan,
+  type LocalizedLanguage,
 } from "@p5stage/shared";
 
 /** 描画されない状況で requestAnimationFrame を待ち続けないための上限。 */
@@ -82,6 +83,8 @@ export interface SketchStageOptions {
    * 解放するとスケッチの実行時読み込みが失敗するので、時点をここで一本化する。
    */
   onRetired(generation: number): void;
+  /** フレームの名前の言語。既定は日本語。 */
+  readonly language?: LocalizedLanguage;
 }
 
 export interface RunOptions {
@@ -138,7 +141,10 @@ export class SketchStage {
     frame.className = "sketch-frame";
     frame.setAttribute("sandbox", SKETCH_SANDBOX);
     frame.setAttribute("allow", SKETCH_ALLOW);
-    frame.setAttribute("title", "スケッチの実行結果");
+    frame.setAttribute(
+      "title",
+      this.#options.language === "en" ? "Sketch output" : "スケッチの実行結果"
+    );
     return frame;
   }
 

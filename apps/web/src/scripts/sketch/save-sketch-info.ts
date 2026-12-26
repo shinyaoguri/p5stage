@@ -11,8 +11,11 @@
  * 都合よい (`SketchInfoPanel.onSave` の契約)。
  */
 
-import { apiMessage } from "../ui/page-locale";
+import { savingMessages } from "../../lib/i18n/saving";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import type { SketchInfo } from "./sketch-info";
+
+const t = savingMessages(pageLocale());
 
 /**
  * 説明とタグを送る。成功なら null、失敗なら理由。
@@ -41,15 +44,12 @@ export async function saveSketchInfo(
       body: JSON.stringify(body),
     });
   } catch {
-    return "作品の情報を保存できませんでした。接続を確認してください";
+    return t.infoOffline;
   }
 
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
-    return (
-      apiMessage(body) ??
-      `作品の情報を保存できませんでした (${response.status})`
-    );
+    return apiMessage(body) ?? t.infoFailed;
   }
   return null;
 }

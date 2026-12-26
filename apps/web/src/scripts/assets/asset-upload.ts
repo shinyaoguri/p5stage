@@ -14,7 +14,8 @@
  * 食い違ったときに直しようが無くなる。
  */
 
-import { apiMessage } from "../ui/page-locale";
+import { assetsMessages } from "../../lib/i18n/assets";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import {
   assetMimeForFileName,
   sha256Hex,
@@ -25,6 +26,8 @@ import {
 // クォータの型と表示の桁は、サーバが文言に使うもの (`too_large` / `quota_exceeded`)
 // と同じ実装から引く。別に持つと、同じ上限が画面とメッセージで違う数字になる。
 import type { AssetUsage } from "../../lib/assets/asset";
+
+const t = assetsMessages(pageLocale());
 
 export type { AssetUsage };
 
@@ -57,17 +60,17 @@ export async function uploadAsset(file: File): Promise<UploadResult> {
   // 空だと「対応していない形式」に化ける (拡張子は利用者が見て直せる)。
   const mime = assetMimeForFileName(file.name);
   if (mime === null) {
-    return { ok: false, message: `${file.name} は対応していない形式です` };
+    return { ok: false, message: t.unsupported(file.name) };
   }
   if (file.size === 0) {
-    return { ok: false, message: `${file.name} は中身がありません` };
+    return { ok: false, message: t.emptyFile(file.name) };
   }
 
   let bytes: Uint8Array<ArrayBuffer>;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
   } catch {
-    return { ok: false, message: `${file.name} を読み込めませんでした` };
+    return { ok: false, message: t.unreadable(file.name) };
   }
   const sha256 = await sha256Hex(bytes);
 
@@ -103,7 +106,7 @@ async function claim(
   if (usage === undefined) {
     return {
       ok: false,
-      message: "アップロードできませんでした (応答を解釈できません)",
+      message: t.uploadUnreadable,
     };
   }
   // まだ無い。実体を送る側へ進む (この時点の entry はまだ台帳に無い)。
@@ -142,7 +145,7 @@ async function send(
   if (body.asset === undefined || body.usage === undefined) {
     return {
       ok: false,
-      message: "アップロードできませんでした (応答を解釈できません)",
+      message: t.uploadUnreadable,
     };
   }
   return { ok: true, entry: body.asset, usage: body.usage, deduped: false };
@@ -165,7 +168,7 @@ function placeholder(
 function offline(): UploadResult {
   return {
     ok: false,
-    message: "アップロードできませんでした。接続を確認してください",
+    message: t.uploadOffline,
   };
 }
 
@@ -179,7 +182,7 @@ async function describeFailure(response: Response): Promise<string> {
   const message = apiMessage(await response.json().catch(() => null));
   if (message !== null) return message;
   if (response.status === 401) {
-    return "ログインが切れました。ログインし直してください";
+    return t.loggedOut;
   }
-  return `アップロードできませんでした (${response.status})`;
+  return t.uploadFailed(response.status);
 }

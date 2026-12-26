@@ -12,6 +12,8 @@
  * (`string | Request`) には何も出さない。こちらは読み込み関数の中でしか出さない。
  */
 
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import type { CompletionSource } from "./completion-sources";
 import {
   STRING_QUOTES,
@@ -21,6 +23,8 @@ import {
   type LoaderProject,
 } from "./loader-completion";
 import { monaco } from "./monaco";
+
+const t = editorMessages(pageLocale());
 
 /**
  * @param projectFor そのモデルが属する作品の今の姿。属していなければ null。
@@ -74,8 +78,8 @@ export function loaderCompletionSource(
           kind: monaco.languages.CompletionItemKind.File,
           detail:
             candidate.mime === null
-              ? "ファイル"
-              : `アセット (${candidate.mime})`,
+              ? t.completionFile
+              : t.completionAsset(candidate.mime),
           insertText,
           // 絞り込みは打ってある文字 (エスケープ済みの形) と照らす。
           filterText: insertText,

@@ -279,7 +279,9 @@ test.describe("アセットパネル", () => {
     await expect(owned).toBeVisible();
 
     await owned.locator(".assets-owned-release").click();
-    expect(await answerConfirm(page, "削除する")).toContain("容量を空けます");
+    expect(await answerConfirm(page, "削除する")).toContain(
+      "もう一度アップロード"
+    );
 
     // 台帳から自分の行が消えた = クォータが空いた。**合計の数字では確かめない** —
     // E2E は同じ利用者で並列に走るので、他のテストのアップロードで動く (3-1)。

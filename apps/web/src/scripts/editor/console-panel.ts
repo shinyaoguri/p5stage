@@ -1,8 +1,12 @@
 /** スケッチの出力 (ADR 0007)。受信時に集約し、描画直前に差分を反映する。 */
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import type { ConsoleLevel } from "@p5stage/shared";
 
 import "../../styles/console-panel.css";
 import { ConsoleLog, type ConsoleEntry } from "./console-log";
+
+const t = editorMessages(pageLocale());
 
 /** 下端からこの距離までなら「末尾を見ている」とみなし、新しい行へ追従する。 */
 const STICK_THRESHOLD_PX = 8;
@@ -29,7 +33,7 @@ export class ConsolePanel {
     this.#toggle.type = "button";
     this.#toggle.className = "console-panel-toggle";
     const label = document.createElement("span");
-    label.textContent = "コンソール";
+    label.textContent = t.console;
     this.#countEl = document.createElement("span");
     this.#countEl.className = "console-panel-count";
     this.#toggle.appendChild(label);
@@ -41,8 +45,8 @@ export class ConsolePanel {
     const clear = document.createElement("button");
     clear.type = "button";
     clear.className = "console-panel-clear";
-    clear.textContent = "消去";
-    clear.title = "表示中の出力を消す";
+    clear.textContent = t.clearConsole;
+    clear.title = t.clearConsoleNote;
     clear.addEventListener("click", () => this.clear());
 
     const head = document.createElement("div");
@@ -52,7 +56,7 @@ export class ConsolePanel {
 
     this.#lines = document.createElement("ol");
     this.#lines.className = "console-panel-lines";
-    this.#lines.setAttribute("aria-label", "直近の出力");
+    this.#lines.setAttribute("aria-label", t.consoleLines);
     this.#archive.className = "console-archived";
     this.#archive.hidden = true;
     this.#history.className = "console-history";
@@ -104,7 +108,7 @@ export class ConsolePanel {
   #expand(open: boolean): void {
     this.#history.hidden = !open;
     this.#toggle.setAttribute("aria-expanded", String(open));
-    this.#toggle.title = open ? "コンソールを折りたたむ" : "コンソールを開く";
+    this.#toggle.title = open ? t.closeConsole : t.openConsole;
     this.#toggle.setAttribute("aria-label", this.#toggle.title);
     if (open) this.#history.scrollTop = this.#history.scrollHeight;
   }
@@ -146,14 +150,14 @@ export class ConsolePanel {
     const errors = this.#log.countOf("error");
     const total = this.#log.total;
     this.#countEl.textContent =
-      errors > 0 ? `${total} 件 (エラー ${errors})` : `${total} 件`;
+      errors > 0 ? t.consoleErrors(total, errors) : t.consoleCount(total);
     this.#countEl.classList.toggle("has-error", errors > 0);
     if (error) {
-      const message = error.message || "エラー";
+      const message = error.message || t.consoleError;
       if (this.#error.textContent !== message)
         this.#error.textContent = message;
       const archived = !entries.includes(error);
-      const detail = archived ? `直近のエラー (履歴外) ${message}` : "";
+      const detail = archived ? t.consoleLastError(message) : "";
       if (this.#archive.textContent !== detail) {
         this.#archive.hidden = !archived;
         this.#archive.textContent = detail;

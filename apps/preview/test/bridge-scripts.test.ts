@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { LocalizedLanguage } from "@p5stage/shared";
 import { SHORTCUT_CASES } from "../../../packages/shared/test/shortcut-cases";
 import {
   activityBridgeScript,
@@ -11,6 +12,7 @@ import {
   serializeForScript,
   shortcutBridgeScript,
 } from "../client/src/bridge-scripts";
+import { runnerLanguage } from "../client/src/language";
 
 /**
  * `<script>…</script>` で包んだブリッジから中身を取り出す。正規表現で剥がさず、包みが
@@ -74,14 +76,14 @@ describe("consoleBridgeScript (実行)", () => {
   const TARGET = "https://preview.example";
 
   /** 続けて差し込む loadModel の知らせ (#623) を外し、コンソールの橋渡しの中身だけにする。 */
-  function bridgeBody(): string {
-    const html = consoleBridgeScript(TARGET);
-    const notice = modelFormatNoticeScript();
+  function bridgeBody(language: LocalizedLanguage): string {
+    const html = consoleBridgeScript(TARGET, language);
+    const notice = modelFormatNoticeScript(language);
     expect(html.endsWith(notice)).toBe(true);
     return scriptBody(html.slice(0, -notice.length).trimEnd());
   }
 
-  function runBridge() {
+  function runBridge(language: LocalizedLanguage = "ja") {
     const listeners: { type: string; listener: Listener; capture: boolean }[] =
       [];
     const posted: { level: unknown; message: unknown; target: string }[] = [];
@@ -103,7 +105,7 @@ describe("consoleBridgeScript (実行)", () => {
       },
     };
     const quiet = () => undefined;
-    new Function("window", "console", bridgeBody())(win, {
+    new Function("window", "console", bridgeBody(language))(win, {
       log: quiet,
       info: quiet,
       warn: quiet,
@@ -168,6 +170,17 @@ describe("consoleBridgeScript (実行)", () => {
         "module を読み込めませんでした (import しているファイルが見つかりません)"
       ),
     ]);
+  });
+
+  it("本体が英語の画面なら、読み込みの失敗も英語で出す (#1312)", () => {
+    const { posted, failToLoad } = runBridge(runnerLanguage("#en"));
+    failToLoad(element("SCRIPT", { src: "a.js" }));
+    failToLoad(element("LINK", { rel: "stylesheet", href: "a.css" }));
+    expect(posted).toEqual([
+      error("Couldn't load the script: a.js"),
+      error("Couldn't load the stylesheet: a.css"),
+    ]);
+    expect(runnerLanguage("")).toBe("ja");
   });
 });
 

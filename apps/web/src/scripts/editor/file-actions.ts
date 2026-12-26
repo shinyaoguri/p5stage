@@ -1,12 +1,14 @@
 /**
  * ファイル操作 (追加・削除・リネーム) の可否判定。
  *
- * タブ UI から切り離して純関数にしてある。判定の理由を日本語のメッセージで返し、
+ * タブ UI から切り離して純関数にしてある。判定の理由を画面の言語の文で返し、
  * 呼び出し側はそれを表示するだけにする。ファイル名そのものの妥当性は
  * `@p5stage/shared` の `fileNameError` が正本で、ここは「いまのファイル構成の中で
  * その操作ができるか」だけを見る。
  */
 
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import {
   ASSET_MANIFEST_FILE,
   ENTRY_FILE,
@@ -18,6 +20,8 @@ import {
 } from "@p5stage/shared";
 
 import { type ImeKeyEvent, isImeComposing } from "./ime";
+
+const t = editorMessages(pageLocale());
 
 /** 新規ファイル名の初期値。拡張子まで入れておくと言語が決まって編集を始めやすい。 */
 const NEW_FILE_BASE = "untitled";
@@ -52,13 +56,13 @@ export function isManagedFile(name: string): boolean {
  */
 function reservedNameError(name: string): string | null {
   if (name === LICENSE_FILE) {
-    return `${LICENSE_FILE} は作品のライセンスを書く名前なので使えません。名前を変えてください`;
+    return t.licenseReserved(LICENSE_FILE);
   }
   if (isReservedFileName(name)) {
-    return `${TITLE_FILE_PREFIX} で始まる名前は Gist に作品名を書くファイルに使うので使えません。名前を変えてください`;
+    return t.titleReserved(TITLE_FILE_PREFIX);
   }
   if (!isManagedFile(name)) return null;
-  return `${ASSET_MANIFEST_FILE} はアセットの一覧に使う名前です`;
+  return t.manifestReserved(ASSET_MANIFEST_FILE);
 }
 
 /** ファイルを追加できるか。できなければ理由を返す。 */
@@ -66,14 +70,14 @@ export function checkAddFile(
   name: string,
   existing: readonly string[]
 ): string | null {
-  const error = fileNameError(name);
+  const error = fileNameError(name, pageLocale());
   if (error !== null) return error;
-  if (existing.includes(name)) return `${name} は既にあります`;
+  if (existing.includes(name)) return t.fileExists(name);
   const reserved = reservedNameError(name);
   if (reserved !== null) return reserved;
   // `LICENSE` の 1 ファイル分は p5stage が使うので、利用者の上限は Gist の上限より 1 つ少ない。
   if (existing.length >= MAX_USER_FILE_COUNT) {
-    return `ファイル数の上限 (${MAX_USER_FILE_COUNT}) です`;
+    return t.tooManyFiles(MAX_USER_FILE_COUNT);
   }
   return null;
 }
@@ -84,20 +88,20 @@ export function checkRenameFile(
   to: string,
   existing: readonly string[]
 ): string | null {
-  if (!existing.includes(from)) return `${from} がありません`;
+  if (!existing.includes(from)) return t.fileMissing(from);
   if (isProtectedFile(from)) {
-    return `${ENTRY_FILE} は実行の起点なので名前を変えられません`;
+    return t.entryRename(ENTRY_FILE);
   }
   // 名前が変わらないのは操作の取り消しと同じで、失敗として扱う理由が無い。
   if (to === from) return null;
   // 改名を許すと、**何のエラーも出ないままアセットだけが消える** (一覧を見に行く
   // 名前が変わるだけなので、保存も実行も成功してしまう)。
   if (isManagedFile(from)) {
-    return `${ASSET_MANIFEST_FILE} は名前を変えられません`;
+    return t.manifestRename(ASSET_MANIFEST_FILE);
   }
-  const error = fileNameError(to);
+  const error = fileNameError(to, pageLocale());
   if (error !== null) return error;
-  if (existing.includes(to)) return `${to} は既にあります`;
+  if (existing.includes(to)) return t.fileExists(to);
   const reserved = reservedNameError(to);
   if (reserved !== null) return reserved;
   return null;
@@ -108,9 +112,9 @@ export function checkRemoveFile(
   name: string,
   existing: readonly string[]
 ): string | null {
-  if (!existing.includes(name)) return `${name} がありません`;
+  if (!existing.includes(name)) return t.fileMissing(name);
   if (isProtectedFile(name)) {
-    return `${ENTRY_FILE} は実行の起点なので削除できません`;
+    return t.entryDelete(ENTRY_FILE);
   }
   return null;
 }

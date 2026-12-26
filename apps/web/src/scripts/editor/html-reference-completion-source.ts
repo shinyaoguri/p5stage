@@ -12,6 +12,8 @@
  * 先頭に並べる。
  */
 
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import type { CompletionSource } from "./completion-sources";
 import {
   ATTRIBUTE_QUOTES,
@@ -20,6 +22,8 @@ import {
 } from "./html-reference-completion";
 import type { LoaderProject } from "./loader-completion";
 import { monaco } from "./monaco";
+
+const t = editorMessages(pageLocale());
 
 /**
  * @param projectFor そのモデルが属する作品の今の姿。属していなければ null。
@@ -61,8 +65,8 @@ export function htmlReferenceCompletionSource(
           kind: monaco.languages.CompletionItemKind.File,
           detail:
             candidate.mime === null
-              ? "ファイル"
-              : `アセット (${candidate.mime})`,
+              ? t.completionFile
+              : t.completionAsset(candidate.mime),
           // 開いている引用符を含む名前は出していないので、そのまま書ける。
           insertText: candidate.name,
           // 渡した順 (アセットが先) のまま、HTML 言語サービスの候補より先に並べる。

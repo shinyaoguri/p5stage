@@ -10,7 +10,11 @@
  * 必要がある (凍結・古い下書きの帯と同じ理由)。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/save-conflict-banner.css";
+
+const t = savingMessages(pageLocale());
 
 export interface SaveConflictBannerOptions {
   /** 「最新の版と合わせる」が押された。終わるまでボタンは押せない。 */
@@ -32,14 +36,13 @@ export class SaveConflictBanner {
 
     const message = document.createElement("p");
     message.className = "save-conflict-banner-message";
-    message.textContent =
-      "別のタブか GitHub で、この作品が先に保存されました。手元の編集は残っています。最新の版と合わせてから保存し直してください。";
+    message.textContent = t.conflict;
 
     this.#merge = document.createElement("button");
     this.#merge.type = "button";
     this.#merge.className = "save-conflict-banner-action";
     this.#merge.id = "save-conflict-merge";
-    this.#merge.textContent = "最新の版と合わせる";
+    this.#merge.textContent = t.merge;
     this.#merge.addEventListener("click", () => {
       this.#merge.disabled = true;
       void options.onMerge().finally(() => {
@@ -52,7 +55,7 @@ export class SaveConflictBanner {
     open.className =
       "save-conflict-banner-action save-conflict-banner-secondary";
     open.id = "save-conflict-open-latest";
-    open.textContent = "最新の版を別のタブで開く";
+    open.textContent = t.openLatest;
     open.addEventListener("click", () => options.onOpenLatest());
 
     this.#root.appendChild(message);

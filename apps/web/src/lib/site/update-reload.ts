@@ -15,6 +15,9 @@
  * DOM に依らない。手当ての中身 (保存の待ち・下書き・問い) はページが渡す。
  */
 
+import { editorMessages } from "../i18n/editor";
+import type { Locale } from "../i18n/locale";
+
 /** 再読み込みの前に確かめる問い。`askConfirm` にそのまま渡せる形。 */
 export interface ReloadQuestion {
   readonly title: string;
@@ -41,38 +44,38 @@ export interface ReloadPrecautions {
 }
 
 /** 送っていない変更があるときの問い。 */
-export function reloadQuestion(draftKept: boolean): ReloadQuestion {
+export function reloadQuestion(
+  draftKept: boolean,
+  locale: Locale = "ja"
+): ReloadQuestion {
+  const t = editorMessages(locale);
   return draftKept
     ? {
-        title: "保存していない変更があります",
-        body: [
-          "変更はこの端末の下書きに残っています。再読み込みの後にエディタを開くと戻せます。",
-        ],
-        confirmLabel: "再読み込みする",
-        cancelLabel: "やめる",
+        title: t.reloadTitle,
+        body: [t.reloadBody],
+        confirmLabel: t.reload,
+        cancelLabel: t.cancel,
         danger: false,
       }
     : {
-        title: "保存していない変更が失われます",
-        body: [
-          "変更を下書きにも残せていません。再読み込みすると、保存していない変更は戻せません。",
-          "先に保存してから再読み込みしてください。",
-        ],
-        confirmLabel: "失って再読み込みする",
-        cancelLabel: "やめる",
+        title: t.reloadLoseTitle,
+        body: [t.reloadLoseBody],
+        confirmLabel: t.reloadLose,
+        cancelLabel: t.cancel,
         danger: true,
       };
 }
 
 /** 再読み込みしてよいか。取りやめたら false (何も変えずに戻る)。 */
 export async function prepareReload(
-  precautions: ReloadPrecautions
+  precautions: ReloadPrecautions,
+  locale: Locale = "ja"
 ): Promise<boolean> {
   await precautions.waitForSave();
   await precautions.flushDraft();
   if (precautions.hasUnsentChanges()) {
     const go = await precautions.confirm(
-      reloadQuestion(precautions.draftKept())
+      reloadQuestion(precautions.draftKept(), locale)
     );
     if (!go) return false;
   }

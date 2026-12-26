@@ -3,6 +3,7 @@ import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import BarMenu from "../components/BarMenu.astro";
+import { editorMessages } from "../lib/i18n/editor";
 import UpdateNotice from "../components/UpdateNotice.astro";
 import BarLogo from "../components/BarLogo.astro";
 import EditorReference from "../components/EditorReference.astro";
@@ -18,11 +19,13 @@ import "../styles/editor-chrome.css";
 // 見た目もページ側で読む。
 import "../styles/toolbar-button.css";
 
+const t = editorMessages(Astro.locals.locale);
+
 /*
  * ホームへ戻るリンク (#306)。名前は `title` (ホバー) と `aria-label` (支援技術) が
  * 持ち、印と文字は読み上げから外す (components/BarLogo.astro — ADR 0117)。
  */
-const HOME_LABEL = "ホームへ戻る";
+const HOME_LABEL = t.home;
 
 // 実行環境のオリジンは実行時に決まるので、このページは静的化しない。
 export const prerender = false;
@@ -52,11 +55,11 @@ const presencePingMs = presenceTiming(
 ).pingMs;
 ---
 
-<BaseLayout title="エディタ | p5stage" renderAfterId="frozen-host">
+<BaseLayout title={t.title} renderAfterId="frozen-host">
   {/* 帯・実行面・コードの欄を留めて移る (ADR 0099 決定 7) ので、器の最後の
       要素 (`#frozen-host`) が届くまで描かない。 */}
   {originError !== null ? (
-    <p class="error">実行環境のオリジン設定が不正です: {originError}</p>
+    <p class="error">{t.originError(originError)}</p>
   ) : (
     <div
       id="editor-root"
@@ -81,17 +84,17 @@ const presencePingMs = presenceTiming(
             class="toolbar-btn"
             id="reference-open"
             aria-controls="reference"
-            aria-label="p5.js 資料を開く"
-            title="p5.js 資料を開く"
+            aria-label={t.openReference}
+            title={t.openReference}
           >
-            資料
+            {t.reference}
           </button>
           <button
             type="button"
             class="toolbar-btn"
             id="inspect-open"
-            title="インスペクタを開く"
-            aria-label="インスペクタを開く"
+            title={t.openInspector}
+            aria-label={t.openInspector}
             aria-controls="inspector"
             aria-describedby="inspect-status"
             hidden
@@ -114,7 +117,7 @@ const presencePingMs = presenceTiming(
             <h1 id="project-details">
               <span></span>
             </h1>
-            <div id="project-author" aria-label="作者"></div>
+            <div id="project-author" aria-label={t.creditAuthor}></div>
           </div>
         </div>
         <div class="chrome">
@@ -278,6 +281,9 @@ const presencePingMs = presenceTiming(
   import { Credits } from "../scripts/editor/credits";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
   import { showToast } from "../scripts/ui/toast";
+  import { editorMessages } from "../lib/i18n/editor";
+  import { savingMessages } from "../lib/i18n/saving";
+  import { pageLocale, pagePath } from "../scripts/ui/page-locale";
   import { renderFavicon } from "../scripts/ui/live-favicon";
   import { askConfirm } from "../scripts/ui/confirm-dialog";
   import { askIrreversible } from "../scripts/ui/irreversible-confirm";
@@ -289,9 +295,11 @@ const presencePingMs = presenceTiming(
     loadSettings,
   } from "../scripts/settings/settings-store";
 
+  const t = editorMessages(pageLocale());
+  const savingText = savingMessages(pageLocale());
+
   /** 凍結した作品 (ADR 0026) で編集しようとしたときの断り。 */
-  const FROZEN_MESSAGE =
-    "GitHub 上で Gist が削除されたため、この作品は編集できません";
+  const FROZEN_MESSAGE = savingText.frozen;
 
   const root = document.getElementById("editor-root");
   const previewOrigin = root?.dataset.previewOrigin;
@@ -318,7 +326,7 @@ const presencePingMs = presenceTiming(
     if (pageExit === null) return;
     const toPage = sketchId !== null;
     pageExit.hidden = !toPage;
-    if (toPage) pageExit.href = sketchPermalink(sketchId);
+    if (toPage) pageExit.href = pagePath(sketchPermalink(sketchId));
     else pageExit.removeAttribute("href");
   };
   const reactionFeedHost = document.getElementById("reaction-feed-host");
@@ -384,12 +392,7 @@ const presencePingMs = presenceTiming(
     const runJournal = new RunJournal({
       // 書けない間は、閉じると途中の版が失われる。書けたか、送り終えたら下ろす。
       onWritable: (writable) =>
-        warnings.set(
-          "runs",
-          writable
-            ? null
-            : "実行した版を端末に残せません。保存が済むまで、このタブを閉じないでください"
-        ),
+        warnings.set("runs", writable ? null : savingText.runsFailed),
     });
     const [initialSettings, requestedDraft, opened, leftRuns] =
       await Promise.all([
@@ -406,7 +409,7 @@ const presencePingMs = presenceTiming(
               loadFailure =
                 error instanceof SketchLoadError
                   ? error
-                  : new SketchLoadError("作品を読み込めませんでした");
+                  : new SketchLoadError(t.loadFailed);
               return null;
             }),
         requestedId === null
@@ -514,7 +517,7 @@ const presencePingMs = presenceTiming(
         : (opened?.revision ?? null);
     // アセットの一覧が壊れていると保存が通らない (Phase 3-2)。**開いた時点で**
     // 言う — 保存で初めて弾かれると、書いた後に直す羽目になる。
-    const manifest = readAssetManifest(start.files);
+    const manifest = readAssetManifest(start.files, pageLocale());
 
     // 開いた時点で分かる**直すまで続く条件**。どれも消えると気付けないまま保存して
     // 中身を失うので、トーストには載せない (#41 の 5)。行き先は警告アイコンで、
@@ -523,9 +526,7 @@ const presencePingMs = presenceTiming(
     if (failure !== null) {
       warnings.set(
         "load",
-        sketchId === null
-          ? `${failure.message} (新しいスケッチとして開いています)`
-          : failure.message
+        sketchId === null ? t.openedAsNew(failure.message) : failure.message
       );
     }
     // 対応していない版で書き換えさせない (#1237)。Beta では同じ画面へ送らない。
@@ -533,30 +534,24 @@ const presencePingMs = presenceTiming(
       failure?.reason === "needs_beta" ? betaUrl(window.location.href) : null;
     if (failure !== null && openInBeta !== null) {
       void askConfirm({
-        title: "この作品は Beta で開けます",
-        body: `${failure.message}。`,
-        confirmLabel: "Beta で開く",
-        cancelLabel: "新しいスケッチを書く",
+        title: t.betaTitle,
+        body: t.betaBody(failure.message),
+        confirmLabel: t.openInBeta,
+        cancelLabel: t.writeNew,
       }).then((go) => {
         if (go) window.location.assign(openInBeta);
       });
     }
     // 中身を取れていないファイルをそのまま保存すると、その中身が失われる。
     if (opened !== null && opened.truncated.length > 0) {
-      warnings.set(
-        "truncated",
-        `次のファイルは、大きすぎるかテキストでないため読み込めませんでした。Gist にはそのまま残ります: ${opened.truncated.join(", ")}`
-      );
+      warnings.set("truncated", t.unreadableFiles(opened.truncated.join(", ")));
     }
     // 名前も分からないファイルが Gist にある (#1192)。足す・消す保存はサーバが断る。
     if (opened !== null && opened.fileListIncomplete) {
-      warnings.set(
-        "file-list",
-        `Gist のファイルが ${MAX_FILE_COUNT} を超えているため、一部だけを読み込みました。残りは Gist にそのまま残ります。中身の編集は保存できますが、ファイルの追加・削除・名前の変更は、GitHub で ${MAX_FILE_COUNT} 以下に減らすまで保存できません`
-      );
+      warnings.set("file-list", t.filesIncomplete(MAX_FILE_COUNT));
     }
     if (manifest !== null && !manifest.ok) {
-      warnings.set("manifest", `${manifest.message} (直すまで保存できません)`);
+      warnings.set("manifest", t.manifestBroken(manifest.message));
     }
     // GitHub 側で直接編集した版が配信に載らなかった (#70)。**直すまで続く条件**で、
     // かつ作者がこれを知れる場所はここだけ (作品ページはキャッシュを閲覧者全員と
@@ -564,7 +559,7 @@ const presencePingMs = presenceTiming(
     if (opened !== null && opened.blockedRevision !== null) {
       warnings.set(
         "delivery",
-        `GitHub 側の編集 (${opened.blockedRevision.slice(0, 7)}) は配信に載っていません。所有していないアセットを assets.json が参照しています`
+        t.deliveryBlocked(opened.blockedRevision.slice(0, 7))
       );
     }
 
@@ -573,14 +568,14 @@ const presencePingMs = presenceTiming(
     // もう片方を消していた頃は後者が見えなかった。
     if (start.source === "draft" && draft !== null) {
       showToast(
-        `下書きを復元しました (${formatSavedAt(draft.savedAt)})`,
+        savingText.draftRestoredAt(formatSavedAt(draft.savedAt)),
         "info",
         // 保存前の新規は、要らない書きかけから抜ける道をここに添える (ADR 0115 決定 4)。
         // 抜けたくなるのは戻った直後がほとんど。知らせは消えるので「情報」にも置く。
         sketchId === null
           ? {
               id: "draft-restored-discard",
-              label: "捨てて新しく始める",
+              label: savingText.startOver,
               onClick: () => void discardNewDraft(),
             }
           : undefined
@@ -822,7 +817,7 @@ const presencePingMs = presenceTiming(
       // ならないが、黙って失われるのは困るので出したままにする。
       onError: () => {
         draftFailing = true;
-        warnings.set("draft", "下書きを保存できません");
+        warnings.set("draft", savingText.draftFailed);
       },
     });
     // 開いたときに戻した下書きは、このタブの編集の起点。まだ書いていないうちに保存が
@@ -857,14 +852,17 @@ const presencePingMs = presenceTiming(
      * 確かめた後はブラウザの離脱の確認を重ねない (`allowLeave`)。
      */
     setBeforeReload(() =>
-      prepareReload({
-        waitForSave: () => saver.settled(),
-        flushDraft: () => draftSaver.flush(),
-        hasUnsentChanges: () => saver.hasUnsentChanges || unsavedNewSketch(),
-        draftKept: () => !draftFailing,
-        confirm: (question) => askConfirm({ ...question }),
-        allowLeave: () => leaveGuard.allowLeave(),
-      })
+      prepareReload(
+        {
+          waitForSave: () => saver.settled(),
+          flushDraft: () => draftSaver.flush(),
+          hasUnsentChanges: () => saver.hasUnsentChanges || unsavedNewSketch(),
+          draftKept: () => !draftFailing,
+          confirm: (question) => askConfirm({ ...question }),
+          allowLeave: () => leaveGuard.allowLeave(),
+        },
+        pageLocale()
+      )
     );
 
     const saveDraft = () => {
@@ -1045,7 +1043,7 @@ const presencePingMs = presenceTiming(
       {
         onSave: async (info, previous) => {
           const current = saver.state.sketchId;
-          if (current === null) return "作品の情報は保存した作品に書けます";
+          if (current === null) return savingText.infoFailed;
           if (saver.frozen) return FROZEN_MESSAGE;
           const failure = await saveSketchInfo(current, info, previous);
           if (failure !== null) return failure;
@@ -1139,10 +1137,8 @@ const presencePingMs = presenceTiming(
       {
         // 公開範囲を変える入口はここだけ。確認から送信までは下の `switchVisibility`。
         onVisibilityChange: (next) => void switchVisibility(next),
-        onCopied: () =>
-          showToast("作品ページの URL をコピーしました", "success"),
-        onCopyFailed: (url) =>
-          showToast(`URL をコピーできませんでした: ${url}`, "error"),
+        onCopied: () => showToast(t.copied, "success"),
+        onCopyFailed: (url) => showToast(t.copyFailed(url), "error"),
         editor: {
           inspector,
           onSave: () => savePanel.save(),
@@ -1317,19 +1313,16 @@ const presencePingMs = presenceTiming(
       onLoginRequired: (message, explicit) => {
         if (!explicit) {
           showToast(message, "error", {
-            label: "ログインし直す",
+            label: savingText.logInAgain,
             onClick: () => void loginAgain(),
           });
           return;
         }
         void askConfirm({
-          title: "保存できませんでした",
-          body: [
-            message,
-            "ログインの後、この作品に戻ります。書きかけの内容は下書きに残ります。",
-          ],
-          confirmLabel: "GitHub へ進む",
-          cancelLabel: "あとで",
+          title: savingText.saveFailed,
+          body: [message, savingText.logInReturn],
+          confirmLabel: savingText.toGitHub,
+          cancelLabel: savingText.later,
         }).then((go) => {
           if (go) void loginAgain();
         });
@@ -1368,11 +1361,10 @@ const presencePingMs = presenceTiming(
         shareMenu.update({ moderationHold: null });
         // 外へ出ていく許しなので、公開範囲と同じく何で作ったかを言う。ライセンスは
         // すべての作品で CC BY 4.0 (ADR 0098)。
-        const licenseNote = `ライセンスは ${LICENSE_SHORT_NAME}`;
         showToast(
           visibility === "public"
-            ? `公開で保存しました (${licenseNote})`
-            : `限定公開で保存しました (${licenseNote})`,
+            ? savingText.savedPublic(LICENSE_SHORT_NAME)
+            : savingText.savedUnlisted(LICENSE_SHORT_NAME),
           "success"
         );
       },
@@ -1396,7 +1388,7 @@ const presencePingMs = presenceTiming(
         if (id === null || gist === null) {
           return Promise.resolve({
             ok: false,
-            message: "保存した作品にサムネイルを付けられます",
+            message: savingText.captureUnsaved,
           });
         }
         // 撮影モードは送信前に終了する。常設の欄は登録が着地してから更新する。
@@ -1409,7 +1401,7 @@ const presencePingMs = presenceTiming(
         if (id === null || gist === null) {
           return Promise.resolve({
             ok: false,
-            message: "保存した作品に動きを付けられます",
+            message: savingText.motionUnsaved,
           });
         }
         return motions.register(id, gist.revision, video);
@@ -1435,7 +1427,7 @@ const presencePingMs = presenceTiming(
       onExport: async () => {
         const { sketchId } = saver.state;
         if (sketchId !== null && (await leaveKeepingDraft())) {
-          window.location.assign(syncResolvePath(sketchId));
+          window.location.assign(pagePath(syncResolvePath(sketchId)));
         }
       },
       onDelete: () => void deleteCurrentSketch(),
@@ -1454,7 +1446,7 @@ const presencePingMs = presenceTiming(
         if (staleDraft === null) return;
         staleDraftBanner.hide();
         editor.setFiles(staleDraft.files, staleDraft.activeFile);
-        showToast("下書きを復元しました", "info");
+        showToast(savingText.draftRestored, "info");
         run();
       },
       onDiscard: () => {
@@ -1463,7 +1455,7 @@ const presencePingMs = presenceTiming(
         if (!saver.hasUnsentChanges && sketchId !== null) {
           void discardDraft({ sketchId });
         }
-        showToast("下書きを捨てました", "info");
+        showToast(savingText.draftDiscarded, "info");
       },
     });
     if (staleDraft !== null) {
@@ -1528,10 +1520,7 @@ const presencePingMs = presenceTiming(
       try {
         latest = await loadSketch(id);
       } catch {
-        showToast(
-          "最新の版を読み込めませんでした。少し時間をおいて試してください",
-          "error"
-        );
+        showToast(savingText.latestFailed, "error");
         return;
       }
       if (saver.state.sketchId !== id) return;
@@ -1541,23 +1530,20 @@ const presencePingMs = presenceTiming(
         return;
       }
       if (latest.gist === null || latest.files === null) {
-        showToast("最新の版を読み込めませんでした", "error");
+        showToast(savingText.latestFailed, "error");
         return;
       }
       // 中身を取れていないファイルを混ぜると、次の保存でその中身が失われる。
       if (latest.truncated.length > 0) {
         showToast(
-          `最新の版に読み込めないファイル (大きすぎるか、テキストでないもの) があるため、合わせられません: ${latest.truncated.join(", ")}`,
+          savingText.latestUnreadable(latest.truncated.join(", ")),
           "error"
         );
         return;
       }
       // 載っていないだけのファイルを、最新の版で消されたと取り違える (#1192)。
       if (latest.fileListIncomplete) {
-        showToast(
-          `最新の版のファイルが ${MAX_FILE_COUNT} を超えていて全部は読み込めないため、合わせられません`,
-          "error"
-        );
+        showToast(savingText.latestTooMany(MAX_FILE_COUNT), "error");
         return;
       }
       const merged = mergeSketchFiles({
@@ -1572,8 +1558,8 @@ const presencePingMs = presenceTiming(
       // 合わせた中身はまだ送っていない。実行するか保存を押すと、この版の上の変更として送る。
       showToast(
         merged.conflicts.length === 0
-          ? "最新の版と合わせました"
-          : `最新の版と合わせました。${merged.conflicts.join(", ")} は手元の内容を残したので、保存すると最新の版の変更を上書きします`,
+          ? savingText.merged
+          : savingText.mergedConflicts(merged.conflicts.join(", ")),
         merged.conflicts.length === 0 ? "success" : "info"
       );
     };
@@ -1583,7 +1569,7 @@ const presencePingMs = presenceTiming(
       onOpenLatest: () => {
         const id = saver.state.sketchId;
         if (id === null) return;
-        window.open(sketchPermalink(id), "_blank", "noopener");
+        window.open(pagePath(sketchPermalink(id)), "_blank", "noopener");
       },
     });
 
@@ -1594,15 +1580,18 @@ const presencePingMs = presenceTiming(
      * 確かめるのは下書きを書けず、変更が失われるときだけ。
      */
     const leaveKeepingDraft = () =>
-      prepareReload({
-        waitForSave: () => saver.settled(),
-        flushDraft: () => draftSaver.flush(),
-        hasUnsentChanges: () =>
-          draftFailing && (saver.hasUnsentChanges || unsavedNewSketch()),
-        draftKept: () => !draftFailing,
-        confirm: (question) => askConfirm({ ...question }),
-        allowLeave: () => leaveGuard.allowLeave(),
-      });
+      prepareReload(
+        {
+          waitForSave: () => saver.settled(),
+          flushDraft: () => draftSaver.flush(),
+          hasUnsentChanges: () =>
+            draftFailing && (saver.hasUnsentChanges || unsavedNewSketch()),
+          draftKept: () => !draftFailing,
+          confirm: (question) => askConfirm({ ...question }),
+          allowLeave: () => leaveGuard.allowLeave(),
+        },
+        pageLocale()
+      );
     /** ログアウトを挟まずに認可へ進み、同じ作品へ戻る (#1264)。 */
     const loginAgain = async () => {
       if (await leaveKeepingDraft()) {
@@ -1613,7 +1602,7 @@ const presencePingMs = presenceTiming(
     /** 作品が止まらなくなったので、同じタブで開き直す (#586 / ADR 0007 の追記)。 */
     const reopen = async () => {
       if (await leaveKeepingDraft()) {
-        window.location.replace(reopenPath(window.location.search));
+        window.location.replace(pagePath(reopenPath(window.location.search)));
       }
     };
     /**
@@ -1623,9 +1612,8 @@ const presencePingMs = presenceTiming(
     const stalledBanner = new NoticeBanner(frozenHost, {
       id: "stalled-banner",
       tone: "warn",
-      message:
-        "作品が止まらなくなりました。コードを直してから「開き直す」を押してください。書きかけは残ります。",
-      action: { id: "stalled-reopen", label: "開き直す", run: reopen },
+      message: t.stalled,
+      action: { id: "stalled-reopen", label: t.reopen, run: reopen },
     });
     /**
      * 開き直しても動かない知らせ。p5stage のほかのタブ (エディタ・トップの見本) が残っていると、
@@ -1634,9 +1622,8 @@ const presencePingMs = presenceTiming(
     const reopenFailedBanner = new NoticeBanner(frozenHost, {
       id: "reopen-failed-banner",
       tone: "warn",
-      message:
-        "作品をまだ動かせません。p5stage のほかのタブをすべて閉じてから、もう一度開き直してください。",
-      action: { id: "reopen-again", label: "開き直す", run: reopen },
+      message: t.reopenFailed,
+      action: { id: "reopen-again", label: t.reopen, run: reopen },
     });
     if (isReopened(document.referrer, window.location.origin)) {
       reopenedTimer = setTimeout(
@@ -1653,8 +1640,7 @@ const presencePingMs = presenceTiming(
     const otherTabBanner = new NoticeBanner(frozenHost, {
       id: "other-tab-banner",
       tone: "info",
-      message:
-        "この作品は別のタブでも開いています。両方で編集すると、後からの保存は合わせ直しになり、下書きは片方しか残りません。",
+      message: t.otherTab,
     });
 
     /**
@@ -1664,16 +1650,15 @@ const presencePingMs = presenceTiming(
     const syncStoppedBanner = new NoticeBanner(frozenHost, {
       id: "sync-stopped-banner",
       tone: "warn",
-      message:
-        "Gist への同期が止まっています。保存した版は p5stage に残っています。",
+      message: savingText.syncStoppedBanner,
       action: {
         id: "sync-resolve",
-        label: "確かめて再開する",
+        label: savingText.syncResume,
         run: async () => {
           const { sketchId } = saver.state;
           if (sketchId === null) return;
           if (await leaveKeepingDraft()) {
-            window.location.assign(syncResolvePath(sketchId));
+            window.location.assign(pagePath(syncResolvePath(sketchId)));
           }
         },
       },
@@ -1708,7 +1693,7 @@ const presencePingMs = presenceTiming(
           } catch (error) {
             return error instanceof DeleteSketchError
               ? error.message
-              : "削除できませんでした";
+              : savingText.deleteFailed;
           }
           await draftSaver.discard({ sketchId: current });
           await runJournal.discard(current);
@@ -1947,10 +1932,7 @@ const presencePingMs = presenceTiming(
         // 触らない。
         if (!liveWanted || mayStartLive(presenceSubject())) return;
         setLiveWanted(false);
-        showToast(
-          "いまこの環境ではライブを続けられないので、ライブを終えました。編集と保存は続けられます",
-          "error"
-        );
+        showToast(t.liveEnded, "error");
       },
     });
     /**
@@ -2188,9 +2170,9 @@ const presencePingMs = presenceTiming(
      * エディタごと離れてしまう。別のタブで開く押し方はこのページが残るので聞かない。
      */
     const LEAVE_CONFIRM = {
-      title: "エディタを離れますか",
-      body: "ホームへ戻ります。書きかけの内容は下書きに残ります。",
-      confirmLabel: "離れる",
+      title: t.leaveTitle,
+      body: t.leaveBody,
+      confirmLabel: t.leave,
     };
     const LEAVE_FLUSH_TIMEOUT_MS = 1000;
     /** 書き終えてから (期限付きで) 移る。確認が要る出口だけ `confirm` を渡す。 */
@@ -2229,9 +2211,9 @@ const presencePingMs = presenceTiming(
       if (
         !isDefaultSketch(editor.getFiles()) &&
         !(await askConfirm({
-          title: "この下書きを捨てますか",
-          body: "保存していない内容を破棄して、新しく書き始めます。",
-          confirmLabel: "破棄して始める",
+          title: savingText.discardDraftTitle,
+          body: savingText.discardDraftBody,
+          confirmLabel: savingText.discardDraftConfirm,
           danger: true,
         }))
       ) {
@@ -2248,7 +2230,7 @@ const presencePingMs = presenceTiming(
       );
       await Promise.race([written, deadline]).catch(() => undefined);
       leaveGuard.allowLeave();
-      window.location.assign(NEW_SKETCH_PATH);
+      window.location.assign(pagePath(NEW_SKETCH_PATH));
     }
 
     /** 同じタブで移る普通のクリックか (修飾キー付き・中クリックは別のタブで開く)。 */
@@ -2265,6 +2247,16 @@ const presencePingMs = presenceTiming(
       event.preventDefault();
       leaveAfterFlush(link, LEAVE_CONFIRM);
     });
+    // もう一方の言語の画面へ (#1312)。下書きを書き終えてから移り、移った先で復元する。確認は挟まない。
+    document
+      .querySelector<HTMLAnchorElement>("a.language-link")
+      ?.addEventListener("click", (event) => {
+        const link = event.currentTarget;
+        if (!isPlainClick(event) || !(link instanceof HTMLAnchorElement))
+          return;
+        event.preventDefault();
+        leaveAfterFlush(link, null);
+      });
     /*
      * 作品ページへの出口 (ADR 0099 決定 2)。**確認は挟まない** — 行き先は今の作品そのもので、
      * 「エディタで開く」の 1 手で戻れる (ロゴの確認は、左上の角を誤って押してサイトの
@@ -2324,9 +2316,9 @@ const presencePingMs = presenceTiming(
           if (
             content.trim() !== "" &&
             !(await askConfirm({
-              title: `${name} を削除しますか`,
-              body: "元に戻せません。",
-              confirmLabel: "削除する",
+              title: t.deleteFileTitle(name),
+              body: t.deleteFileBody,
+              confirmLabel: t.deleteFileConfirm,
               danger: true,
             }))
           ) {
@@ -2375,7 +2367,7 @@ const presencePingMs = presenceTiming(
           if (state.status === "error") {
             return {
               ok: false,
-              message: state.message ?? "保存できませんでした",
+              message: state.message ?? savingText.saveFailed,
             };
           }
           if (
@@ -2388,20 +2380,21 @@ const presencePingMs = presenceTiming(
         }
         return {
           ok: false,
-          message: "保存が終わりませんでした。もう一度押してください",
+          message: savingText.saveUnfinished,
         };
       },
       onSubmitted: (message, collectionUrl) =>
         showToast(message, "success", {
-          label: "コレクションを開く",
+          label: t.openCollection,
           id: "studio-submit-open",
-          onClick: () => window.open(collectionUrl, "_blank", "noopener"),
+          onClick: () =>
+            window.open(pagePath(collectionUrl), "_blank", "noopener"),
         }),
     });
     const submitItem = makeMenuItem({
       id: "studio-submit",
       icon: "studio",
-      label: "スタジオへ出す",
+      label: t.submitToStudio,
       onClick: () => submitDialog.open(),
     });
     submitItem.hidden = true;

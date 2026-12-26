@@ -12,7 +12,11 @@
  * それも帯で言う (黙って置き換えない)。復元は帯を閉じるまで手元のコピーから行える。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/stale-draft-banner.css";
+
+const t = savingMessages(pageLocale());
 
 export interface StaleDraftBannerOptions {
   /** 「下書きを復元」が押された。 */
@@ -39,14 +43,14 @@ export class StaleDraftBanner {
     restore.type = "button";
     restore.className = "stale-draft-banner-action";
     restore.id = "stale-draft-restore";
-    restore.textContent = "下書きを復元";
+    restore.textContent = t.restoreDraft;
     restore.addEventListener("click", () => options.onRestore());
 
     const discard = document.createElement("button");
     discard.type = "button";
     discard.className = "stale-draft-banner-action stale-draft-banner-discard";
     discard.id = "stale-draft-discard";
-    discard.textContent = "下書きを捨てる";
+    discard.textContent = t.discardDraft;
     discard.addEventListener("click", () => options.onDiscard());
 
     this.#root.appendChild(this.#message);
@@ -57,7 +61,7 @@ export class StaleDraftBanner {
 
   /** 下書きを書いた時刻を添えて出す。 */
   show(savedAtText: string): void {
-    this.#message.textContent = `この作品の古い版から書いた下書きがあります (${savedAtText})。作品はその後に進んでいるため、新しい版で開きました。復元しないまま編集すると、下書きは今の編集で置き換わります。`;
+    this.#message.textContent = t.staleDraft(savedAtText);
     this.#root.hidden = false;
   }
 

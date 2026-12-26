@@ -20,9 +20,13 @@
  * 表示モードの切り替えの表示) はページ側が `onEnter` / `onExit` で受け持つ。
  */
 
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/interact-mode.css";
 
 import { viewToggleShortcuts } from "../ui/view-toggle";
+
+const t = editorMessages(pageLocale());
 
 export interface InteractModeOptions {
   /**
@@ -88,12 +92,10 @@ function interactBanner(): HTMLElement {
   banner.id = "interact-banner";
   banner.className = "interact-banner";
   const title = document.createElement("strong");
-  title.textContent = "操作モード";
+  title.textContent = t.interactMode;
   banner.replaceChildren(
     title,
-    document.createTextNode(
-      ` — コードを隠しています。作品をクリック・キーで操作できます。${viewToggleShortcuts().code} でコードを出す`
-    )
+    document.createTextNode(t.interactNote(viewToggleShortcuts().code))
   );
   return banner;
 }

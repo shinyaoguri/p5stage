@@ -6,6 +6,8 @@
  * 入力欄を読むとき (エディタ) で規則がずれると、付けたはずのタグで辿れなくなる。
  */
 
+import type { Locale } from "../i18n/locale";
+import { savingMessages } from "../i18n/saving";
 import { SketchInputError } from "./sketch";
 
 /** 1 タグの上限 (文字数)。長い語は主題ではなく説明文なので、説明欄の役目。 */
@@ -38,7 +40,8 @@ const FORBIDDEN = /[\p{Cc}\p{Cf},]/u;
  * 空白を `-` にするのは、URL に出す値でもあるため。落とすと語の境界が消え
  * (`flow field` → `flowfield`)、そのままにすると `%20` が混ざって読めなくなる。
  */
-export function normalizeTag(value: unknown): string {
+export function normalizeTag(value: unknown, locale: Locale = "ja"): string {
+  const t = savingMessages(locale);
   if (typeof value !== "string") {
     throw new SketchInputError("タグは文字列で指定してください");
   }
@@ -48,16 +51,14 @@ export function normalizeTag(value: unknown): string {
     throw new SketchInputError("空のタグは付けられません");
   }
   if (FORBIDDEN.test(collapsed)) {
-    throw new SketchInputError("タグに使えない文字が含まれています");
+    throw new SketchInputError(t.tagInvalid);
   }
 
   const tag = collapsed.toLowerCase();
   // コードポイントで数える。絵文字や結合文字を `length` で数えると、見た目 2 文字の
   // タグが上限に引っかかる。
   if ([...tag].length > TAG_MAX_LENGTH) {
-    throw new SketchInputError(
-      `タグは ${TAG_MAX_LENGTH} 文字以内にしてください`
-    );
+    throw new SketchInputError(t.tagTooLong(TAG_MAX_LENGTH));
   }
   return tag;
 }
@@ -69,7 +70,7 @@ export function normalizeTag(value: unknown): string {
  * 個数を数えるのは重複を落とした後 — 同じ語を並べただけで上限に当たるのは、
  * 利用者から見て理由が分からない。
  */
-export function parseTags(value: unknown): string[] {
+export function parseTags(value: unknown, locale: Locale = "ja"): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) {
     throw new SketchInputError("タグは配列で指定してください");
@@ -77,11 +78,13 @@ export function parseTags(value: unknown): string[] {
 
   const tags: string[] = [];
   for (const item of value) {
-    const tag = normalizeTag(item);
+    const tag = normalizeTag(item, locale);
     if (!tags.includes(tag)) tags.push(tag);
   }
   if (tags.length > TAGS_MAX_COUNT) {
-    throw new SketchInputError(`タグは ${TAGS_MAX_COUNT} 個までです`);
+    throw new SketchInputError(
+      savingMessages(locale).tooManyTags(TAGS_MAX_COUNT)
+    );
   }
   return tags;
 }
@@ -93,8 +96,11 @@ export function parseTags(value: unknown): string[] {
  * 形をエラーにすると、まだ書き終えていない人を叱ることになる。中身のある要素の
  * 検査は `parseTags` に任せる。
  */
-export function parseTagInput(text: string): string[] {
-  return parseTags(text.split(",").filter((part) => part.trim() !== ""));
+export function parseTagInput(text: string, locale: Locale = "ja"): string[] {
+  return parseTags(
+    text.split(",").filter((part) => part.trim() !== ""),
+    locale
+  );
 }
 
 /** タグの並びを入力欄の形へ戻す (`parseTagInput` の逆)。 */

@@ -30,6 +30,8 @@
  * 書けないことは今どおり警告アイコンが示す (scripts/ui/warning-indicator.ts)。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
 import { storageNotice, storageEnvironment } from "./storage-notice";
 import { frameDialog } from "../ui/dialog-frame";
 import "../../styles/save-panel.css";
@@ -40,30 +42,17 @@ import { makeToolbarButton, setToolbarButtonIcon } from "../ui/toolbar-button";
 import type { SyncView } from "./save-sync";
 import type { SaveState, SketchMeta } from "./sketch-saver";
 
-/** ボタンの名前。押すと何が起きるかだけを言い、状態は説明が持つ (toolbar-button.ts)。 */
-const SAVE_LABEL = "保存";
-
-/** 構文エラーで最後の実行を自動保存から外したことの文面 (#959)。 */
-export const SKIPPED_SYNTAX_ERROR_MESSAGE =
-  "構文エラーのため、最後の実行は自動保存していません";
+const t = savingMessages(pageLocale());
 
 /** 送るのを止めた理由の文言 (#1041)。サーバーの `SyncStop` と揃える。 */
 const SYNC_STOP_REASONS: Readonly<Record<string, string>> = {
-  diverged: "Gist が p5stage の外で変更されたため",
-  branch: "Gist のブランチが 1 本ではないため",
-  missing_copy: "送る版のコピーを読めないため",
-  mismatch: "送る版を組み直せないため",
-  rejected: "GitHub が版を受け付けなかったため",
-  gone: "Gist が GitHub から消えたため",
+  diverged: t.stopDiverged,
+  branch: t.stopBranch,
+  missing_copy: t.stopMissingCopy,
+  mismatch: t.stopMismatch,
+  rejected: t.stopRejected,
+  gone: t.stopGone,
 };
-
-/** 止めた後に作者ができること。エディタの帯のボタンから、確かめて再開する画面へ行ける (#1219)。 */
-const STOPPED_REMEDY =
-  "保存した版は p5stage に残っています。「確かめて再開する」を押すと続けられます";
-
-/** Gist が消えたときにできること。送り先が無いので再開できない。 */
-const GONE_REMEDY =
-  "保存した版は p5stage に残っていて、最新版は「情報」の「ZIP でダウンロード」で取り出せます";
 
 /** 作者が確かめて再開できる止まり方か。Gist が消えた (`gone`) 作品は凍結の帯が受け持つ。 */
 export function isResumable(sync: SyncView | null): boolean {
@@ -81,15 +70,15 @@ export function isResumable(sync: SyncView | null): boolean {
 export function describeSync(sync: SyncView | null): string | null {
   if (sync === null) return null;
   if (sync.signedOut && sync.pending > 0) {
-    return "GitHub との連携が切れたため、Gist へ送れていません。ログインし直すと続きから送ります";
+    return t.syncSignedOut;
   }
   if (sync.stopped === null) return null;
   const reason = SYNC_STOP_REASONS[sync.stopped];
   const head =
-    reason === undefined
-      ? "Gist への同期を止めています"
-      : `${reason}、Gist への同期を止めています`;
-  return `${head}。${isResumable(sync) ? STOPPED_REMEDY : GONE_REMEDY}`;
+    reason === undefined ? t.syncStopped : t.syncStoppedBecause(reason);
+  // Gist が消えたときは送り先が無いので再開できない。ほかはエディタの帯のボタンから、確かめて
+  // 再開する画面へ行ける (#1219)。
+  return t.sentences(head, isResumable(sync) ? t.syncResumable : t.syncGone);
 }
 
 /**
@@ -107,13 +96,13 @@ export function describeSaveState(state: SaveState): string {
     case "dirty":
     case "saving":
     case "saved":
-      return [
-        base,
-        state.skippedRun === null ? null : SKIPPED_SYNTAX_ERROR_MESSAGE,
-        describeSync(state.sync),
-      ]
-        .filter((part) => part !== null)
-        .join("。");
+      return t.sentences(
+        ...[
+          base,
+          state.skippedRun === null ? null : t.skippedSyntaxError,
+          describeSync(state.sync),
+        ].filter((part) => part !== null)
+      );
     default:
       // 未保存 (自動保存しない)・失敗 (理由を優先する)・凍結 (保存しない) では言わない。
       return base;
@@ -123,19 +112,19 @@ export function describeSaveState(state: SaveState): string {
 function describeStatus(state: SaveState): string {
   switch (state.status) {
     case "unsaved":
-      return "未保存";
+      return t.unsaved;
     case "dirty":
-      return "未保存の変更があります";
+      return t.unsavedChanges;
     case "saving":
-      return "保存中…";
+      return t.saving;
     case "saved":
       return state.savedAt === null
-        ? "保存済み"
-        : `保存しました (${formatSavedAt(state.savedAt)})`;
+        ? t.saved
+        : t.savedAt(formatSavedAt(state.savedAt));
     case "error":
-      return state.message ?? "保存できませんでした";
+      return state.message ?? t.saveFailed;
     case "frozen":
-      return "Gist が削除されたため保存できません";
+      return t.frozenStatus;
   }
 }
 
@@ -146,9 +135,7 @@ function describeStatus(state: SaveState): string {
  * 変更がある間だけになる。
  */
 export function describeDraft(draftSavedAt: number | null): string | null {
-  return draftSavedAt === null
-    ? null
-    : `下書きを端末に退避しました (${formatSavedAt(draftSavedAt)})`;
+  return draftSavedAt === null ? null : t.draftAt(formatSavedAt(draftSavedAt));
 }
 
 /**
@@ -160,7 +147,7 @@ export function saveButtonTitle(
   draftSavedAt: number | null
 ): string {
   const draft = describeDraft(draftSavedAt);
-  return [SAVE_LABEL, describeSaveState(state), draft]
+  return [t.save, describeSaveState(state), draft]
     .filter((part) => part !== null)
     .join(" — ");
 }
@@ -202,7 +189,7 @@ export class SavePanel {
     this.#button = makeToolbarButton({
       id: "save",
       icon: "cloudUpload",
-      label: SAVE_LABEL,
+      label: t.save,
       onClick: () => this.save(),
     });
     this.#button.classList.add("save-btn");
@@ -235,21 +222,22 @@ export class SavePanel {
     const destination = document.createElement("button");
     destination.type = "button";
     destination.className = "save-destination";
-    destination.textContent = storageEnvironment(location.origin) + " · Gist";
-    destination.title = "保存先と退避方法";
+    destination.textContent =
+      storageEnvironment(location.origin, pageLocale()) + " · Gist";
+    destination.title = t.storage;
     destination.setAttribute("aria-haspopup", "dialog");
     const dialog = document.createElement("dialog");
     dialog.className = "account-consent";
     dialog.setAttribute("aria-labelledby", "save-destination-title");
     const heading = document.createElement("h2");
     heading.id = "save-destination-title";
-    heading.textContent = destination.textContent + " の保存先と退避方法";
+    heading.textContent = t.storageOf(destination.textContent);
     dialog.appendChild(heading);
     for (const paragraph of storageNotice()) dialog.appendChild(paragraph);
     const close = document.createElement("button");
     close.type = "button";
     close.className = "button";
-    close.textContent = "閉じる";
+    close.textContent = t.close;
     close.addEventListener("click", () => dialog.close());
     dialog.appendChild(close);
     frameDialog(dialog);
@@ -279,12 +267,12 @@ export class SavePanel {
     this.#state = state;
     const revision = state.gist?.revision.slice(0, 7);
     const label = {
-      saved: revision ?? "保存済み",
-      dirty: revision ? revision + " + 未保存" : "未保存",
-      unsaved: "未保存",
-      saving: revision ? revision + " 保存中" : "保存中",
-      error: revision ? revision + " 保存失敗" : "保存失敗",
-      frozen: "凍結",
+      saved: revision ?? t.saved,
+      dirty: revision ? t.unsavedMark(revision) : t.unsaved,
+      unsaved: t.unsaved,
+      saving: revision ? t.savingMark(revision) : t.savingLabel,
+      error: revision ? t.failedMark(revision) : t.failedLabel,
+      frozen: t.frozenLabel,
     }[state.status];
     this.#revision.textContent = label;
     const status = document.getElementById("inspect-status");
@@ -322,7 +310,7 @@ export class SavePanel {
     else this.#button.dataset.draftSavedAt = String(savedAt);
     // ホバーの文面。状態がまだ無い (描く前) うちは名前だけ。
     this.#button.title =
-      this.#state === null ? SAVE_LABEL : saveButtonTitle(this.#state, savedAt);
+      this.#state === null ? t.save : saveButtonTitle(this.#state, savedAt);
   }
 
   /**

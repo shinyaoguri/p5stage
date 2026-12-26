@@ -33,6 +33,8 @@
  * 未同期の版が残る間は、止まっていないかを間を空けて確かめ直す (`save-sync.ts`)。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
 import { fileByteLength, type SketchFiles } from "@p5stage/shared";
 
 import { enqueueRun, type QueuedRun } from "./run-queue";
@@ -61,6 +63,8 @@ import { isVisibility, type Visibility } from "../../lib/sketches/sketch";
 import { readApiFailure } from "../legal/terms-required";
 import { formatSavedAt } from "../ui/format-saved-at";
 import { readListingHold } from "./visibility-change";
+
+const t = savingMessages(pageLocale());
 
 /** 実行してから送り始めるまで。続けて実行しても延ばさない。 */
 const AUTO_SAVE_DELAY_MS = 1500;
@@ -334,11 +338,7 @@ export interface SketchSaverOptions {
  * 2xx の応答から保存できた版を読めなかったときの理由 (#833)。本番の更新で画面が古くなった
  * ときに起きうるので、読み直しを勧める。
  */
-export const UNCONFIRMED_SAVE_MESSAGE =
-  "保存できたか確かめられませんでした。ページを読み込み直してください (編集は下書きに残っています)";
-
-/** 同意が要ると断られたが、応答に文言が無いときの理由。 */
-export const TERMS_REQUIRED_MESSAGE = "利用規約への同意が必要です";
+export const UNCONFIRMED_SAVE_MESSAGE = t.saveUnconfirmed;
 
 export class SketchSaver {
   readonly #getFiles: SketchSaverOptions["getFiles"];
@@ -1191,7 +1191,7 @@ export class SketchSaver {
       return "next";
     } catch {
       if (generation !== this.#generation) return "next";
-      this.#failAndRetry("保存できませんでした。接続を確認してください");
+      this.#failAndRetry(t.saveOffline);
       return "stop";
     }
   }
@@ -1320,7 +1320,7 @@ export class SketchSaver {
     };
     const id = body.sketch?.id;
     if (typeof id !== "string") {
-      this.#fail("保存できませんでした (応答を解釈できません)");
+      this.#fail(t.saveUnreadable);
       return null;
     }
     const visibility = body.sketch?.visibility;
@@ -1430,12 +1430,10 @@ export class SketchSaver {
       Math.ceil((this.#limitedUntil ?? Date.now()) / MINUTE_MS) * MINUTE_MS;
     const limit = this.#sync === null ? GIST_SAVE_LIMIT : PUSH_SAVE_LIMIT;
     const reason =
-      this.#limitKind === "quota"
-        ? `保存の回数が 1 時間あたりの上限 (${limit} 回) に達しました`
-        : "GitHub の利用制限に達しました";
+      this.#limitKind === "quota" ? t.saveLimit(limit) : t.githubLimit;
+    const time = formatSavedAt(until);
     this.#fail(
-      `${reason}。${formatSavedAt(until)} を過ぎたら` +
-        (saved ? "自動で保存します" : "、もう一度保存してください")
+      saved ? t.limitedAuto(reason, time) : t.limitedRetry(reason, time)
     );
   }
 
@@ -1588,13 +1586,13 @@ async function describeFailure(response: Response): Promise<SaveFailure> {
   const base = { code, termsVersion, currentRevision, runId };
   if (message !== null) return { ...base, message };
   if (termsVersion !== null) {
-    return { ...base, message: TERMS_REQUIRED_MESSAGE };
+    return { ...base, message: t.termsRequired };
   }
   if (response.status === 401) {
     return {
       ...base,
-      message: "ログインが切れました。ログインし直してください",
+      message: t.loggedOut,
     };
   }
-  return { ...base, message: `保存できませんでした (${response.status})` };
+  return { ...base, message: t.saveFailedStatus(response.status) };
 }

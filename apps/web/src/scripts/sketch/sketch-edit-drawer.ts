@@ -1,4 +1,6 @@
 /** インスペクタ内で作品の説明・タグ・AI の関与を編集する。 */
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/button.css";
 import "../../styles/dialog.css";
 import "../../styles/sketch-drawer.css";
@@ -10,25 +12,28 @@ import {
   isAiInvolvement,
   type AiInvolvement,
 } from "../../lib/sketches/ai-involvement";
+import { licenseAssetNote } from "../../lib/sketches/license";
 import {
-  LICENSE_SCOPE_NOTE,
-  licenseAssetNote,
-} from "../../lib/sketches/license";
-import {
+  DESCRIPTION_MAX_LENGTH,
   normalizeDescription,
   SketchInputError,
 } from "../../lib/sketches/sketch";
-import { formatTagInput, parseTagInput } from "../../lib/sketches/tags";
+import {
+  formatTagInput,
+  parseTagInput,
+  TAGS_MAX_COUNT,
+  TAG_MAX_LENGTH,
+} from "../../lib/sketches/tags";
 
 import {
-  AI_INVOLVEMENT_NOTE,
   EMPTY_SKETCH_INFO,
-  RULES_NOTE,
   submitSketchInfo,
   type SketchInfo,
   type SketchInfoPanelOptions,
   type SketchInfoSubmitResult,
 } from "./sketch-info";
+
+const t = savingMessages(pageLocale());
 
 /** 選択肢の「未指定」の値 (select は文字列しか持てない)。 */
 const UNSPECIFIED_VALUE = "";
@@ -93,7 +98,7 @@ export class SketchEditDrawer {
   }
 
   refreshAssets(): void {
-    const note = licenseAssetNote(this.#options.getAssetCount());
+    const note = licenseAssetNote(this.#options.getAssetCount(), pageLocale());
     this.#licenseAssets.hidden = note === null;
     this.#licenseAssets.textContent = note ?? "";
   }
@@ -109,7 +114,7 @@ export class SketchEditDrawer {
 
   #buildControls(): void {
     this.#drawer.addEventListener("input", () => {
-      if (!this.#busy) this.#proceed.textContent = "作品情報を保存";
+      if (!this.#busy) this.#proceed.textContent = t.saveInfo;
     });
     this.#description.addEventListener("keydown", (event) => {
       // 説明は改行を持てるので、Enter は改行のまま。⌘/Ctrl+Enter で送る (エディタの実行と
@@ -131,10 +136,10 @@ export class SketchEditDrawer {
 
     // AI の関与 (#458 / ADR 0071)。「未申告」はいつでも選び直せる値として先頭に置く。
     const choices: [value: string, label: string][] = [
-      [UNSPECIFIED_VALUE, "未申告"],
+      [UNSPECIFIED_VALUE, t.aiUndeclared],
       ...AI_INVOLVEMENTS.map((value): [string, string] => [
         value,
-        aiInvolvementLabel(value),
+        aiInvolvementLabel(value, pageLocale()),
       ]),
     ];
     for (const [value, label] of choices) {
@@ -147,10 +152,13 @@ export class SketchEditDrawer {
       this.#renderAiInvolvementHint()
     );
 
-    this.#find("#sketch-info-note").textContent = RULES_NOTE;
-    this.#find("#license-scope-note").textContent =
-      `p5stage の作品はすべて CC BY 4.0 (クレジットを残せば、外でも自由に使える) です。${LICENSE_SCOPE_NOTE}Gist の LICENSE ファイルにも CC BY 4.0 と書かれます (同じ名前のファイルは置き換わります)。`;
-    this.#find("#ai-involvement-note").textContent = AI_INVOLVEMENT_NOTE;
+    this.#find("#sketch-info-note").textContent = t.infoRules(
+      DESCRIPTION_MAX_LENGTH,
+      TAGS_MAX_COUNT,
+      TAG_MAX_LENGTH
+    );
+    this.#find("#license-scope-note").textContent = t.licenseNote;
+    this.#find("#ai-involvement-note").textContent = t.aiNote;
   }
 
   #fill(): void {
@@ -165,10 +173,10 @@ export class SketchEditDrawer {
   #renderAiInvolvementHint(): void {
     const value = this.#aiInvolvement.value;
     this.#aiInvolvementHint.textContent = this.#frozen
-      ? "GitHub 上で Gist が削除されたため、AI の関与の申告は変えられません"
+      ? t.aiFrozen
       : isAiInvolvement(value)
-        ? aiInvolvementDescription(value)
-        : "選ばなければ「未申告」と出ます";
+        ? aiInvolvementDescription(value, pageLocale())
+        : t.aiUndeclaredHint;
   }
 
   /** 選んでいる AI の関与の申告。凍結した作品では開いたときの値のまま。 */
@@ -186,7 +194,7 @@ export class SketchEditDrawer {
   #setBusy(busy: boolean): void {
     this.#busy = busy;
     this.#proceed.disabled = busy;
-    this.#proceed.textContent = busy ? "保存中…" : "作品情報を保存";
+    this.#proceed.textContent = busy ? t.saving : t.saveInfo;
     this.#description.disabled = busy;
     this.#tags.disabled = busy;
     this.#aiInvolvement.disabled = busy || this.#frozen;
@@ -203,8 +211,11 @@ export class SketchEditDrawer {
     let info: SketchInfo;
     try {
       info = {
-        description: normalizeDescription(this.#description.value),
-        tags: parseTagInput(this.#tags.value),
+        description: normalizeDescription(
+          this.#description.value,
+          pageLocale()
+        ),
+        tags: parseTagInput(this.#tags.value, pageLocale()),
         aiInvolvement: this.#chosenAiInvolvement(),
       };
     } catch (error) {
@@ -230,6 +241,6 @@ export class SketchEditDrawer {
       return;
     }
     this.#options.onSaved(info);
-    this.#proceed.textContent = "保存しました";
+    this.#proceed.textContent = t.infoSaved;
   }
 }

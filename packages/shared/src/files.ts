@@ -7,6 +7,8 @@
  * 同じ判断をするよう、検証はここに集約する。
  */
 
+import type { Localized, LocalizedLanguage } from "./localized";
+
 /** ファイル名 → 内容。フォルダは無い。 */
 export type SketchFiles = Readonly<Record<string, string>>;
 
@@ -107,17 +109,48 @@ function hasControlChar(name: string): boolean {
  * 真偽値ではなく理由を返すのは、エディタのリネーム UI が入力中の名前について
  * 「なぜ駄目か」をそのまま表示できるようにするため。
  */
-export function fileNameError(name: string): string | null {
-  if (name.length === 0) return "ファイル名を入力してください";
-  if (name !== name.trim()) return "ファイル名の前後に空白は使えません";
+export function fileNameError(
+  name: string,
+  locale: LocalizedLanguage = "ja"
+): string | null {
+  const reason = fileNameProblem(name);
+  return reason === null ? null : reason[locale];
+}
+
+function fileNameProblem(name: string): Localized | null {
+  if (name.length === 0) {
+    return { en: "Enter a file name", ja: "ファイル名を入力してください" };
+  }
+  if (name !== name.trim()) {
+    return {
+      en: "File names can't start or end with a space",
+      ja: "ファイル名の前後に空白は使えません",
+    };
+  }
   if (name.length > MAX_FILE_NAME_LENGTH) {
-    return `ファイル名が長すぎます (${MAX_FILE_NAME_LENGTH} 文字まで)`;
+    return {
+      en: `Keep file names within ${MAX_FILE_NAME_LENGTH} characters`,
+      ja: `ファイル名が長すぎます (${MAX_FILE_NAME_LENGTH} 文字まで)`,
+    };
   }
-  if (name === "." || name === "..") return `${name} は名前として使えません`;
+  if (name === "." || name === "..") {
+    return {
+      en: `${name} can't be a file name`,
+      ja: `${name} は名前として使えません`,
+    };
+  }
   if (name.includes("/") || name.includes("\\")) {
-    return "フォルダは作れません (/ と \\ は使えません)";
+    return {
+      en: "Folders aren't supported (no / or \\)",
+      ja: "フォルダは作れません (/ と \\ は使えません)",
+    };
   }
-  if (hasControlChar(name)) return "ファイル名に使えない文字があります";
+  if (hasControlChar(name)) {
+    return {
+      en: "The file name has a character that can't be used",
+      ja: "ファイル名に使えない文字があります",
+    };
+  }
   return null;
 }
 

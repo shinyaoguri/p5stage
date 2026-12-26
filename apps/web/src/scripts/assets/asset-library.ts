@@ -10,12 +10,15 @@
  * 決めつけない。画面が出すのは先回りの案内、断りの最終判断はサーバ。
  */
 
-import { apiMessage } from "../ui/page-locale";
+import { assetsMessages } from "../../lib/i18n/assets";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import type { SketchFiles } from "@p5stage/shared";
 
 import type { AssetBlob, AssetUsage } from "../../lib/assets/asset";
 
 import { readManifestState } from "./manifest-edit";
+
+const t = assetsMessages(pageLocale());
 
 export type { AssetBlob, AssetUsage };
 
@@ -74,7 +77,7 @@ export async function releaseAsset(sha256: string): Promise<ReleaseResult> {
   } catch {
     return {
       ok: false,
-      message: "削除できませんでした。接続を確認してください",
+      message: t.deleteOffline,
     };
   }
 
@@ -86,13 +89,13 @@ export async function releaseAsset(sha256: string): Promise<ReleaseResult> {
   if (!response.ok) {
     return {
       ok: false,
-      message: apiMessage(body) ?? `削除できませんでした (${response.status})`,
+      message: apiMessage(body) ?? t.deleteFailed(response.status),
     };
   }
   if (body.usage === undefined) {
     return {
       ok: false,
-      message: "削除できませんでした (応答を解釈できません)",
+      message: t.deleteUnreadable,
     };
   }
   return { ok: true, usage: body.usage };

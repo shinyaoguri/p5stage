@@ -17,6 +17,7 @@
 
 import { isAssetMime, isSha256Hex, type AssetMime } from "./assets";
 import { fileNameError, type SketchFiles } from "./files";
+import type { Localized, LocalizedLanguage } from "./localized";
 
 /**
  * マニフェストのファイル名。**予約名**として扱う。
@@ -72,30 +73,42 @@ export function emptyAssetManifest(): AssetManifest {
   return { version: ASSET_MANIFEST_VERSION, assets: {} };
 }
 
-function invalid(message: string): AssetManifestResult {
-  return { ok: false, message: `${ASSET_MANIFEST_FILE}: ${message}` };
-}
-
 /** アセット 1 件を読む。読めなければ理由を返す。 */
-function parseEntry(name: string, value: unknown): AssetEntry | string {
+function parseEntry(
+  name: string,
+  value: unknown,
+  locale: LocalizedLanguage
+): AssetEntry | string {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return `${name} の中身が不正です`;
+    return {
+      en: `${name} is invalid`,
+      ja: `${name} の中身が不正です`,
+    }[locale];
   }
 
   const source = value as Record<string, unknown>;
 
   if (!isSha256Hex(source.sha256)) {
-    return `${name} の sha256 が不正です (64 桁の小文字 16 進)`;
+    return {
+      en: `${name} has an invalid sha256 (64 lowercase hex digits)`,
+      ja: `${name} の sha256 が不正です (64 桁の小文字 16 進)`,
+    }[locale];
   }
   if (
     typeof source.size !== "number" ||
     !Number.isSafeInteger(source.size) ||
     source.size <= 0
   ) {
-    return `${name} の size が不正です (1 以上の整数)`;
+    return {
+      en: `${name} has an invalid size (a whole number of 1 or more)`,
+      ja: `${name} の size が不正です (1 以上の整数)`,
+    }[locale];
   }
   if (!isAssetMime(source.mime)) {
-    return `${name} の形式に対応していません`;
+    return {
+      en: `${name} isn't a supported type`,
+      ja: `${name} の形式に対応していません`,
+    }[locale];
   }
 
   // 知らない項目は落とす。台帳に載るのはこの 3 つだけで、増えた値を持ち回ると
@@ -109,32 +122,50 @@ function parseEntry(name: string, value: unknown): AssetEntry | string {
  * 最初の 1 件で止めて返す。書くのは本来 p5stage 側なので、複数の違反を並べるより
  * 「どこが最初に読めなくなったか」が分かる方が直しやすい。
  */
-export function parseAssetManifest(text: string): AssetManifestResult {
+export function parseAssetManifest(
+  text: string,
+  locale: LocalizedLanguage = "ja"
+): AssetManifestResult {
+  const invalid = (reason: Localized): AssetManifestResult => ({
+    ok: false,
+    message: `${ASSET_MANIFEST_FILE}: ${reason[locale]}`,
+  });
+
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    return invalid("JSON として読めません");
+    return invalid({
+      en: "This isn't valid JSON",
+      ja: "JSON として読めません",
+    });
   }
 
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return invalid("オブジェクトではありません");
+    return invalid({
+      en: "This isn't an object",
+      ja: "オブジェクトではありません",
+    });
   }
 
   const source = value as Record<string, unknown>;
 
   if (typeof source.version !== "number") {
-    return invalid("version がありません");
+    return invalid({ en: "version is missing", ja: "version がありません" });
   }
   if (source.version > ASSET_MANIFEST_VERSION) {
     // 知らない版を読み飛ばすと、こちらが解釈できなかったアセットを保存で
     // 消してしまう。読めないことをそのまま伝える。
-    return invalid(
-      `新しい形式です (version ${source.version})。p5stage の更新をお待ちください`
-    );
+    return invalid({
+      en: `This newer format (version ${source.version}) isn't supported yet`,
+      ja: `新しい形式です (version ${source.version})。p5stage の更新をお待ちください`,
+    });
   }
   if (source.version !== ASSET_MANIFEST_VERSION) {
-    return invalid(`version が不正です (${source.version})`);
+    return invalid({
+      en: `Invalid version (${source.version})`,
+      ja: `version が不正です (${source.version})`,
+    });
   }
 
   if (
@@ -142,22 +173,27 @@ export function parseAssetManifest(text: string): AssetManifestResult {
     source.assets === null ||
     Array.isArray(source.assets)
   ) {
-    return invalid("assets がありません");
+    return invalid({ en: "assets is missing", ja: "assets がありません" });
   }
 
   const assets: Record<string, AssetEntry> = {};
   for (const [name, raw] of Object.entries(
     source.assets as Record<string, unknown>
   )) {
-    const nameError = fileNameError(name);
-    if (nameError !== null)
-      return invalid(`${JSON.stringify(name)}: ${nameError}`);
+    const nameError = fileNameError(name, locale);
+    if (nameError !== null) {
+      const reason = `${JSON.stringify(name)}: ${nameError}`;
+      return invalid({ en: reason, ja: reason });
+    }
     if (name === ASSET_MANIFEST_FILE) {
-      return invalid(`${ASSET_MANIFEST_FILE} 自身はアセットにできません`);
+      return invalid({
+        en: `${ASSET_MANIFEST_FILE} itself can't be an asset`,
+        ja: `${ASSET_MANIFEST_FILE} 自身はアセットにできません`,
+      });
     }
 
-    const entry = parseEntry(name, raw);
-    if (typeof entry === "string") return invalid(entry);
+    const entry = parseEntry(name, raw, locale);
+    if (typeof entry === "string") return invalid({ en: entry, ja: entry });
     assets[name] = entry;
   }
 
@@ -189,11 +225,12 @@ export function serializeAssetManifest(manifest: AssetManifest): string {
  * 無いのはアセットを一度も使っていない作品。3-5 の GC はこの区別で参照を数える。
  */
 export function readAssetManifest(
-  files: SketchFiles
+  files: SketchFiles,
+  locale: LocalizedLanguage = "ja"
 ): AssetManifestResult | null {
   const text = files[ASSET_MANIFEST_FILE];
   if (text === undefined) return null;
-  return parseAssetManifest(text);
+  return parseAssetManifest(text, locale);
 }
 
 /** マニフェストをファイル構成へ載せる (保存経路)。 */

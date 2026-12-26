@@ -12,20 +12,17 @@
  * 撮らない — 読み終える前に 1 枚目が送られないように。閉じれば待たずに始まる。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/live-frame-control.css";
 
-import {
-  LIVE_FRAME_NOTICE,
-  LIVE_FRAME_NOTICE_OFF_LABEL,
-  LIVE_FRAME_NOTICE_OK_LABEL,
-  LIVE_FRAME_RESUME_LABEL,
-  LIVE_FRAME_STOP_LABEL,
-} from "../../lib/studios/share-work";
 import {
   makeToolbarButton,
   setToolbarButtonIcon,
   setToolbarButtonLabel,
 } from "../ui/toolbar-button";
+
+const t = savingMessages(pageLocale());
 
 /** 案内を出してから、閉じられなくても撮り始めるまでの待ち。 */
 export const NOTICE_GRACE_MS = 10_000;
@@ -103,7 +100,7 @@ export class LiveFrameControl {
     this.#button = makeToolbarButton({
       id: "live-frame-toggle",
       icon: "camera",
-      label: LIVE_FRAME_STOP_LABEL,
+      label: t.frameStop,
       onClick: () => this.#choose(!this.#off),
     });
     this.#button.hidden = true;
@@ -115,24 +112,18 @@ export class LiveFrameControl {
     this.#notice.setAttribute("role", "status");
     this.#notice.hidden = true;
     const message = document.createElement("p");
-    message.textContent = LIVE_FRAME_NOTICE;
+    message.textContent = t.frameNotice;
     this.#notice.appendChild(message);
     this.#notice.appendChild(
-      this.#noticeButton(
-        "live-frame-notice-ok",
-        LIVE_FRAME_NOTICE_OK_LABEL,
-        () => this.#closeNotice()
+      this.#noticeButton("live-frame-notice-ok", t.frameOk, () =>
+        this.#closeNotice()
       )
     );
     this.#notice.appendChild(
-      this.#noticeButton(
-        "live-frame-notice-off",
-        LIVE_FRAME_NOTICE_OFF_LABEL,
-        () => {
-          this.#closeNotice();
-          this.#choose(true);
-        }
-      )
+      this.#noticeButton("live-frame-notice-off", t.frameOff, () => {
+        this.#closeNotice();
+        this.#choose(true);
+      })
     );
     options.banner.appendChild(this.#notice);
   }
@@ -158,10 +149,7 @@ export class LiveFrameControl {
     dataset.state = on ? "on" : "off";
     classList.toggle("is-sharing", on);
     setToolbarButtonIcon(this.#button, on ? "camera" : "cameraOff");
-    setToolbarButtonLabel(
-      this.#button,
-      on ? LIVE_FRAME_STOP_LABEL : LIVE_FRAME_RESUME_LABEL
-    );
+    setToolbarButtonLabel(this.#button, on ? t.frameStop : t.frameResume);
 
     const wanted = this.#shareable && on;
     if (wanted && !this.#ready) this.#announce();

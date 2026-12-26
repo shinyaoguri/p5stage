@@ -5,6 +5,11 @@
  * `thumbnail-capture.ts`、入口は作品情報のパネルの「サムネイル」の行 (`sketch-info-panel.ts`)。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
+
+const t = savingMessages(pageLocale());
+
 /**
  * 長押しと見なす長さ (ミリ秒)。これより長く押していると、決まった瞬間から動き
  * (`MOTION_DURATION_MS`) を撮る。短く離せばそのコマ。
@@ -33,19 +38,19 @@ export interface CaptureReadiness {
 
 /** 入れない理由 (利用者に見せる)。入れるなら null。 */
 export function captureBlockedReason(state: CaptureReadiness): string | null {
-  if (!state.saved) return "保存した作品にサムネイルを付けられます";
+  if (!state.saved) return t.captureUnsaved;
   if (state.frozen) {
-    return "Gist が削除された作品のサムネイルは変えられません";
+    return t.captureFrozen;
   }
   // サムネイルは保存した版に付く。保存していない変更が画面にあると、撮った画像と版がずれる。
   if (state.unsaved) {
-    return "保存していない変更があります。保存すると撮影モードに入れます";
+    return t.captureDirty;
   }
   if (!state.showingSaved) {
-    return "画面に出ているのは保存した版の実行ではありません。実行すると撮影モードに入れます";
+    return t.captureNotShown;
   }
   if (state.uncapturable) {
-    return "この作品は画面を撮れません (canvas が無い・外の画像で汚れている)";
+    return t.captureImpossible;
   }
   return null;
 }
@@ -59,7 +64,7 @@ export function recordingProgress(
   const seconds = (value: number) => (value / 1000).toFixed(1);
   return {
     ratio: durationMs <= 0 ? 1 : clamped / durationMs,
-    label: `${seconds(clamped)} / ${seconds(durationMs)} 秒`,
+    label: t.recordingTime(seconds(clamped), seconds(durationMs)),
   };
 }
 

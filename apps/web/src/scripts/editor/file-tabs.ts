@@ -9,6 +9,8 @@
  * 入力の取り回しだけを持つ。
  */
 
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import { ICONS } from "../../lib/ui/icons";
 import "../../styles/file-tabs.css";
 import {
@@ -19,6 +21,8 @@ import {
   isProtectedFile,
   suggestFileName,
 } from "./file-actions";
+
+const t = editorMessages(pageLocale());
 
 export interface SelectOptions {
   /**
@@ -65,7 +69,7 @@ export class FileTabs {
     this.#options = options;
     this.#container.classList.add("file-tabs");
     this.#container.setAttribute("role", "tablist");
-    this.#container.setAttribute("aria-label", "ファイル");
+    this.#container.setAttribute("aria-label", t.files);
   }
 
   /** 現在のファイル構成で描き直す。 */
@@ -154,8 +158,8 @@ export class FileTabs {
     // タブ内をひとつだけ Tab キーの止まり先にし、左右キーで移る (roving tabindex)。
     tab.tabIndex = isActive ? 0 : -1;
     tab.title = isProtectedFile(fileName)
-      ? `${fileName} (実行の起点。名前の変更・削除はできません)`
-      : `${fileName} (F2 で名前変更、Delete で削除)`;
+      ? t.entryFileHint(fileName)
+      : t.fileHint(fileName);
 
     const name = document.createElement("span");
     name.className = "file-tab-name";
@@ -167,7 +171,7 @@ export class FileTabs {
       remove.type = "button";
       remove.className = "file-tab-remove";
       remove.tabIndex = -1;
-      remove.setAttribute("aria-label", `${fileName} を削除`);
+      remove.setAttribute("aria-label", t.deleteFile(fileName));
       remove.innerHTML = ICONS.close;
       remove.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -189,8 +193,8 @@ export class FileTabs {
     const add = document.createElement("button");
     add.type = "button";
     add.className = "file-tab-add";
-    add.title = "ファイルを追加";
-    add.setAttribute("aria-label", "ファイルを追加");
+    add.title = t.addFile;
+    add.setAttribute("aria-label", t.addFile);
     add.innerHTML = ICONS.add;
     add.addEventListener("click", () => {
       this.#editing = { kind: "add" };
@@ -211,7 +215,7 @@ export class FileTabs {
     input.value = value;
     input.spellcheck = false;
     input.autocapitalize = "off";
-    input.setAttribute("aria-label", "ファイル名");
+    input.setAttribute("aria-label", t.fileName);
 
     // Escape で取り消した後の blur が二重に確定させないようにする。
     let settled = false;
