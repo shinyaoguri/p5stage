@@ -56,6 +56,8 @@ export function releaseContext(
       const phase = key === null ? null : readOverride(request, key);
       if (phase === "dev" || phase === "beta" || phase === "production")
         return phase;
+      // 上と同じ理由で、段階を渡さない試験には英語を出さない (環境を dev に替えただけの試験を含む)。
+      if (feature === "englishDefault") return "closed" as Environment;
       return context.phaseOf(feature);
     },
   };
