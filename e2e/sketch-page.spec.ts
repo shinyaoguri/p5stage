@@ -554,6 +554,38 @@ test.describe("作品ページの帯と「情報」 (#466 / #712)", () => {
     await expect(page.locator("footer.site-footer")).toHaveCount(0);
   });
 
+  test("全画面のボタンは「この画面に映す」と名乗り、入っている間は出るアイコンだけにする", async ({
+    page,
+  }) => {
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    const button = page.locator(".sketch-bar #fullscreen");
+    const text = button.locator(".toolbar-btn-text");
+    await expect(button).toHaveAccessibleName("この画面に映す (全画面表示)");
+    await expect(text).toHaveText("この画面に映す");
+    await expect(text).toBeVisible();
+
+    await button.click();
+    await expect(button).toHaveAttribute("data-fullscreen", "true");
+    await expect(button).toHaveAccessibleName("全画面表示を終わる");
+    await expect(text).toHaveCount(0);
+
+    await button.click();
+    await expect(button).toHaveAttribute("data-fullscreen", "false");
+    await expect(text).toHaveText("この画面に映す");
+  });
+
+  test("狭い幅では「表示」のメニューに「この画面に映す」が並ぶ", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
+    await expect(page.locator(".sketch-bar #fullscreen")).toBeHidden();
+    await page.locator("#view-menu-toggle").click();
+    await expect(page.locator("#view-menu-fullscreen")).toHaveText(
+      "この画面に映す"
+    );
+  });
+
   test("「情報」はボタンの下に小さく開き、Esc・外側のクリックで閉じる", async ({
     page,
   }) => {

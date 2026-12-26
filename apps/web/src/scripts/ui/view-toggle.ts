@@ -30,7 +30,7 @@ import {
   toggleSplit,
   type CodeView,
 } from "../../lib/sketches/view-mode";
-import { toggleFullscreen } from "./fullscreen-button";
+import { THIS_SCREEN, toggleFullscreen } from "./fullscreen-button";
 import {
   DropdownMenu,
   makeMenuHeading,
@@ -169,19 +169,19 @@ function viewMenuItem(
 
 /**
  * 「表示」の全画面の項目。帯の全画面ボタン (fullscreen-button.ts) と同じく、使えない環境
- * では作らない。名前は今の状態で入れ替わる。
+ * では作らない。名前は今の状態で入れ替わり、入る側は帯と同じ「この画面に映す」(ADR 1266)。
  */
 function fullscreenMenuItem(): HTMLButtonElement | null {
   if (!document.fullscreenEnabled) return null;
   const item = makeMenuItem({
     id: "view-menu-fullscreen",
     icon: "fullscreen",
-    label: "全画面表示",
+    label: THIS_SCREEN,
     onClick: () => void toggleFullscreen(),
   });
   const render = (): void => {
     const on = document.fullscreenElement !== null;
-    setMenuItemLabel(item, on ? "全画面表示を終わる" : "全画面表示");
+    setMenuItemLabel(item, on ? "全画面表示を終わる" : THIS_SCREEN);
   };
   document.addEventListener("fullscreenchange", render);
   render();

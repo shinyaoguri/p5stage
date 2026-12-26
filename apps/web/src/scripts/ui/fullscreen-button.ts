@@ -18,10 +18,30 @@
 
 import { showToast } from "./toast";
 import {
+  addToolbarButtonText,
   makeToolbarButton,
   setToolbarButtonIcon,
   setToolbarButtonLabel,
 } from "./toolbar-button";
+
+/**
+ * 作品ページでの名前 (#1266 / ADR 1266)。見る人の画面は、誰も作らなくてもある既定のステージ
+ * (ADR 0119 決定 4) なので、そこへ映す操作として名乗る。
+ */
+export const THIS_SCREEN = "この画面に映す";
+
+/** `THIS_SCREEN` を頭に置いた名前。何が起きるかは後ろの括弧で補う。 */
+export const THIS_SCREEN_LABEL = `${THIS_SCREEN} (全画面表示)`;
+
+export interface FullscreenButtonOptions {
+  /** 入る側の名前。省くと「全画面表示」。 */
+  readonly label?: string;
+  /**
+   * 広い幅でアイコンに添える文字。`label` の頭と同じ語にする (`makeToolbarButton` の `text`)。
+   * 全画面の間は外し、出るボタンをアイコンだけにする (作品の上を静かに保つ)。
+   */
+  readonly text?: string;
+}
 
 /**
  * 全画面ボタンを置く。使えない環境では何も置かず null を返す。
@@ -38,21 +58,26 @@ import {
  * 既に言っている。
  */
 export function mountFullscreenButton(
-  host: HTMLElement
+  host: HTMLElement,
+  { label = "全画面表示", text }: FullscreenButtonOptions = {}
 ): HTMLButtonElement | null {
   if (!document.fullscreenEnabled) return null;
 
   const button = makeToolbarButton({
     id: "fullscreen",
     icon: "fullscreen",
-    label: "全画面表示",
+    label,
     onClick: () => void toggleFullscreen(),
   });
 
   const render = (): void => {
     const on = document.fullscreenElement !== null;
     setToolbarButtonIcon(button, on ? "exitFullscreen" : "fullscreen");
-    setToolbarButtonLabel(button, on ? "全画面表示を終わる" : "全画面表示");
+    setToolbarButtonLabel(button, on ? "全画面表示を終わる" : label);
+    if (text !== undefined) {
+      button.querySelector(".toolbar-btn-text")?.remove();
+      if (!on) addToolbarButtonText(button, text);
+    }
     // 今どちらかは意匠ではなく構造で読めるようにする (E2E は四隅の向きではなく
     // こちらを見る — project-bar の `data-running` と同じ流儀)。
     button.dataset.fullscreen = String(on);
