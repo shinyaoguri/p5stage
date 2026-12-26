@@ -21,6 +21,7 @@ import {
   settingControl,
   settingsDrawer,
 } from "./helpers";
+import { setTheme } from "./theme";
 
 /** 行の高さは既定 1.5 なので、文字サイズから行の高さが決まる。 */
 const lineHeightFor = (fontSize: number) => `${fontSize * 1.5}px`;
@@ -120,13 +121,13 @@ test.describe("エディタ設定", () => {
     // 紙の影は 2 重のぼかしだけでは淡いにじみになるので、明のときだけ縁を締める。
     // 暗の見え方は変えない (縁は色の無い影)。
     const line = page.locator("#editor .view-line > span").first();
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await openEditor(page);
     await expect(line).toHaveCSS(
       "text-shadow",
       /^rgb\(246, 246, 241\) 0px 0px 1px, (rgb\(246, 246, 241\) 0px 0px 1px, ){2}/
     );
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
     await expect(line).toHaveCSS(
       "text-shadow",
       /^rgba\(0, 0, 0, 0\) 0px 0px 0px, /

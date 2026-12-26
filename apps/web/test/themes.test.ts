@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { contrastRatio } from "../src/lib/ui/design-tokens";
 import {
-  DEFAULT_THEME_DATA,
   DEFAULT_THEME_NAME,
-  LIGHT_THEME_DATA,
   LIGHT_THEME_NAME,
   PALETTES,
   THEME_NAMES,
@@ -11,14 +10,20 @@ import {
   shadowBaseFor,
   createThemeData,
   resolveThemeName,
+  siteThemeData,
+  INK_PALETTE,
+  PAPER_PALETTE,
 } from "../src/scripts/editor/themes";
+
+const INK = { scheme: "dark", bg: "#0b0b0c", fg: "#f2f2ee" } as const;
+const PAPER = { scheme: "light", bg: "#f6f6f1", fg: "#0b0b0c" } as const;
 
 describe("エディタのテーマ", () => {
   it("どのテーマでも背景は完全な透明", () => {
     // これが崩れるとスケッチがエディタの領域に隠れる (要件 3.1 の前提)。
     const all = [
-      DEFAULT_THEME_DATA,
-      LIGHT_THEME_DATA,
+      siteThemeData(INK),
+      siteThemeData(PAPER),
       ...Object.values(PALETTES).map((palette) => createThemeData(palette)),
     ];
     for (const theme of all) {
@@ -64,13 +69,40 @@ describe("エディタのテーマ", () => {
     );
   });
 
-  it("明の既定テーマ (紙の影) は明るい土台で、白の半透明を使わない", () => {
-    expect(LIGHT_THEME_DATA.base).toBe("vs");
-    expect(DEFAULT_THEME_DATA.base).toBe("vs-dark");
-    const translucentWhite = Object.values(LIGHT_THEME_DATA.colors).filter(
-      (value) => value.toLowerCase().startsWith("#ffffff")
+  it("明るい地の既定の配色は明るい土台で、白の半透明を使わない", () => {
+    const light = siteThemeData(PAPER);
+    expect(light.base).toBe("vs");
+    expect(siteThemeData(INK).base).toBe("vs-dark");
+    const translucentWhite = Object.values(light.colors).filter((value) =>
+      value.toLowerCase().startsWith("#ffffff")
     );
     expect(translucentWhite).toEqual([]);
+  });
+
+  it.each([
+    ["ティール", INK, INK_PALETTE],
+    ["ライト", PAPER, PAPER_PALETTE],
+  ])("%s では既定の配色をそのまま使う", (_name, ground, palette) => {
+    const lower = (value: unknown) => JSON.stringify(value).toLowerCase();
+    expect(lower(siteThemeData(ground).rules)).toBe(
+      lower(createThemeData(palette, ground.scheme).rules)
+    );
+  });
+
+  it("中間の明るさの地でも、構文色が影 (地の色) の上で読める", () => {
+    for (const ground of [
+      { scheme: "dark", bg: "#6a4a4a", fg: "#ffffff" },
+      { scheme: "light", bg: "#8a9ab0", fg: "#000000" },
+    ] as const) {
+      const { rules, colors } = siteThemeData(ground);
+      const text = [
+        ...rules.map((rule) => `#${rule.foreground}`),
+        colors["editorLineNumber.foreground"]!,
+      ];
+      for (const color of text) {
+        expect(contrastRatio(color, ground.bg)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 
   it("明暗で読み替えるのは既定テーマだけ", () => {

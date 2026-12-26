@@ -14,11 +14,19 @@ import {
   finalizeCsp,
 } from "../src/lib/csp/policy";
 import {
-  COLOR_SCHEME_PRE_PAINT_SCRIPT,
   PRE_PAINT_SCRIPTS,
   SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT,
+  THEME_PRE_PAINT_SCRIPT,
   cspScriptHash,
 } from "../src/lib/csp/pre-paint";
+import { SKETCH_GRID_SIZE_STORAGE_KEY } from "../src/lib/sketches/grid-size";
+import {
+  DEFAULT_THEME,
+  LEGACY_SCHEME_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  serializeTheme,
+  themePaint,
+} from "../src/lib/theme";
 
 const PREVIEW_ORIGIN = "https://preview.p5stage.org";
 const ASSETS_ORIGIN = "https://assets.p5stage.org";
@@ -212,7 +220,7 @@ describe("createCspNonce", () => {
 describe("先読みのスクリプト", () => {
   it("CSP が許すのは両方の本文のハッシュ", () => {
     expect(PRE_PAINT_SCRIPTS).toEqual([
-      COLOR_SCHEME_PRE_PAINT_SCRIPT,
+      THEME_PRE_PAINT_SCRIPT,
       SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT,
     ]);
   });
@@ -225,34 +233,84 @@ describe("先読みのスクリプト", () => {
   });
 
   /**
-   * 先読みを、覚えた値 `stored` の端末で走らせ、`<html>` の data 属性を返す。
-   * 単体テストは DOM を持たないので、本文が触る 2 つだけを差し替える。
+   * 先読みを、覚えた値 `stored` の端末で走らせ、`<html>` に当てたものを返す。
+   * 単体テストは DOM を持たないので、本文が触るものだけを差し替える。
    */
-  function runPrePaint(
-    source: string,
-    stored: string | null
-  ): Record<string, string> {
+  function runPrePaint(source: string, stored: Record<string, string>) {
     const dataset: Record<string, string> = {};
-    const localStorage = { getItem: () => stored };
-    const document = { documentElement: { dataset } };
-    new Function("localStorage", "document", source)(localStorage, document);
-    return dataset;
-  }
-
-  it("明暗の先読みは、覚えた明暗だけを data-scheme に当てる", () => {
-    expect(runPrePaint(COLOR_SCHEME_PRE_PAINT_SCRIPT, "dark")).toEqual({
-      scheme: "dark",
+    const style: Record<string, string> = {};
+    const localStorage = { getItem: (key: string) => stored[key] ?? null };
+    const documentElement = {
+      dataset,
+      style: {
+        setProperty: (name: string, value: string) => {
+          style[name] = value;
+        },
+      },
+    };
+    new Function("localStorage", "document", source)(localStorage, {
+      documentElement,
     });
-    expect(runPrePaint(COLOR_SCHEME_PRE_PAINT_SCRIPT, "system")).toEqual({});
-    expect(runPrePaint(COLOR_SCHEME_PRE_PAINT_SCRIPT, "sepia")).toEqual({});
-    expect(runPrePaint(COLOR_SCHEME_PRE_PAINT_SCRIPT, null)).toEqual({});
+    return { dataset, style };
+  }
+  const nothing = { dataset: {}, style: {} };
+  const paintTheme = (stored: string) =>
+    runPrePaint(THEME_PRE_PAINT_SCRIPT, { [THEME_STORAGE_KEY]: stored });
+
+  it("テーマの先読みは、覚えた明暗と色を当てる", () => {
+    const choice = { id: "rose", custom: null } as const;
+    const { dataset, style } = paintTheme(serializeTheme(choice));
+    expect(dataset).toEqual({ scheme: "light" });
+    expect(style).toEqual(
+      Object.fromEntries(
+        Object.entries(themePaint(choice).tokens!).map(([name, color]) => [
+          `--${name}`,
+          color,
+        ])
+      )
+    );
+  });
+
+  it("既定のテーマと、何も覚えていない端末には何も当てない", () => {
+    expect(paintTheme(serializeTheme(DEFAULT_THEME))).toEqual(nothing);
+    expect(runPrePaint(THEME_PRE_PAINT_SCRIPT, {})).toEqual(nothing);
+  });
+
+  it("前に覚えた明暗は、ライトだけを引き継ぐ", () => {
+    const paint = (scheme: string) =>
+      runPrePaint(THEME_PRE_PAINT_SCRIPT, {
+        [LEGACY_SCHEME_STORAGE_KEY]: scheme,
+      });
+    expect(paint("light")).toEqual({ dataset: { scheme: "light" }, style: {} });
+    expect(paint("dark")).toEqual(nothing);
+    expect(paint("system")).toEqual(nothing);
+  });
+
+  it("色が 1 つでも #rrggbb でなければ、全部を捨てる", () => {
+    const stored = JSON.parse(serializeTheme({ id: "rose", custom: null })) as {
+      tokens: Record<string, unknown>;
+    };
+    for (const broken of ["red", "url(https://example.com)", 1, undefined]) {
+      expect(
+        paintTheme(
+          JSON.stringify({
+            ...stored,
+            tokens: { ...stored.tokens, muted: broken },
+          })
+        )
+      ).toEqual(nothing);
+    }
+    expect(paintTheme("{")).toEqual(nothing);
+    expect(paintTheme('"light"')).toEqual(nothing);
   });
 
   it("タイルの大きさの先読みは、4 段階のどれかのときだけ当てる", () => {
-    expect(runPrePaint(SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT, "l")).toEqual({
-      tileSize: "l",
-    });
-    expect(runPrePaint(SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT, "huge")).toEqual({});
+    const paint = (size: string) =>
+      runPrePaint(SKETCH_GRID_SIZE_PRE_PAINT_SCRIPT, {
+        [SKETCH_GRID_SIZE_STORAGE_KEY]: size,
+      }).dataset;
+    expect(paint("l")).toEqual({ tileSize: "l" });
+    expect(paint("huge")).toEqual({});
   });
 
   it("覚えた値が読めなくても止まらない", () => {
@@ -263,7 +321,7 @@ describe("先読みのスクリプト", () => {
       },
     };
     expect(() =>
-      new Function("localStorage", "document", COLOR_SCHEME_PRE_PAINT_SCRIPT)(
+      new Function("localStorage", "document", THEME_PRE_PAINT_SCRIPT)(
         localStorage,
         { documentElement: { dataset } }
       )

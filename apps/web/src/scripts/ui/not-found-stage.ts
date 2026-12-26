@@ -7,6 +7,7 @@
  * 動きを減らす設定の閲覧者には、止まった画像を 1 枚だけ描く。
  */
 
+import { THEME_CHANGE_EVENT } from "../../lib/theme";
 import { prefersReducedMotion } from "./reduced-motion";
 
 interface Dot {
@@ -97,7 +98,10 @@ export function startNotFoundStage(canvas: HTMLCanvasElement): void {
   setup();
   canvas.parentElement?.setAttribute("data-ready", "");
 
-  if (reducedMotion) return;
+  if (reducedMotion) {
+    window.addEventListener(THEME_CHANGE_EVENT, () => draw(0));
+    return;
+  }
   const loop = (time: number): void => {
     draw(time);
     requestAnimationFrame(loop);

@@ -590,7 +590,7 @@ const HERE = "#trial-profile-look";
 </DesignTrial>
 
 <script>
-  import { COLOR_SCHEME_CHANGE_EVENT } from "../../lib/color-scheme";
+  import { THEME_CHANGE_EVENT } from "../../lib/theme";
   import {
     contrastIssues,
     formatRatio,
@@ -602,7 +602,7 @@ const HERE = "#trial-profile-look";
     type ProfileTheme,
   } from "../../lib/users/profile-theme";
   import { contrastRatio } from "../../lib/ui/design-tokens";
-  import { currentColorScheme } from "../../scripts/ui/color-scheme";
+  import { currentColorScheme } from "../../scripts/ui/page-theme";
   import { REDUCED_MOTION_QUERY } from "../../scripts/ui/reduced-motion";
 
   type Scheme = (typeof PROFILE_SCHEMES)[number];
@@ -894,7 +894,7 @@ const HERE = "#trial-profile-look";
       render();
     });
     reducedMotion.addEventListener("change", render);
-    window.addEventListener(COLOR_SCHEME_CHANGE_EVENT, render);
+    window.addEventListener(THEME_CHANGE_EVENT, render);
     render();
   }
 

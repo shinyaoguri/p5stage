@@ -8,6 +8,7 @@
  */
 
 import { expect, test, type Page } from "@playwright/test";
+import { setTheme } from "./theme";
 
 const CROWD_PATH = "/@e2e-crowd";
 const STORAGE_KEY = "p5stage:sketch-grid-size";
@@ -181,7 +182,8 @@ test.describe("作品の一覧の並び", () => {
   test("動き低減時は完成した白枠を出し、キーボードには既存の輪を使う", async ({
     page,
   }) => {
-    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+    await setTheme(page, "light");
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(CROWD_PATH);
     const card = page.locator("a.card").first();
     await card.hover();

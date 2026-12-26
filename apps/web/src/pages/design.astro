@@ -1,16 +1,16 @@
 ---
 /**
- * デザインシステムの見本帳 (#571 / #402。ADR 0064・0067・0070)。
+ * デザインシステムの見本帳 (#571 / #402。ADR 0064・0067・1298)。
  *
  * トークン (`styles/tokens.css`) と共通部品 (ボタン・入力・チップ・枠と十字・ドロワーの
  * 見出しの行・帯のアイコンボタン・メニュー) を 1 枚に並べる。作る人のためのページなので、検索に
  * 載せず (`noindex`)、ナビゲーションからもつながない。
  *
  * - **値を写さない**: トークンは tokens.css の文字列をビルド時に読み、`lib/ui/design-tokens.ts`
- *   で宣言を拾って並べる。見本の色や寸法は `var(--name)` で塗るので、明暗の切り替え
- *   (フッター — ADR 0070) にそのまま追随する
+ *   で宣言を集めて並べる。見本の色や寸法は `var(--name)` で塗るので、選んだテーマ
+ *   (フッター — ADR 1298) にそのまま追随する。添える値は「ティール」と「ライト」のもの
  * - 部品は本物のクラスで描く (見本のための写しの CSS を持たない)
- * - 画面の証跡 (`e2e/screenshots.spec.ts`) が明暗の 2 枚を撮る
+ * - 画面の証跡 (`e2e/screenshots.spec.ts`) が「ティール」と「ライト」の 2 枚を撮る
  * - 「試行」の節は、見た目の判断を実装の前に比べる場所 (#603 / ADR 0114)。案は
  *   `components/design-trials/*.astro` に 1 面 1 ファイルで置き、ここで拾って並べる。
  *   選んだらファイルごと消す (確定した部品とトークンだけが見本帳に残る)
@@ -204,7 +204,7 @@ const SECTIONS = [
     <h1>見本帳</h1>
     <p class="design-lead">
       デザインのトークンと共通部品。値は <code>styles/tokens.css</code>
-      から読み、正本は ADR 0064・0067・0070。明暗はフッターで切り替えられます。
+      から読み、正本は ADR 0064・0067・1298。テーマはフッターで選べます。
     </p>
     <nav class="design-toc" aria-label="見本帳の節">
       {SECTIONS.map((section) => (
@@ -219,7 +219,8 @@ const SECTIONS = [
       <p class="design-note">
         主色 (<code>--accent</code>)
         は操作・リンク・選択中だけに使う。比はコントラスト (文字に使う色は 4.5
-        以上)。
+        以上)。並べた値はテーマ「ティール」(暗) と「ライト」(明)
+        のもので、色の見本は選んだテーマで塗る。
       </p>
       <ul class="design-swatches">
         {byGroup("color").map((token) => (
@@ -525,6 +526,25 @@ const SECTIONS = [
         <code>DropdownMenu</code>・<code>makeMenuItem</code>) で、同じ形になる。
       </p>
 
+      <h3 id="theme-picker-h">
+        テーマを選ぶ画面 (<code>scripts/ui/theme-picker.ts</code>)
+      </h3>
+      <div
+        class="design-specimen design-theme-specimen"
+        id="design-theme"
+      ></div>
+      <p class="design-note">
+        選んだその場でページ全体に当て、端末に覚える (ADR
+        1298)。「自分の色」では
+        <code>--bg</code>・<code>--fg</code>・<code>--accent</code> の 3
+        色を決め、残りの色は
+        <code>lib/theme.ts</code>
+        が組む。文字に使う色は、地と面に対して 4.5:1
+        になるまで寄せる。用意したテーマを足す・直すときは
+        <code>lib/theme-presets.ts</code>
+        だけを触る。
+      </p>
+
       <h3 id="sketch-grid-h">
         作品一覧 (<code>components/SketchGrid.astro</code>)
       </h3>
@@ -592,10 +612,15 @@ const SECTIONS = [
     makeMenuSeparator,
   } from "../scripts/ui/menu";
   import { bindMenuPopover } from "../scripts/ui/popover-menu";
+  import { createThemePicker } from "../scripts/ui/theme-picker";
   import { makeToolbarButton } from "../scripts/ui/toolbar-button";
 
   const host = document.querySelector<HTMLElement>("#design-frame");
   if (host !== null) drawFrame(host, "specimen");
+
+  document
+    .querySelector<HTMLElement>("#design-theme")
+    ?.appendChild(createThemePicker());
 
   // メニューの見本 (ADR 0154)。左は HTML に描いたパネルに振る舞いを付ける (帯の右端のメニューと
   // 同じ作り)、右は JS が組む (ヘッダーのアカウントなどと同じ作り)。
@@ -667,6 +692,10 @@ const SECTIONS = [
     color: var(--muted);
     font-size: var(--text-meta);
     line-height: 1.7;
+  }
+
+  .design-theme-specimen {
+    max-width: var(--drawer-width);
   }
 
   .design-toc {

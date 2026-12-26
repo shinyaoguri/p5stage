@@ -123,18 +123,9 @@ html {
   margin-left: auto;
 }
 #inspect-theme {
-  position: relative;
   width: var(--toolbar-btn-size);
   color: var(--muted);
 }
-#inspect-theme select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-#inspect-theme:focus-within,
 #inspector :is(input, button, a):focus-visible {
   outline: var(--focus-width) solid var(--accent);
   outline-offset: 1px;

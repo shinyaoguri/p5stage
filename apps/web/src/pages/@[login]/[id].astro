@@ -580,7 +580,7 @@ const notice = (() => {
                 押したときだけ読み直す (ライブの追従も作品の実行も、札が出ただけでは止めない)。 */}
         <UpdateNotice />
         {/* 右端のメニュー (ADR 0099 決定 5)。アカウントと「その他」(ソースコード・規約・
-                明暗) を 1 つにまとめた、エディタと同じ部品。器は HTML に描く popover で、
+                テーマ) を 1 つにまとめた、エディタと同じ部品。器は HTML に描く popover で、
                 ソースの入手経路 (AGPL 13 条 / ADR 0022) は未ログインでも JS 無しでも届く。 */}
         <BarMenu />
       </div>
@@ -770,7 +770,6 @@ const notice = (() => {
     startStatsViewBeacon,
   } from "../../scripts/sketch/stats-beacon";
   import { startViewBeacon } from "../../scripts/sketch/view-beacon";
-  import { mountColorSchemeSwitch } from "../../scripts/ui/color-scheme";
   import {
     mountFullscreenButton,
     THIS_SCREEN,
@@ -864,8 +863,5 @@ const notice = (() => {
     // 右端のメニューのアカウントの節 (ADR 0099 決定 5)。エディタと同じ部品。
     const account = root.querySelector<HTMLElement>("#account");
     if (account) void new AccountPanel(account).refresh();
-
-    const scheme = root.querySelector<HTMLElement>("#bar-menu-scheme");
-    if (scheme) mountColorSchemeSwitch(scheme);
   }
 </script>

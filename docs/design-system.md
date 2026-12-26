@@ -26,17 +26,20 @@
 | [ステージエディタ](https://github.com/shinyaoguri/p5stage/issues/906) | 3D 案 C。模型、一致するシーンの一覧、選択した物と出力を並べる | [ADR 0906](decisions/0906-stage-editor-viewport.md) の試行 |
 | [ステージ一覧と詳細](https://github.com/shinyaoguri/p5stage/issues/1096) | 一覧は案 A の模型を並べ、詳細は案 B の模型の横に持ち主と操作を置く | [ADR 1096](decisions/1096-stage-list-and-detail.md) の試行 |
 | [作品ページの全画面](https://github.com/shinyaoguri/p5stage/issues/1266) | 「この画面に映す」と名乗り、見る人の画面が既定のステージだと示す | [ADR 1266](decisions/1266-this-screen-on-sketch-page.md) の試行 |
+| [テーマ](https://github.com/shinyaoguri/p5stage/issues/1298) | 既定は明るいティール。端末の明暗に従わず、見る人がテーマか自分の色を選ぶ | [ADR 1298](decisions/1298-viewer-chooses-theme.md) の試行。一覧は [theme-presets.ts](../apps/web/src/lib/theme-presets.ts) |
 | [エディタ](https://github.com/shinyaoguri/p5stage/issues/794) | 編集がそのまま上演になる。入力中は操作を薄める | 設定を最初の道具として試行。打鍵中も資料の本文を残す |
 
 ## 色と形
 
-### 明暗と色の役割
+### テーマと色の役割
 
-既定は端末の設定に従う。見る人がライト・ダークも選べ、選択は端末ごとに覚える。
-操作・リンク・選択にはティール、ライブには琥珀を使う。ライブ中に点滅するのは印だけで、
+既定は墨の地に明るいティール（テーマ「ティール」）で、端末の明暗の設定には従わない。見る人は用意した
+テーマか「自分の色」を選べ、選択は端末ごとに覚える。「自分の色」では背景・文字・主色の 3 色を決める。
+残りの色は [theme.ts](../apps/web/src/lib/theme.ts) が組み、文字に使う色は背景と面に対して 4.5:1 になるまで寄せる。
+操作・リンク・選択には主色、ライブには琥珀を使う。ライブ中に点滅するのは印だけで、
 文字や人数は静止させる。色は用途に対応する CSS 変数を使う。
 
-| 用途 | 変数 | ダーク | ライト |
+| 用途 | 変数 | ティール（既定） | ライト |
 |---|---|---|---|
 | 背景 | `--bg` | `#0b0b0c` | `#f6f6f1` |
 | 文字・構造線 | `--fg` | `#f2f2ee` | `#0b0b0c` |
@@ -51,7 +54,13 @@
 | 警告 | `--warn` | `#ffcc66` | `#9a4a00` |
 
 [ADR 0067 の色の役割](decisions/0067-ink-surface-and-bright-teal.md)を引き継ぎ、
-明暗の選択は [ADR 0070](decisions/0070-viewer-chooses-color-scheme.md) に従う。
+テーマの選び方は [ADR 1298](decisions/1298-viewer-chooses-theme.md) に従う。
+地が明るいか暗いかで作りを変えるときは、CSS も TypeScript も `<html data-scheme>` を見る。
+
+用意したテーマを足す・直す・外すときは [theme-presets.ts](../apps/web/src/lib/theme-presets.ts) だけを触る。
+1 件は名前・分類・背景・文字・主色の 5 つで、選ぶ画面やエディタの配色はここから組まれる。
+読めない色・意味を持つ色と紛らわしい主色・ほかとほぼ同じテーマは `npm test -- theme` が落とす。
+見え方は `npm run dev` で [見本帳](../apps/web/src/pages/design.astro)（`/design`）を開き、そこにある選ぶ画面で当てて確かめる。
 
 ### 文字・寸法・線
 
@@ -67,7 +76,7 @@
 
 ### ロゴとアイコン
 
-ロゴはティールの正方形に墨の P と白い灯りを置く。タブのアイコンも明暗に合わせ、
+ロゴは主色の正方形に墨の P と白い灯りを置く。タブのアイコンはティールのまま地の明暗に合わせ、
 作者がライブ中のエディタでは琥珀にする。帯の左端で位置をそろえ、作品ページとエディタでは
 印だけを置く形を試行している。操作列の線画には Lucide を使う。
 [ADR 0080](decisions/0080-logo-teal-stamp.md)・[ADR 0117](decisions/0117-editor-bar-logo-always.md)・[ADR 0149](decisions/0149-ui-dependencies-and-lucide.md)
@@ -221,7 +230,7 @@ Astro でページを組み、操作が必要な部分だけに JavaScript を�
 
 1. [画面ごとの Issue](https://github.com/shinyaoguri/p5stage/milestone/2) で新しい決定コメントまで確認する。
    以前の案を変更したときは、対象と変えない部分を区別する。
-2. 見本帳で 2〜3 案を比較する。明暗、狭い画面、キーボード、タッチ、動きの低減で操作する。
+2. 見本帳で 2〜3 案を比較する。明るい地と暗い地のテーマ、狭い画面、キーボード、タッチ、動きの低減で操作する。
    エディタでは IME 入力、連続ログ、エラー後の再開、打鍵の遅れと作品の描画間隔も確かめる。
 3. 選んだ理由と見送った案を Issue に残す。本体への反映時に比較用ファイルを外し、該当する ADR とこの文書の記述を照合する。
 4. 見た目の ADR は試行から始め、本番で 3 日以上使って未決事項がなくなったら採用にする。

@@ -30,6 +30,7 @@ import {
   holdSketchCards,
   type ShotArea,
 } from "./capture";
+import { setTheme } from "../theme";
 
 const SHOTS = [
   {
@@ -211,7 +212,7 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("sketch-page-drawer.png") });
     await page.keyboard.press("Escape");
 
-    // 右端のメニュー (サイトの道・明暗・アカウント — ADR 0099 決定 5)。
+    // 右端のメニュー (サイトの道・テーマ・アカウント — ADR 0099 決定 5)。
     await page.locator("#account-menu-toggle").click();
     await expect(page.locator("#account-menu")).toBeVisible();
     await settle(page);
@@ -367,14 +368,14 @@ function scenes(): void {
     // ドロワーの事実の表だけを撮る (ページ全体では小さすぎて読めない — ADR 0079)。
     const facts = page.locator("#sketch-info .sketch-facts");
 
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await page.goto(`/@${SEED_AUTHOR}/${FOREIGN_SKETCH}`);
     await openInfoPanel(page);
     await expect(page.locator("#sketch-license")).toBeVisible();
     await settle(page);
     await facts.screenshot({ path: shotPath("sketch-license-badge.png") });
 
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
     await settle(page);
     await facts.screenshot({
       path: shotPath("sketch-license-badge-dark.png"),

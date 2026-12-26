@@ -12,7 +12,7 @@
 
 import type { editor } from "monaco-editor";
 
-import type { ResolvedColorScheme } from "../../lib/color-scheme";
+import type { ColorScheme } from "../../lib/theme";
 import { resolveThemeName } from "../editor/themes";
 import type { EditorSettings } from "./definitions";
 
@@ -24,10 +24,10 @@ import type { EditorSettings } from "./definitions";
  */
 export function editorOptionsFor(
   settings: EditorSettings,
-  scheme: ResolvedColorScheme = "dark"
+  scheme: ColorScheme = "dark"
 ): editor.IEditorOptions & editor.IGlobalEditorOptions {
   return {
-    // 既定テーマはサイトの明暗で紙の影の版に読み替える (ADR 0070)。
+    // 既定の配色は、サイトの地が明るいとき紙の影の版に読み替える (ADR 1298)。
     theme: resolveThemeName(settings.editorTheme, scheme),
     fontFamily: settings.fontFamily,
     fontSize: settings.fontSize,

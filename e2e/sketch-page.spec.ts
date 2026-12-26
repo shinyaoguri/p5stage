@@ -23,6 +23,7 @@ import {
   saveNewSketch,
   typeIntoEditor,
 } from "./helpers";
+import { setTheme } from "./theme";
 
 /** 種として置いてある作品 (e2e/seed.sql)。 */
 const PUBLIC_ID = "E2EPublicSketch0";
@@ -275,12 +276,12 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     await expect(code).not.toHaveCSS("text-shadow", "none");
     // 明のときだけ影の手前に 1px の縁が入る。暗は色の無い影で見え方を変えない (#598)。
     await expect(code).not.toHaveCSS("text-shadow", /0px 0px 1px/);
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await expect(code).toHaveCSS(
       "text-shadow",
       /^rgb\(246, 246, 241\) 0px 0px 1px, (rgb\(246, 246, 241\) 0px 0px 1px, ){2}rgb\(246, 246, 241\) 0px 0px 3px/
     );
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
 
     await page.mouse.move(
       stage.x + stage.width / 2,

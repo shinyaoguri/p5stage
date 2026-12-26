@@ -9,7 +9,6 @@ const time = "2026-12-18T00:00:00Z";
 test.use({
   viewport,
   deviceScaleFactor: 1,
-  colorScheme: "dark",
   reducedMotion: "no-preference",
   locale: "ja-JP",
   timezoneId: "UTC",

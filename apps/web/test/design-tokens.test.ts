@@ -1,9 +1,9 @@
 /**
- * サイトの色のトークン (#410、ADR 0064 決定 2 → ADR 0067 → ADR 0070)。
+ * サイトの色のトークン (#410、ADR 0064 決定 2 → ADR 0067 → ADR 0070 → ADR 1298)。
  *
- * 色は `styles/tokens.css` にだけ書く。暗 (墨) は `:root`、明は `:root[data-scheme="light"]` と
- * 端末が明るいときのメディアクエリの 2 か所に同じ値で宣言し直す (ADR 0070)。見るのは、
- * どちらの系統にも同じ色の名前が揃っていること、明の 2 か所が揃っていること、
+ * 色は `styles/tokens.css` にだけ書く。暗 (墨) は `:root`、明は `:root[data-scheme="light"]` に
+ * 宣言する。ほかのテーマは 3 色から組む (ADR 1298 — test/theme.test.ts)。見るのは、
+ * どちらの系統にも同じ色の名前が揃っていること、端末の明暗に従わないこと、
  * `light-dark()` に戻っていないこと、文字に使う色が地と面に対して 4.5:1 以上あること
  * (WCAG 2.x の AA)、色の値がほかの置き場 (BaseLayout) に戻っていないこと。
  */
@@ -80,10 +80,6 @@ function contrast(a: string, b: string): number {
 const code = tokensCss.replace(/\/\*[\s\S]*?\*\//g, "");
 const darkBlock = block(code, ":root");
 const lightBlock = block(code, ':root[data-scheme="light"]');
-const mediaBlock = block(
-  block(code, "@media (prefers-color-scheme: light)"),
-  ':root:not([data-scheme="dark"])'
-);
 const SCHEMES = {
   dark: readColors(darkBlock),
   light: readColors(lightBlock),
@@ -99,24 +95,14 @@ describe("色のトークン", () => {
     }
   );
 
-  it("端末が明るいときの明の値が、明を選んだときと同じ", () => {
-    expect(mediaBlock).not.toBe("");
-    expect(Object.fromEntries(readColors(mediaBlock))).toEqual(
-      Object.fromEntries(SCHEMES.light)
-    );
-  });
-
-  it("暗を選んだ人には端末が明るくても明の値を当てない", () => {
-    expect(code).toMatch(
-      /@media \(prefers-color-scheme: light\)\s*\{\s*:root:not\(\[data-scheme="dark"\]\)/
-    );
+  it("端末の明暗の設定には従わない (ADR 1298)", () => {
+    expect(code).not.toContain("prefers-color-scheme");
   });
 
   it("light-dark() を使わず、color-scheme を系統ごとに宣言する", () => {
     expect(code).not.toContain("light-dark(");
     expect(darkBlock).toMatch(/color-scheme:\s*dark;/);
     expect(lightBlock).toMatch(/color-scheme:\s*light;/);
-    expect(mediaBlock).toMatch(/color-scheme:\s*light;/);
   });
 
   it("明暗で変わらない墨と紙は :root にだけ置く", () => {
@@ -141,8 +127,6 @@ describe("色のトークン", () => {
     expect(edge(lightBlock)).toBe(
       "0 0 1px var(--bg), 0 0 1px var(--bg), 0 0 1px var(--bg)"
     );
-    // 端末の明暗で明になるときも同じ値 (片方だけ直す取りこぼしを止める)。
-    expect(edge(mediaBlock)).toBe(edge(lightBlock));
   });
 
   it("相対輝度の計算が WCAG の基準値に合う (白と黒で 21:1)", () => {

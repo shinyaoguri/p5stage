@@ -45,6 +45,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { setTheme } from "../theme";
 
 const SHOTS = [
   {
@@ -896,7 +897,7 @@ function scenes(): void {
       // 作業中の画像の、初めてのときの案内と帯のボタン (#919)。案内を読む待ち (10 秒) の間に撮る。
       await expect(editor.locator("#live-frame-notice")).toBeVisible();
       for (const scheme of ["light", "dark"] as const) {
-        await editor.emulateMedia({ colorScheme: scheme });
+        await setTheme(editor, scheme);
         await editor.screenshot({
           path: shotPath(`editor-live-frame-notice-${scheme}.png`),
         });
@@ -931,7 +932,7 @@ function scenes(): void {
       };
 
       for (const scheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme: scheme });
+        await setTheme(page, scheme);
         await gotoStudio(page);
         await formsReady(page);
         await page.evaluate(() => window.scrollTo(0, 0));
@@ -960,7 +961,7 @@ function scenes(): void {
         await page.keyboard.press("Escape");
         await expect(page.locator("dialog[data-focus-view]")).toBeHidden();
       }
-      await page.emulateMedia({ colorScheme: "light" });
+      await setTheme(page, "light");
       await page.setViewportSize({ width: 390, height: 844 });
       await openCollection(page);
       await openFocus(page);

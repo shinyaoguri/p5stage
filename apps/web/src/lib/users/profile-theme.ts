@@ -9,7 +9,8 @@
  * ここで決める。作者に全部を選ばせると、どこかの組が読めなくなる。
  */
 
-import type { ResolvedColorScheme } from "../color-scheme";
+import type { ColorScheme } from "../theme";
+import { HEX_COLOR, mix } from "../ui/color";
 import { contrastRatio } from "../ui/design-tokens";
 
 /** 明暗の両方の値を持つ (ADR 0070)。 */
@@ -40,8 +41,6 @@ export interface ProfileTheme {
   readonly radius: number;
 }
 
-const HEX = /^#[0-9a-f]{6}$/i;
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
@@ -49,7 +48,11 @@ function parsePalette(value: unknown): ProfilePalette | null {
   if (!isRecord(value)) return null;
   const { accent, bg, fg } = value;
   const colors = [accent, bg, fg];
-  if (!colors.every((c): c is string => typeof c === "string" && HEX.test(c))) {
+  if (
+    !colors.every(
+      (c): c is string => typeof c === "string" && HEX_COLOR.test(c)
+    )
+  ) {
     return null;
   }
   const [a, b, f] = colors.map((c) => c.toLowerCase());
@@ -75,18 +78,6 @@ export function parseProfileTheme(value: unknown): ProfileTheme | null {
     return null;
   }
   return { light, dark, font: font as ProfileFont, radius };
-}
-
-/** `from` から `to` へ `share` (0〜1) だけ寄せた色。 */
-function mix(from: string, to: string, share: number): string {
-  const channel = (offset: number) => {
-    const a = Number.parseInt(from.slice(offset, offset + 2), 16);
-    const b = Number.parseInt(to.slice(offset, offset + 2), 16);
-    return Math.round(a + (b - a) * share)
-      .toString(16)
-      .padStart(2, "0");
-  };
-  return `#${channel(1)}${channel(3)}${channel(5)}`;
 }
 
 const readable = (color: string, ground: string): boolean =>
@@ -116,7 +107,7 @@ export function readableFix(color: string, ground: string): ReadableFix {
 }
 
 export interface ContrastIssue {
-  readonly scheme: ResolvedColorScheme;
+  readonly scheme: ColorScheme;
   /** 地に対して読めない色。主色もリンクの文字になるので測る。 */
   readonly color: "fg" | "accent";
   readonly ratio: number;
@@ -125,7 +116,7 @@ export interface ContrastIssue {
 
 /** 読めない組を挙げる。空でなければ保存できない。 */
 export function contrastIssues(
-  theme: Pick<ProfileTheme, ResolvedColorScheme>
+  theme: Pick<ProfileTheme, ColorScheme>
 ): ContrastIssue[] {
   return PROFILE_SCHEMES.flatMap((scheme) =>
     (["fg", "accent"] as const).flatMap((color) => {

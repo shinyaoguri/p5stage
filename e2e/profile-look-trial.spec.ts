@@ -5,12 +5,13 @@
  */
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { setTheme } from "./theme";
 
 const LABELS = ["A", "B", "C"] as const;
 type Label = (typeof LABELS)[number];
 
 async function openOption(page: Page, label: Label): Promise<Locator> {
-  await page.emulateMedia({ colorScheme: "light" });
+  await setTheme(page, "light");
   await page.goto("/design#trial-profile-look");
   const option = page.locator(
     `#trial-profile-look .design-trial-option[data-option="${label}"]`

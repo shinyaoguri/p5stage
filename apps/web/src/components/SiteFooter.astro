@@ -34,11 +34,12 @@
  *   作品ページ・スタジオの本文には足さない
  * - 稼働状況のページ (ADR 0050) へのリンクを置く (#425)。本体と別の障害ドメインで
  *   公開しているので、障害に気付いた利用者がここから確かめに行ける
- * - 明暗の 3 択 (端末に従う / ライト / ダーク) を右端に小さなアイコンで置く (#484 /
- *   ADR 0070)。一度決めたら滅多に触らないので、ヘッダーの帯には載せない。選んだ値は
- *   端末の `localStorage` にあり、HTML には入らない (閲覧者ごとの違いにならない)。
- *   JS が無ければ切り替えられないので、器は `hidden` で置き、color-scheme.ts が外す
+ * - テーマを選ぶ画面を開くボタンを右端に置く (#1298 / ADR 1298)。一度決めたら滅多に
+ *   触らないので、ヘッダーの帯には載せない (#484)。選んだ値は端末の `localStorage` にあり、
+ *   HTML には入らない (閲覧者ごとの違いにならない)。JS が無ければ選べないので `hidden` で
+ *   置き、theme-picker.ts が外す
  */
+import { ICONS } from "../lib/ui/icons";
 import { PAGE_ICONS } from "../lib/ui/page-icons";
 import { readTermsVersion } from "../lib/legal/config";
 import { SOURCE_CODE_URL } from "../lib/site/source";
@@ -105,15 +106,23 @@ const shortSha = sha?.slice(0, 8);
       </ul>
     </nav>
 
-    <div id="site-footer-scheme" class="site-footer-scheme" hidden></div>
+    <button
+      type="button"
+      id="site-footer-theme"
+      class="site-footer-theme"
+      hidden
+    >
+      <Fragment set:html={ICONS.theme} />
+      テーマ
+    </button>
   </div>
 </footer>
 
 <script>
-  import { mountColorSchemeSwitch } from "../scripts/ui/color-scheme";
+  import { bindThemeButton } from "../scripts/ui/theme-picker";
 
-  const schemeHost = document.querySelector<HTMLElement>("#site-footer-scheme");
-  if (schemeHost) mountColorSchemeSwitch(schemeHost);
+  const theme = document.querySelector<HTMLButtonElement>("#site-footer-theme");
+  if (theme) bindThemeButton(theme);
 </script>
 
 <style>
@@ -184,7 +193,9 @@ const shortSha = sha?.slice(0, 8);
   }
 
   .site-footer a:hover,
-  .site-footer a:focus-visible {
+  .site-footer a:focus-visible,
+  .site-footer-theme:hover,
+  .site-footer-theme:focus-visible {
     color: var(--accent);
     text-decoration: underline;
     text-underline-offset: 0.2em;
@@ -203,18 +214,27 @@ const shortSha = sha?.slice(0, 8);
     color: var(--accent);
   }
 
-  /* 明暗の 3 択 (#484)。右端へ寄せる (折り返しても右端)。
-     ボタンは操作列の `.toolbar-btn` を小さくして使う (中身は JS が組むので :global)。 */
-  .site-footer-scheme {
-    --toolbar-btn-size: 24px;
-    --toolbar-icon-size: 14px;
-
+  /* テーマを選ぶボタン。右端へ寄せる (折り返しても右端)。見た目はリンクと揃える。 */
+  .site-footer-theme {
     display: flex;
+    align-items: center;
+    gap: 0.25em;
     margin-left: auto;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
   }
 
-  .site-footer-scheme[hidden] {
+  .site-footer-theme[hidden] {
     display: none;
+  }
+
+  .site-footer-theme :global(svg) {
+    width: 14px;
+    height: 14px;
   }
 
   .site-footer .site-footer-logo:hover,

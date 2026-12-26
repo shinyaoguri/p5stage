@@ -30,6 +30,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { setTheme } from "../theme";
 
 const SHOTS = [
   { file: "editor-reference.png", caption: "編集中の p5.js 資料と出力 #993" },
@@ -85,7 +86,7 @@ const SHOTS = [
   {
     file: "account-menu.png",
     caption:
-      "エディタ — 右端のメニュー (サイトの道・明暗・アカウント。作品ページと同じ部品 — ADR 0099 決定 5)",
+      "エディタ — 右端のメニュー (サイトの道・テーマ・アカウント。作品ページと同じ部品 — ADR 0099 決定 5)",
   },
   {
     file: "account-menu-landscape.png",
@@ -219,7 +220,7 @@ function scenes(): void {
 
   test("狭幅で固定した資料 @shots", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await openEditor(page);
     await page.locator("#inspect-close").click();
     await replaceEditorContent(
@@ -294,7 +295,7 @@ function scenes(): void {
     await settle(page);
     await desk.screenshot({ path: shotPath("quiet-reference.png") });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await settle(page);
     await desk.screenshot({ path: shotPath("quiet-reference-narrow.png") });
   });
@@ -431,14 +432,14 @@ function scenes(): void {
       document.getElementById("reopen-failed-banner")!.hidden = true;
     });
 
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await page.setViewportSize({ width: 375, height: 800 });
     await settle(page);
     await page.screenshot({
       path: shotPath("stalled-banner-narrow-light.png"),
     });
 
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
     await page.goto("/edit/reopen");
     await page.screenshot({ path: shotPath("reopen-wait-narrow.png") });
   });
@@ -457,7 +458,7 @@ function scenes(): void {
     await settle(page);
     await page.screenshot({ path: shotPath("other-tab-banner.png") });
 
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await page.setViewportSize({ width: 375, height: 800 });
     await settle(page);
     await page.screenshot({
@@ -541,7 +542,7 @@ function scenes(): void {
       fullPage: true,
     });
 
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await page.setViewportSize({ width: 375, height: 800 });
     await page.locator("#sync-presets summary").click();
     // ヘッダーは画面の上端に貼り付くので、巻き取ったまま全体を撮ると途中に写る。

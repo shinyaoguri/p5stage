@@ -113,7 +113,7 @@ const VISIBILITY_OPTIONS = [
 export const SETTING_DEFS = {
   editorTheme: {
     kind: "enum",
-    label: "配色",
+    label: "コードの配色",
     options: THEME_OPTIONS,
     default: DEFAULT_THEME_NAME,
   },
@@ -414,13 +414,13 @@ export interface SettingGroup {
    */
   readonly defaultOpen?: boolean;
   /**
-   * 群の先頭にサイトの明暗 (端末に従う / ライト / ダーク) の行を置く (#507)。
+   * 群の先頭にサイトのテーマの行を置く (#507 / ADR 1298)。
    *
-   * 明暗は**この表の設定ではない** — 端末ごとの `localStorage` に覚え、アカウントには
-   * 保存しない (ADR 0070)。それでも「自分の見え方」としてはエディタのテーマと同じ問い
-   * なので、パネルの上では同じ群に並べる。値の読み書きは scripts/ui/color-scheme.ts。
+   * サイトのテーマは**この表の設定ではない** — 端末ごとの `localStorage` に覚え、
+   * アカウントには保存しない。それでも「自分の見え方」としてはコードの配色と同じ問い
+   * なので、パネルの上では同じ群に並べる。値の読み書きは scripts/ui/page-theme.ts。
    */
-  readonly colorScheme?: boolean;
+  readonly siteTheme?: boolean;
 }
 
 /**
@@ -446,7 +446,7 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
       {
         title: "テーマ",
         keys: ["editorTheme"],
-        colorScheme: true,
+        siteTheme: true,
         defaultOpen: true,
       },
       {

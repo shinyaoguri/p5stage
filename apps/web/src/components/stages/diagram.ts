@@ -1,6 +1,7 @@
 // 保存した配置の正投影。各札に WebGL コンテキストを作らず、光の届き方は編集画面で扱う。
 import { Euler, MathUtils, Vector3 } from "three";
 import type { StageScene, Vec3 } from "../../lib/stages/model";
+import { THEME_CHANGE_EVENT } from "../../lib/theme";
 import { polygons } from "./shapes";
 import type { Surface } from "./mesh";
 
@@ -176,9 +177,7 @@ export async function diagram(root: HTMLElement) {
   for (const b of buttons)
     b.addEventListener("click", () => draw(b.dataset.angle));
   draw();
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () =>
-    draw(canvas.dataset.view)
-  );
+  window.addEventListener(THEME_CHANGE_EVENT, () => draw(canvas.dataset.view));
   if (!notice || !missing.length) return;
   notice.textContent = "GLB を読み込んでいます。";
   try {

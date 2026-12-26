@@ -26,6 +26,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { pickTheme, setTheme, themePanel } from "../theme";
 
 const SHOTS = [
   {
@@ -133,20 +134,29 @@ const SHOTS = [
   },
   {
     file: "home-light.png",
-    caption: "トップ (ライト — 端末が明るい配色なら明の値で描く #482)",
+    caption: "トップ (テーマ「ライト」 #1298)",
   },
   {
     file: "sketch-page-light.png",
-    caption: "作品ページ (ライト #482)",
+    caption: "作品ページ (テーマ「ライト」 #1298)",
   },
   {
-    file: "scheme-switch.png",
+    file: "theme-picker.png",
     caption:
-      "フッターの明暗の 3 択 (端末に従う / ライト / ダーク。今の選択を塗る #484)",
+      "テーマを選ぶ画面 — フッターから開き、後ろのページで確かめる #1298",
+  },
+  {
+    file: "theme-picker-narrow.png",
+    caption:
+      "テーマを選ぶ画面 (狭い幅) — 自分の色。読めない主色は寄せて知らせる #1298",
+  },
+  {
+    file: "theme-editor.png",
+    caption: "エディタ — テーマ「ローズ」。既定の配色も地に合わせる #1298",
   },
   {
     file: "editor-light.png",
-    caption: "エディタ (ライト — 既定テーマは紙の札と、紙の札の構文色 #482)",
+    caption: "エディタ (テーマ「ライト」— 既定の配色は紙の影の構文色 #1298)",
   },
 ] as const;
 
@@ -154,8 +164,7 @@ const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 
 function scenes(): void {
   test("ライト @shots", async ({ page }) => {
-    // 明暗 (#482 / ADR 0070)。端末が明るい配色なら、選んでいなくても明の値で描く。
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await expect(page.locator("#logo-stage")).toHaveAttribute(
@@ -164,16 +173,6 @@ function scenes(): void {
     );
     await settle(page);
     await page.screenshot({ path: shotPath("home-light.png"), fullPage: true });
-
-    // 明暗の 3 択 (#484)。フッターだけを切り出す。
-    await expect(
-      page.getByRole("group", { name: "明暗" }).getByRole("button", {
-        name: "端末に従う",
-      })
-    ).toHaveAttribute("aria-pressed", "true");
-    await page.locator(".site-footer").screenshot({
-      path: shotPath("scheme-switch.png"),
-    });
 
     await page.goto(`/@${SEED_AUTHOR}/${SEED_SKETCH}`);
     await expect(page.locator("#stage iframe")).toBeVisible();
@@ -185,6 +184,30 @@ function scenes(): void {
     await openEditor(page);
     await settle(page);
     await page.screenshot({ path: shotPath("editor-light.png") });
+  });
+
+  test("テーマを選ぶ画面 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    await page.locator("#site-footer-theme").click();
+    await pickTheme(page, "lavender");
+    await settle(page);
+    await page.screenshot({ path: shotPath("theme-picker.png") });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pickTheme(page, "custom");
+    const colors = { 背景: "#fff3d6", 文字: "#3a1f00", 主色: "#ff9d00" };
+    for (const [name, color] of Object.entries(colors)) {
+      await themePanel(page).getByLabel(name, { exact: true }).fill(color);
+    }
+    await settle(page);
+    await page.screenshot({ path: shotPath("theme-picker-narrow.png") });
+
+    await setTheme(page, { id: "rose", custom: null });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("theme-editor.png") });
   });
 
   test("管理画面 @shots", async ({ page }) => {
@@ -237,7 +260,7 @@ function scenes(): void {
   test("研究用の統計の節 @shots", async ({ page }) => {
     // 案 B (#827) の本実装 (#853)。節だけを切り出し、止める前と後を撮る。
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await page.goto("/privacy#research-stats");
     const section = page.locator("#research-stats");
     const stop = page.locator("#research-stats-stop");
@@ -265,13 +288,13 @@ function scenes(): void {
 
     await stop.click();
     await expect(page.locator("#research-stats-resume")).toBeVisible();
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
     await shoot("privacy-research-stats-off.png");
   });
 
   test("運営への支援のページ @shots", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await page.goto("/sponsor");
     await expect(page.locator("main#sponsor")).toBeVisible();
     await settle(page);
@@ -298,7 +321,7 @@ function scenes(): void {
       await expect(page.locator("#update-tag")).toBeVisible();
     };
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.emulateMedia({ colorScheme: "dark" });
+    await setTheme(page, "dark");
     await openEditor(page);
     await showTag();
     await settle(page);
@@ -307,7 +330,7 @@ function scenes(): void {
       clip: { x: 0, y: 0, width: 1280, height: 120 },
     });
 
-    await page.emulateMedia({ colorScheme: "light" });
+    await setTheme(page, "light");
     await page.goto("/@e2e-author/E2EPublicSketch0");
     await showTag();
     await settle(page);
