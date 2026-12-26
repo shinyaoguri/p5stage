@@ -194,6 +194,14 @@ describe("GET /api/sketches/[id]/archive/pending", () => {
     );
   });
 
+  it("英語の画面から取り出したら、説明も英語にする (#1312)", async () => {
+    await saveMany(1);
+    const { root, files } = await unzip(await request("?part=1&lang=en"));
+    expect([...root]).toEqual(["sample-unsynced"]);
+    for (const name of ["README.txt", "versions.tsv"])
+      expect(files.get(name)!.text).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/);
+  });
+
   it("時刻が同じでも、逆でも、保存した順に並べる", async () => {
     const saved = await saveMany(3);
     const set = bench.sqlite.prepare(

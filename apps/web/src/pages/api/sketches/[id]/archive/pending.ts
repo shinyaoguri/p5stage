@@ -31,7 +31,9 @@ export const GET: APIRoute = async ({ request, params }) => {
   const { gistId } = sketch;
   const revisions =
     gistId === null ? [] : await listUnsyncedRevisions(env.DB, gistId);
-  const wanted = new URL(request.url).searchParams.get("part") ?? "1";
+  const query = new URL(request.url).searchParams;
+  const wanted = query.get("part") ?? "1";
+  const locale = query.get("lang") === "en" ? "en" : "ja";
   const part = pendingParts(revisions.length).find(
     (candidate) => String(candidate.part) === wanted
   );
@@ -39,13 +41,14 @@ export const GET: APIRoute = async ({ request, params }) => {
     return jsonError(404, "not_found", "Gist に届いていない版はありません");
   }
 
-  const folder = pendingFolderName(sketch, part, revisions.length);
+  const folder = pendingFolderName(sketch, part, revisions.length, locale);
   const entries = pendingArchiveEntries({
     source: { db: env.DB, bucket: env.CONTENT },
     gistId,
     revisions,
     part,
     folder,
+    locale,
   });
   return new Response(zipStream(entries, Date.now()), {
     headers: {

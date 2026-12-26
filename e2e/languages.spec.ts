@@ -237,6 +237,24 @@ test.describe("英語を既定にした環境", () => {
       "href",
       /^\/s\//
     );
+
+    // 止まっていなければ、同期の再開の画面には選ぶものが無い。
+    const id = new URL(page.url()).searchParams.get("sketch");
+    await page.goto(`/edit/sync?sketch=${id}`);
+    await expect(page.locator("[data-sync-page]")).toBeVisible();
+    expect(await untranslated(page)).toEqual([]);
+  });
+
+  test("開き直す間の画面は英語だけで出て、同じ言語のエディタへ戻る", async ({
+    page,
+  }) => {
+    await page.goto("/edit/reopen");
+    expect(await untranslated(page)).toEqual([]);
+    await page.goto("/ja/edit/reopen");
+    await expect(page.locator("#reopen-back")).toHaveAttribute(
+      "href",
+      "/ja/edit"
+    );
   });
 
   test("言語を切り替えても、書きかけのコードを失わない", async ({ page }) => {

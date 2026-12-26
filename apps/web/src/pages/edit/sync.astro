@@ -20,6 +20,9 @@ import { env } from "cloudflare:workers";
 import SketchDiff from "../../components/SketchDiff.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { GistError } from "../../lib/github/gist";
+import { gistErrorMessage } from "../../lib/github/gist-http";
+import { localePath } from "../../lib/i18n/locale";
+import { syncMessages } from "../../lib/i18n/sync";
 import { currentSession } from "../../lib/session/context";
 import { LOGIN_PATH, NEXT_PARAM } from "../../lib/session/return-to";
 import {
@@ -41,6 +44,9 @@ import { getSketch } from "../../lib/sketches/store";
 import "../../styles/studio-forms.css";
 
 export const prerender = false;
+
+const { locale, localeBase } = Astro.locals;
+const t = syncMessages(locale);
 
 const noStore = { "Cache-Control": "private, no-store" };
 Astro.response.headers.set("Cache-Control", "private, no-store");
@@ -88,23 +94,19 @@ try {
 }
 
 const reload = syncResolvePath(sketch.id);
-const relogin = `${LOGIN_PATH}?${NEXT_PARAM}=${encodeURIComponent(reload)}`;
+const relogin = `${LOGIN_PATH}?${NEXT_PARAM}=${encodeURIComponent(localePath(localeBase, reload))}`;
 
 /** 選ぶものが無い止まり方の説明。原因を直す手順があれば、それも言う。 */
 const RETRY_MESSAGES: Readonly<Record<SyncStop, string>> = {
-  diverged:
-    "Gist が p5stage の外で変更されていましたが、いまは選ぶものがありません。このまま続きから送れます。",
-  branch:
-    "Gist のブランチが 1 本ではないため、同期を止めました。GitHub で余分なブランチを消して 1 本にしてから、もう一度送ってください。",
-  rejected: "GitHub が版を受け付けなかったため、同期を止めました。",
-  missing_copy: "送る版のコピーを読み取れなかったため、同期を止めました。",
-  mismatch: "送る版を組み直せなかったため、同期を止めました。",
-  gone: "Gist が GitHub に見つからなかったため、同期を止めました。",
+  diverged: t.retryDiverged,
+  branch: t.retryBranch,
+  rejected: t.retryRejected,
+  missing_copy: t.retryMissingCopy,
+  mismatch: t.retryMismatch,
+  gone: t.retryGone,
 };
 
-const heading = frozen
-  ? "Gist に届いていない版を取り出す"
-  : "Gist への同期を再開する";
+const heading = frozen ? t.exportTitle : t.resumeTitle;
 
 const choose = found?.kind === "choose" ? found : null;
 const retry = found?.kind === "retry" ? found : null;
@@ -124,16 +126,15 @@ const diffs = new Map(
 );
 const wording = {
   change: {
-    added: "GitHub にだけあるファイル",
-    removed: "p5stage にだけあるファイル",
-    modified: "中身が違うファイル",
+    added: t.onlyGithub,
+    removed: t.onlyP5stage,
+    modified: t.different,
   },
   before: "p5stage",
   after: "GitHub",
-  removedLine: "p5stage の行",
-  addedLine: "GitHub の行",
-  count: (added: number, removed: number) =>
-    `GitHub にだけある行が ${added}、p5stage にだけある行が ${removed}`,
+  removedLine: t.p5stageLine,
+  addedLine: t.githubLine,
+  count: t.lineCount,
 };
 
 const files = (choose?.files ?? []).map((file, index) => ({ file, index }));
@@ -150,19 +151,16 @@ const options = (file: FileChoice) =>
   [
     {
       side: "p5stage",
-      label: "p5stage の内容を使う",
-      note:
-        file.local === null
-          ? "p5stage にはありません。選ぶと、このファイルは無くなります。"
-          : null,
+      label: t.useP5stage,
+      note: file.local === null ? t.notOnP5stage : null,
     },
     {
       side: "github",
-      label: "GitHub の内容を使う",
+      label: t.useGithub,
       note: file.remoteUnreadable
-        ? "大きすぎるか文字ではないファイルなので、中身を表示できません。GitHub にあるまま残します。"
+        ? t.cannotShow
         : file.remote === null
-          ? "GitHub にはありません。選ぶと、このファイルは無くなります。"
+          ? t.notOnGithub
           : null,
     },
   ] as const;
@@ -180,13 +178,10 @@ const options = (file: FileChoice) =>
 
     {frozen && (
       <>
-        <p>
-          GitHub 上で Gist
-          が削除されたため、この作品の同期は再開できません。届いていなかった版は、下から取り出せます。
-        </p>
+        <p>{t.gistDeleted}</p>
         <p class="studio-actions">
           <a class="button" href={back}>
-            エディタへ戻る
+            {t.backToEditor}
           </a>
         </p>
       </>
@@ -194,19 +189,19 @@ const options = (file: FileChoice) =>
 
     {failure !== null && (
       <>
-        <p>{failure.message}</p>
+        <p>{gistErrorMessage(failure, locale)}</p>
         <p class="studio-actions">
           {failure.kind === "auth" ? (
             <a class="button button-primary" href={relogin}>
-              ログインし直す
+              {t.loginAgain}
             </a>
           ) : (
             <a class="button button-primary" href={reload}>
-              もう一度確かめる
+              {t.checkAgain}
             </a>
           )}
           <a class="button" href={back}>
-            エディタへ戻る
+            {t.backToEditor}
           </a>
         </p>
       </>
@@ -214,10 +209,10 @@ const options = (file: FileChoice) =>
 
     {found?.kind === "running" && (
       <>
-        <p>この作品の同期は止まっていません。</p>
+        <p>{t.running}</p>
         <p class="studio-actions">
           <a class="button button-primary" href={back}>
-            エディタへ戻る
+            {t.backToEditor}
           </a>
         </p>
       </>
@@ -225,10 +220,10 @@ const options = (file: FileChoice) =>
 
     {found?.kind === "blocked" && (
       <>
-        <p>{RESOLVE_BLOCK_MESSAGES[found.reason]}。</p>
+        <p>{RESOLVE_BLOCK_MESSAGES[found.reason][locale]}</p>
         <p class="studio-actions">
           <a class="button" href={back}>
-            エディタへ戻る
+            {t.backToEditor}
           </a>
         </p>
       </>
@@ -246,29 +241,20 @@ const options = (file: FileChoice) =>
         {retry !== null && (
           <div class="lead">
             <p>{RETRY_MESSAGES[retry.reason]}</p>
-            <p>
-              また止まるときは、下の「届いていない版」から、途中の版も含めて取り出せます。
-            </p>
+            <p>{t.retryNote}</p>
           </div>
         )}
         {choose !== null && (
           <div class="lead">
-            <p>
-              p5stage で保存した内容と、GitHub
-              で直接変更された内容が違うため、同期を止めました。残すほうをファイルごとに選んでください。
-            </p>
-            <p>
-              選ばなかったほうの内容も Gist
-              の履歴に残るので、後から取り出せます。まだ送っていない{" "}
-              {choose.pending} 個の版も、保存した順にすべて送ります。
-            </p>
+            <p>{t.chooseNote}</p>
+            <p>{t.chooseHistory(choose.pending)}</p>
             <p class="legend">
               <span class="legend-p5stage">- p5stage</span>
               <span class="legend-github">+ GitHub</span>
             </p>
             {choose.keptNames.length > 0 && (
               <p>
-                次のファイルは中身を読み取れないので、GitHub にあるまま残します:{" "}
+                {t.keptFiles}{" "}
                 {choose.keptNames.map((name) => (
                   <code>{name}</code>
                 ))}
@@ -291,7 +277,7 @@ const options = (file: FileChoice) =>
                   <SketchDiff diffs={[diff]} wording={wording} />
                 )}
                 <fieldset class="studio-choices">
-                  <legend>{file.name} で残すほう</legend>
+                  <legend>{t.keepWhich(file.name)}</legend>
                   {options(file).map((option) => (
                     <label class="studio-choice">
                       <input
@@ -314,17 +300,13 @@ const options = (file: FileChoice) =>
           });
           return group.key === "conflict" ? (
             <section class="files">
-              <h2>選ぶファイル ({conflicts.items.length})</h2>
+              <h2>{t.chooseFiles(conflicts.items.length)}</h2>
               {list}
             </section>
           ) : (
             <details class="files" id="sync-presets">
-              <summary>
-                片側だけで変わったファイル ({presets.items.length})
-              </summary>
-              <p>
-                変わったほうを残すように選んであります。変えたいときだけ選び直してください。
-              </p>
+              <summary>{t.presetFiles(presets.items.length)}</summary>
+              <p>{t.presetNote}</p>
               {list}
             </details>
           );
@@ -332,7 +314,7 @@ const options = (file: FileChoice) =>
 
         <div class="studio-actions">
           <button type="submit" class="button button-primary" id="sync-submit">
-            {choose === null ? "もう一度送る" : "この内容で再開する"}
+            {choose === null ? t.sendAgain : t.resume}
           </button>
           <a
             class="button button-primary"
@@ -340,10 +322,10 @@ const options = (file: FileChoice) =>
             href={reload}
             hidden
           >
-            最新の状態で選び直す
+            {t.chooseAgain}
           </a>
           <a class="button" href={back}>
-            エディタへ戻る
+            {t.backToEditor}
           </a>
         </div>
         <p class="studio-status" id="sync-status" role="status"></p>
@@ -352,18 +334,15 @@ const options = (file: FileChoice) =>
 
     {unsent > 0 && (
       <section class="unsent" id="sync-unsent">
-        <h2>届いていない版 ({unsent})</h2>
-        <p>
-          Gist にまだ届いていない版は、届くまで p5stage
-          に残ります。途中の版も含めて、保存した順に並べた ZIP
-          で手元に取り出せます。画像や音声などの素材は入りません。
-        </p>
+        <h2>{t.unsent(unsent)}</h2>
+        <p>{t.unsentNote}</p>
         <p class="studio-actions">
           {parts.map(({ part, from, to }) => (
-            <a class="button" href={pendingArchivePath(sketch.id, part)}>
-              {parts.length === 1
-                ? "ZIP でダウンロード"
-                : `${from}〜${to} 番を ZIP でダウンロード`}
+            <a
+              class="button"
+              href={pendingArchivePath(sketch.id, part, locale)}
+            >
+              {parts.length === 1 ? t.downloadZip : t.downloadPart(from, to)}
             </a>
           ))}
         </p>
@@ -376,6 +355,10 @@ const options = (file: FileChoice) =>
   import { confirmTerms } from "../../scripts/legal/terms-dialog";
   import { retryAfterTerms } from "../../scripts/legal/terms-required";
   import { sendJson, termsVersionOf } from "../../scripts/studios/studio-forms";
+  import { syncMessages } from "../../lib/i18n/sync";
+  import { pageLocale, pagePath } from "../../scripts/ui/page-locale";
+
+  const t = syncMessages(pageLocale());
 
   const form = document.querySelector<HTMLFormElement>("#sync-form");
   const submit = document.querySelector<HTMLButtonElement>("#sync-submit");
@@ -394,7 +377,7 @@ const options = (file: FileChoice) =>
       );
       submit.disabled = true;
       status.dataset.kind = "info";
-      status.textContent = "再開しています…";
+      status.textContent = t.resuming;
       const result = await retryAfterTerms(
         () =>
           sendJson(
@@ -407,7 +390,7 @@ const options = (file: FileChoice) =>
       );
       if (result.ok) {
         // 戻るボタンで、もう終わったこの画面に戻らないようにする。
-        location.replace(back);
+        location.replace(pagePath(back));
         return;
       }
       submit.disabled = false;

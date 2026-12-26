@@ -5,16 +5,16 @@
  */
 
 import "../../styles/dialog.css";
+import { betaMessages } from "../../lib/i18n/beta";
+import { siteMessages } from "../../lib/i18n/site";
 import { frameDialog } from "./dialog-frame";
 import { productionUrlFromBeta } from "./irreversible-confirm";
+import { pageLocale } from "./page-locale";
 
 const SEEN_KEY = "p5stage:beta-notice";
 
-const POINTS = [
-  "本番と同じ作品を編集します。Beta で保存した変更は、本番の作品にもそのまま入ります。",
-  "新しい版を先に試す場所です。不具合が起き、作品に影響することがあります。",
-  "作品の削除など、元に戻せない操作は本番で行います。",
-];
+const t = betaMessages(pageLocale());
+const POINTS = [t.sameSketches, t.mayBreak, t.noUndo];
 
 function seen(): boolean {
   try {
@@ -44,7 +44,7 @@ export function showBetaNotice(): void {
   dialog.setAttribute("aria-labelledby", "beta-notice-title");
   const heading = document.createElement("h2");
   heading.id = "beta-notice-title";
-  heading.textContent = "p5stage Beta を使う前に";
+  heading.textContent = t.beforeUse;
   const list = document.createElement("ul");
   list.className = "confirm-dialog-points";
   for (const text of POINTS) {
@@ -57,11 +57,11 @@ export function showBetaNotice(): void {
   const leave = document.createElement("a");
   leave.className = "button";
   leave.href = production;
-  leave.textContent = "本番で開く";
+  leave.textContent = siteMessages(pageLocale()).openProduction;
   const start = document.createElement("button");
   start.type = "button";
   start.className = "button button-primary";
-  start.textContent = "Beta を使う";
+  start.textContent = t.useBeta;
   start.autofocus = true;
   start.addEventListener("click", () => dialog.close());
   actions.appendChild(leave);

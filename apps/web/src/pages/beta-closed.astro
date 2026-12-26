@@ -7,6 +7,8 @@
 import { env } from "cloudflare:workers";
 
 import BaseLayout from "../layouts/BaseLayout.astro";
+import { betaMessages } from "../lib/i18n/beta";
+import { siteMessages } from "../lib/i18n/site";
 import { webEnvironment } from "../lib/http/environment";
 
 export const prerender = false;
@@ -18,21 +20,21 @@ if (
 )
   return new Response(null, { status: 404 });
 
+const { locale } = Astro.locals;
+const t = betaMessages(locale);
+
 Astro.response.headers.set("Cache-Control", "private, no-store");
 ---
 
-<BaseLayout title="Beta は閉じています | p5stage" noindex={true}>
+<BaseLayout title={`${t.closed} | p5stage`} noindex={true}>
   <main id="beta-closed" class="beta-closed">
-    <h1>Beta は閉じています</h1>
-    <p>保存した作品は、本番でそのまま続けられます。</p>
+    <h1>{t.closed}</h1>
+    <p>{t.closedNote}</p>
     <p id="beta-closed-status" role="status">
-      このブラウザに未保存の下書きが無いか確かめています。
+      {t.checkingDrafts}
     </p>
     <section id="beta-closed-drafts" hidden>
-      <p>
-        このブラウザに、未保存の下書きが残っています。本番には移らないので、必要なら手元に保存してください。ZIP
-        の中のコードを本番のエディタに貼り付けると、続きを書けます。
-      </p>
+      <p>{t.draftsLeft}</p>
       <ul id="beta-closed-list"></ul>
     </section>
     <div class="beta-closed-actions">
@@ -42,10 +44,10 @@ Astro.response.headers.set("Cache-Control", "private, no-store");
         class="button button-primary"
         hidden
       >
-        下書きを手元に保存
+        {t.downloadDrafts}
       </button>
       <a id="beta-closed-production" class="button" href="https://p5stage.org/">
-        本番で開く
+        {siteMessages(locale).openProduction}
       </a>
     </div>
   </main>

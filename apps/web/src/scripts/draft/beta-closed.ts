@@ -2,7 +2,11 @@
 
 import { environmentOrigins } from "@p5stage/shared";
 
-import { draftsZip, listDrafts, UNTITLED } from "./draft-export";
+import { betaMessages } from "../../lib/i18n/beta";
+import { pageLocale } from "../ui/page-locale";
+import { draftsZip, listDrafts } from "./draft-export";
+
+const t = betaMessages(pageLocale());
 
 const element = <T extends HTMLElement>(id: string): T => {
   const found = document.getElementById(id);
@@ -33,8 +37,7 @@ export async function startBetaClosed(): Promise<void> {
   try {
     found = await listDrafts();
   } catch {
-    status.textContent =
-      "未保存の下書きがあるかを確かめられませんでした。ページを読み直すと、もう一度確かめます。";
+    status.textContent = t.checkFailed;
     return;
   }
   const { drafts, unreadable } = found;
@@ -42,16 +45,13 @@ export async function startBetaClosed(): Promise<void> {
     location.replace(production);
     return;
   }
-  status.textContent =
-    unreadable === 0
-      ? ""
-      : `読み取れない下書きが ${unreadable} 件あり、取り出せません。`;
+  status.textContent = unreadable === 0 ? "" : t.unreadableDrafts(unreadable);
   if (drafts.length === 0) return;
 
   const list = element("beta-closed-list");
   for (const { draft } of drafts) {
     const item = document.createElement("li");
-    item.textContent = `${draft.title ?? UNTITLED} (${new Date(draft.savedAt).toLocaleString("ja-JP")})`;
+    item.textContent = `${draft.title ?? t.untitled} (${new Date(draft.savedAt).toLocaleString(pageLocale())})`;
     list.appendChild(item);
   }
   element("beta-closed-drafts").hidden = false;
@@ -62,11 +62,10 @@ export async function startBetaClosed(): Promise<void> {
       .then(
         (blob) => {
           download(blob, "p5stage-beta-drafts.zip");
-          status.textContent = `下書き ${drafts.length} 件を保存しました。`;
+          status.textContent = t.downloaded(drafts.length);
         },
         () => {
-          status.textContent =
-            "保存できませんでした。もう一度押してやり直してください。";
+          status.textContent = t.downloadFailed;
         }
       )
       .finally(() => (save.disabled = false));
