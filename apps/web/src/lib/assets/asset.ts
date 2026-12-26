@@ -92,10 +92,15 @@ export function assetSizeError(size: number, usage: AssetUsage): string | null {
 /** 合計の上限に収まるか。収まるなら null。 */
 export function quotaError(size: number, usage: AssetUsage): string | null {
   if (usage.bytes + size > usage.quotaBytes) {
-    const remaining = Math.max(0, usage.quotaBytes - usage.bytes);
-    return `保存できる容量が足りません (残り ${formatBytes(remaining)})`;
+    return quotaMessage(usage);
   }
   return null;
+}
+
+/** 容量が足りないと断る文言。登録のときに初めて足りないと分かった場合にも使う。 */
+export function quotaMessage(usage: AssetUsage): string {
+  const remaining = Math.max(0, usage.quotaBytes - usage.bytes);
+  return `保存できる容量が足りません (残り ${formatBytes(remaining)})`;
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   rejectForeignOrigin,
   requireSession,
   requireTermsAccepted,
+  SKETCH_BODY_BYTES,
 } from "../../../../lib/http/api";
 import { refuseUnsupported } from "../../../../lib/release/required-feature";
 import { matchesGist } from "../../../../lib/sketches/gist-binding";
@@ -74,7 +75,7 @@ export const POST: APIRoute = async ({ request, url, params }) => {
   const id = params.id ?? "";
   if (!isSketchId(id)) return notFound();
 
-  const parsed = await readJsonBody(request);
+  const parsed = await readJsonBody(request, SKETCH_BODY_BYTES);
   if ("response" in parsed) return parsed.response;
   const group = decodeRunGroup(parsed.body, Date.now());
   if (group.kind === "too_large") {

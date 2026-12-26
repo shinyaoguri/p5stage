@@ -49,6 +49,11 @@ import {
   requireTermsAccepted,
 } from "../../../../lib/http/api";
 import { readBodyLimited } from "../../../../lib/http/body";
+import { assertCreatable } from "../../../../lib/limits/creation";
+import {
+  checkDailyLimit,
+  creationLimitResponse,
+} from "../../../../lib/limits/response";
 import { contentFingerprint } from "../../../../lib/sketches/fingerprint";
 import { generateSketchId } from "../../../../lib/sketches/id";
 import { githubOrigins } from "../../../../lib/session/context";
@@ -305,6 +310,21 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     if (over !== null) return jsonError(409, "quota_exceeded", over);
   }
 
+  // Gist を作ってからでは戻せないので、上限 (ADR 1283) は先に確かめる。
+  const limited = await checkDailyLimit(
+    env.DB,
+    auth.session.user.id,
+    "create",
+    1,
+    Date.now()
+  );
+  if (limited !== null) return limited;
+  try {
+    await assertCreatable(env.DB, "sketch", auth.session.user.id);
+  } catch (error) {
+    return creationLimitResponse(error);
+  }
+
   // 作品の ID を先に決める。`LICENSE` に作品の URL (`/s/<id>`) を書くので、Gist に
   // 書く時点で要る。
   const sketchId = generateSketchId();
@@ -403,7 +423,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
       auth.session.token,
       content.id
     );
-    throw error;
+    return creationLimitResponse(error);
   }
 
   // 主題は派生にも引き継ぐ (Phase 5)。要らなければ作者が外せる。失敗しても

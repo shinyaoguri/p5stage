@@ -3,6 +3,7 @@ import { sha256Hex } from "@p5stage/shared";
 import type { APIRoute } from "astro";
 import { jsonError } from "../../../lib/http/api";
 import { readBodyLimited } from "../../../lib/http/body";
+import { checkDailyLimit } from "../../../lib/limits/response";
 import { json, writer } from "../../../lib/stages/api";
 import { validateGlb } from "../../../lib/stages/glb";
 import { MODEL_BYTES, StageError } from "../../../lib/stages/model";
@@ -25,6 +26,14 @@ export const POST: APIRoute = async ({ request, url }) => {
       return jsonError(400, "invalid_glb", error.message);
     throw error;
   }
+  const limited = await checkDailyLimit(
+    env.DB,
+    owner,
+    "upload",
+    bytes.length,
+    Date.now()
+  );
+  if (limited !== null) return limited;
   const hash = await sha256Hex(bytes);
   if (!(await registerModel(env.DB, owner, hash, bytes.length)))
     return jsonError(413, "quota", "保存できる容量が足りません");

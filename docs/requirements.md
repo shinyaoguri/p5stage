@@ -85,6 +85,7 @@ p5stage は**作品が書かれていく過程を、作品の一部として見�
 - 対応形式 (初期 allowlist): 画像 png/jpg/gif/webp・3D obj/stl/gltf/glb・音声 mp3/wav/ogg・データ json/csv/txt・フォント otf/ttf。p5 の `loadModel` が読む 3D は obj / stl で、gltf / glb は three.js など p5 の外のライブラリ向け (`loadModel` に渡されたらコンソールで知らせる)
 - SVG / HTML は XSS ベクタのため初期は除外
 - クォータ: 1 ファイル 5MB / ユーザー合計 250MB (無料)。**値はユーザー単位の設定値として持つ**。運営への支援の有無では変えない (ADR 0143)
+- 1 人が使える量の上限: 作品 5,000・ステージ 200・スタジオ 100・1 つのスタジオのコレクション 100。作る数は 1 日 1,000、アップロードは 1 日 1GB まで (ADR 1283)
 - content-addressed storage: sha256 キーの不変 blob (R2) + Gist 内 assets.json で参照 (ADR 0003)
 - コード内は相対ファイル名のまま (`loadImage("cat.png")`)。実行時にマニフェストで URL 解決
 - アップロードは Worker 経由で検証 (sha256 / MIME / クォータ)。既存 blob は転送スキップ (dedup)

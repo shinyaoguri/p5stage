@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 
 import { configuredAssetsOrigin } from "../../lib/assets/delivery-origin";
 import { runHealthChecks } from "../../lib/health/checks";
+import { reuseRecent } from "../../lib/health/recent";
 
 export const prerender = false;
 
@@ -16,6 +17,17 @@ const HEALTH_CHANNEL_NAME = "__health__";
 const HEALTH_R2_KEY = "__health__/probe";
 
 const NO_STORE = { "Cache-Control": "no-store" };
+
+/** 依存の確認。続けて叩かれても、依存へは数秒に 1 回しか届かせない (ADR 1283)。 */
+const check = reuseRecent(() => {
+  const channel = env.SKETCH_CHANNEL;
+  return runHealthChecks({
+    d1: () => env.DB.prepare("SELECT 1").first(),
+    content: () => env.CONTENT.head(HEALTH_R2_KEY),
+    blobs: () => env.BLOBS.head(HEALTH_R2_KEY),
+    live: () => channel.get(channel.idFromName(HEALTH_CHANNEL_NAME)).ping(),
+  });
+});
 
 /**
  * 疎通確認用。外形監視 (Upptime・ADR 0050) が定期的に叩く。
@@ -42,13 +54,7 @@ export const GET: APIRoute = async ({ url }) => {
     throw error;
   }
 
-  const channel = env.SKETCH_CHANNEL;
-  const report = await runHealthChecks({
-    d1: () => env.DB.prepare("SELECT 1").first(),
-    content: () => env.CONTENT.head(HEALTH_R2_KEY),
-    blobs: () => env.BLOBS.head(HEALTH_R2_KEY),
-    live: () => channel.get(channel.idFromName(HEALTH_CHANNEL_NAME)).ping(),
-  });
+  const report = await check();
   return Response.json(
     { ...report, origins },
     { status: report.status === "ok" ? 200 : 503, headers: NO_STORE }

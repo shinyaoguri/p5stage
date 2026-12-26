@@ -15,6 +15,7 @@ import { hasAcceptedTerms } from "../legal/store";
 import { AuthConfigError, currentSession } from "../session/context";
 import type { ActiveSession } from "../session/store";
 
+import { readBodyLimited } from "./body";
 import { forbiddenResponse, verifyRequestOrigin } from "./origin-guard";
 
 /** エラー応答。本文の形を 1 つに揃える。 */
@@ -93,12 +94,28 @@ export function rejectForeignOrigin(
   );
 }
 
-/** 本文を JSON として読む。壊れていれば 400 を返す。 */
+/** JSON の本文の大きさの上限。題・説明・設定などを受ける口はこれで足りる。 */
+export const JSON_BODY_BYTES = 256 * 1024;
+
+/**
+ * 作品の中身を受ける口の、JSON の本文の大きさの上限 (ADR 1283)。まとめて送る組 (4MB —
+ * `run-group.ts`) より大きく、読み込んでも Worker のメモリ (128MB) に収まる値。
+ */
+export const SKETCH_BODY_BYTES = 16 * 1024 * 1024;
+
+/** 本文を JSON として読む。大きすぎれば 413、壊れていれば 400 を返す。 */
 export async function readJsonBody(
-  request: Request
+  request: Request,
+  limit: number = JSON_BODY_BYTES
 ): Promise<{ body: unknown } | { response: Response }> {
   try {
-    return { body: await request.json() };
+    const bytes = await readBodyLimited(request, limit);
+    if (bytes === null) {
+      return {
+        response: jsonError(413, "too_large", "送る内容が大きすぎます"),
+      };
+    }
+    return { body: JSON.parse(new TextDecoder().decode(bytes)) };
   } catch {
     return {
       response: jsonError(400, "invalid_body", "本文を解釈できませんでした"),

@@ -6,6 +6,7 @@ import {
   requireTermsAccepted,
 } from "../http/api";
 import { readBodyLimited } from "../http/body";
+import { checkDailyLimit, creationLimitResponse } from "../limits/response";
 import { parseStage, SCENE_BYTES, StageError } from "./model";
 import { canUseOperation } from "../release/access";
 import { refuseUnsupported } from "../release/required-feature";
@@ -80,8 +81,17 @@ export async function save(request: Request, url: URL, id?: string) {
   try {
     const value = JSON.parse(new TextDecoder().decode(bytes));
     const input = parseStage(value);
-    if (id === undefined)
+    if (id === undefined) {
+      const limited = await checkDailyLimit(
+        env.DB,
+        user,
+        "create",
+        1,
+        Date.now()
+      );
+      if (limited !== null) return limited;
       return json(await createStage(env.DB, user, input, required), 201);
+    }
     if (!Number.isSafeInteger(value.revision))
       return jsonError(400, "invalid_revision");
     const result = await updateStage(env.DB, user, id, value.revision, input);
@@ -99,6 +109,6 @@ export async function save(request: Request, url: URL, id?: string) {
     if (error instanceof StageError)
       return jsonError(400, "invalid_input", error.message);
     if (error instanceof SyntaxError) return jsonError(400, "invalid_body");
-    throw error;
+    return creationLimitResponse(error);
   }
 }

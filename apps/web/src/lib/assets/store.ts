@@ -27,6 +27,14 @@ interface UsageRow {
   readonly max_asset_bytes: number;
 }
 
+/** 使用量 (素材と模型の合計)。`u` は `users` の行。 */
+const USED_BYTES = `
+         COALESCE((SELECT SUM(b.size)
+                     FROM user_blobs ub
+                     JOIN blobs b ON b.sha256 = ub.sha256
+                    WHERE ub.user_id = u.id), 0) +
+         COALESCE((SELECT SUM(size) FROM stage_models WHERE owner_id = u.id), 0)`;
+
 function toBlob(row: BlobRow): AssetBlob {
   return {
     sha256: row.sha256,
@@ -64,12 +72,7 @@ export async function assetUsage(
 ): Promise<AssetUsage> {
   const row = await db
     .prepare(
-      `SELECT
-         COALESCE((SELECT SUM(b.size)
-                     FROM user_blobs ub
-                     JOIN blobs b ON b.sha256 = ub.sha256
-                    WHERE ub.user_id = u.id), 0) +
-         COALESCE((SELECT SUM(size) FROM stage_models WHERE owner_id = u.id), 0) AS bytes,
+      `SELECT ${USED_BYTES} AS bytes,
          u.asset_quota_bytes AS quota_bytes,
          u.max_asset_bytes AS max_asset_bytes
        FROM users u
@@ -111,20 +114,39 @@ export async function hasClaim(
   return row !== null;
 }
 
-/** 既にある blob を自分にも計上する。二度目以降は何も起きない。 */
+/**
+ * 計上する文。残量の検査と登録を 1 つの文にし、同時に来ても上限を超えて計上しない
+ * (ADR 1283。模型の `registerModel` と同じ作法)。
+ */
+function claimStatement(
+  db: D1Database,
+  userId: number,
+  blob: Pick<AssetBlob, "sha256" | "size">,
+  now: number
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO user_blobs (user_id, sha256, created_at)
+       SELECT u.id, ?, ? FROM users u
+        WHERE u.id = ? AND u.asset_quota_bytes >= ? + ${USED_BYTES}`
+    )
+    .bind(blob.sha256, now, userId, blob.size);
+}
+
+/**
+ * 既にある blob を自分にも計上する。二度目以降は何も起きず true。
+ * 容量が足りなければ計上せずに false。
+ */
 export async function claimBlob(
   db: D1Database,
   userId: number,
-  sha256: string,
+  blob: Pick<AssetBlob, "sha256" | "size">,
   now: number
-): Promise<void> {
-  await db
-    .prepare(
-      `INSERT OR IGNORE INTO user_blobs (user_id, sha256, created_at)
-       VALUES (?, ?, ?)`
-    )
-    .bind(userId, sha256, now)
-    .run();
+): Promise<boolean> {
+  const result = await claimStatement(db, userId, blob, now).run();
+  return (
+    (result.meta.changes ?? 0) > 0 || (await hasClaim(db, userId, blob.sha256))
+  );
 }
 
 /**
@@ -132,26 +154,28 @@ export async function claimBlob(
  *
  * blob 側を `OR IGNORE` にするのは、**同じ中身を別の人が同時に上げても衝突させない**
  * ため。中身が同じなら行の内容も同じなので、先に入った方を残して構わない。
+ *
+ * 容量が足りなければ計上せずに false。台帳の行だけが残り、誰にも計上されない実体として
+ * GC が回収する。
  */
 export async function recordBlob(
   db: D1Database,
   userId: number,
   blob: AssetBlob
-): Promise<void> {
-  await db.batch([
+): Promise<boolean> {
+  const [, claimed] = await db.batch([
     db
       .prepare(
         `INSERT OR IGNORE INTO blobs (sha256, size, mime, created_at)
          VALUES (?, ?, ?, ?)`
       )
       .bind(blob.sha256, blob.size, blob.mime, blob.createdAt),
-    db
-      .prepare(
-        `INSERT OR IGNORE INTO user_blobs (user_id, sha256, created_at)
-         VALUES (?, ?, ?)`
-      )
-      .bind(userId, blob.sha256, blob.createdAt),
+    claimStatement(db, userId, blob, blob.createdAt),
   ]);
+  return (
+    (claimed?.meta.changes ?? 0) > 0 ||
+    (await hasClaim(db, userId, blob.sha256))
+  );
 }
 
 /**

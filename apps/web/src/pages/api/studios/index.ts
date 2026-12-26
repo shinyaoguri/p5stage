@@ -9,6 +9,10 @@ import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import {
+  checkDailyLimit,
+  creationLimitResponse,
+} from "../../../lib/limits/response";
+import {
   jsonError,
   readJsonBody,
   rejectForeignOrigin,
@@ -43,12 +47,26 @@ export const POST: APIRoute = async ({ request, url }) => {
     throw error;
   }
 
-  const created = await createStudio(
+  const limited = await checkDailyLimit(
     env.DB,
     auth.session.user.id,
-    input,
+    "create",
+    1,
     Date.now()
   );
+  if (limited !== null) return limited;
+
+  let created;
+  try {
+    created = await createStudio(
+      env.DB,
+      auth.session.user.id,
+      input,
+      Date.now()
+    );
+  } catch (error) {
+    return creationLimitResponse(error);
+  }
 
   return Response.json(
     {

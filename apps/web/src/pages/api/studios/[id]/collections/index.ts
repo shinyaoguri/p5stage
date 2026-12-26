@@ -24,6 +24,10 @@ import {
   reorderCollections,
 } from "../../../../../lib/studios/store";
 import {
+  checkDailyLimit,
+  creationLimitResponse,
+} from "../../../../../lib/limits/response";
+import {
   jsonError,
   readJsonBody,
   rejectForeignOrigin,
@@ -76,13 +80,27 @@ export const POST: APIRoute = async ({ request, url, params }) => {
     );
   }
 
-  const collection = await createCollection(
+  const limited = await checkDailyLimit(
     env.DB,
-    id,
     auth.session.user.id,
-    input,
+    "create",
+    1,
     Date.now()
   );
+  if (limited !== null) return limited;
+
+  let collection;
+  try {
+    collection = await createCollection(
+      env.DB,
+      id,
+      auth.session.user.id,
+      input,
+      Date.now()
+    );
+  } catch (error) {
+    return creationLimitResponse(error);
+  }
   if (collection === null) return notFound();
 
   return Response.json({ collection }, { status: 201, headers: NO_STORE });

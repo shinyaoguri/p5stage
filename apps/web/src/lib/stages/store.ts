@@ -1,3 +1,8 @@
+import {
+  CREATION_COUNTS,
+  CREATION_LIMITS,
+  CreationLimitError,
+} from "../limits/creation";
 import { changes, StageError, type Stage, type StageInput } from "./model";
 
 const META = `s.id, s.name, s.visibility, u.login AS owner, s.owner_id AS ownerId,
@@ -83,10 +88,10 @@ export async function createStage(
   await checkModels(db, user, input);
   const id = crypto.randomUUID();
   const now = Date.now();
-  await db
+  const created = await db
     .prepare(
       `INSERT INTO stages(id,owner_id,name,visibility,scene,created_at,updated_at,required_feature)
- VALUES (?,?,?,?,?,?,?,?)`
+ SELECT ?,?,?,?,?,?,?,? WHERE ${CREATION_COUNTS.stage} < ?`
     )
     .bind(
       id,
@@ -96,9 +101,12 @@ export async function createStage(
       JSON.stringify(input.scene),
       now,
       now,
-      requiredFeature
+      requiredFeature,
+      user,
+      CREATION_LIMITS.stage
     )
     .run();
+  if (!created.meta.changes) throw new CreationLimitError("stage");
   return (await getStage(db, id))!;
 }
 export async function updateStage(

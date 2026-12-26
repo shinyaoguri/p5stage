@@ -12,6 +12,12 @@
  * 非所属者がスタジオの存在を ID から確かめられてしまう。
  */
 
+import {
+  assertCreatable,
+  CREATION_COUNTS,
+  CREATION_LIMITS,
+  CreationLimitError,
+} from "../limits/creation";
 import { GIST_IN_SCOPE, type GistScope } from "../sketches/gist-ref";
 import {
   getSketch,
@@ -237,21 +243,34 @@ export async function createStudio(
   const id = generateStudioId();
   const inviteToken = generateInviteToken();
 
-  await db.batch([
+  const [created] = await db.batch([
     db
       .prepare(
         `INSERT INTO studios
            (id, owner_id, title, description, invite_token, archived_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`
+         SELECT ?, ?, ?, ?, ?, NULL, ?, ?
+          WHERE ${CREATION_COUNTS.studio} < ?`
       )
-      .bind(id, ownerId, input.title, input.description, inviteToken, now, now),
+      .bind(
+        id,
+        ownerId,
+        input.title,
+        input.description,
+        inviteToken,
+        now,
+        now,
+        ownerId,
+        CREATION_LIMITS.studio
+      ),
+    // 上限で作れなかったときは、所属も 0 行になる。
     db
       .prepare(
         `INSERT INTO studio_members (studio_id, user_id, role, joined_at)
-         VALUES (?, ?, 'host', ?)`
+         SELECT id, owner_id, 'host', ? FROM studios WHERE id = ?`
       )
-      .bind(id, ownerId, now),
+      .bind(now, id),
   ]);
+  if (!created?.meta.changes) throw new CreationLimitError("studio");
 
   return {
     studio: {
@@ -299,6 +318,7 @@ export async function duplicateStudio(
     .bind(sourceId, sourceId, hostId)
     .first<StudioRow>();
   if (source === null) return null;
+  await assertCreatable(db, "studio", hostId);
 
   const collections = await db
     .prepare(
@@ -1066,7 +1086,7 @@ export async function isRemovedFrom(
 // --- コレクション -----------------------------------------------------------
 
 /**
- * コレクションを末尾に足す。主催でなければ null。
+ * コレクションを末尾に足す。主催でなければ null、数が上限なら `CreationLimitError`。
  *
  * 末尾の位置は同じ文の中で求める。引いてから足す 2 手にすると、2 つの画面から同時に
  * 足したときに位置が重なる。
@@ -1087,7 +1107,7 @@ export async function createCollection(
        SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
-        WHERE ${IS_HOST}
+        WHERE ${IS_HOST} AND ${CREATION_COUNTS.collection} < ?
        RETURNING ${COLLECTION_COLUMNS}`
     )
     .bind(
@@ -1108,11 +1128,20 @@ export async function createCollection(
       now,
       studioId,
       studioId,
-      hostId
+      hostId,
+      studioId,
+      CREATION_LIMITS.collection
     )
     .first<CollectionRow>();
+  if (row !== null) return toCollection(row);
 
-  return row === null ? null : toCollection(row);
+  // 作れなかったのは、上限に達していたか、主催でなかったか。主催でない人には数を教えない。
+  const hosting = await db
+    .prepare(`SELECT 1 AS host WHERE ${IS_HOST}`)
+    .bind(studioId, hostId)
+    .first();
+  if (hosting !== null) await assertCreatable(db, "collection", studioId);
+  return null;
 }
 
 /**
