@@ -14,10 +14,14 @@
  * - 読み直し … 押すとトーストで再掲する (長い文面はホバーでは読み切れない)
  */
 
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "./page-locale";
 import "../../styles/warning-indicator.css";
 
 import { showToast } from "./toast";
 import { makeToolbarButton, setToolbarButtonLabel } from "./toolbar-button";
+
+const t = editorMessages(pageLocale());
 
 export class WarningIndicator {
   readonly #button: HTMLButtonElement;
@@ -34,7 +38,7 @@ export class WarningIndicator {
     this.#button = makeToolbarButton({
       id: "warnings",
       icon: "alert",
-      label: "警告",
+      label: t.warnings,
       // 押しても直りはしない。読み直すためのボタンなので、出ている全部を出し直す。
       onClick: () => {
         for (const message of this.#messages.values()) {
@@ -63,10 +67,11 @@ export class WarningIndicator {
     const messages = [...this.#messages.values()];
     this.#button.hidden = messages.length === 0;
     // 件数を先に言う。読む前に「まだ他にもある」ことが分かる。
-    const count = messages.length > 1 ? ` (${messages.length} 件)` : "";
+    const heading =
+      messages.length > 1 ? t.warningsCount(messages.length) : t.warnings;
     // ホバーと支援技術で同じ文面にする (makeToolbarButton の作法)。区切りは改行 —
     // ツールチップでは行が分かれ、読み上げでは間が空く。
-    setToolbarButtonLabel(this.#button, `警告${count}\n${messages.join("\n")}`);
+    setToolbarButtonLabel(this.#button, `${heading}\n${messages.join("\n")}`);
     // 何件出ているかは意匠ではなく構造で読めるようにする (E2E はこちらを見る)。
     this.#button.dataset.count = String(messages.length);
   }

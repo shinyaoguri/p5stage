@@ -1,4 +1,7 @@
 ---
+import { editorMessages } from "../lib/i18n/editor";
+import { savingMessages } from "../lib/i18n/saving";
+import { assetsMessages } from "../lib/i18n/assets";
 import { PAGE_ICONS } from "../lib/ui/page-icons";
 import SketchEditDrawer from "./SketchEditDrawer.astro";
 import SketchInfoPanel from "./SketchInfoPanel.astro";
@@ -8,27 +11,31 @@ import "../styles/segmented-switch.css";
 import "../styles/editor-inspector.css";
 import "../styles/editor-tools.css";
 
+const t = editorMessages(Astro.locals.locale);
+const { sketchInfo } = savingMessages(Astro.locals.locale);
+const { assets } = assetsMessages(Astro.locals.locale);
+
 const sliders = [
-  ["fontSize", "文字サイズ", "px"],
-  ["lineHeight", "行の高さ", ""],
-  ["textShadowBlur", "影", "px"],
+  ["fontSize", t.fontSize, "px"],
+  ["lineHeight", t.lineHeight, ""],
+  ["textShadowBlur", t.textShadow, "px"],
 ] as const;
 const views = [
-  ["overlay", "重ねる"],
-  ["split", "分ける"],
-  ["art", "作品のみ"],
+  ["overlay", t.overlay],
+  ["split", t.split],
+  ["art", t.art],
 ] as const;
 ---
 
-<aside id="inspector" class="editor-tool" aria-label="インスペクタ">
+<aside id="inspector" class="editor-tool" aria-label={t.inspector}>
   <div class="inspector-head">
     <div id="save-controls" />
     <button
       id="inspect-side"
       type="button"
       class="toolbar-btn"
-      title="反対側に移す"
-      aria-label="反対側に移す"
+      title={t.switchSide}
+      aria-label={t.switchSide}
     >
       <Fragment set:html={PAGE_ICONS.switchSide} />
     </button>
@@ -36,21 +43,25 @@ const views = [
       id="inspect-close"
       type="button"
       class="toolbar-btn"
-      title="インスペクタを閉じる"
-      aria-label="インスペクタを閉じる"
+      title={t.closeInspector}
+      aria-label={t.closeInspector}
       aria-controls="inspector"
       set:html={ICONS.panelClose}
     />
   </div>
   <div class="inspector-sections">
-    <section id="inspect-code" class="inspect-fields" aria-label="表示とコード">
+    <section
+      id="inspect-code"
+      class="inspect-fields"
+      aria-label={t.viewAndCode}
+    >
       <div class="inspect-row">
-        表示
+        {t.view}
         <div
           id="view-mode-controls"
           class="segmented-switch"
           role="group"
-          aria-label="表示モード"
+          aria-label={t.viewMode}
         >
           {views.map(([key, label]) => (
             <button
@@ -64,7 +75,7 @@ const views = [
         </div>
       </div>
       <label>
-        書体
+        {t.font}
         <input
           type="text"
           id="inspect-font"
@@ -112,15 +123,19 @@ const views = [
         })}
       </div>
     </section>
-    <section id="inspect-work" class="inspect-fields" aria-label="作品と共有">
+    <section
+      id="inspect-work"
+      class="inspect-fields"
+      aria-label={t.sketchAndSharing}
+    >
       <label>
-        作品名
+        {t.sketchName}
         <input
           type="text"
           id="project-name"
           spellcheck="false"
           autocomplete="off"
-          aria-label="作品の名前"
+          aria-label={t.sketchNameLabel}
         />
       </label>
       <div id="inspect-share">
@@ -130,13 +145,13 @@ const views = [
         </div>
       </div>
     </section>
-    <section class="inspect-fields" aria-label="作品情報">
+    <section class="inspect-fields" aria-label={sketchInfo}>
       <SketchEditDrawer />
       <div class="editor-credits"></div>
       <div id="credit-fields" hidden>
-        <p>この画面だけの表示名</p>
+        <p>{t.creditsNote}</p>
         <label>
-          作者
+          {t.creditAuthor}
           <input
             type="text"
             id="credit-author"
@@ -145,7 +160,7 @@ const views = [
           />
         </label>
         <label hidden>
-          派生元
+          {t.creditOriginal}
           <input
             type="text"
             id="credit-original"
@@ -156,7 +171,7 @@ const views = [
       </div>
       <SketchInfoPanel edit />
     </section>
-    <section id="inspect-assets" aria-label="アセット">
+    <section id="inspect-assets" aria-label={assets}>
       <div class="inspect-row">
         <div id="assets"></div>
         <small></small>
@@ -164,11 +179,16 @@ const views = [
     </section>
   </div>
   <div class="inspector-foot">
-    <a id="sketch-page-exit" hidden aria-label="作品ページへ">
-      作品ページへ
+    <a id="sketch-page-exit" hidden aria-label={t.toSketchPage}>
+      {t.toSketchPage}
     </a>
     <div id="fullscreen-controls"></div>
-    <button type="button" id="inspect-theme" aria-label="テーマ" title="テーマ">
+    <button
+      type="button"
+      id="inspect-theme"
+      aria-label={t.theme}
+      title={t.theme}
+    >
       <Fragment set:html={ICONS.theme} />
     </button>
   </div>

@@ -17,6 +17,8 @@
  * スニペットが場違いなところに混ざると、そちらを選ぶ邪魔になる。
  */
 
+import type { Localized } from "@p5stage/shared";
+
 /**
  * スニペットの役回り。出す場所と並べ方がこれで決まる。
  *
@@ -38,7 +40,7 @@ export interface Snippet {
   readonly label: string;
   readonly role: SnippetRole;
   /** リストの中で名前の横に出す、短い説明。 */
-  readonly description: string;
+  readonly description: Localized;
   /**
    * 挿入する本文を 1 行ずつ。Monaco のスニペットの書式で書く。
    *
@@ -72,7 +74,10 @@ export const SNIPPETS: readonly Snippet[] = [
   {
     label: "setup",
     role: "entry-point",
-    description: "最初に 1 回だけ呼ばれる",
+    description: {
+      en: "Runs once at the start",
+      ja: "最初に 1 回だけ呼ばれる",
+    },
     // キャンバスの大きさは既定のテンプレート (packages/shared の defaults.ts) と揃える。
     body: [
       "function setup() {",
@@ -84,37 +89,49 @@ export const SNIPPETS: readonly Snippet[] = [
   {
     label: "draw",
     role: "entry-point",
-    description: "毎フレーム呼ばれる",
+    description: { en: "Runs every frame", ja: "毎フレーム呼ばれる" },
     body: ["function draw() {", "\t$0", "}"],
   },
   {
     label: "mousePressed",
     role: "entry-point",
-    description: "マウスのボタンを押したとき",
+    description: {
+      en: "When a mouse button is pressed",
+      ja: "マウスのボタンを押したとき",
+    },
     body: ["function mousePressed() {", "\t$0", "}"],
   },
   {
     label: "mouseDragged",
     role: "entry-point",
-    description: "ボタンを押したまま動かしたとき",
+    description: {
+      en: "When the mouse is dragged",
+      ja: "ボタンを押したまま動かしたとき",
+    },
     body: ["function mouseDragged() {", "\t$0", "}"],
   },
   {
     label: "mouseReleased",
     role: "entry-point",
-    description: "マウスのボタンを離したとき",
+    description: {
+      en: "When a mouse button is released",
+      ja: "マウスのボタンを離したとき",
+    },
     body: ["function mouseReleased() {", "\t$0", "}"],
   },
   {
     label: "keyPressed",
     role: "entry-point",
-    description: "キーを押したとき",
+    description: { en: "When a key is pressed", ja: "キーを押したとき" },
     body: ["function keyPressed() {", "\t$0", "}"],
   },
   {
     label: "windowResized",
     role: "entry-point",
-    description: "ウィンドウの大きさが変わったとき",
+    description: {
+      en: "When the window is resized",
+      ja: "ウィンドウの大きさが変わったとき",
+    },
     // 本体はこの 1 行で足りていることが多い。`setup` のように空行を用意すると、
     // 何も足さなかったときに字下げだけの行が残るので、カーソルは行末に置く。
     body: [
@@ -126,13 +143,16 @@ export const SNIPPETS: readonly Snippet[] = [
   {
     label: "class",
     role: "declaration",
-    description: "クラスの定義",
+    description: { en: "Defines a class", ja: "クラスの定義" },
     body: ["class ${1:Name} {", "\tconstructor() {", "\t\t$0", "\t}", "}"],
   },
   {
     label: "for",
     role: "statement",
-    description: "回数を決めた繰り返し",
+    description: {
+      en: "Repeats a set number of times",
+      ja: "回数を決めた繰り返し",
+    },
     body: ["for (let ${1:i} = 0; ${1:i} < ${2:10}; ${1:i}++) {", "\t$0", "}"],
   },
 ];

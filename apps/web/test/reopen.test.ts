@@ -52,6 +52,7 @@ describe("戻り先はいつもこのサイトのエディタ", () => {
 describe("待つページから戻ったか", () => {
   it("同じサイトの待つページから来たときだけ true", () => {
     expect(isReopened(`${ORIGIN}${REOPEN_PATH}?draft=a`, ORIGIN)).toBe(true);
+    expect(isReopened(`${ORIGIN}/ja${REOPEN_PATH}`, ORIGIN)).toBe(true);
     expect(isReopened(`${ORIGIN}/edit`, ORIGIN)).toBe(false);
     expect(isReopened(`https://evil.example${REOPEN_PATH}`, ORIGIN)).toBe(
       false

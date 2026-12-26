@@ -5,6 +5,7 @@
  * 無いページ (`/edit/reopen`) へ移り、片付くのを待ってからエディタへ戻す。
  */
 
+import { splitLocale } from "../i18n/locale";
 import { SKETCH_PARAM } from "./content";
 import { isSketchId } from "./id";
 import { REOPEN_PATH } from "./reopen-wait";
@@ -48,7 +49,10 @@ export function isReopened(referrer: string, origin: string): boolean {
   if (referrer === "") return false;
   try {
     const url = new URL(referrer);
-    return url.origin === origin && url.pathname === REOPEN_PATH;
+    return (
+      url.origin === origin &&
+      splitLocale(url.pathname)?.pathname === REOPEN_PATH
+    );
   } catch {
     return false;
   }

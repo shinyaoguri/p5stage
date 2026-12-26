@@ -101,6 +101,13 @@ export interface PreviewHostOptions {
 /** ランナーのパス。 */
 const RUNNER_PATH = "/runner/";
 
+/** ランナーの URL。作品のコンソールに出す文を、開いている画面の言語にする (#1312)。 */
+function runnerUrl(origin: string): string {
+  const url = new URL(RUNNER_PATH, origin);
+  if (pageLocale() === "en") url.hash = "en";
+  return url.href;
+}
+
 /**
  * サムネイルの返事を待つ上限 (Phase 4-4)。
  *
@@ -187,7 +194,7 @@ export class PreviewHost {
     this.#frame.title = sketchMessages(pageLocale()).output;
     this.#frame.setAttribute("sandbox", SKETCH_SANDBOX);
     this.#frame.setAttribute("allow", options.allow ?? SKETCH_ALLOW);
-    this.#frame.src = new URL(RUNNER_PATH, this.#origin).href;
+    this.#frame.src = runnerUrl(this.#origin);
 
     window.addEventListener("message", this.#onMessage, {
       signal: this.#abort.signal,
@@ -240,7 +247,7 @@ export class PreviewHost {
     this.#stallWatch?.cancel();
     // 消えるランナーからは答えが来ない。待っている要求は閉じる。
     this.#settleRequests();
-    this.#frame.src = new URL(RUNNER_PATH, this.#origin).href;
+    this.#frame.src = runnerUrl(this.#origin);
     const files = this.#runFiles;
     if (files !== null) this.run(files, this.#runAssets);
   }

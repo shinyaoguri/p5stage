@@ -11,7 +11,10 @@
  * 「最後に保存した版をダウンロードします」と知らせる。
  */
 
-import { apiMessage } from "../ui/page-locale";
+import { savingMessages } from "../../lib/i18n/saving";
+import { apiMessage, pageLocale } from "../ui/page-locale";
+
+const t = savingMessages(pageLocale());
 
 /** 事前確認の応答。 */
 interface ArchiveReady {
@@ -36,11 +39,9 @@ export interface SketchDownloadOptions {
   readonly fetch?: typeof fetch;
 }
 
-export const UNSAVED_NOTICE =
-  "未保存の変更は含みません。最後に保存した版をダウンロードします";
+export const UNSAVED_NOTICE = t.downloadUnsaved;
 
-export const LIST_INCOMPLETE_NOTICE =
-  "Gist のファイルが多すぎて読み込めなかった分は含みません。全部を取り出すには GitHub から取得してください";
+export const LIST_INCOMPLETE_NOTICE = t.downloadIncomplete;
 
 /** ダウンロードの前に知らせること。 */
 export function downloadNotices(state: {
@@ -51,9 +52,7 @@ export function downloadNotices(state: {
   const notices: string[] = [];
   if (state.unsaved) notices.push(UNSAVED_NOTICE);
   if (state.omitted.length > 0) {
-    notices.push(
-      `Gist にだけあるファイル (大きすぎるか、テキストでないもの) は含みません: ${state.omitted.join(", ")}`
-    );
+    notices.push(t.downloadOmitted(state.omitted.join(", ")));
   }
   if (state.listIncomplete) notices.push(LIST_INCOMPLETE_NOTICE);
   return notices;
@@ -85,7 +84,7 @@ export async function downloadSketchArchive(
 ): Promise<void> {
   const id = options.sketchId();
   if (id === null) {
-    options.notify("保存した作品だけをダウンロードできます", "error");
+    options.notify(t.downloadSavedOnly, "error");
     return;
   }
 
@@ -99,20 +98,13 @@ export async function downloadSketchArchive(
       }
     );
   } catch {
-    options.notify(
-      "ダウンロードの準備ができませんでした。通信を確かめてやり直してください",
-      "error"
-    );
+    options.notify(t.downloadOffline, "error");
     return;
   }
 
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok || !isArchiveReady(body)) {
-    options.notify(
-      apiMessage(body) ??
-        "ダウンロードの準備ができませんでした。少し時間をおいてやり直してください",
-      "error"
-    );
+    options.notify(apiMessage(body) ?? t.downloadFailed, "error");
     return;
   }
 

@@ -18,6 +18,8 @@
  * 入れるかどうかの判断と録画の経過の表示は `thumbnail-capture-plan.ts`。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/thumbnail-capture.css";
 
 import { MOTION_DURATION_MS } from "@p5stage/shared";
@@ -29,6 +31,8 @@ import {
   recordingProgress,
 } from "./thumbnail-capture-plan";
 import type { ThumbnailUploadResult } from "./thumbnail-uploader";
+
+const t = savingMessages(pageLocale());
 
 /** 撮影モードの段階。覆いの `data-state` に出す (E2E と CSS が見る)。 */
 export type CaptureState = "off" | "ready" | "recording" | "saving";
@@ -54,8 +58,6 @@ export interface ThumbnailCaptureOptions {
   notify(message: string, type: "success" | "error" | "info"): void;
 }
 
-const UNCAPTURABLE =
-  "撮影できませんでした。canvas が無い・外の画像で汚れている作品は撮れません";
 const MOTION_SECONDS = MOTION_DURATION_MS / 1000;
 
 export class ThumbnailCapture {
@@ -91,20 +93,17 @@ export class ThumbnailCapture {
     // 中に「やめる」のボタンを持つので、覆い自体はボタンにしない。キーボードでは
     // Enter / Space がそのコマを撮る (長押しはポインタだけ)。
     this.#overlay.setAttribute("role", "group");
-    this.#overlay.setAttribute(
-      "aria-label",
-      `撮影モード: 押すとこのコマ、長押しで動き (${MOTION_SECONDS} 秒) をサムネイルにする。Enter でこのコマ、Esc で抜ける`
-    );
+    this.#overlay.setAttribute("aria-label", t.captureLabel(MOTION_SECONDS));
 
     const guide = document.createElement("p");
     guide.className = "thumbnail-capture-guide";
     const guideText = document.createElement("span");
-    guideText.textContent = `押すとこのコマ · 長押しで動き (${MOTION_SECONDS} 秒) · Esc で抜ける`;
+    guideText.textContent = t.captureGuide(MOTION_SECONDS);
     const exit = document.createElement("button");
     exit.type = "button";
     exit.className = "button button-dense";
     exit.id = "thumbnail-capture-exit";
-    exit.textContent = "やめる";
+    exit.textContent = t.cancel;
     // 覆いの押す操作 (撮影) に渡さない。
     exit.addEventListener("pointerdown", (event) => event.stopPropagation());
     exit.addEventListener("click", (event) => {
@@ -127,7 +126,7 @@ export class ThumbnailCapture {
     this.#progressBar.appendChild(document.createElement("span"));
     recording.replaceChildren(
       mark,
-      document.createTextNode("動きを撮っています"),
+      document.createTextNode(t.recording),
       this.#progressLabel,
       this.#progressBar
     );
@@ -147,7 +146,7 @@ export class ThumbnailCapture {
     this.#done.hidden = true;
     this.#done.setAttribute("role", "status");
     this.#doneImage = document.createElement("img");
-    this.#doneImage.alt = "撮った画面";
+    this.#doneImage.alt = t.capturedImage;
     this.#doneText = document.createElement("p");
     this.#done.replaceChildren(this.#doneImage, this.#doneText);
 
@@ -297,7 +296,7 @@ export class ThumbnailCapture {
     this.#leave();
     if (captured === null) {
       this.#options.onUncapturable();
-      this.#options.notify(UNCAPTURABLE, "error");
+      this.#options.notify(t.uncapturable, "error");
       return;
     }
     const result = await this.#options.registerPhoto(captured);
@@ -305,7 +304,7 @@ export class ThumbnailCapture {
       this.#options.notify(result.message, "error");
       return;
     }
-    this.#showDone(captured.image, "このコマをサムネイルにしました");
+    this.#showDone(captured.image, t.capturedStill);
   }
 
   async #recordMotion(photo: Promise<CapturedThumbnail | null>): Promise<void> {
@@ -337,7 +336,7 @@ export class ThumbnailCapture {
     if (captured === null || video === null) {
       if (captured === null) this.#options.onUncapturable();
       this.#options.notify(
-        captured === null ? UNCAPTURABLE : "動きを撮れませんでした",
+        captured === null ? t.uncapturable : t.motionUncapturable,
         "error"
       );
       return;
@@ -349,17 +348,11 @@ export class ThumbnailCapture {
     }
     const motion = await this.#options.registerMotion(video);
     if (!motion.ok) {
-      this.#options.notify(
-        `コマはサムネイルにしましたが、${motion.message}`,
-        "error"
-      );
-      this.#showDone(captured.image, "このコマをサムネイルにしました");
+      this.#options.notify(t.stillOnly(motion.message), "error");
+      this.#showDone(captured.image, t.capturedStill);
       return;
     }
-    this.#showDone(
-      captured.image,
-      `動き (${MOTION_SECONDS} 秒) をサムネイルにしました`
-    );
+    this.#showDone(captured.image, t.capturedMotion(MOTION_SECONDS));
   }
 
   #showDone(image: Blob, text: string): void {

@@ -83,15 +83,21 @@ html {
     [data-save-status="error"]
   )
   #save-revision::after {
-  content: "保存";
+  content: var(--save-label, "保存");
   background: var(--accent);
   color: var(--on-accent);
   padding: 4px 8px;
   margin-left: 8px;
 }
+#save-revision:lang(en)::after {
+  --save-label: "Save";
+}
 #save[data-save-status="saved"] #save-revision::before {
-  content: "保存済み ";
+  content: var(--saved-label, "保存済み ");
   color: var(--fg);
+}
+#save-revision:lang(en)::before {
+  --saved-label: "Saved ";
 }
 #save:is([data-save-status="unsaved"], [data-save-status="dirty"]) {
   color: var(--fg);

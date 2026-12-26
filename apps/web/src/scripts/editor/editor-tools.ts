@@ -1,4 +1,8 @@
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import { drawFrame } from "../ui/frame";
+
+const t = editorMessages(pageLocale());
 
 type Activate = (signal: AbortSignal) => void;
 type Load = (signal: AbortSignal) => Promise<Activate>;
@@ -104,7 +108,7 @@ export class EditorTools {
         retry.type = "button";
         retry.className = "button button-dense";
         retry.dataset.toolRetry = "";
-        retry.textContent = "読み込めませんでした。再試行";
+        retry.textContent = t.toolFailed;
         retry.addEventListener("click", () => {
           tool.close.focus({ preventScroll: true });
           this.#load(tool, load);

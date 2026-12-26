@@ -11,6 +11,8 @@
  * 書かないため)。
  */
 
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/split-view.css";
 
 import type { EditorSettings } from "../settings/definitions";
@@ -22,6 +24,8 @@ import {
   ratioAfterKey,
   ratioAtPointer,
 } from "./split-ratio";
+
+const t = editorMessages(pageLocale());
 
 export type Layout = EditorSettings["layout"];
 
@@ -46,11 +50,11 @@ export class SplitView {
     this.#divider.id = "split-divider";
     this.#divider.setAttribute("role", "separator");
     this.#divider.setAttribute("aria-orientation", "vertical");
-    this.#divider.setAttribute("aria-label", "エディタとスケッチの境界");
+    this.#divider.setAttribute("aria-label", t.divider);
     this.#divider.setAttribute("aria-valuemin", percent(SPLIT_RATIO_MIN));
     this.#divider.setAttribute("aria-valuemax", percent(SPLIT_RATIO_MAX));
     this.#divider.tabIndex = 0;
-    this.#divider.title = "ドラッグで幅を変える (ダブルクリックで半分に戻す)";
+    this.#divider.title = t.dividerNote;
     root.appendChild(this.#divider);
 
     this.#bindPointer();

@@ -10,6 +10,9 @@
 
 import { readAssetManifest, type SketchFiles } from "@p5stage/shared";
 
+import type { Locale } from "../i18n/locale";
+import { savingMessages } from "../i18n/saving";
+
 /**
  * 作品のライセンス。D1 には SPDX の識別子で持つ (`sketches.license`)。
  *
@@ -163,22 +166,16 @@ export function licenseAssetNames(files: SketchFiles): readonly string[] {
 }
 
 /**
- * ライセンスの対象の断り。ライセンスを見せる欄には必ず添える。
- *
- * 作品に含めた画像・フォント・音・他人のライブラリの権利は作者に無い。そこまで
- * CC BY 4.0 で出せると読める画面にすると、偽りの表示をさせることになる。
- */
-export const LICENSE_SCOPE_NOTE =
-  "ライセンスの対象は、あなたが権利を持つ部分に限ります。作品に含めた他人の素材やライブラリは、それぞれのライセンスに従います。";
-
-/**
  * アセットを使う作品のライセンス欄に添える断り (#395)。アセットが無ければ null。
  *
- * `LICENSE_SCOPE_NOTE` の一般論だけでは、自分の作品に当てはまるのか、何をすればよいのかが
+ * ライセンスの対象の一般論だけでは、自分の作品に当てはまるのか、何をすればよいのかが
  * 分からない。p5stage は `assets.json` でアセットを把握しているので、使っている作品にだけ
  * 数と、することを具体的に言う。
  */
-export function licenseAssetNote(count: number): string | null {
+export function licenseAssetNote(
+  count: number,
+  locale: Locale = "ja"
+): string | null {
   if (!Number.isSafeInteger(count) || count <= 0) return null;
-  return `この作品は画像などのファイルを ${count} 個使っています。他の人の素材は、説明に出典とライセンスを書いてください`;
+  return savingMessages(locale).licenseAssets(count);
 }

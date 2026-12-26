@@ -6,7 +6,8 @@
  * 切り出してあり (`chooseStartingPoint`)、取得はその外側。
  */
 
-import { apiMessage } from "../ui/page-locale";
+import { editorMessages } from "../../lib/i18n/editor";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import {
   DEFAULT_SKETCH_FILES,
   parseThumbnailId,
@@ -36,6 +37,8 @@ import {
   readPublicity,
   type Publicity,
 } from "./visibility-change";
+
+const t = editorMessages(pageLocale());
 
 /** 開き直すときに最初に見せるファイル。 */
 const PREFERRED_ACTIVE_FILE = "sketch.js";
@@ -240,26 +243,21 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       headers: { Accept: "application/json" },
     });
   } catch {
-    throw new SketchLoadError(
-      "作品を読み込めませんでした (接続を確認してください)"
-    );
+    throw new SketchLoadError(t.loadOffline);
   }
 
   if (response.status === 401) {
-    throw new SketchLoadError(
-      "この作品を開くにはログインが必要です",
-      "unauthorized"
-    );
+    throw new SketchLoadError(t.loadNeedsLogin, "unauthorized");
   }
   if (response.status === 404) {
-    throw new SketchLoadError("作品が見つかりません", "not_found");
+    throw new SketchLoadError(t.loadNotFound, "not_found");
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as {
       error?: string;
     } | null;
     throw new SketchLoadError(
-      apiMessage(body) ?? "作品を読み込めませんでした",
+      apiMessage(body) ?? t.loadFailed,
       body?.error === "needs_beta" ? "needs_beta" : "unavailable"
     );
   }

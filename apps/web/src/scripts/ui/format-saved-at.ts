@@ -1,3 +1,5 @@
+import { pageLocale } from "./page-locale";
+
 /**
  * 保存できた時刻の書式。
  *
@@ -8,10 +10,12 @@
  * (#41 の 6 でそれぞれの置き場が散った後も、読む人には同じ「時刻」であるため)。
  */
 export function formatSavedAt(savedAt: number): string {
-  return new Date(savedAt).toLocaleString("ja-JP", {
-    month: "numeric",
+  const en = pageLocale() === "en";
+  return new Date(savedAt).toLocaleString(en ? "en-US" : "ja-JP", {
+    month: en ? "short" : "numeric",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
   });
 }

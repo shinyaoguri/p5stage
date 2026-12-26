@@ -290,7 +290,7 @@ test.describe("エディタ設定", () => {
     }
     await expect(defaults.locator(".settings-group-toggle")).toHaveCount(0);
     await expect(defaults.locator(".settings-section-note")).toContainText(
-      "新しく作る作品にだけ効きます"
+      "これから作る作品に効きます"
     );
     await expect(defaults.locator(".settings-section-note")).toContainText(
       "CC BY 4.0"

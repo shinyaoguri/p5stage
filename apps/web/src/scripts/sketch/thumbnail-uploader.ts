@@ -17,7 +17,8 @@
  * 応答の値で進める。
  */
 
-import { apiMessage } from "../ui/page-locale";
+import { savingMessages } from "../../lib/i18n/saving";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import {
   formatThumbnailLayout,
   MAX_THUMBNAIL_BYTES,
@@ -27,6 +28,8 @@ import {
 } from "@p5stage/shared";
 
 import type { CapturedThumbnail } from "../preview-host";
+
+const t = savingMessages(pageLocale());
 
 export interface ThumbnailUploaderOptions {
   /**
@@ -57,8 +60,6 @@ export async function rejectionMessage(
   const body: unknown = await response.json().catch(() => null);
   return apiMessage(body) ?? fallback;
 }
-
-const FAILED = "サムネイルを登録できませんでした";
 
 /**
  * 撮れた画像・動画を、作者の操作なしに作品の顔として登録してよいか (#1047 / ADR 0134 の追記)。
@@ -146,7 +147,7 @@ export class ThumbnailUploader {
     } catch {
       return {
         ok: false,
-        message: `${FAILED} (接続を確認してください)`,
+        message: t.thumbnailOffline,
       };
     }
   }
@@ -159,7 +160,7 @@ export class ThumbnailUploader {
   ): Promise<ThumbnailUploadResult> {
     const { image, layout } = captured;
     if (image.size === 0 || image.size > MAX_THUMBNAIL_BYTES) {
-      return { ok: false, message: `${FAILED} (画像が大きすぎます)` };
+      return { ok: false, message: t.thumbnailTooLarge };
     }
 
     const query = new URLSearchParams({ rev: revision });
@@ -177,14 +178,17 @@ export class ThumbnailUploader {
       }
     );
     if (!response.ok) {
-      return { ok: false, message: await rejectionMessage(response, FAILED) };
+      return {
+        ok: false,
+        message: await rejectionMessage(response, t.thumbnailFailed),
+      };
     }
     const body = (await response.json().catch(() => null)) as {
       thumbnail?: unknown;
     } | null;
     // 置けた 1 枚か、自動の 1 枚の前にできていた今の 1 枚 (`kept`)。
     if (typeof body?.thumbnail !== "string") {
-      return { ok: false, message: FAILED };
+      return { ok: false, message: t.thumbnailFailed };
     }
     this.#current = body.thumbnail;
     return {

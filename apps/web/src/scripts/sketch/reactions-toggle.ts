@@ -15,12 +15,15 @@
  * 押してもメニューは閉じない (切り替わった状態をその場で見せる)。
  */
 
-import { apiMessage } from "../ui/page-locale";
+import { savingMessages } from "../../lib/i18n/saving";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import "../../styles/reactions.css";
 
 import { makeMenuItem } from "../ui/menu";
 
 import type { AuthorPresenceState } from "./author-presence";
+
+const t = savingMessages(pageLocale());
 
 /** スイッチの見せ方。 */
 export interface ReactionsToggleView {
@@ -49,9 +52,7 @@ export function reactionsToggleView(
     hidden: presence === "off",
     pressed: enabled,
     disabled: busy,
-    label: enabled
-      ? "リアクションの受け付けを止める (いまはライブを見ている人が絵文字を送れます)"
-      : "リアクションを受け付ける (ログインしてライブを見ている人が、名前付きで絵文字を送れるようになります)",
+    label: enabled ? t.reactionsStop : t.reactionsStart,
   };
 }
 
@@ -71,11 +72,11 @@ export async function saveLiveReactions(
       }
     );
   } catch {
-    return "リアクションの受け付けを切り替えられませんでした (接続を確認してください)";
+    return t.reactionsOffline;
   }
   if (response.ok) return null;
   const body: unknown = await response.json().catch(() => null);
-  return apiMessage(body) ?? "リアクションの受け付けを切り替えられませんでした";
+  return apiMessage(body) ?? t.reactionsFailed;
 }
 
 export interface ReactionsToggleOptions {
@@ -86,7 +87,7 @@ export interface ReactionsToggleOptions {
 }
 
 /** 項目の名前。状態は `aria-pressed` が持つので、名前は動かさない。 */
-export const REACTIONS_TOGGLE_NAME = "リアクションを受け付ける";
+export const REACTIONS_TOGGLE_NAME = t.reactions;
 
 export class ReactionsToggle {
   readonly #item: HTMLButtonElement;
@@ -106,7 +107,7 @@ export class ReactionsToggle {
     const state = document.createElement("span");
     state.className = "reactions-toggle-state";
     state.setAttribute("aria-hidden", "true");
-    state.textContent = "オン";
+    state.textContent = t.on;
     this.#item.appendChild(state);
     // メニューは項目を押すと閉じる (menu.ts)。切り替えは状態をその場で見せたいので、
     // ここで止めてメニューに届かせない。

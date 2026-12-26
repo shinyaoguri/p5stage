@@ -12,6 +12,7 @@
  * 読むので、サイトのテーマによらず影を墨 (`--ink`) のまま付ける (`shadowBaseFor`)。
  */
 
+import type { Localized } from "@p5stage/shared";
 import type { editor } from "monaco-editor";
 
 import { readableOn, type ColorScheme, type Ground } from "../../lib/theme";
@@ -286,16 +287,19 @@ export const PALETTES: Readonly<Record<string, ThemePalette>> = {
  */
 export const THEME_OPTIONS: readonly {
   readonly value: string;
-  readonly label: string;
+  readonly label: Localized;
 }[] = [
-  { value: DEFAULT_THEME_NAME, label: "サイトに合わせる" },
-  { value: "monokai", label: "Monokai" },
-  { value: "dracula", label: "Dracula" },
-  { value: "github-dark", label: "GitHub Dark" },
-  { value: "nord", label: "Nord" },
-  { value: "solarized", label: "Solarized" },
-  { value: "one-dark", label: "One Dark" },
-  { value: "cyberpunk", label: "Cyberpunk" },
+  {
+    value: DEFAULT_THEME_NAME,
+    label: { en: "Match the site", ja: "サイトに合わせる" },
+  },
+  { value: "monokai", label: { en: "Monokai", ja: "Monokai" } },
+  { value: "dracula", label: { en: "Dracula", ja: "Dracula" } },
+  { value: "github-dark", label: { en: "GitHub Dark", ja: "GitHub Dark" } },
+  { value: "nord", label: { en: "Nord", ja: "Nord" } },
+  { value: "solarized", label: { en: "Solarized", ja: "Solarized" } },
+  { value: "one-dark", label: { en: "One Dark", ja: "One Dark" } },
+  { value: "cyberpunk", label: { en: "Cyberpunk", ja: "Cyberpunk" } },
 ];
 
 /** 選べるテーマ名の一覧 (既定テーマを先頭に置く)。 */

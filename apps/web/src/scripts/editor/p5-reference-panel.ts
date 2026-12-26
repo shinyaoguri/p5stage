@@ -1,3 +1,5 @@
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import { P5_VERSION } from "@p5stage/shared";
 
 import {
@@ -12,6 +14,8 @@ import {
   type Editor,
   type Models,
 } from "./reference-follow";
+
+const t = editorMessages(pageLocale());
 
 let index: readonly ReferenceRow[] | undefined;
 
@@ -103,10 +107,10 @@ function activate(
     delete body.dataset.loaded;
     retry.hidden = true;
     if (!span.length) {
-      body.textContent = "型定義に説明がありません。";
+      body.textContent = t.noDescription;
       return;
     }
-    body.textContent = "説明を読み込んでいます…";
+    body.textContent = t.loadingDescription;
     try {
       const files = (await import("virtual:p5-types")).default;
       if (signal.aborted || request !== id) return;
@@ -116,7 +120,7 @@ function activate(
       body.dataset.loaded = "true";
     } catch {
       if (signal.aborted || request !== id) return;
-      body.textContent = "説明を読み込めませんでした。";
+      body.textContent = t.descriptionFailed;
       retry.hidden = false;
     }
   }
@@ -128,12 +132,10 @@ function activate(
     pin.disabled = !row;
     if (!row) {
       request++;
-      status.textContent = "該当する関数はありません。";
+      status.textContent = t.noFunction;
       return;
     }
-    status.textContent = knownVersion(models)
-      ? ""
-      : "作品の版を確認できないため、手動検索のみ使えます。";
+    status.textContent = knownVersion(models) ? "" : t.searchOnly;
     select.value = name;
     title.textContent = name + "()";
     signatures.replaceChildren(
@@ -187,7 +189,7 @@ function activate(
     () => {
       const on = !pinned();
       pin.setAttribute("aria-pressed", String(on));
-      pin.textContent = on ? "固定を解除" : "固定";
+      pin.textContent = on ? t.unpin : t.pin;
       sync();
     },
     { signal }
