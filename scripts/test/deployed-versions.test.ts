@@ -1,4 +1,4 @@
-/** 各環境に出ている版の一覧 (scripts/deployed-versions.mjs)。gh と git は呼ばない。 */
+/** 3 環境の進み具合のデータ (scripts/deployed-versions.mjs)。gh と git は呼ばない。 */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -7,45 +7,38 @@ import { parse } from "yaml";
 
 import { DEPLOY_STEP, DEV_WORKFLOW, deployJobName } from "../deploy-dev.ts";
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
-import { DEV, render } from "../deployed-versions.mjs";
+import { DEV, toChange } from "../deployed-versions.mjs";
 
-const commit = (letter: string, title: string) => ({
-  sha: letter.repeat(40),
-  title,
-});
-const A = commit("a", "feat(web): 甲 (#1)");
-const B = commit("b", "fix(web): 乙 | 丙 (#2)");
-const C = commit("c", "feat(web): 丁 (#3)");
+const SHA = "a".repeat(40);
+const web = ["apps/web/src/pages/index.astro"];
+const change = (title: string, files = web) =>
+  toChange("o/r", { sha: SHA, title, files });
 
-const body = (waiting: object) =>
-  render(
-    "o/r",
-    {
-      production: { commit: A, at: "2026-12-26T15:30:00Z" },
-      beta: { commit: B, at: "2026-12-26T06:29:38Z" },
-      dev: { commit: C, at: "2026-12-26T05:55:13Z" },
-    },
-    { production: [], beta: [], dev: [], ...waiting },
-    "2026-12-26T16:00:00Z"
-  ) as string;
-
-describe("render", () => {
-  it("環境ごとの版を、日本時間と一緒に出す", () => {
-    const rows = body({}).split("\n").slice(2, 5);
-    expect(rows[0]).toMatch(/本番.*`aaaaaaa`.*甲 \(#1\) \| 12\/27 00:30 \|$/);
-    // 題の | で表の列がずれない。
-    expect(rows[1]).toMatch(/Beta.*`bbbbbbb`.*乙 \\\| 丙 \(#2\) \|/);
-    expect(rows[2]).toMatch(/Dev.*`ccccccc`.*丁 \(#3\) \|/);
+describe("toChange", () => {
+  it("題の頭と番号を外し、PR へつなぐ", () => {
+    expect(change("feat(web): 甲 (#1) を足す (#12)")).toEqual({
+      kind: "feature",
+      title: "甲 (#1) を足す",
+      number: 12,
+      url: "https://github.com/o/r/pull/12",
+    });
   });
 
-  it("待っている変更を、待っている環境の下に並べる", () => {
-    const [, production, beta, dev] = body({
-      production: [B],
-      beta: [C],
-    }).split("## ");
-    expect(production).toMatch(/本番を待つ変更: 1 件[^]*乙/);
-    expect(beta).toMatch(/Beta を待つ変更: 1 件[^]*丁/);
-    expect(dev).toMatch(/Dev を待つ変更: 0 件\n\nなし/);
+  it("PR の無いコミットは、コミットへつなぐ", () => {
+    expect(change("題だけ")).toEqual({
+      kind: "other",
+      title: "題だけ",
+      number: null,
+      url: `https://github.com/o/r/commit/${SHA}`,
+    });
+  });
+
+  it("種類を見分け、利用者に届くコードに触れない変更は「そのほか」にする", () => {
+    expect(change("feat(web)!: 甲 (#1)").kind).toBe("feature");
+    expect(change("fix(web): 甲 (#1)").kind).toBe("fix");
+    expect(change("perf(web): 甲 (#1)").kind).toBe("fix");
+    expect(change("chore(web): 甲 (#1)").kind).toBe("other");
+    expect(change("fix(ops): 甲 (#1)", ["scripts/a.mjs"]).kind).toBe("other");
   });
 });
 
@@ -61,9 +54,9 @@ describe("ほかのファイルとの一致", () => {
     );
 
   it("Dev の記録の名前が deploy-dev.ts と同じ", () => {
-    expect([DEV.workflow, DEV.jobName(A.sha), DEV.step]).toEqual([
+    expect([DEV.workflow, DEV.jobName(SHA), DEV.step]).toEqual([
       DEV_WORKFLOW,
-      deployJobName(A.sha),
+      deployJobName(SHA),
       DEPLOY_STEP,
     ]);
   });

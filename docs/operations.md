@@ -7,9 +7,9 @@
 > 通常のマージは [Dev に自動で出る](#dev-へ自動で配信する)。運営者が [Beta へ配り](#beta-を開設して配信する)、
 > 確かめた版を指定した [昇格 PR](#本番へ昇格する-1250--adr-1250) をマージすると、その版だけが本番に出る。
 >
-> **いまどの環境にどの版が出ていて、何が次を待っているかは [#1281](https://github.com/shinyaoguri/p5stage/issues/1281) で見る** (#1280)。
-> 配信が終わるたびに `deployed-versions.yml` が書き換える。古いままなら Actions → Deployed versions → Run workflow で
-> 読み直す (配信には影響しない)。
+> **3 環境の差と、次に出る変更は、管理者が `https://p5stage.org/admin/deployments` で見る**
+> ([ADR 1280](decisions/1280-deployments-page.md))。中身は配信が終わるたびに `deployed-versions.yml` が更新する。
+> 古いままなら Actions → Deployed versions → Run workflow で読み直す (配信には影響しない)。
 >
 > **Beta の保存先は本番と共通にする** ([ADR 1214](decisions/1214-beta-shares-production-data.md))。
 > 設定ファイルは本番と同じ D1・R2・Durable Objects・OAuth アプリを指す (#1215)。

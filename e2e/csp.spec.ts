@@ -133,5 +133,6 @@ test.describe("本体のページの CSP", () => {
     await expectNoViolationsAt(page, `/studios/${studioId}`);
     await expectNoViolationsAt(page, `/studios/${studioId}/settings`);
     await expectNoViolationsAt(page, "/admin");
+    await expectNoViolationsAt(page, "/admin/deployments");
   });
 });

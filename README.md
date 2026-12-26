@@ -37,7 +37,6 @@ npm run dev:preview   # 実行環境 (エディタを使うときは両方起動
 ## ドキュメント
 
 - [開発ガイド](docs/development.md) — セットアップ・コマンド・E2E・マージ運用
-- [各環境に出ている版](https://github.com/shinyaoguri/p5stage/issues/1281) — 本番・Beta・Dev の版と、まだ出ていない変更 (自動更新)
 - [デプロイと運用](docs/operations.md) — デプロイ・Worker の secret・頻度の上限
 - [要件](docs/requirements.md) / [ロードマップ](docs/roadmap.md) / [設計判断 (ADR)](docs/decisions/)
 - [貢献について](CONTRIBUTING.md)

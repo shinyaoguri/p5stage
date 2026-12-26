@@ -1,0 +1,38 @@
+/** 3 環境の進み具合 (#1280)。本物は Actions が作る (scripts/deployed-versions.mjs)。 */
+
+export const DEPLOYMENTS_PATH =
+  "shinyaoguri/p5stage/deployed-versions/versions.json";
+
+const change = (
+  kind: "feature" | "fix" | "other",
+  title: string,
+  number: number
+) => ({
+  kind,
+  title,
+  number,
+  url: `https://github.com/shinyaoguri/p5stage/pull/${number}`,
+});
+
+export const DEPLOYMENTS = {
+  updatedAt: "2026-12-26T07:05:00Z",
+  deployedAt: {
+    production: "2026-12-24T02:20:00Z",
+    beta: "2026-12-26T06:29:00Z",
+    dev: "2026-12-26T07:05:00Z",
+  },
+  waiting: {
+    production: [
+      change("feature", "続けて実行した版をまとめて送る", 9001),
+      change("fix", "保存できない理由を出す", 9002),
+      change("feature", "全画面のボタンを足す", 9003),
+      change("other", "Dev の移行を自動の検査で守る", 9004),
+      change("feature", "ステージを新しく作れるようにする", 9005),
+    ],
+    beta: [
+      change("other", "本番への反映を昇格 PR だけにする", 9006),
+      change("fix", "閉じた画面が残るのを直す", 9007),
+    ],
+    dev: [],
+  },
+};

@@ -1,7 +1,8 @@
-# 本番・Beta・Dev に出ている版と、まだ出ていない変更を #1281 に書く (#1280)。中身は scripts/deployed-versions.mjs。
+# 本番・Beta・Dev の進み具合を `deployed-versions` ブランチの versions.json に置く (#1280 / ADR 1280)。
+# 中身は scripts/deployed-versions.mjs、見せるのは管理画面 (/admin/deployments)。
 #
-#   - 配信のワークフローの外に置く。ここが落ちても配信は止まらず、#1281 に前の内容が残るだけ
-#   - 配信の成否は見ない。見送り・失敗でも、記録から読み直せば正しい版になる
+#   - 配信のワークフローの外に置く。ここが落ちても配信は止まらず、前の内容が残るだけ
+#   - 配信の成否は見ない。見送り・失敗でも、記録から読み直せば正しい内容になる
 name: Deployed versions
 
 on:
@@ -12,9 +13,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
   actions: read # 配信の記録を読む
-  issues: write # #1281 の本文を書き換える
+  contents: write # deployed-versions ブランチへ置く (main は ruleset が守る)
 
 # 続けて終わったら、最後の 1 回が全環境を読み直す。
 concurrency:
@@ -33,5 +33,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: node scripts/deployed-versions.mjs > "$RUNNER_TEMP/body.md"
-      - run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/1281" -F body=@"$RUNNER_TEMP/body.md" --silent
+      - run: mkdir "$RUNNER_TEMP/data" && node scripts/deployed-versions.mjs > "$RUNNER_TEMP/data/versions.json"
+      # 生成物なので履歴を持たない。毎回 1 コミットで置き換える。
+      - name: ブランチを置き換える
+        working-directory: ${{ runner.temp }}/data
+        run: |
+          git init -q -b deployed-versions
+          git add versions.json
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -qm "chore(ops): 3 環境の進み具合を更新する"
+          git -c credential.helper='!gh auth git-credential' \
+            push --force "https://github.com/$GITHUB_REPOSITORY.git" deployed-versions
