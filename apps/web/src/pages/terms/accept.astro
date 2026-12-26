@@ -21,6 +21,8 @@ import { env } from "cloudflare:workers";
 
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { trustedOrigins } from "../../lib/cast/cast-origin";
+import { accountMessages } from "../../lib/i18n/account";
+import { localePath, splitLocale } from "../../lib/i18n/locale";
 import { TERMS_ACCEPT_PATH } from "../../lib/legal/after-login";
 import { readPrivacyVersion, readTermsVersion } from "../../lib/legal/config";
 import { hasAcceptedTerms } from "../../lib/legal/store";
@@ -31,7 +33,7 @@ import "../../styles/legal.css";
 export const prerender = false;
 
 /** `next` が無い・通らないときの行き先。ログインの既定の戻り先と同じくエディタ。 */
-const DEFAULT_NEXT = "/edit";
+const DEFAULT_NEXT = localePath(Astro.locals.localeBase, "/edit");
 
 const noStore = { "Cache-Control": "private, no-store" };
 
@@ -58,7 +60,8 @@ const sanitized = sanitizeReturnTo(
 // この画面そのものへ戻すと、同意の後にもう一度ここへ来るループになる。
 const next =
   sanitized === null ||
-  new URL(sanitized, Astro.url).pathname === TERMS_ACCEPT_PATH
+  splitLocale(new URL(sanitized, Astro.url).pathname)?.pathname ===
+    TERMS_ACCEPT_PATH
     ? DEFAULT_NEXT
     : sanitized;
 
@@ -66,56 +69,44 @@ if (await hasAcceptedTerms(env.DB, session.user.id, version)) {
   return redirect(next);
 }
 
+const t = accountMessages(Astro.locals.locale);
 const privacyPublished = readPrivacyVersion() !== null;
 ---
 
-<SiteLayout title="利用規約への同意 — p5stage" noindex={true}>
+<SiteLayout title={t.termsPageTitle} noindex={true}>
   <main
     class="legal"
     id="terms-accept-page"
     data-terms-version={version}
     data-next={next}
   >
-    <p class="legal-eyebrow">{session.user.login} さん、ようこそ</p>
-    <h1>利用規約への同意</h1>
-    <p class="legal-version">利用規約 施行日 {version}</p>
+    <p class="legal-eyebrow">{t.welcome(session.user.login)}</p>
+    <h1>{t.termsTitle}</h1>
+    <p class="legal-version">{t.termsEffective(version)}</p>
 
-    <p>
-      p5stage で作品を保存・派生したり、スタジオに出したりするには、
-      <a href="/terms" target="_blank" rel="noopener">
-        利用規約
-      </a>
-      への同意が必要です。おもな点は次のとおりです。
-    </p>
+    <p>{t.termsNote}</p>
+    <p>{t.termsPoints}</p>
     <ul>
-      <li>
-        作品はあなた自身の GitHub アカウントの secret Gist
-        に保存されます。p5stage が操作するのは、p5stage で作成・取り込んだ Gist
-        だけです。
-      </li>
-      <li>
-        作品の権利はあなたに残ります。作品を見られる人が p5stage
-        上で表示・実行し、p5stage
-        の派生の機能で派生を作ることを許していただきます。p5stage
-        の外での再利用は、この許しに含みません。
-      </li>
-      <li>
-        他人の権利を侵害する作品や、閲覧者を害するプログラムは置けません。
-      </li>
+      <li>{t.pointGist}</li>
+      <li>{t.pointRights}</li>
+      <li>{t.pointHarm}</li>
     </ul>
+    <p>
+      <a href="/terms" target="_blank" rel="noopener">
+        {t.readTerms}
+      </a>
+    </p>
     {privacyPublished && (
       <p>
-        情報の扱いは
         <a href="/privacy" target="_blank" rel="noopener">
-          プライバシーポリシー
+          {t.readPrivacy}
         </a>
-        に定めています。
       </p>
     )}
 
     <div class="legal-actions">
       <button type="button" id="terms-accept">
-        利用規約に同意して進む
+        {t.agreeAndContinue}
       </button>
     </div>
     <p class="legal-error" id="terms-accept-error" role="alert"></p>
@@ -123,8 +114,11 @@ const privacyPublished = readPrivacyVersion() !== null;
 </SiteLayout>
 
 <script>
+  import { accountMessages } from "../../lib/i18n/account";
+  import { pageLocale } from "../../scripts/ui/page-locale";
   import { acceptTerms } from "../../scripts/legal/terms-required";
 
+  const t = accountMessages(pageLocale());
   const root = document.querySelector<HTMLElement>("#terms-accept-page");
   const button = document.querySelector<HTMLButtonElement>("#terms-accept");
   const error = document.querySelector<HTMLElement>("#terms-accept-error");
@@ -138,7 +132,7 @@ const privacyPublished = readPrivacyVersion() !== null;
       // リクエスト中の二度押しで 2 本送らない。
       if (button.disabled) return;
       button.disabled = true;
-      button.textContent = "記録中…";
+      button.textContent = t.recording;
       error.textContent = "";
       void acceptTerms(version).then((result) => {
         if (result.ok) {

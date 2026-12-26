@@ -7,7 +7,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { login, openAccountMenu } from "./helpers";
+import { login, loginAsFreshViewer, openAccountMenu } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
 const OFFERED = {
@@ -48,8 +48,7 @@ const WRITTEN_BY_AUTHORS = [
 /** 英語の画面に残った日本語。言語の切り替えのリンクと、作者が書いた文字を除く。 */
 function untranslated(page: Page): Promise<string[]> {
   return page.evaluate((authors) => {
-    // ログインの確認のダイアログは #1312 で訳す。
-    const skipped = `script, style, [lang="ja"], #login-consent, ${authors}`;
+    const skipped = `script, style, [lang="ja"], ${authors}`;
     const work = document.querySelector(".sketch-title")?.textContent.trim();
     const found: string[] = [document.title.replace(work ?? "", "")];
     for (const element of document.body.querySelectorAll("*")) {
@@ -150,6 +149,34 @@ test.describe("英語を既定にした環境", () => {
     await expect(page).toHaveURL("/ja/@e2e-author/E2EUnlistedSkt01");
     await expect(page.locator("#sketch-info-toggle")).toContainText("情報");
     await expect(robots).toHaveAttribute("content", /noindex/);
+  });
+
+  for (const [name, base, title] of [
+    ["英語", "", "Agree to the Terms"],
+    ["日本語", "/ja", "利用規約への同意が必要です"],
+  ] as const)
+    test(`${name}の画面からのログインと同意は、元の${name}の画面へ戻る`, async ({
+      page,
+    }) => {
+      await page.goto(base + SKETCH);
+      await loginAsFreshViewer(page, base);
+      await expect(page.locator("h1")).toHaveText(title);
+      if (base === "") expect(await untranslated(page)).toEqual([]);
+      else expect(await strayLinks(page)).toEqual([]);
+      await page.locator("#terms-accept").click();
+      await expect(page).toHaveURL(base + SKETCH);
+      await expect(page.locator("#logout:not([hidden])")).toBeAttached();
+    });
+
+  test("ログインに失敗したことも、同じ言語のエディタで知らせる", async ({
+    page,
+  }) => {
+    // 認可へは進まず、戻り先を控えた cookie だけを受け取る。
+    await page.request.get("/api/auth/login?next=%2Fja%2Fexplore", {
+      maxRedirects: 0,
+    });
+    await page.goto("/api/auth/callback?error=access_denied");
+    await expect(page).toHaveURL((url) => url.pathname === "/ja/edit");
   });
 
   test("日本語のページのリンクは、日本語のまま移る", async ({ page }) => {

@@ -345,7 +345,10 @@ export async function useFreshViewer(page: Page): Promise<string> {
  * 同意の画面は**越えない** (越えるかどうかがテストの主題なので、呼ぶ側が扱う)。
  * 戻り先の画面 (同意の画面) に着くまで待って返す。
  */
-export async function loginAsFreshViewer(page: Page): Promise<string> {
+export async function loginAsFreshViewer(
+  page: Page,
+  localeBase = ""
+): Promise<string> {
   const login = await useFreshViewer(page);
   await expect(
     page.locator(".account-panel[data-ready='true']")
@@ -353,7 +356,9 @@ export async function loginAsFreshViewer(page: Page): Promise<string> {
   await openAccountMenu(page);
   await page.locator("#login").click();
   await page.locator("#login-consent .account-consent-proceed").click();
-  await expect(page).toHaveURL((url) => url.pathname === TERMS_ACCEPT_PATH);
+  await expect(page).toHaveURL(
+    (url) => url.pathname === localeBase + TERMS_ACCEPT_PATH
+  );
   return login;
 }
 

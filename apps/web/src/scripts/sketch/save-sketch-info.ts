@@ -11,6 +11,7 @@
  * 都合よい (`SketchInfoPanel.onSave` の契約)。
  */
 
+import { apiMessage } from "../ui/page-locale";
 import type { SketchInfo } from "./sketch-info";
 
 /**
@@ -44,11 +45,10 @@ export async function saveSketchInfo(
   }
 
   if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as {
-      message?: string;
-    };
+    const body: unknown = await response.json().catch(() => null);
     return (
-      body.message ?? `作品の情報を保存できませんでした (${response.status})`
+      apiMessage(body) ??
+      `作品の情報を保存できませんでした (${response.status})`
     );
   }
   return null;

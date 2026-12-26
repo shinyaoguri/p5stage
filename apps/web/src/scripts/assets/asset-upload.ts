@@ -14,6 +14,7 @@
  * 食い違ったときに直しようが無くなる。
  */
 
+import { apiMessage } from "../ui/page-locale";
 import {
   assetMimeForFileName,
   sha256Hex,
@@ -175,12 +176,8 @@ function offline(): UploadResult {
  * クライアントでも書くと、上限を変えたときに片方だけ古い数字を出す。
  */
 async function describeFailure(response: Response): Promise<string> {
-  const body = (await response.json().catch(() => ({}))) as {
-    readonly message?: string;
-  };
-  if (typeof body.message === "string" && body.message !== "") {
-    return body.message;
-  }
+  const message = apiMessage(await response.json().catch(() => null));
+  if (message !== null) return message;
   if (response.status === 401) {
     return "ログインが切れました。ログインし直してください";
   }

@@ -118,6 +118,14 @@ describe("afterLoginPath", () => {
     expect(sanitizeReturnTo(path)).toBe(path);
   });
 
+  it("同意の画面は、ログインを始めた画面と同じ言語で出す (#1312)", () => {
+    expect(afterLoginPath("/ja/explore", "2027-01-15")).toBe(
+      "/ja/terms/accept?next=%2Fja%2Fexplore"
+    );
+    const returnTo = "/ja/terms/accept?next=%2Fja%2Fedit";
+    expect(afterLoginPath(returnTo, "2027-01-15")).toBe(returnTo);
+  });
+
   it("同意の画面からログインした人は、next を二重に包まずそのまま戻す", () => {
     const returnTo = "/terms/accept?next=%2Fedit";
 

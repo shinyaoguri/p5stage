@@ -6,6 +6,7 @@
  * どちらかが古いまま残る。
  */
 
+import { accountMessages } from "../../lib/i18n/account";
 import {
   gistPolicyText,
   storageEnvironment,
@@ -13,7 +14,10 @@ import {
 } from "../sketch/storage-notice";
 import { buildLoginHref } from "../../lib/session/return-to";
 import "../../styles/consent-dialog.css";
+import { pageLocale } from "../ui/page-locale";
 import { frameDialog } from "../ui/dialog-frame";
+
+const t = accountMessages(pageLocale());
 
 /** 今いるページ。ログイン後にここへ戻す。 */
 function currentPath(): string {
@@ -32,20 +36,19 @@ export function buildConsentDialog(): HTMLDialogElement {
   dialog.id = "login-consent";
 
   const title = document.createElement("h2");
-  title.textContent =
-    storageEnvironment(location.origin) + " の保存先と GitHub の権限";
+  title.textContent = t.consentTitle(
+    storageEnvironment(location.origin, pageLocale())
+  );
 
   const scope = document.createElement("p");
-  scope.textContent =
-    "GitHub の gist 権限は、本番の作品を含む同一アカウントの全 Gist を読み書きできます。環境ごとにログインしても、誤操作やトークン流出の影響は他の環境に及ぶことがあります。";
+  scope.textContent = t.consentScope;
 
   const policy = document.createElement("p");
-  policy.textContent = gistPolicyText(location.origin);
+  policy.textContent = gistPolicyText(location.origin, pageLocale());
 
   const storage = document.createElement("p");
   storage.className = "account-consent-note";
-  storage.textContent =
-    "アクセストークンはサーバ側で暗号化して保管し、ブラウザには渡しません。ログアウトすればその場で失効します。";
+  storage.textContent = t.consentToken;
 
   const actions = document.createElement("div");
   actions.className = "account-consent-actions";
@@ -53,7 +56,7 @@ export function buildConsentDialog(): HTMLDialogElement {
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.className = "button";
-  cancel.textContent = "やめる";
+  cancel.textContent = t.cancel;
   cancel.addEventListener("click", () => dialog.close());
 
   // ここだけはリンクにする。トップレベルの遷移で cookie を確実に載せるため。
@@ -65,7 +68,7 @@ export function buildConsentDialog(): HTMLDialogElement {
   proceed.addEventListener("click", () => {
     proceed.href = buildLoginHref(currentPath());
   });
-  proceed.textContent = "GitHub へ進む";
+  proceed.textContent = t.toGitHub;
 
   for (const node of [cancel, proceed]) actions.appendChild(node);
   for (const node of [
