@@ -1,0 +1,116 @@
+{
+  "updatedAt": "2026-12-26T19:19:27.021Z",
+  "deployedAt": {
+    "production": "2026-12-26T06:46:49Z",
+    "beta": "2026-12-26T06:29:38Z",
+    "dev": "2026-12-26T19:19:12Z"
+  },
+  "waiting": {
+    "production": [],
+    "beta": [
+      {
+        "kind": "other",
+        "title": "昇格 PR のタイトルを、Beta の配信の Summary と手順に出す",
+        "number": 1279,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1279"
+      },
+      {
+        "kind": "feature",
+        "title": "管理画面に、本番・Beta・Dev の差と次に出る変更を見せる",
+        "number": 1282,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1282"
+      },
+      {
+        "kind": "feature",
+        "title": "1 人が使える量と、1 回の要求の大きさに上限を設ける",
+        "number": 1285,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1285"
+      },
+      {
+        "kind": "feature",
+        "title": "期限の切れたセッションを日次で片付ける",
+        "number": 1286,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1286"
+      },
+      {
+        "kind": "fix",
+        "title": "Dev の管理画面を、本番と同じ管理者が開けるようにする",
+        "number": 1288,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1288"
+      },
+      {
+        "kind": "other",
+        "title": "PR のプレビューデプロイをやめる",
+        "number": 1290,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1290"
+      },
+      {
+        "kind": "other",
+        "title": "本番の資格情報を Environment production から読む",
+        "number": 1292,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1292"
+      },
+      {
+        "kind": "feature",
+        "title": "端末の明暗に従うのをやめ、見る人がテーマを選べるようにする",
+        "number": 1299,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1299"
+      },
+      {
+        "kind": "other",
+        "title": "外形監視が目印にしている文字列が消えたら気づけるようにする",
+        "number": 1301,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1301"
+      },
+      {
+        "kind": "other",
+        "title": "外形監視の今の設定をサイトに当て、食い違う変更をマージ前に止める",
+        "number": 1303,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1303"
+      },
+      {
+        "kind": "other",
+        "title": "一般公開までの現在地の Issue を、作業を選ぶ前に見られるようにする",
+        "number": 1306,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1306"
+      },
+      {
+        "kind": "other",
+        "title": "既定の言語を英語にし、日本語を /ja/ に置く方針を決める",
+        "number": 1308,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1308"
+      },
+      {
+        "kind": "feature",
+        "title": "スタジオの設定の説明を短くする",
+        "number": 1309,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1309"
+      },
+      {
+        "kind": "feature",
+        "title": "言語を URL で切り替える土台を作り、ヘッダーとフッターを英語と日本語にする",
+        "number": 1316,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1316"
+      },
+      {
+        "kind": "feature",
+        "title": "作品を見る・探す画面を英語と日本語にする",
+        "number": 1317,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1317"
+      },
+      {
+        "kind": "feature",
+        "title": "作品ページを英語と日本語にする",
+        "number": 1318,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1318"
+      },
+      {
+        "kind": "feature",
+        "title": "ログイン・同意・API のエラーを英語と日本語にする",
+        "number": 1319,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1319"
+      }
+    ],
+    "dev": []
+  }
+}
