@@ -1,0 +1,37 @@
+# 本番・Beta・Dev に出ている版と、まだ出ていない変更を #1281 に書く (#1280)。中身は scripts/deployed-versions.mjs。
+#
+#   - 配信のワークフローの外に置く。ここが落ちても配信は止まらず、#1281 に前の内容が残るだけ
+#   - 配信の成否は見ない。見送り・失敗でも、記録から読み直せば正しい版になる
+name: Deployed versions
+
+on:
+  workflow_run:
+    workflows: ["Deploy Dev", "Deploy Beta", "Promote to Production"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # 配信の記録を読む
+  issues: write # #1281 の本文を書き換える
+
+# 続けて終わったら、最後の 1 回が全環境を読み直す。
+concurrency:
+  group: deployed-versions
+  cancel-in-progress: true
+
+jobs:
+  update:
+    if: github.repository == 'shinyaoguri/p5stage' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: node scripts/deployed-versions.mjs > "$RUNNER_TEMP/body.md"
+      - run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/1281" -F body=@"$RUNNER_TEMP/body.md" --silent
