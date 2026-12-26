@@ -16,11 +16,12 @@ import {
   type Point,
 } from "@p5stage/shared";
 
+import { castMessages } from "../../lib/i18n/cast";
+import { pageLocale } from "../ui/page-locale";
 import type { MappingEditor, MappingSelection } from "./mapping";
 import { ReceiverFrame } from "./receiver-frame";
 
-/** `QUAD_CORNERS` の並び。 */
-const CORNER_NAMES = ["左上", "右上", "右下", "左下"];
+const t = castMessages(pageLocale());
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -108,7 +109,9 @@ export class MappingPanel {
       const button = buttons[at]!;
       button.dataset.kind = item.kind;
       button.dataset.index = String(item.index);
-      button.textContent = `${item.kind === "face" ? "面" : "マスク"} ${item.index + 1}`;
+      button.textContent = (item.kind === "face" ? t.face : t.mask)(
+        item.index + 1
+      );
       button.setAttribute("aria-pressed", String(selected(item)));
     });
 
@@ -125,10 +128,10 @@ export class MappingPanel {
     this.#part("add-point").hidden = mask === null;
     this.#part("remove-point").hidden = mask === null;
     this.#part("remove").textContent =
-      face === null ? "マスクを消す" : "面を消す";
+      face === null ? t.removeMask : t.removeFace;
 
     const nameOf = (point: number): string =>
-      face === null ? `頂点 ${point + 1}` : CORNER_NAMES[point]!;
+      face === null ? t.vertex(point + 1) : t.corner(point);
     const setNumber = (name: string, value: number) => {
       this.#part<HTMLInputElement>(name).value = String(Math.round(value));
     };

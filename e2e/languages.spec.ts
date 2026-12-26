@@ -7,6 +7,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { createWork, paint, relayCastApi, selectWork } from "./cast-stage";
 import {
   confirmDialog,
   expectGeneration,
@@ -22,7 +23,8 @@ import {
   settingsDrawer,
   useFreshViewer,
 } from "./helpers";
-import { WEB_ORIGIN } from "./origins";
+import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
+import { exhibition } from "./stage-example";
 import { formsReady } from "./studio-helpers";
 
 const OFFERED = {
@@ -59,6 +61,7 @@ const WRITTEN_BY_AUTHORS = [
   ".sketch-description",
   ".sketch-file",
   ".focus-file",
+  ".cast-works button",
   ".fork-source a",
   ".template-line a",
   ".root-title",
@@ -410,6 +413,121 @@ test.describe("英語を既定にした環境", () => {
       await expect(page.locator(`main[data-${marker}]`)).toBeVisible();
       expect(await untranslated(page), marker).toEqual([]);
     }
+  });
+
+  test("ステージは、作って保存し、ページで見るまで英語だけで出る", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await useFreshViewer(page);
+    await login(page);
+    await page.goto("/stages");
+    expect(await untranslated(page)).toEqual([]);
+    await page.getByRole("link", { name: "Create a stage" }).click();
+    const app = page.locator("[data-stage-editor]");
+    await expect(app).toHaveAttribute("data-ready", "true");
+    expect(await untranslated(page)).toEqual([]);
+
+    // 置いた物ごとに欄と案内が替わる。どれも一度は選んで見る。
+    const inspector = app.locator('[data-part="inspector"]');
+    for (const kind of [
+      "point",
+      "box",
+      "prism",
+      "ico",
+      "wall",
+      "projector",
+      "room",
+    ]) {
+      await app.getByRole("button", { name: "Add", exact: true }).click();
+      await app.locator(`[data-add="${kind}"]`).click();
+      for (const panel of await inspector.locator("details").all())
+        if ((await panel.getAttribute("open")) === null)
+          await panel.locator("summary").click();
+      expect(await untranslated(page), kind).toEqual([]);
+    }
+    const tree = app.locator('[data-part="tree"]');
+    for (const code of ["奥", "A前", "客", "点1"]) {
+      await tree.locator(`[data-code="${code}"]`).click();
+      expect(await untranslated(page), code).toEqual([]);
+    }
+    await expect(inspector.locator('[data-k="name"]')).toHaveValue(
+      "Reference point"
+    );
+
+    await app.getByLabel("Name", { exact: true }).fill("Black box");
+    await app.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(app.locator('[data-part="status"]')).toHaveText(
+      "Saved · revision 1"
+    );
+    expect(await untranslated(page)).toEqual([]);
+    await page.getByRole("link", { name: "Stage page" }).click();
+    await expect(page.locator("[data-face-count]")).toHaveText(/surfaces/);
+    expect(await untranslated(page)).toEqual([]);
+
+    // 同じステージを日本語で開くと、置いたときの名前も日本語になる。
+    await page.goto(`/ja${new URL(page.url()).pathname}/edit`);
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await expect(tree.locator('[data-code="奥"]')).toContainText("奥の壁");
+    await expect(tree.locator('[data-code="A"]')).toContainText("箱");
+    expect(await strayLinks(page)).toEqual([]);
+  });
+
+  test("Cast には言語ごと移り、出力窓に映るものは言語で変わらない", async ({
+    page,
+  }) => {
+    await page.goto("/edit");
+    await login(page);
+    const work = await createWork(page, "Red", "public", paint("rgb(255,0,0)"));
+    const created = await page.request.post("/api/stages", {
+      headers: { Origin: WEB_ORIGIN },
+      data: { name: "Hall", visibility: "unlisted", scene: exhibition },
+    });
+    const { id } = (await created.json()) as { id: string };
+    await relayCastApi(page);
+
+    const windows: string[] = [];
+    for (const [base, open, select] of [
+      ["", "Open in Cast", "Select"],
+      ["/ja", "Cast で開く", "選ぶ"],
+    ] as const) {
+      await page.goto(`${WEB_ORIGIN}${base}/stages/${id}`);
+      await page.getByRole("link", { name: open }).click();
+      await expect(page).toHaveURL(`${CAST_ORIGIN}${base}/?stage=${id}`);
+      await expect(page.locator("#cast-stage")).toContainText("Hall · ");
+      await expect(page.locator("#cast-session")).toContainText("e2e-");
+      await selectWork(page, work, select);
+      const popup = page.waitForEvent("popup");
+      await page.locator('[data-control="start"]').click();
+      const output = await popup;
+      await expect(page.locator('[data-part="state"]')).toHaveText(
+        base === "" ? "Projecting" : "映しています"
+      );
+      windows.push(
+        await output.evaluate(
+          () =>
+            `${document.documentElement.lang} ${document.title} ${document.body.innerText}`
+        )
+      );
+      if (base === "")
+        for (const panel of ["works", "output", "mapping"]) {
+          const toggle = page.locator(`[data-panel-toggle="${panel}"]`);
+          if ((await toggle.getAttribute("aria-expanded")) !== "true")
+            await toggle.click();
+          await expect(
+            page.locator(`.cast-tools[data-panel="${panel}"]`)
+          ).toBeVisible();
+          expect(await untranslated(page), panel).toEqual([]);
+        }
+      await page.locator('[data-control="end"]').click();
+    }
+    expect(windows[1]).toBe(windows[0]);
+
+    // 開いた後に気付いても、同じステージのまま切り替えられる。
+    await page.getByRole("link", { name: "English" }).click();
+    await expect(page).toHaveURL(`${CAST_ORIGIN}/?stage=${id}`);
+    await page.getByRole("link", { name: "日本語" }).click();
+    await expect(page).toHaveURL(`${CAST_ORIGIN}/ja/?stage=${id}`);
   });
 
   test("日本語のページのリンクは、日本語のまま移る", async ({ page }) => {

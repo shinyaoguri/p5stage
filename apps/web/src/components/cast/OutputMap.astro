@@ -3,15 +3,13 @@
  * 出力 1 台ぶんの枠 (#1225。骨格は #873 の案 D)。合成後の絵を映し、選んだ面の四隅かマスクの頂点を
  * つまみで動かす。絵は使い捨ての実行オリジンの受け側が描き、この画面では他者のコードを動かさない。
  */
+import { castMessages } from "../../lib/i18n/cast";
+
+const t = castMessages(Astro.locals.locale);
 ---
 
 <div class="output-map" data-map="map" hidden>
-  <div
-    class="output-map-box"
-    data-map="box"
-    role="group"
-    aria-label="出力の上の位置"
-  >
+  <div class="output-map-box" data-map="box" role="group" aria-label={t.map}>
     <div class="output-map-picture" data-map="picture"></div>
     <svg
       class="output-map-lines"

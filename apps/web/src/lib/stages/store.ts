@@ -77,7 +77,11 @@ async function checkModels(db: D1Database, user: number, input: StageInput) {
     )
     .bind(JSON.stringify(keys), user)
     .first();
-  if (missing) throw new StageError("保存する GLB を読み込み直してください");
+  if (missing)
+    throw new StageError({
+      ja: "保存する GLB を読み込み直してください",
+      en: "Import the GLB again before saving",
+    });
 }
 export async function createStage(
   db: D1Database,
@@ -187,5 +191,8 @@ export async function finishModel(db: D1Database, user: number, hash: string) {
     .bind(user, hash)
     .run();
   if (!result.meta.changes)
-    throw new StageError("GLB をもう一度保存してください");
+    throw new StageError({
+      ja: "GLB をもう一度保存してください",
+      en: "Save the GLB again",
+    });
 }

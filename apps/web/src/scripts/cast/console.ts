@@ -7,7 +7,9 @@ import {
   type SketchOriginTemplate,
 } from "@p5stage/shared";
 
+import { castMessages } from "../../lib/i18n/cast";
 import type { Stage } from "../../lib/stages/model";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import { CastApi, readWorkReference, type CastWork } from "./cast-api";
 import { MainWindow, VIRTUAL_CANVAS } from "./main-window";
 import { MappingEditor } from "./mapping";
@@ -16,21 +18,22 @@ import { OutputWindow } from "./output-window";
 import { Performance } from "./performance";
 import { castShortcut, mappingNudge } from "./shortcut";
 
+const t = castMessages(pageLocale());
+
 const PANELS = ["works", "output", "mapping"] as const;
 type Panel = (typeof PANELS)[number];
 
 const PANEL_TITLES: Record<Panel, string> = {
-  works: "作品",
-  output: "出力",
-  mapping: "マッピング",
+  works: t.works,
+  output: t.output,
+  mapping: t.mapping,
 };
 
 const RECEIVER_LABELS: Record<ReceiverState, string> = {
-  waiting: "作品の描画を待っています",
-  showing: "映しています",
-  blocked:
-    "この作品の映像は読み取れません (外部の画像が読み取りを許していない可能性があります)",
-  failed: "この窓では映像を描けません (WebGL を使えません)",
+  waiting: t.waiting,
+  showing: t.projecting,
+  blocked: t.blocked,
+  failed: t.failed,
 };
 
 export function setUpConsole(root: HTMLElement): void {
@@ -103,7 +106,7 @@ export function setUpConsole(root: HTMLElement): void {
     const output = new OutputWindow(layout, {
       onChange: () => render(),
       onClosedByPhase: () => {
-        warning = "この環境では Cast を使えないため、出力窓を閉じました";
+        warning = t.closedByPhase;
         render();
       },
       onKeydown: (event) => onKeydown(event),
@@ -151,37 +154,32 @@ export function setUpConsole(root: HTMLElement): void {
 
   function stateLabel(): string {
     const { playing, starting } = performance.state;
-    if (starting !== null) return "映せるか確かめています…";
-    if (playing === null) return "映していません";
-    if (!rendered) return "作品を読み込んでいます…";
-    return openOutputs().length > 0
-      ? "映しています"
-      : "作品は動いています。出力窓を開くと映ります";
+    if (starting !== null) return t.checking;
+    if (playing === null) return t.idle;
+    if (!rendered) return t.loadingWork;
+    return openOutputs().length > 0 ? t.projecting : t.needsWindow;
   }
 
   function render(): void {
     const { playing, starting, black, refusal } = performance.state;
 
-    part("title").textContent = playing?.title ?? "作品を選んでください";
+    part("title").textContent = playing?.title ?? t.chooseWork;
     part("author").textContent = playing?.author ?? "";
     setText(part("state"), stateLabel());
-    setText(
-      part("warning"),
-      stalled
-        ? "作品が応えなくなりました。別の作品に差し替えるか、終了してください"
-        : warning
-    );
+    setText(part("warning"), stalled ? t.stalled : warning);
     setText(
       part("refusal"),
       refusal === null
         ? ""
-        : `${refusal.message}${playing === null ? "" : "。今の映像を続けています"}`
+        : playing === null
+          ? refusal.message
+          : t.keepsPlaying(refusal.message)
     );
 
     root.toggleAttribute("data-black", black);
     part("cover").hidden = !black;
     part("black").hidden = !black;
-    part("blackout-label").textContent = black ? "黒を解く" : "ブラックアウト";
+    part("blackout-label").textContent = black ? t.lightUp : t.blackout;
     control("end").disabled =
       playing === null && starting === null && openOutputs().length === 0;
 
@@ -198,14 +196,14 @@ export function setUpConsole(root: HTMLElement): void {
     part("selected").hidden = selected === null;
     part("selected-title").textContent = selected?.title ?? "";
     part("selected-author").textContent = selected?.author ?? "";
-    control("start").textContent = playing === null ? "映す" : "差し替える";
+    control("start").textContent = playing === null ? t.start : t.replace;
     control("start").disabled = starting !== null;
 
     const count = `${openOutputs().length}/${outputs.length}`;
     part("output-count").textContent = count;
     find('[data-panel-toggle="output"]').setAttribute(
       "aria-label",
-      `出力 ${count}`
+      t.outputCount(count)
     );
     renderOutputs();
   }
@@ -229,29 +227,29 @@ export function setUpConsole(root: HTMLElement): void {
     outputs.forEach((output, index) => {
       const item = list.children[index]!;
       const { width, height } = editor.mapping.outputs[index]!.size;
-      const name = `出力 ${index + 1}`;
-      const action = output.isOpen ? "閉じる" : "開く";
+      const name = t.outputName(index + 1);
       item.querySelector('[data-part="output-name"]')!.textContent = name;
       item.querySelector('[data-part="output-size"]')!.textContent =
         `${width}×${height}`;
       const button = item.querySelector('[data-control="output"]')!;
-      button.textContent = action;
-      button.setAttribute("aria-label", `${name}を${action}`);
+      button.textContent = output.isOpen ? t.close : t.open;
+      button.setAttribute(
+        "aria-label",
+        output.isOpen ? t.closeOutput(name) : t.openOutput(name)
+      );
       setText(
         item.querySelector<HTMLElement>('[data-part="output-state"]')!,
         !output.isOpen
-          ? "開いていません"
+          ? t.notOpen
           : output.receiverState === null
-            ? "開いています"
+            ? t.opened
             : RECEIVER_LABELS[output.receiverState]
       );
     });
   }
 
   function openOutput(index: number): void {
-    warning = outputs[index]?.open()
-      ? ""
-      : "出力窓を開けませんでした。ブラウザのポップアップの設定で、このサイトを許可してください";
+    warning = outputs[index]?.open() ? "" : t.popupBlocked;
     render();
   }
 
@@ -310,7 +308,7 @@ export function setUpConsole(root: HTMLElement): void {
   control("start").addEventListener("click", () => {
     if (selected === null) return;
     if (runTemplate === null) {
-      warning = "作品を動かす場所が設定されていません";
+      warning = t.noRunOrigin;
       render();
       return;
     }
@@ -325,10 +323,7 @@ export function setUpConsole(root: HTMLElement): void {
       web
     );
     if (id === null) {
-      setText(
-        part("select-error"),
-        "p5stage の作品ページの URL か、作品の ID を入れてください"
-      );
+      setText(part("select-error"), t.badReference);
       return;
     }
     void select(id);
@@ -353,7 +348,7 @@ export function setUpConsole(root: HTMLElement): void {
     const askLogin = (message: string) => {
       const link = document.createElement("a");
       link.href = root.dataset.loginHref ?? "";
-      link.textContent = "ログイン";
+      link.textContent = t.login;
       status.replaceChildren(`${message} `, link);
       setText(part("works-note"), "");
     };
@@ -366,12 +361,12 @@ export function setUpConsole(root: HTMLElement): void {
         user: { login: string } | null;
       };
       if (user === null) {
-        askLogin("cast を使うには、p5stage にログインしてください。");
+        askLogin(t.needsLogin);
         return;
       }
-      status.textContent = `${user.login} としてログインしています。`;
+      status.textContent = t.loggedIn(user.login);
     } catch {
-      askLogin("ログインの状態を確かめられませんでした。");
+      askLogin(t.loginUnknown);
       return;
     }
 
@@ -387,7 +382,7 @@ export function setUpConsole(root: HTMLElement): void {
         button.textContent = title;
         if (visibility === "unlisted") {
           const mark = document.createElement("small");
-          mark.textContent = "限定公開";
+          mark.textContent = t.unlisted;
           button.appendChild(mark);
         }
         button.addEventListener("click", () => void select(id));
@@ -396,17 +391,14 @@ export function setUpConsole(root: HTMLElement): void {
         return item;
       })
     );
-    setText(
-      part("works-note"),
-      works.value.length === 0 ? "保存した作品がまだありません。" : ""
-    );
+    setText(part("works-note"), works.value.length === 0 ? t.noWorks : "");
   }
 
   /** 本体から開いたステージ。閲覧してよいかは本体の API が確かめる。 */
   async function showStage(): Promise<void> {
     const status = root.querySelector<HTMLElement>("#cast-stage");
     if (status === null) return;
-    const missing = "指定したステージが見つかりません。";
+    const missing = t.stageMissing;
     const id = status.dataset.stage ?? "";
     if (!/^[a-f0-9-]{36}$/.test(id)) {
       status.textContent = missing;
@@ -419,9 +411,8 @@ export function setUpConsole(root: HTMLElement): void {
       );
       if (response.status === 403 || response.status === 409) {
         // 段階を戻した後の要求 (#1203) と、Beta の機能を使ったステージ (#1237)。「見つからない」と取り違えない言葉で知らせる。
-        const refusal = (await response.json()) as { message?: string };
         status.textContent =
-          refusal.message ?? "ステージを確認できませんでした。";
+          apiMessage(await response.json()) ?? t.stageUnknown;
         return;
       }
       if (!response.ok) throw new Error(String(response.status));
@@ -431,7 +422,11 @@ export function setUpConsole(root: HTMLElement): void {
         stage.scene.projectors.map(({ width, height }) => ({ width, height }))
       );
       render();
-      status.textContent = `${stage.name} · 版 ${stage.version} · 出力 ${stage.scene.projectors.length} 台`;
+      status.textContent = t.stage(
+        stage.name,
+        stage.version,
+        stage.scene.projectors.length
+      );
     } catch {
       status.textContent = missing;
     }

@@ -35,9 +35,16 @@ import { blockers, shadowSide } from "./occlusion";
 import { disposeTag, makeTag } from "./markers";
 import { mountAlign } from "./align";
 import { mountMeasure, spotsOf, type Subject } from "./measure";
+import { stageEditorMessages } from "../../lib/i18n/stage-editor";
+import { stageNames } from "../../lib/i18n/stage-names";
+import { pageLocale } from "../../scripts/ui/page-locale";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
+
+const t = stageEditorMessages(pageLocale());
+/** 保存した識別子と名前を見せるとき。`data-*` と保存するデータには元の値を使う。 */
+const names = stageNames(pageLocale());
 
 const NEAR = 0.05;
 const FAR = 40;
@@ -58,6 +65,8 @@ interface Hit {
 
 interface Face {
   id: string;
+  /** 一覧と略図で見せる印。 */
+  shown: string;
   code: string;
   label: string;
   solid: Solid;
@@ -138,15 +147,6 @@ type Selection =
 
 /** プロジェクタの色は、意味の色のうち重なり (`--fg`) と映らない (`--danger`) を避けて選ぶ。 */
 const PROJECTOR_COLOR_VARS = ["--accent", "--info", "--warn", "--ok"];
-
-const FACE_NAME: Record<string, string> = {
-  前: "正面",
-  上: "上面",
-  左: "左面",
-  右: "右面",
-  後: "背面",
-  斜: "斜面",
-};
 
 export function newScene(): StageScene {
   const { room, solids } = newRoom("部屋");
@@ -316,10 +316,7 @@ export function mountStageEditor(
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(colorOf("--ink"));
     canvas.tabIndex = 0;
-    canvas.setAttribute(
-      "aria-label",
-      "ステージの 3D のビュー。シーンの一覧からも同じ物を選べる"
-    );
+    canvas.setAttribute("aria-label", t.canvas);
     canvas.dataset.part = "canvas";
     viewport.insertBefore(canvas, viewport.firstChild);
   }
@@ -546,12 +543,14 @@ export function mountStageEditor(
       const face: Face = {
         id: `${s.id}:${idx}`,
         code: s.kind === "plane" ? s.code : s.code + key,
+        shown:
+          s.kind === "plane" ? names.code(s.code) : names.faceCode(s.code, key),
         label:
           s.kind === "plane"
             ? ""
-            : s.kind === "ico"
-              ? `面 ${key}`
-              : (FACE_NAME[key] ?? key),
+            : s.kind === "glb"
+              ? key
+              : names.faceName(key),
         solid: s,
         pts,
         indices: surface?.indices,
@@ -683,7 +682,7 @@ export function mountStageEditor(
     }
     if (s) return;
     if (solids.length >= MAX_SOLIDS) {
-      statusEl.textContent = "立体と部屋の面は128個までです";
+      statusEl.textContent = t.tooManyFaces;
       return;
     }
     // 外した面を戻したら並びも元に戻り、版の判定で同じ模型とみなせるようにする。
@@ -729,8 +728,8 @@ export function mountStageEditor(
   function drawPoint(p: Point, selected: boolean) {
     disposeTag(p.tag);
     p.tag = selected
-      ? makeTag(p.code, token("--accent"), token("--on-accent"))
-      : makeTag(p.code, token("--paper"), token("--ink"));
+      ? makeTag(names.code(p.code), token("--accent"), token("--on-accent"))
+      : makeTag(names.code(p.code), token("--paper"), token("--ink"));
     p.tag.userData.point = p;
     p.tag.userData.selected = selected;
     p.group.add(p.tag);
@@ -808,7 +807,7 @@ export function mountStageEditor(
       g.fillText(String(p.n), 40, 30);
       g.font = `600 ${Math.round(H * 0.06)}px system-ui, sans-serif`;
       g.textBaseline = "bottom";
-      g.fillText(`出力 ${p.n} · ${p.width}×${p.height}`, 40, H - 30);
+      g.fillText(`${t.output(p.n)} · ${p.width}×${p.height}`, 40, H - 30);
     }
     return cv;
   }
@@ -1156,29 +1155,29 @@ export function mountStageEditor(
 
     const name =
       sel?.type === "solid"
-        ? `${sel.solid.code} ${sel.solid.name}`
+        ? titleOf(sel.solid)
         : sel?.type === "room"
-          ? sel.room.code
+          ? names.code(sel.room.code)
           : sel?.type === "projector"
             ? `PJ ${sel.projector.n}`
             : sel?.type === "seat"
-              ? "客席の目安"
+              ? t.seat
               : sel?.type === "face"
-                ? `${sel.face.code} ${sel.face.label}`
+                ? `${sel.face.shown} ${sel.face.label}`
                 : sel?.type === "point"
-                  ? `${sel.point.code} ${sel.point.name}`
-                  : "選択";
+                  ? titleOf(sel.point)
+                  : t.select;
     const label = part("placement-name");
     label.textContent = label.title = name;
     part("tool-hint").textContent = !sel
-      ? "ドラッグで視点を回転"
+      ? t.hintOrbit
       : picking
-        ? "模型の角か面を押す · Esc でやめる"
+        ? t.hintPick
         : active === "translate"
-          ? "移動 · W"
+          ? t.hintMove
           : active === "rotate"
-            ? "回転 · E"
-            : "選択";
+            ? t.hintRotate
+            : t.select;
   }
 
   /** 客席・部屋・基準点は向きを持たない。 */
@@ -1229,16 +1228,16 @@ export function mountStageEditor(
       return new THREE.Line3(end(i * 2), end(i * 2 + 1));
     });
     const spots: [string, THREE.Vector3 | null][] = [
-      ["角", nearest(f.pts.map(world), 14)],
+      [t.pickedCorner, nearest(f.pts.map(world), 14)],
       [
-        "辺の中点",
+        t.pickedMiddle,
         nearest(
           edges.map((e) => e.getCenter(new THREE.Vector3())),
           14
         ),
       ],
       [
-        "辺の上",
+        t.pickedEdge,
         nearest(
           edges.map((e) =>
             e.closestPointToPoint(at, true, new THREE.Vector3())
@@ -1247,8 +1246,8 @@ export function mountStageEditor(
         ),
       ],
     ];
-    const [name, place] = spots.find(([, p]) => p) ?? ["面の上", at];
-    return { place: place!, name: "模型で選んだ" + name };
+    const [name, place] = spots.find(([, p]) => p) ?? [t.pickedFace, at];
+    return { place: place!, name: name! };
   }
 
   function selectedGroup() {
@@ -1267,9 +1266,11 @@ export function mountStageEditor(
     resetPlacement.disabled =
       group.position.equals(saved.position) &&
       group.rotation.equals(saved.rotation);
-    const when = saved.added ? "追加時" : version ? "保存時" : "初期";
-    resetPlacement.title =
-      when + (turns(group) ? "の位置と向きに戻す" : "の位置に戻す");
+    resetPlacement.title = saved.added
+      ? t.resetToAdded
+      : version
+        ? t.resetToSaved
+        : t.resetToFirst;
   }
 
   on(resetPlacement, "click", () => {
@@ -1367,11 +1368,11 @@ export function mountStageEditor(
     if (sel.type === "solid")
       return { group, spots: spotsOf(sel.solid), picks: true };
     if (sel.type === "projector")
-      return { group, spots: one("レンズの中心"), picks: false };
+      return { group, spots: one(t.lensCenter), picks: false };
     if (sel.type === "room")
-      return { group, spots: one("左奥の床の隅"), picks: false };
+      return { group, spots: one(t.roomCorner), picks: false };
     if (sel.type === "point")
-      return { group, spots: one("この点"), picks: false };
+      return { group, spots: one(t.thisPoint), picks: false };
     return null;
   }
   /** 向きも変えられるのは独立した立体だけ。部屋の面は軸に平行なまま持つ (ADR 1124)。 */
@@ -1651,13 +1652,13 @@ export function mountStageEditor(
   }
   function renderStatus() {
     if (!version) {
-      statusEl.textContent = "未保存 · 初回保存で版 1";
+      statusEl.textContent = t.unsavedNew;
     } else if (dirty.projection) {
-      statusEl.textContent = `未保存 · 保存すると版 ${version + 1} になる`;
+      statusEl.textContent = t.unsavedNext(version + 1);
     } else if (dirty.look || dirty.details) {
-      statusEl.textContent = `未保存 · 版 ${version} のまま`;
+      statusEl.textContent = t.unsavedSame(version);
     } else {
-      statusEl.textContent = `保存済み · 版 ${version}`;
+      statusEl.textContent = t.saved(version);
     }
     statusEl.dataset.dirty = dirty.projection
       ? "projection"
@@ -1712,13 +1713,15 @@ export function mountStageEditor(
   }
 
   /* ---------- outliner ---------- */
+  const titleOf = ({ code, name }: { code: string; name: string }) =>
+    `${names.code(code)} ${names.name(name)}`;
   // 一覧には最大3台の印を並べる。各面の割合は選択欄で全台分を確認できる。
   function chips(f: Face) {
     const hits = f.hits.map((h, i) => ({ h, i })).filter(({ h }) => lit(h));
-    if (!hits.length) return '<span class="se-chip-none">映らない</span>';
+    if (!hits.length) return `<span class="se-chip-none">${t.dark}</span>`;
     const marks = hits.slice(0, 3).map(({ h, i }) => {
       const p = projectors[i]!;
-      const label = `PJ ${p.n} から ${pct(h.frac)}%`;
+      const label = t.hitFrom(p.n, pct(h.frac));
       return `<span class="se-chip" data-projector="${p.n}" style="--se-c: var(${p.colorVar})" title="${label}" aria-label="${label}">${p.n}</span>`;
     });
     if (hits.length > 3) marks.push(`+${hits.length - 3}`);
@@ -1733,22 +1736,23 @@ export function mountStageEditor(
     const objects: string[] = [];
     const lights = (all: Face[]) => {
       const n = all.filter((f) => f.hits.some(lit)).length;
-      return `<span class="${n === 0 ? "se-chip-none" : "se-muted"}" title="光が届く面 / 全面">${n}/${all.length} 面</span>`;
+      return `<span class="${n === 0 ? "se-chip-none" : "se-muted"}" title="${t.litTitle}">${t.litOf(n, all.length)}</span>`;
     };
     const faceRow = (f: Face, isRoom: boolean) =>
       `<li><button class="se-row ${isRoom ? "se-room" : "se-row-face"}" type="button" data-face="${f.id}" data-code="${esc(f.code)}" aria-pressed="${sel?.type === "face" && sel.face === f}">
-      ${isRoom ? "" : `<code>${esc(f.code)}</code>`}
-      <span class="se-nm">${esc(isRoom ? f.solid.name : f.label)}</span>
+      ${isRoom ? "" : `<code>${esc(f.shown)}</code>`}
+      <span class="se-nm">${esc(isRoom ? names.name(f.solid.name) : f.label)}</span>
       <span class="se-chips">${chips(f)}</span></button></li>`;
     const roomRows = rooms.map((r) => {
       const code = esc(r.code);
+      const shown = esc(names.code(r.code));
       const open = expanded.has(roomKey(r));
       const own = roomSides.flatMap((side) => r.faces.get(side)?.faces ?? []);
       return `<li>
         <div class="se-object">
-          <button type="button" data-toggle="${esc(roomKey(r))}" aria-label="${code} の面" aria-expanded="${open}"></button>
+          <button type="button" data-toggle="${esc(roomKey(r))}" aria-label="${t.facesOf(shown)}" aria-expanded="${open}"></button>
           <button type="button" class="se-row" data-room="${code}" data-code="${code}" aria-pressed="${sel?.type === "room" && sel.room === r}">
-            <span class="se-nm">${code}</span>
+            <span class="se-nm">${shown}</span>
             <span class="se-chips">${lights(own)}</span>
           </button>
         </div>
@@ -1765,9 +1769,9 @@ export function mountStageEditor(
         (plane && sel?.type === "face" && sel.face.solid === s);
       objects.push(`<li>
         <div class="se-object">
-          ${plane ? "" : `<button type="button" data-toggle="${code}" aria-label="${code} の面" aria-expanded="${open}"></button>`}
+          ${plane ? "" : `<button type="button" data-toggle="${code}" aria-label="${t.facesOf(code)}" aria-expanded="${open}"></button>`}
           <button type="button" class="se-row" data-solid="${s.id}" data-code="${code}" aria-pressed="${selected}">
-            <code>${code}</code><span class="se-nm">${esc(s.name)}</span>
+            <code>${code}</code><span class="se-nm">${esc(names.name(s.name))}</span>
             <span class="se-chips">${plane ? chips(s.faces[0]!) : lights(s.faces)}</span>
           </button>
         </div>
@@ -1775,20 +1779,18 @@ export function mountStageEditor(
       </li>`);
     }
     part("room").innerHTML =
-      roomRows.join("") ||
-      '<li class="se-empty">「追加」から部屋を置けます</li>';
+      roomRows.join("") || `<li class="se-empty">${t.noRooms}</li>`;
     part("room-count").textContent = String(rooms.length);
     part("solids").innerHTML =
-      objects.join("") ||
-      '<li class="se-empty">「追加」から立体を置けます</li>';
+      objects.join("") || `<li class="se-empty">${t.noObjects}</li>`;
     part("solid-count").textContent = String(objects.length);
-    part("projector-count").textContent = `${projectors.length} 台`;
+    part("projector-count").textContent = t.projectorCount(projectors.length);
     part("projectors").innerHTML = projectors
       .map(
         (p) =>
           `<li><button type="button" class="se-row" data-projector="${p.id}" data-code="PJ${p.n}" aria-pressed="${sel?.type === "projector" && sel.projector === p}">
         <span class="se-swatch" style="--se-c: var(${p.colorVar})"></span>PJ ${p.n}
-        <span class="se-nm se-muted">${esc(p.mount)}</span>
+        <span class="se-nm se-muted">${esc(names.name(p.mount))}</span>
       </button></li>`
       )
       .join("");
@@ -1798,10 +1800,10 @@ export function mountStageEditor(
         .map((p) => {
           const code = esc(p.code);
           return `<li><button type="button" class="se-row" data-point="${code}" data-code="${code}" aria-pressed="${sel?.type === "point" && sel.point === p}">
-        <code>${code}</code><span class="se-nm">${esc(p.name)}</span>
+        <code>${esc(names.code(p.code))}</code><span class="se-nm">${esc(names.name(p.name))}</span>
       </button></li>`;
         })
-        .join("") || '<li class="se-empty">「追加」から測る目印を置けます</li>';
+        .join("") || `<li class="se-empty">${t.noPoints}</li>`;
     treeEl
       .querySelector("[data-seat]")!
       .setAttribute("aria-pressed", String(sel?.type === "seat"));
@@ -1867,12 +1869,12 @@ export function mountStageEditor(
       else many++;
       if (hits.length && Math.max(...hits.map((h) => h.frac)) < 0.97) partial++;
     }
-    part("facecount").textContent = `${faces.length} 面`;
+    part("facecount").textContent = t.faceCount(faces.length);
     part("summary").innerHTML =
-      `<span data-kind="one"><i class="se-key se-key-one"></i>1 台から <b>${one}</b></span>` +
-      `<span data-kind="many"><i class="se-key se-key-many"></i>重なり <b>${many}</b></span>` +
-      `<span data-kind="none"><i class="se-key se-key-none"></i>映らない <b>${none}</b></span>` +
-      `<span data-kind="partial">一部だけ <b>${partial}</b></span>`;
+      `<span data-kind="one"><i class="se-key se-key-one"></i>${t.fromOne} <b>${one}</b></span>` +
+      `<span data-kind="many"><i class="se-key se-key-many"></i>${t.overlap} <b>${many}</b></span>` +
+      `<span data-kind="none"><i class="se-key se-key-none"></i>${t.dark} <b>${none}</b></span>` +
+      `<span data-kind="partial">${t.partly} <b>${partial}</b></span>`;
   }
 
   /* ---------- inspector ---------- */
@@ -1888,70 +1890,70 @@ export function mountStageEditor(
     const own = sel?.type === "point" && sel.point === base;
     return base && !own ? base.group.position : new THREE.Vector3();
   }
-  function position(g: THREE.Object3D, label = "位置") {
+  function position(g: THREE.Object3D, label = t.position) {
     const from = origin();
     const others = points.filter((p) => p.group !== g);
     const picker = others.length
-      ? `<label><span>基準</span><select class="field field-dense" data-k="base" autocomplete="off"><option value="">ステージの原点</option>${others
+      ? `<label><span>${t.base}</span><select class="field field-dense" data-k="base" autocomplete="off"><option value="">${t.origin}</option>${others
           .map(
             (p) =>
-              `<option value="${esc(p.code)}"${p === base ? " selected" : ""}>${esc(`${p.code} ${p.name}`)}</option>`
+              `<option value="${esc(p.code)}"${p === base ? " selected" : ""}>${esc(titleOf(p))}</option>`
           )
           .join("")}</select></label>`
       : "";
     return `<div class="se-grp"><span>${label}<small>m</small></span>${picker}<div class="se-r3">${num("px", "X", metres(g.position.x - from.x))}${num("py", "Y", metres(g.position.y - from.y))}${num("pz", "Z", metres(g.position.z - from.z))}</div></div>`;
   }
   const projectorMeta = (p: Projector) =>
-    `${p.mount} · ${p.faceCount} 面に投影（うち一部のみ ${p.partialCount} 面）`;
+    t.projectorMeta(names.name(p.mount), p.faceCount, p.partialCount);
 
   function renderInspector() {
     const title = part("selection-title");
     if (!sel) {
-      title.innerHTML = "選択した項目";
+      title.innerHTML = t.selection;
       insEl.innerHTML = `<div class="se-ins">
-        <p>模型かシーンの一覧から、編集する物を選んでください。</p>
-        <p class="se-muted">立体を開いて面を選ぶと、各プロジェクタから光が届く割合を確認できます。</p>
-        <p class="se-muted">面に作品のどこを映すかは Cast で設定します。</p>
+        <p>${t.emptyNote}</p>
+        <p class="se-muted">${t.emptyFaces}</p>
+        <p class="se-muted">${t.emptyCast}</p>
       </div>`;
       return;
     }
     if (sel.type === "seat") {
-      title.innerHTML = "客席の目安";
+      title.innerHTML = t.seat;
       insEl.innerHTML = `<div class="se-ins">
         ${position(seat)}
-        <p class="se-muted">「客席」から見たときの視点です。移動しても投影と版は変わりません。</p>
+        <p class="se-muted">${t.seatNote}</p>
       </div>`;
       return;
     }
     if (sel.type === "point") {
       const p = sel.point;
-      title.innerHTML = `<code>${esc(p.code)}</code>基準点`;
+      title.innerHTML = `<code>${esc(names.code(p.code))}</code>${t.point}`;
       insEl.innerHTML = `<div class="se-ins">
-        <div class="se-grp"><span>名前</span><label><input class="field field-dense se-text" type="text" data-k="name" aria-label="基準点の名前" maxlength="${TITLE_MAX_LENGTH}" value="${esc(p.name)}" autocomplete="off"></label></div>
+        <div class="se-grp"><span>${t.name}</span><label><input class="field field-dense se-text" type="text" data-k="name" aria-label="${t.pointName}" maxlength="${TITLE_MAX_LENGTH}" value="${esc(names.name(p.name))}" autocomplete="off"></label></div>
         ${position(p.group)}
-        ${canvas ? '<button type="button" class="button button-dense" data-pick-point aria-pressed="false">模型の角や面から選ぶ</button>' : ""}
-        <p class="se-muted">現地で見つけ直せる床の印や柱の角に置きます。動かしても消しても、置いた物と投影は変わりません。</p>
-        <button type="button" class="button button-dense" data-remove-point>基準点を削除</button>
+        ${canvas ? `<button type="button" class="button button-dense" data-pick-point aria-pressed="false">${t.pickPoint}</button>` : ""}
+        <p class="se-muted">${t.pointNote}</p>
+        <button type="button" class="button button-dense" data-remove-point>${t.removePoint}</button>
       </div>`;
       return;
     }
     if (sel.type === "room") {
       const room = sel.room;
-      title.textContent = room.code;
+      title.textContent = names.code(room.code);
       insEl.innerHTML = `<div class="se-ins">
-        <div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("w", "幅", metres(room.w))}${num("d", "奥行", metres(room.d))}${num("h", "高さ", metres(room.h))}</div></div>
-        ${position(room.corner, "左奥の床の隅")}
-        <p class="se-muted">大きさを変えても、左奥の床の隅と中の物は動きません。</p>
-        <fieldset class="se-sides"><legend>面</legend>${(
+        <div class="se-grp"><span>${t.size}<small>m</small></span><div class="se-r3">${num("w", t.width, metres(room.w))}${num("d", t.depth, metres(room.d))}${num("h", t.height, metres(room.h))}</div></div>
+        ${position(room.corner, t.roomCorner)}
+        <p class="se-muted">${t.roomSizeNote}</p>
+        <fieldset class="se-sides"><legend>${t.sides}</legend>${(
           ["back", "front", "left", "right", "floor", "ceiling"] as const
         )
           .map(
             (side) =>
-              `<label><input type="checkbox" data-room-side="${side}" autocomplete="off">${ROOM_SIDES[side].name}</label>`
+              `<label><input type="checkbox" data-room-side="${side}" autocomplete="off">${names.name(ROOM_SIDES[side].name)}</label>`
           )
           .join("")}</fieldset>
         <div data-part="room-notes"></div>
-        <button type="button" class="button button-dense" data-remove-room>部屋を削除</button>
+        <button type="button" class="button button-dense" data-remove-room>${t.removeRoom}</button>
       </div>`;
       renderInspectorValues();
       renderRoomNotes();
@@ -1963,25 +1965,26 @@ export function mountStageEditor(
       const P = (k: string) => fmt(s.params[k] ?? 0);
       const size =
         s.kind === "glb"
-          ? `<div class="se-grp">${num("scale", "倍率", P("scale"))}<fieldset><legend>投影面をまとめる</legend>${s.faces.map((f, i) => `<label><input type="checkbox" data-join="${i}"/>${esc(f.code)}</label>`).join("")}<button type="button" class="button button-dense" data-combine>選んだ面をまとめる</button><button type="button" class="button button-dense" data-split>元の面に戻す</button></fieldset></div>`
+          ? `<div class="se-grp">${num("scale", t.scale, P("scale"))}<fieldset><legend>${t.combine}</legend>${s.faces.map((f, i) => `<label><input type="checkbox" data-join="${i}"/>${esc(f.shown)}</label>`).join("")}<button type="button" class="button button-dense" data-combine>${t.combineSelected}</button><button type="button" class="button button-dense" data-split>${t.split}</button></fieldset></div>`
           : s.kind === "ico"
-            ? `<div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("r", "半径", P("r"))}</div></div>`
+            ? `<div class="se-grp"><span>${t.size}<small>m</small></span><div class="se-r3">${num("r", t.radius, P("r"))}</div></div>`
             : s.kind === "plane"
-              ? `<div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("w", "幅", P("w"))}${num("h", "高さ", P("h"))}</div></div>`
-              : `<div class="se-grp"><span>大きさ<small>m</small></span><div class="se-r3">${num("w", "幅", P("w"))}${num("h", "高さ", P("h"))}${num("d", "奥行", P("d"))}</div></div>`;
+              ? `<div class="se-grp"><span>${t.size}<small>m</small></span><div class="se-r3">${num("w", t.width, P("w"))}${num("h", t.height, P("h"))}</div></div>`
+              : `<div class="se-grp"><span>${t.size}<small>m</small></span><div class="se-r3">${num("w", t.width, P("w"))}${num("h", t.height, P("h"))}${num("d", t.depth, P("d"))}</div></div>`;
       const dark = s.faces.filter((f) => !f.hits.some(lit));
-      title.innerHTML = `<code>${esc(s.code)}</code>${esc(s.name)}`;
+      title.innerHTML = `<code>${esc(s.code)}</code>${esc(names.name(s.name))}`;
       insEl.innerHTML = `<div class="se-ins">
         ${position(g)}
         ${size}
-        <div class="se-grp"><span>向き<small>°</small></span><div class="se-r3">${tilted(g) ? num("rx", "X", angle(g.rotation.x), 5) : ""}${num("ry", "Y", angle(g.rotation.y), 5)}${tilted(g) ? num("rz", "Z", angle(g.rotation.z), 5) : ""}</div></div>
-        <p class="se-muted">面 ${s.faces.length} のうち ${s.faces.length - dark.length} に光が届く。${s.kind === "plane" ? "" : "ビューでもう一度押すと面を選べる。"}</p>
-        ${dark.length ? `<p class="se-callout se-callout-bad">映らない面: ${dark.map((f) => esc(f.code)).join("・")} (裏・影・像の外)</p>` : ""}
+        <div class="se-grp"><span>${t.rotation}<small>°</small></span><div class="se-r3">${tilted(g) ? num("rx", "X", angle(g.rotation.x), 5) : ""}${num("ry", "Y", angle(g.rotation.y), 5)}${tilted(g) ? num("rz", "Z", angle(g.rotation.z), 5) : ""}</div></div>
+        <p class="se-muted">${t.lit(s.faces.length - dark.length, s.faces.length)}${s.kind === "plane" ? "" : ` ${t.pressAgain}`}</p>
+        ${dark.length ? `<p class="se-callout se-callout-bad">${t.darkFaces(dark.map((f) => esc(f.shown)).join(t.separator))}</p>` : ""}
       </div>`;
       return;
     }
     if (sel.type === "face") {
       const f = sel.face;
+      const { owner } = f.solid;
       const hits = f.hits.map((h, i) => ({ h, i })).filter(({ h }) => lit(h));
       const total = Math.min(
         1,
@@ -1991,32 +1994,30 @@ export function mountStageEditor(
         .map((p, i) => {
           const h = f.hits[i];
           const ok = lit(h);
-          return `<li data-projector="${p.n}" style="--se-c: var(${p.colorVar})"><span class="se-hit-name">PJ ${p.n}</span><span class="se-bar-track"><span class="se-bar-fill" style="inline-size:${Math.round((h?.frac ?? 0) * 100)}%"></span></span><span class="se-hit-pct">${ok && h ? `${pct(h.frac)}%` : "—"}</span>${ok && h ? `<small>約 ${Math.round(h.ppm)} px/m (1 cm に ${fmt(h.ppm / 100, 1)} px)</small>` : ""}</li>`;
+          return `<li data-projector="${p.n}" style="--se-c: var(${p.colorVar})"><span class="se-hit-name">PJ ${p.n}</span><span class="se-bar-track"><span class="se-bar-fill" style="inline-size:${Math.round((h?.frac ?? 0) * 100)}%"></span></span><span class="se-hit-pct">${ok && h ? `${pct(h.frac)}%` : "—"}</span>${ok && h ? `<small>${t.density(Math.round(h.ppm), fmt(h.ppm / 100, 1))}</small>` : ""}</li>`;
         })
         .join("");
       let note: string;
       const first = hits[0];
       if (!first)
-        note = `<p class="se-callout se-callout-bad">どのプロジェクタからも光が届かない。プロジェクタを動かすか足すと映る。</p>`;
+        note = `<p class="se-callout se-callout-bad">${t.noLight}</p>`;
       else if (hits.length > 1)
-        note = `<p class="se-callout">${hits.length} 台の光が重なる。どれの像を使うか、境目をぼかすかは、マッピングを作る人が Cast で決める。</p>`;
+        note = `<p class="se-callout">${t.manyLights(hits.length)}</p>`;
       else if (first.h.frac < 0.97)
-        note = `<p class="se-callout">この投影面の ${pct(first.h.frac)}% にしか届かない (残りは影か像の外)。像の中で面が途中で切れる。</p>`;
-      else
-        note = `<p class="se-muted">プロジェクタ ${first.i + 1} だけで面の全体に届く。</p>`;
+        note = `<p class="se-callout">${t.partLight(pct(first.h.frac))}</p>`;
+      else note = `<p class="se-muted">${t.fullLight(first.i + 1)}</p>`;
       const name =
         f.solid.kind === "plane"
-          ? esc(f.solid.name)
-          : `${esc(f.solid.name)} · ${esc(f.label)}`;
+          ? esc(names.name(f.solid.name))
+          : `${esc(names.name(f.solid.name))} · ${esc(f.label)}`;
       title.innerHTML = name;
       insEl.innerHTML = `<div class="se-ins">
-        <p class="se-muted">面積 ${fmt(f.area)} m² · ${f.solid.kind === "glb" ? "GLB" : f.pts.length === 3 ? "三角形" : "四角形"} · ${f.solid.owner ? "" : "立体 "}<button type="button" class="se-link" data-up>${esc(f.solid.owner?.code ?? `${f.solid.code} ${f.solid.name}`)}</button></p>
-        <div class="se-grp"><span>光が届く面積の割合</span><ul class="se-hits" data-part="hits">${lis}</ul></div>
-        <p class="se-muted">合わせて ${pct(total)}% に届く</p>
+        <p class="se-muted">${t.area(fmt(f.area), f.solid.kind === "glb" ? "GLB" : f.pts.length === 3 ? t.triangle : t.quad)}${f.solid.owner ? "" : t.ofObject}<button type="button" class="se-link" data-up>${esc(owner ? names.code(owner.code) : titleOf(f.solid))}</button></p>
+        <div class="se-grp"><span>${t.lightShare}</span><ul class="se-hits" data-part="hits">${lis}</ul></div>
+        <p class="se-muted">${t.total(pct(total))}</p>
         ${note}
       </div>`;
       const up = insEl.querySelector<HTMLElement>("[data-up]");
-      const { owner } = f.solid;
       if (up)
         on(up, "click", () =>
           select(
@@ -2029,29 +2030,29 @@ export function mountStageEditor(
     }
     const p = sel.projector,
       g = p.group;
-    title.innerHTML = `<i class="se-swatch" style="--se-c: var(${p.colorVar})"></i>プロジェクタ ${p.n}`;
+    title.innerHTML = `<i class="se-swatch" style="--se-c: var(${p.colorVar})"></i>${t.projectorName(p.n)}`;
     insEl.innerHTML = `
       <div class="se-ins">
         <p class="se-muted" data-part="projector-meta">${esc(projectorMeta(p))}</p>
         ${position(g)}
-        <div class="se-grp"><span>向き<small>°</small></span><div class="se-r3">
-          ${num("yaw", "左右", fmt(toDeg(g.rotation.y), 1), 1)}
-          ${num("pitch", "上下", fmt(toDeg(g.rotation.x), 1), 1)}
-          ${num("roll", "傾き", fmt(toDeg(g.rotation.z), 1), 1)}
+        <div class="se-grp"><span>${t.rotation}<small>°</small></span><div class="se-r3">
+          ${num("yaw", t.yaw, fmt(toDeg(g.rotation.y), 1), 1)}
+          ${num("pitch", t.pitch, fmt(toDeg(g.rotation.x), 1), 1)}
+          ${num("roll", t.roll, fmt(toDeg(g.rotation.z), 1), 1)}
         </div></div>
       </div>
       <details>
-        <summary>レンズ<small data-part="lens-ratio">投射比 ${fmt(p.throwRatio)}</small></summary>
+        <summary>${t.lens}<small data-part="lens-ratio">${t.throwRatio} ${fmt(p.throwRatio)}</small></summary>
         <div class="se-ins">
-          <div class="se-r3">${num("throw", "投射比", fmt(p.throwRatio))}${num("shift", "縦シフト", fmt(p.shiftV))}</div>
-          <p class="se-muted">投射比 = 投射距離 ÷ 像の幅</p>
+          <div class="se-r3">${num("throw", t.throwRatio, fmt(p.throwRatio))}${num("shift", t.shift, fmt(p.shiftV))}</div>
+          <p class="se-muted">${t.throwNote}</p>
         </div>
       </details>
       <details>
-        <summary>解像度<small data-part="resolution"></small></summary>
+        <summary>${t.resolution}<small data-part="resolution"></small></summary>
         <div class="se-ins">
-          <select class="field field-dense" aria-label="解像度の候補" data-k="res" autocomplete="off"></select>
-          <div class="se-r3">${num("width", "幅", String(p.width), 1)}${num("height", "高さ", String(p.height), 1)}</div>
+          <select class="field field-dense" aria-label="${t.resolutionChoices}" data-k="res" autocomplete="off"></select>
+          <div class="se-r3">${num("width", t.width, String(p.width), 1)}${num("height", t.height, String(p.height), 1)}</div>
         </div>
       </details>`;
     syncResolution(p);
@@ -2090,7 +2091,7 @@ export function mountStageEditor(
     const outside = (points: Vec3[]) =>
       !spaces.some((space) => contains(space, points));
     const v = new THREE.Vector3();
-    const names = [
+    const out = [
       ...solids
         .filter((s) => {
           if (s.owner) return false;
@@ -2103,14 +2104,14 @@ export function mountStageEditor(
             )
           );
         })
-        .map((s) => `${s.code} ${s.name}`),
+        .map(titleOf),
       ...projectors
         .filter((p) => outside([p.group.position.toArray()]))
         .map((p) => `PJ ${p.n}`),
-      ...(outside([seat.position.toArray()]) ? ["客席の目安"] : []),
+      ...(outside([seat.position.toArray()]) ? [t.seat] : []),
     ];
-    part("room-notes").innerHTML = names.length
-      ? `<p class="se-callout">部屋からはみ出している物: ${names.map(esc).join("・")}</p>`
+    part("room-notes").innerHTML = out.length
+      ? `<p class="se-callout">${t.outsideRoom(out.map(esc).join(t.separator))}</p>`
       : "";
   }
 
@@ -2136,9 +2137,7 @@ export function mountStageEditor(
       )) {
         box.checked = room.faces.has(box.dataset.roomSide as RoomSide);
         box.disabled = box.checked && room.faces.size === 1;
-        box.title = box.disabled
-          ? "最後の面は外せません。部屋を削除してください"
-          : "";
+        box.title = box.disabled ? t.lastSide : "";
       }
       return;
     }
@@ -2201,7 +2200,7 @@ export function mountStageEditor(
         (node) => s.faces[Number(node.dataset.join)]!
       );
       if (chosen.length < 2) {
-        statusEl.textContent = "面を2つ以上選んでください";
+        statusEl.textContent = t.combineMore;
         return;
       }
       s.groups = s.faces
@@ -2221,14 +2220,14 @@ export function mountStageEditor(
     if (k === "w" || k === "d" || k === "h") {
       if (!validSize(n)) {
         renderInspectorValues();
-        statusEl.textContent = `部屋の大きさは${ROOM_MIN}〜${ROOM_MAX} m で指定してください`;
+        statusEl.textContent = t.badRoomSize(ROOM_MIN, ROOM_MAX);
         return;
       }
       room[k] = n;
     } else {
       if (!(Math.abs(n) <= ROOM_MAX)) {
         renderInspectorValues();
-        statusEl.textContent = `位置は-${ROOM_MAX}〜${ROOM_MAX} m で指定してください`;
+        statusEl.textContent = t.badPosition(ROOM_MAX);
         return;
       }
       const { position } = room.corner;
@@ -2245,8 +2244,8 @@ export function mountStageEditor(
     if (el.dataset.k === "name") {
       const name = el.value.trim();
       if (!name) {
-        el.value = p.name;
-        statusEl.textContent = "基準点の名前を入力してください";
+        el.value = names.name(p.name);
+        statusEl.textContent = t.badName;
         return;
       }
       el.value = p.name = name;
@@ -2317,13 +2316,13 @@ export function mountStageEditor(
       if (k === "roll") g.rotation.z = deg(val);
       if (k === "throw" && val >= 0.2) {
         p.throwRatio = val;
-        part("lens-ratio").textContent = `投射比 ${fmt(val)}`;
+        part("lens-ratio").textContent = `${t.throwRatio} ${fmt(val)}`;
       }
       if (k === "shift") p.shiftV = Math.max(-1, Math.min(1, val));
       if (k === "width" || k === "height") {
         if (!Number.isInteger(val) || val < 1 || val > 8192) {
           el.value = String(p[k]);
-          statusEl.textContent = "解像度は1〜8192の整数で指定してください";
+          statusEl.textContent = t.badResolution;
           return;
         }
         p[k] = val;
@@ -2360,7 +2359,7 @@ export function mountStageEditor(
       tabs.innerHTML = projectors
         .map(
           (p, i) =>
-            `<button type="button" data-pv="${i}" style="--se-c: var(${p.colorVar})">出力 ${p.n}</button>`
+            `<button type="button" data-pv="${i}" style="--se-c: var(${p.colorVar})">${t.output(p.n)}</button>`
         )
         .join("");
       part("pviews").replaceChildren(
@@ -2412,13 +2411,15 @@ export function mountStageEditor(
       .map((f) => ({ f, h: f.hits[pi] }))
       .filter(({ h }) => lit(h))
       .sort((a, b) => (b.h?.frac ?? 0) - (a.h?.frac ?? 0));
-    part("pview-cap").textContent =
-      `${inside.length} 面 · 一部のみ ${p.partialCount} 面`;
+    part("pview-cap").textContent = t.outputFaces(
+      inside.length,
+      p.partialCount
+    );
     part("pview-res").textContent = `${p.width}×${p.height}`;
     part("pview-list").innerHTML = inside
       .map(
         ({ f, h }) =>
-          `<li class="${(h?.frac ?? 0) < 0.97 ? "se-part" : ""}"><span>${esc(f.code)} ${esc(f.label)}</span><span>${pct(h?.frac ?? 0)}%</span></li>`
+          `<li class="${(h?.frac ?? 0) < 0.97 ? "se-part" : ""}"><span>${esc(f.shown)} ${esc(f.label)}</span><span>${pct(h?.frac ?? 0)}%</span></li>`
       )
       .join("");
     drawPanelLabels();
@@ -2464,7 +2465,7 @@ export function mountStageEditor(
       labels.push({
         cx: h.cx,
         cy: h.cy,
-        text: f.code,
+        text: f.shown,
         partial: h.frac < 0.97,
         selected,
       });
@@ -2473,7 +2474,7 @@ export function mountStageEditor(
       labels.push({
         cx: q.cx / q.w,
         cy: q.cy / q.w,
-        text: `${s.code} (${s.faces.length} 面)`,
+        text: t.labelFaces(s.code, s.faces.length),
         partial: false,
         selected: false,
       });
@@ -2605,8 +2606,8 @@ export function mountStageEditor(
         button.dataset.side = side;
         const name = side + axis.toUpperCase();
         label.textContent = name;
-        button.setAttribute("aria-label", name + "軸から見る");
-        button.title = name + "軸から見る（再度押すと反対側）";
+        button.setAttribute("aria-label", t.lookFrom(name));
+        button.title = t.lookFromTitle(name);
       }
       line.setAttribute("x1", String(-x));
       line.setAttribute("y1", String(-y));
@@ -2741,7 +2742,7 @@ export function mountStageEditor(
     const kind = b.dataset.add;
     if (kind === "projector") {
       if (projectors.length >= MAX_PROJECTORS) {
-        statusEl.textContent = `プロジェクタは ${MAX_PROJECTORS} 台までです`;
+        statusEl.textContent = t.tooManyProjectors(MAX_PROJECTORS);
         return;
       }
       const p = addProjector({
@@ -2760,7 +2761,7 @@ export function mountStageEditor(
     }
     if (kind === "point") {
       if (points.length >= MAX_POINTS) {
-        statusEl.textContent = `基準点は${MAX_POINTS}個までです`;
+        statusEl.textContent = t.tooManyPoints(MAX_POINTS);
         return;
       }
       const point = addPoint({
@@ -2775,7 +2776,7 @@ export function mountStageEditor(
       return;
     }
     if (solids.length + (kind === "room" ? 3 : 1) > MAX_SOLIDS) {
-      statusEl.textContent = "立体と部屋の面は128個までです";
+      statusEl.textContent = t.tooManyFaces;
       return;
     }
     if (kind === "room") {

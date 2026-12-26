@@ -14,6 +14,10 @@ import {
 } from "./distances";
 import { disposeTag, makeTag } from "./markers";
 import { polygons } from "./shapes";
+import { stageSurveyMessages } from "../../lib/i18n/stage-survey";
+import { pageLocale } from "../../scripts/ui/page-locale";
+
+const t = stageSurveyMessages(pageLocale());
 
 /** 物のどこまで測ったか。pos は物の座標で、物を動かしても回しても同じ所を指す。 */
 export interface Spot {
@@ -38,17 +42,21 @@ const PICKED = "picked";
 /** 測りやすい下の角から並べる。左右と手前・奥は、物の正面から見た向き。 */
 export function spotsOf(s: Pick<SolidDef, "kind" | "params">): Spot[] {
   if (s.kind === "glb")
-    return [{ key: "origin", name: "模型の原点", pos: [0, 0, 0] }];
-  const middle: Spot = { key: "origin", name: "中心", pos: [0, 0, 0] };
+    return [{ key: "origin", name: t.modelOrigin, pos: [0, 0, 0] }];
+  const middle: Spot = { key: "origin", name: t.center, pos: [0, 0, 0] };
   if (s.kind === "ico") return [middle];
   const found = new Map<string, Spot>();
   for (const [, points] of polygons(s))
     for (const p of points) {
-      const name =
+      const key =
         (s.kind === "plane" ? "" : p.z > 0 ? "手前の" : "奥の") +
         (p.x < 0 ? "左" : "右") +
         (p.y < 0 ? "下" : "上");
-      found.set(name, { key: name, name: name + "の角", pos: p.toArray() });
+      found.set(key, {
+        key,
+        name: t.corner(s.kind === "plane" ? null : p.z > 0, p.x < 0, p.y < 0),
+        pos: p.toArray(),
+      });
     }
   return [...[...found.values()].sort((a, b) => a.pos[1] - b.pos[1]), middle];
 }
@@ -85,7 +93,7 @@ export function mountMeasure(
   const spotsIn = (s: Subject): Spot[] => {
     const { picked } = draftOf(s);
     return picked
-      ? [...s.spots, { key: PICKED, name: "模型で選んだ所", pos: picked }]
+      ? [...s.spots, { key: PICKED, name: t.picked, pos: picked }]
       : s.spots;
   };
   function spotAt(s: Subject): Vec3 {
@@ -106,19 +114,12 @@ export function mountMeasure(
       const draft = draftOf(s);
       const panel = document.createElement("details");
       panel.open = open;
-      add(panel, text("summary", "距離から位置を求める"));
+      add(panel, text("summary", t.fromDistances));
       const body = text("div", "", "se-ins");
       add(panel, body);
       const points = view.points();
       if (!points.length) {
-        add(
-          body,
-          text(
-            "p",
-            "「追加」から基準点を置くと、そこから測った距離で位置を決められます。",
-            "se-muted"
-          )
-        );
+        add(body, text("p", t.needPoints, "se-muted"));
       } else {
         const spots = spotsIn(s);
         if (!spots.some((x) => x.key === draft.spot))
@@ -128,7 +129,7 @@ export function mountMeasure(
           select.className = "field field-dense";
           select.dataset.k = "spot";
           select.autocomplete = "off";
-          select.setAttribute("aria-label", "測った場所");
+          select.setAttribute("aria-label", t.measuredAt);
           add(
             select,
             ...spots.map(
@@ -137,14 +138,14 @@ export function mountMeasure(
           );
           const row = text("label", "");
           add(row, select);
-          add(body, group("測った場所", "", row));
+          add(body, group(t.measuredAt, "", row));
         } else
           add(
             body,
-            group("測った場所", "", text("p", spots[0]!.name, "se-muted"))
+            group(t.measuredAt, "", text("p", spots[0]!.name, "se-muted"))
           );
         if (s.picks && view.pick) {
-          const button = text("button", "模型から選ぶ", "button button-dense");
+          const button = text("button", t.pick, "button button-dense");
           button.type = "button";
           button.dataset.pickSpot = "";
           button.setAttribute("aria-pressed", "false");
@@ -156,7 +157,7 @@ export function mountMeasure(
           "measure-candidate"
         );
         form.result.dataset.part = "measure-result";
-        const apply = text("button", "この位置に置く", "button button-dense");
+        const apply = text("button", t.place, "button button-dense");
         apply.type = "button";
         apply.dataset.measureApply = "";
         add(body, ...form.fields, form.result, apply);
@@ -184,9 +185,7 @@ export function mountMeasure(
         "[data-measure-apply]"
       )!;
       apply.disabled = !chosen || !!placed;
-      apply.textContent = placed
-        ? "この位置に置いてあります"
-        : "この位置に置く";
+      apply.textContent = placed ? t.placed : t.place;
       draw(from, solved);
     }
     view.invalidate();
@@ -238,9 +237,9 @@ export function mountMeasure(
           "--paper"
         );
     if (!chosen || gap(from, chosen) >= 0.0005)
-      tag("測った場所", from, "--ink", "--paper");
+      tag(t.measuredAt, from, "--ink", "--paper");
     candidates.forEach((c, i) =>
-      tag(`候補${i + 1}`, c.pos, "--accent", "--on-accent")
+      tag(t.candidate(i + 1), c.pos, "--accent", "--on-accent")
     );
   }
 

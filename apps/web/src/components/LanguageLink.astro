@@ -11,15 +11,14 @@ import { LOCALE_BASES, localePath } from "../lib/i18n/locale";
 interface Props {
   /** 置き場所の見た目に合わせるクラス。 */
   readonly class?: string;
+  /** 開いている画面のパス。中で書き換えて描く Cast の画面だけが渡す。 */
+  readonly path?: string;
 }
 
-const { class: className } = Astro.props;
+const { class: className, path = Astro.url.pathname } = Astro.props;
 const { locale, bilingual } = Astro.locals;
 const other = locale === "en" ? "ja" : "en";
-const href = localePath(
-  LOCALE_BASES[other],
-  Astro.url.pathname + Astro.url.search
-);
+const href = localePath(LOCALE_BASES[other], path + Astro.url.search);
 ---
 
 {bilingual && (

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { validateGlb } from "../../lib/stages/glb";
+import { StageError } from "../../lib/stages/model";
 
 export interface Surface {
   points: THREE.Vector3[];
@@ -21,7 +22,10 @@ export async function readModel(
   const manager = new THREE.LoadingManager();
   manager.setURLModifier((url) => {
     if (!url.startsWith("blob:"))
-      throw new Error("外部ファイルは読み込めません");
+      throw new StageError({
+        ja: "外部ファイルは読み込めません",
+        en: "The model can't use external files",
+      });
     return url;
   });
   const gltf = await new GLTFLoader(manager).parseAsync(bytes.buffer, "");
@@ -68,7 +72,10 @@ export function extractSurfaces(root: THREE.Group) {
         if (
           !v.toArray().every((x) => Number.isFinite(x) && Math.abs(x) <= 10000)
         )
-          throw new Error("模型の座標を確認してください");
+          throw new StageError({
+            ja: "模型の座標を確認してください",
+            en: "Check the model's coordinates",
+          });
         const key = v
           .toArray()
           .map((x) => Math.round(x * 1e6))
@@ -107,7 +114,11 @@ export function extractSurfaces(root: THREE.Group) {
       }
     }
   });
-  if (!result.length) throw new Error("投影できる面がありません");
+  if (!result.length)
+    throw new StageError({
+      ja: "投影できる面がありません",
+      en: "The model has no surface to project on",
+    });
   return result;
 }
 export function groupFaces(faces: Surface[], groups: number[][] = []) {
@@ -116,7 +127,11 @@ export function groupFaces(faces: Surface[], groups: number[][] = []) {
   for (const indices of groups) {
     const parts = indices.map((i) => {
       const f = faces[i];
-      if (!f) throw new Error("模型にない面が指定されました");
+      if (!f)
+        throw new StageError({
+          ja: "模型にない面が指定されました",
+          en: "The surface isn't in the model",
+        });
       hidden.add(i);
       return f;
     });

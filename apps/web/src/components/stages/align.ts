@@ -30,6 +30,12 @@ import {
 } from "./distances";
 import { disposeTag, makeTag } from "./markers";
 import type { Spot, Subject } from "./measure";
+import { stageNames } from "../../lib/i18n/stage-names";
+import { stageSurveyMessages } from "../../lib/i18n/stage-survey";
+import { pageLocale } from "../../scripts/ui/page-locale";
+
+const t = stageSurveyMessages(pageLocale());
+const names = stageNames(pageLocale());
 
 interface Mark {
   /** spots の key。PICKED は模型を押して選んだ所、空は未指定。 */
@@ -59,9 +65,9 @@ interface State {
 const PICKED = "picked";
 const MARKS = 16;
 const TURNS: [Turn, string][] = [
-  ["fixed", "向きを固定"],
-  ["level", "水平に回す"],
-  ["free", "自由に回す"],
+  ["fixed", t.turnFixed],
+  ["level", t.turnLevel],
+  ["free", t.turnFree],
 ];
 const degrees = (n: number) => {
   const value = THREE.MathUtils.radToDeg(n).toFixed(2);
@@ -128,9 +134,9 @@ export function mountAlign(
       bad = false,
       pos: Vec3 | null = null
     ): State => ({ pos, pair: null, note, bad });
-    if (!spot) return state("模型の点を選ぶ");
+    if (!spot) return state(t.choosePoint);
     const shift = m.shift.map((value) => read(value, -MAX));
-    if (shift.includes(null)) return state("ずれを確かめる", true);
+    if (shift.includes(null)) return state(t.checkOffset, true);
     const pos = spot.pos.map((n, i) => n + (shift[i] ?? 0)) as Vec3;
     if (m.way === "distance") {
       const { error, candidates, chosen, anchors } = solve(m.distances, points);
@@ -141,22 +147,22 @@ export function mountAlign(
           note: "",
           bad: false,
         };
-      if (error) return state("距離を確かめる", true, pos);
+      if (error) return state(t.checkDistance, true, pos);
       return state(
         candidates.length
-          ? "候補を選ぶ"
+          ? t.chooseCandidate
           : anchors.length
-            ? "位置が未定"
-            : "実測なし",
+            ? t.undecided
+            : t.notMeasured,
         false,
         pos
       );
     }
     const place = m.place.map((value) => read(value, -MAX));
-    if (place.includes(null)) return state("座標を確かめる", true, pos);
+    if (place.includes(null)) return state(t.checkPlace, true, pos);
     if (place.includes(undefined))
       return state(
-        place.every((n) => n === undefined) ? "実測なし" : "入力の途中",
+        place.every((n) => n === undefined) ? t.notMeasured : t.partial,
         false,
         pos
       );
@@ -214,7 +220,7 @@ export function mountAlign(
     if (subject) {
       const panel = document.createElement("details");
       panel.open = open;
-      add(panel, text("summary", "採寸点から位置と向きを求める"));
+      add(panel, text("summary", t.fromMarks));
       const body = text("div", "", "se-ins");
       add(panel, body);
       compose(subject, body);
@@ -251,53 +257,53 @@ export function mountAlign(
       add(item, row);
       add(list, item);
     });
-    const more = button("採寸点を足す", "markAdd");
+    const more = button(t.addMark, "markAdd");
     more.disabled = draft.marks.length >= MARKS;
     add(
       body,
       group(
-        "回し方",
+        t.turn,
         "",
         choices(
-          "回し方",
+          t.turn,
           "turn",
-          TURNS.map(([turn, name]) => [turn, `${name}（${NEED[turn]}点から）`]),
+          TURNS.map(([turn, name]) => [turn, t.turnNeeds(name, NEED[turn])]),
           draft.turn
         )
       ),
-      group("採寸点", "", list, more)
+      group(t.marks, "", list, more)
     );
 
     const spots: [string, string][] = s.spots.map((x) => [x.key, x.name]);
     if (m.picked) spots.push([PICKED, m.picked.name]);
     if (!spotOf(s, m)) {
       m.spot = "";
-      spots.unshift(["", "選んでください"]);
+      spots.unshift(["", t.choose]);
     }
     const spot = group(
-      `採寸点${draft.current + 1} 模型の点`,
+      t.modelPointOf(draft.current + 1),
       "",
-      choices("模型の点", "mark-spot", spots, m.spot)
+      choices(t.modelPoint, "mark-spot", spots, m.spot)
     );
     if (view.pick) {
-      const pick = button("模型から選ぶ", "pickMark");
+      const pick = button(t.pick, "pickMark");
       pick.setAttribute("aria-pressed", "false");
       add(spot, pick);
     }
     const shift = group(
-      "そこからのずれ",
+      t.offset,
       "m",
-      triple("mark-shift", ["右", "上", "前"], m.shift)
+      triple("mark-shift", [t.right, t.up, t.forward], m.shift)
     );
     const at = group(
-      `採寸点${draft.current + 1} 実物の位置`,
+      t.realPointOf(draft.current + 1),
       m.way === "place" ? "m" : "",
       choices(
-        "実物の位置の入れ方",
+        t.realPoint,
         "mark-way",
         [
-          ["place", "座標を入れる"],
-          ["distance", "基準点からの距離で求める"],
+          ["place", t.enterPlace],
+          ["distance", t.enterDistance],
         ],
         m.way
       )
@@ -313,17 +319,17 @@ export function mountAlign(
         add(
           at,
           choices(
-            "測った基準",
+            t.measuredFrom,
             "mark-base",
             [
-              ["", "ステージの原点"],
+              ["", t.origin],
               ...points.map((p): [string, string] => [
                 p.code,
-                `${p.code} ${p.name}`,
+                `${names.code(p.code)} ${names.name(p.name)}`,
               ]),
             ],
             m.base,
-            "基準"
+            t.from
           )
         );
       add(at, triple("mark-place", ["X", "Y", "Z"], m.place));
@@ -331,22 +337,13 @@ export function mountAlign(
       form = distanceForm(m.distances, () => view.points(), "align-candidate");
       form.result.dataset.part = "mark-result";
       add(body, ...form.fields, form.result);
-    } else
-      add(
-        at,
-        text(
-          "p",
-          "「追加」から基準点を置くと、そこから測った距離で位置を決められます。",
-          "se-muted"
-        )
-      );
-    if (draft.marks.length > 1)
-      add(body, button("この採寸点を削除", "markRemove"));
+    } else add(at, text("p", t.needPoints, "se-muted"));
+    if (draft.marks.length > 1) add(body, button(t.removeMark, "markRemove"));
 
     const result = text("div", "", "se-measured");
     result.dataset.part = "align-result";
     result.setAttribute("aria-live", "polite");
-    add(body, result, button("配置を適用", "alignApply"));
+    add(body, result, button(t.apply, "alignApply"));
   }
 
   const poseOf = ({ group: g }: Subject): Pose => ({
@@ -400,11 +397,13 @@ export function mountAlign(
       const at = used.indexOf(i);
       const m = draft.marks[i]!;
       const moved = m.shift.some((value) => read(value, -MAX));
-      row.querySelector(".se-nm")!.textContent =
-        (spotOf(s, m)?.name ?? "未指定") + (moved ? "＋ずれ" : "");
+      const place = spotOf(s, m)?.name ?? t.unset;
+      row.querySelector(".se-nm")!.textContent = moved
+        ? t.withOffset(place)
+        : place;
       const small = row.querySelector("small")!;
       small.textContent =
-        note || (misses ? "ずれ " + mm(misses[at]!) : "実測あり");
+        note || (misses ? t.off(mm(misses[at]!)) : t.measured);
       small.className = bad ? "se-chip-none" : "";
     }
     for (const input of host.querySelectorAll<HTMLInputElement>(
@@ -426,107 +425,66 @@ export function mountAlign(
       .querySelector('[data-part="align-result"]')!
       .replaceChildren(
         ...(wrong.length
-          ? [
-              callout(
-                `採寸点${wrong.join("・")}に使えない値があります。長さは m で入れてください（3,000 mm は 3）。`,
-                true
-              ),
-            ]
+          ? [callout(t.badMarks(wrong), true)]
           : linesOf(solved, draft.turn, used))
       );
     const apply = host.querySelector<HTMLButtonElement>("[data-align-apply]")!;
     apply.disabled = !fit || here;
-    apply.textContent = here ? "この配置に置いてあります" : "配置を適用";
+    apply.textContent = here ? t.applied : t.apply;
     draw(s, now, states, here);
     view.invalidate();
   }
 
   function linesOf(solved: Aligned, turn: Turn, used: number[]) {
-    const name = (i: number) => `採寸点${used[i]! + 1}`;
     if (solved.ok) {
       const { pos, rot, rms, spread, tipped } = solved.fit;
       const tilt = Math.abs(rot[0]) > 1e-6 || Math.abs(rot[2]) > 1e-6;
       const found: HTMLElement[] = [
         text(
           "p",
-          "向き " +
-            [
-              ...(tilt ? [`X\u00a0${degrees(rot[0])}`] : []),
-              `Y\u00a0${degrees(rot[1])}`,
-              ...(tilt ? [`Z\u00a0${degrees(rot[2])}`] : []),
-            ].join("、")
+          t.foundTurn([
+            ...(tilt ? [`X\u00a0${degrees(rot[0])}`] : []),
+            `Y\u00a0${degrees(rot[1])}`,
+            ...(tilt ? [`Z\u00a0${degrees(rot[2])}`] : []),
+          ])
         ),
         text(
           "p",
-          "位置 " +
-            pos.map((n, i) => `${"XYZ"[i]}\u00a0${signed(n)}`).join("、") +
-            "\u00a0m"
+          t.foundPlace(pos.map((n, i) => `${"XYZ"[i]}\u00a0${signed(n)}`))
         ),
         // 1 点だけならいつでも重なる。0 mm と見せると、確かめたように読める。
         text(
           "p",
-          used.length === 1
-            ? "採寸点が1つなので、測り違いは見分けられません。確かめるときは、もう1点測ってください。"
-            : `ずれの RMS ${mm(rms)}、誤差の目安 約 ${mm(spread)}`,
+          used.length === 1 ? t.oneMark : t.fitError(mm(rms), mm(spread)),
           "se-muted"
         ),
       ];
-      if (tipped)
-        found.push(
-          callout(
-            "上下が逆さまになる配置です。採寸点の左右や前後を取り違えていないか、模型の輪郭で確かめてください。"
-          )
-        );
-      if (spread > LIMIT)
-        found.push(
-          callout(
-            "採寸の小さな誤差で、物の端が大きく動きます。今の採寸点から離れた所を足すか、測り直してください。"
-          )
-        );
+      if (tipped) found.push(callout(t.upsideDown));
+      if (spread > LIMIT) found.push(callout(t.sensitive));
       return found;
     }
     if (solved.reason === "few")
       return [
         used.length
-          ? callout(
-              `位置と向きを決めるには、あと${solved.need}点の実測が要ります。`
-            )
-          : text(
-              "p",
-              "模型の点と、実物の同じ点を測った位置を組にして入れます。実測のない採寸点は使いません。",
-              "se-muted"
-            ),
+          ? callout(t.fewMarks(solved.need))
+          : text("p", t.marksHowTo, "se-muted"),
       ];
     if (solved.reason === "line")
-      return [
-        callout(
-          turn === "free"
-            ? "採寸点が一直線に並んでいるので、向きが決まりません。線から離れた点を足してください。"
-            : "採寸点が真上から見て重なっているので、向きが決まりません。水平に離れた点を足してください。"
-        ),
-      ];
+      return [callout(turn === "free" ? t.marksInLine : t.marksAbove)];
     if (solved.reason === "turn")
       return [
-        callout(
-          solved.turn === "level"
-            ? "今の向きのままでは合いません。「水平に回す」を選ぶか、採寸点の取り違えがないか確かめてください。"
-            : "上下を保ったままでは合いません。実物が傾いているなら「自由に回す」を選び、傾いていなければ、高さと採寸点の取り違えを確かめてください。",
-          true
-        ),
+        callout(solved.turn === "level" ? t.needLevel : t.needFree, true),
       ];
-    if (solved.reason === "mirror")
-      return [
-        callout(
-          "採寸点の並びが、模型を鏡に映した形になっています。左右や前後を取り違えていないか確かめてください。",
-          true
-        ),
-      ];
+    if (solved.reason === "mirror") return [callout(t.mirrored, true)];
     const [a, b] = solved.ends;
     return [
       callout(
-        `採寸点どうしの距離が模型と合いません。最も違うのは${name(a)}と${name(b)}で、` +
-          `模型では ${metres(solved.model)}\u00a0m、実測では ${metres(solved.measured)}\u00a0m です。` +
-          "測り直すか、模型の大きさを確かめてください。",
+        t.sizeConflict(
+          used[a]! + 1,
+          used[b]! + 1,
+          metres(solved.model),
+          metres(solved.measured)
+        ),
         true
       ),
     ];
@@ -578,7 +536,7 @@ export function mountAlign(
       if (at && !(pair && gap(at, pair.at) < 0.0005))
         tag(label, at, "--ink", "--paper");
       if (!pair) return;
-      tag(`実測${label}`, pair.at, "--accent", "--on-accent");
+      tag(t.markTag(label), pair.at, "--accent", "--on-accent");
       if (fit)
         ends.push(
           new THREE.Vector3(...placed(fit, pair.pos)),

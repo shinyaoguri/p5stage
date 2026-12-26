@@ -1,6 +1,6 @@
 // 保存した配置の正投影。各札に WebGL コンテキストを作らず、光の届き方は編集画面で扱う。
 import { Euler, MathUtils, Vector3 } from "three";
-import { stageCardMessages } from "../../lib/i18n/stages";
+import { stageCardMessages, stagePageMessages } from "../../lib/i18n/stages";
 import type { StageScene, Vec3 } from "../../lib/stages/model";
 import { THEME_CHANGE_EVENT } from "../../lib/theme";
 import { pageLocale } from "../../scripts/ui/page-locale";
@@ -23,6 +23,8 @@ function rotation([x, y, z]: Vec3) {
     "YXZ"
   );
 }
+
+const t = stagePageMessages(pageLocale());
 
 export async function diagram(root: HTMLElement) {
   const canvas = root.querySelector<HTMLCanvasElement>("[data-stage-diagram]")!;
@@ -183,7 +185,7 @@ export async function diagram(root: HTMLElement) {
   draw();
   window.addEventListener(THEME_CHANGE_EVENT, () => draw(canvas.dataset.view));
   if (!notice || !missing.length) return;
-  notice.textContent = "GLB を読み込んでいます。";
+  notice.textContent = t.loadingModels;
   try {
     const { readModel, groupFaces } = await import("./mesh");
     const models = new Map<string, Surface[]>();
@@ -212,11 +214,9 @@ export async function diagram(root: HTMLElement) {
       count += parts.length;
       missing.shift();
     }
-    notice.textContent = missing.length
-      ? "大きな GLB は位置のみを示しています。"
-      : "";
+    notice.textContent = missing.length ? t.largeModels : "";
   } catch {
-    notice.textContent = "読み込めなかった GLB は位置のみを示しています。";
+    notice.textContent = t.failedModels;
   }
   draw(canvas.dataset.view);
 }

@@ -4,6 +4,7 @@
  *
  * ここには黒い地だけを置き、映像と覆いは開いた Cast の画面が DOM として組む
  * (`scripts/cast/output-window.ts`)。会場に映る窓なので、文字もサイトの共通の部品も置かない。
+ * 言語による違いも出さない。題も 1 つにする (#1314)。
  * 明暗も宣言しない — 文書の明暗が作品の iframe と食い違うと、ブラウザが iframe の地を白く塗る。
  *
  * 公開段階を戻した環境では、どのパスでもトップの案内 (403) が返る。開いた側が窓を閉じて理由を出す。
@@ -12,11 +13,11 @@ export const prerender = false;
 ---
 
 <!doctype html>
-<html lang="ja">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>出力 — cast</title>
+    <title>cast output</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body></body>

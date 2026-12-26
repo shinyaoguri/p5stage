@@ -3,6 +3,9 @@
  * マッピングの編集面のツール列 (#1225。骨格は #873 の案 D)。何を選んでいるかと、数値での指定。
  * 動きは `scripts/cast/mapping-panel.ts`、つまみで動かす枠は `OutputMap.astro`。
  */
+import { castMessages } from "../../lib/i18n/cast";
+
+const t = castMessages(Astro.locals.locale);
 const POINT_FIELDS = [
   { name: "point-x", label: "X" },
   { name: "point-y", label: "Y" },
@@ -10,53 +13,53 @@ const POINT_FIELDS = [
 const SOURCE_FIELDS = [
   { name: "source-x", label: "X", min: 0 },
   { name: "source-y", label: "Y", min: 0 },
-  { name: "source-width", label: "幅", min: 1 },
-  { name: "source-height", label: "高さ", min: 1 },
+  { name: "source-width", label: t.width, min: 1 },
+  { name: "source-height", label: t.height, min: 1 },
 ];
 ---
 
 <div class="mapping-tools" data-map="tools">
   <label class="mapping-row" data-map="output-row" hidden>
-    出力
+    {t.outputOf}
     <select class="field field-dense" data-map="output"></select>
   </label>
   <label class="mapping-row">
-    作品の大きさ
+    {t.fit}
     <select class="field field-dense" data-map="fit">
-      <option value="contain">収める</option>
-      <option value="cover">埋める</option>
-      <option value="stretch">引き伸ばす</option>
+      <option value="contain">{t.contain}</option>
+      <option value="cover">{t.cover}</option>
+      <option value="stretch">{t.stretch}</option>
     </select>
   </label>
 
   <div
     class="mapping-items"
     role="group"
-    aria-label="面とマスク"
+    aria-label={t.items}
     data-map="items"
   ></div>
   <div class="mapping-buttons">
     <button type="button" class="button button-dense" data-map="add-face">
-      面を足す
+      {t.addFace}
     </button>
     <button type="button" class="button button-dense" data-map="add-mask">
-      マスクを足す
+      {t.addMask}
     </button>
   </div>
 
   <fieldset class="mapping-fields">
-    <legend data-map="point-name">左上</legend>
+    <legend data-map="point-name">{t.corner(0)}</legend>
     {POINT_FIELDS.map(({ name, label }) => (
       <label class="mapping-row">
         {label}
         <input type="number" class="field field-dense" data-map={name} />
       </label>
     ))}
-    <p class="mapping-note">ドラッグか矢印キー (1px ずつ) でも動かせます。</p>
+    <p class="mapping-note">{t.dragNote}</p>
   </fieldset>
 
   <fieldset class="mapping-fields" data-map="source">
-    <legend>映像の切り出し</legend>
+    <legend>{t.source}</legend>
     {SOURCE_FIELDS.map(({ name, label, min }) => (
       <label class="mapping-row">
         {label}
@@ -72,25 +75,23 @@ const SOURCE_FIELDS = [
 
   <div class="mapping-buttons">
     <button type="button" class="button button-dense" data-map="reset">
-      四隅を戻す
+      {t.reset}
     </button>
     <button type="button" class="button button-dense" data-map="add-point">
-      頂点を足す
+      {t.addPoint}
     </button>
     <button type="button" class="button button-dense" data-map="remove-point">
-      頂点を消す
+      {t.removePoint}
     </button>
     <button
       type="button"
       class="button button-dense button-danger"
       data-map="remove"
     >
-      面を消す
+      {t.removeFace}
     </button>
   </div>
-  <p class="mapping-note">
-    合わせた形はまだ保存されません。この画面を閉じると消えます。
-  </p>
+  <p class="mapping-note">{t.notSaved}</p>
 </div>
 
 <style>
