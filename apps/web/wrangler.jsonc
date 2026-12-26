@@ -215,8 +215,8 @@
     // 自分の ID は `gh api user --jq .id` で引ける。
     "ADMIN_GITHUB_IDS": "36407060",
     // 2 回目以降の保存を、Gist へ後からまとめて push する経路で受ける人 (#909 / ADR 0153)。GitHub の
-    // 数値 ID をカンマ区切りで並べるか、`*` で全員。まず持ち主の作品だけで試す。外しても、同期を
-    // 始めた Gist は push のまま。wrangler.beta.jsonc も同じ値にする。
-    "GIST_PUSH_USER_IDS": "36407060",
+    // 数値 ID をカンマ区切りで並べるか、`*` で全員。外しても、同期を始めた Gist は push のまま。
+    // wrangler.beta.jsonc も同じ値にする。
+    "GIST_PUSH_USER_IDS": "*",
   },
 }
