@@ -131,6 +131,15 @@ describe("webAnalyticsReferrerAllowed", () => {
 });
 
 describe("webAnalyticsAllowed", () => {
+  it("日本語の画面の / と /explore も同じページとして扱う", () => {
+    const allowed = (href: string, referrer: string) =>
+      webAnalyticsAllowed({ href: WEB + href, referrer });
+    expect(allowed("/ja/", `${WEB}/explore`)).toBe(true);
+    expect(allowed("/ja/explore", `${WEB}/ja/`)).toBe(true);
+    expect(allowed("/ja/search", "")).toBe(false);
+    expect(allowed("/ja/", `${WEB}/ja/search`)).toBe(false);
+  });
+
   it("対象のパスをクエリ・フラグメント無しで、許した参照元から開いたときだけ", () => {
     expect(webAnalyticsAllowed({ href: `${WEB}/`, referrer: "" })).toBe(true);
     expect(

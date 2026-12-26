@@ -1,0 +1,361 @@
+---
+/** プライバシーポリシーの本文 (英語、参考の翻訳)。正文は `PrivacyJa.astro` で、直すときは両方を合わせる。 */
+import {
+  CONTACT_EMAIL,
+  CONTACT_GITHUB_URL,
+  OPERATOR_NAME,
+} from "../../lib/legal/contact";
+import ResearchStatsSection from "../ResearchStatsSection.astro";
+
+interface Props {
+  /** 利用規約を公開しているか。未公開ならリンクしない。 */
+  readonly termsPublished: boolean;
+}
+
+const { termsPublished } = Astro.props;
+const mailto = `mailto:${CONTACT_EMAIL}`;
+---
+
+<p>
+  This policy describes how {OPERATOR_NAME.en} (the "Operator") handles users'
+  information on p5stage (the "Service"). Viewing and running sketches does not
+  require logging in, and the Service then receives no information that
+  identifies you.
+</p>
+<p>
+  The Operator is an individual. If you ask at the email address in section 9,
+  the Operator will give you their name and address without delay.
+</p>
+
+<h2>1. Information we receive and how we use it</h2>
+
+<h3>GitHub account information</h3>
+<p>
+  When you log in, the Service receives your{" "}
+  <strong>numeric ID, username and avatar image URL</strong> from GitHub and
+  stores them. They are used to recognize who is logged in and to show your name
+  and avatar as the author of your sketches. Your email address is not stored.
+</p>
+
+<h3>GitHub access tokens</h3>
+<ul>
+  <li>
+    To save sketches to your own Gists, the Service holds an access token with
+    GitHub's <code>gist</code> permission. This permission covers every Gist on
+    the account, including production ones. The Service only touches Gists
+    registered to sketches in the same environment. Previously imported sketches
+    are also handled in the environment they came from.
+  </li>
+  <li>
+    Tokens are encrypted on the server (AES-GCM) before being stored, and are
+    never sent to the browser.
+  </li>
+  <li>
+    There is one token per login (session). Logging out deletes that session's
+    token. Even if you don't log out, the session expires after 14 days and its
+    token is no longer used. Expired sessions are deleted when someone next
+    tries to use them or in a once-a-day cleanup.
+  </li>
+  <li>
+    You can revoke the authorization at any time in your GitHub settings
+    (Settings → Applications).
+  </li>
+</ul>
+
+<h3>Sketches and the information attached to them</h3>
+<p>
+  The Service stores each sketch's name, description, tags, visibility and
+  source sketch (lineage), copies of its contents and uploaded files (assets),
+  and its thumbnail image. They are used to display and deliver sketches and to
+  include them in listings and search. The original of each sketch is also
+  placed in a Gist on the author's GitHub account (see section 3).
+</p>
+
+<h3>Likes</h3>
+<p>
+  The Service stores who liked which sketch, so that you can undo a like and see
+  your own list of liked sketches, which only you can see. Anyone can see how
+  many likes a sketch has.
+</p>
+
+<h3>View counts</h3>
+<ul>
+  <li>
+    When a sketch runs on its page, the browser notifies the Service of the
+    view. View counts are shown only to the author, and the author's own views
+    are not counted.
+  </li>
+  <li>
+    From this notification, the Service records only the sketch's ID and a value
+    for spotting repeat views by the same person (a hash made from the IP
+    address and User-Agent).{" "}
+    <strong>The IP address itself is not recorded</strong>. The value changes
+    every day and for every sketch, so it can't be used to follow someone from
+    one day or one sketch to another.
+  </li>
+  <li>
+    These records are deleted after 3 months. Only the number of views per
+    sketch per day remains.
+  </li>
+</ul>
+
+<h3>Joining studios and submitting sketches</h3>
+<p>
+  The Service stores which studios you have joined and which sketches you
+  submitted and when. When you join a studio, its host and other members can see
+  your GitHub username.
+</p>
+<p>
+  If you choose to use a name just for a studio, the name is stored for that
+  studio and shown, together with your GitHub username, only to its host and
+  members. It is not shown outside the studio (on sketch pages, profiles,
+  listings and so on). You can change or remove it at any time, and it is also
+  deleted when you are removed from the studio or the studio is deleted.
+</p>
+
+<h3>Work-in-progress images</h3>
+<ul>
+  <li>
+    While you are showing your work in progress to a studio, the Service
+    automatically captures and stores the screen of your saved sketch and shows
+    it only to members of the studio the sketch was submitted to. This applies
+    while a sketch submitted to a collection set to share work in progress is
+    open in the editor, and while a sketch submitted to a studio is live.{" "}
+    <strong>
+      If the sketch shows camera video or similar on screen, that appears in the
+      image too
+    </strong>
+    .
+  </li>
+  <li>
+    You can stop the captures at any time with the camera button in the editor.
+    Stopping deletes the image immediately.
+  </li>
+  <li>
+    Only the latest image of each sketch is kept, and it is deleted when you
+    finish working. If it can't be deleted because of a connection problem or
+    similar, nobody can see it once 2 hours have passed since the capture, and
+    it is deleted by the next day at the latest.
+  </li>
+</ul>
+
+<h3>Images of a sketch taking shape</h3>
+<ul>
+  <li>
+    When you save a sketch in the editor, the Service automatically captures and
+    stores the screen of the saved sketch. These images are material for showing
+    how a sketch took shape. They are not shown to anyone yet.
+  </li>
+  <li>
+    Up to 12 images are kept for each continuous stretch of editing (until you
+    close the editor or stop saving for a while). Beyond that, images in between
+    are deleted first.
+  </li>
+  <li>
+    <strong>
+      The screen of a run in which the sketch used the camera or microphone is
+      neither sent to the Service nor kept
+    </strong>
+    . Nor is it kept when it is unclear whether they were used.
+  </li>
+  <li>Deleting a sketch also deletes these images of it.</li>
+</ul>
+
+<h3>Reports</h3>
+<ul>
+  <li>
+    When you report a sketch or studio, the Service stores your account, what
+    you reported, the reason, any note you added and the date and time. They are
+    used for the Operator to decide how to respond and to count reports from
+    different users.
+  </li>
+  <li>
+    Only the Operator sees who made a report and the note. Authors and studio
+    hosts are not told.
+  </li>
+  <li>
+    Reports are deleted 90 days after they are dealt with (when the Operator
+    makes a decision, or when the reported feedback is deleted). However, while
+    a sketch is kept out of listings, a studio is restricted or feedback is
+    hidden, the reports are kept so that the Operator can answer objections from
+    the author. When it is restored or no longer exists, they are deleted if 90
+    days have already passed. To ask for earlier deletion, use the contact in
+    section 6.
+  </li>
+</ul>
+
+<h3>Agreement to the Terms</h3>
+<p>
+  The Service stores which version of the Terms of Service you agreed to and
+  when. These records are never rewritten, and one is kept for each version.
+</p>
+
+<h3>What we don't store</h3>
+<p>
+  Reactions sent to a live sketch are passed on immediately and discarded. They
+  are not stored.
+</p>
+
+<h2>2. Cookies and storage in your browser</h2>
+<p>
+  The Service uses only the following three cookies, all for logging in. It uses
+  no cookies for advertising or for tracking you across sites. None of them can
+  be read by scripts in the browser (HttpOnly), and they are sent only over
+  encrypted connections.
+</p>
+<div class="legal-table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Purpose</th>
+        <th scope="col">Lifetime</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>__Host-p5stage_session</code>
+        </td>
+        <td>
+          Keeps you logged in (session ID). The server stores a hash, not the
+          value itself
+        </td>
+        <td>14 days</td>
+      </tr>
+      <tr>
+        <td>
+          <code>__Host-p5stage_oauth_state</code>
+        </td>
+        <td>Protects the GitHub login procedure against forgery</td>
+        <td>10 minutes (deleted once you are logged in)</td>
+      </tr>
+      <tr>
+        <td>
+          <code>__Host-p5stage_oauth_next</code>
+        </td>
+        <td>The page to return to after logging in</td>
+        <td>10 minutes (deleted once you are logged in)</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p>
+  Editor settings and drafts you haven't saved yet are kept in your own browser
+  (in IndexedDB, and settings also in localStorage just before the page closes).
+  They are not sent to the Service's servers. Versions you ran of a saved sketch
+  are also kept there until they reach the server, and are then removed.
+  Clearing the site's data in your browser removes all of these.
+</p>
+
+<h2>3. Information passed to external services</h2>
+<ul>
+  <li>
+    <strong>GitHub</strong>: Sketches are saved to secret Gists on the author's
+    GitHub account. Anyone who knows a secret Gist's URL can read it on GitHub.
+    GitHub handles them under its own privacy terms.
+  </li>
+  <li>
+    <strong>Cloudflare</strong>: The Service runs on Cloudflare's infrastructure
+    (Workers, D1, R2 and others), and the information above is stored there. To
+    monitor the Service, Cloudflare's features keep logs of requests (date and
+    time, URL, errors and so on). These logs are deleted after 7 days.
+  </li>
+  <li>
+    <strong>Cloudflare Web Analytics</strong>: To help run the Service,
+    Cloudflare's analytics is loaded only on ordinary views of the home page and
+    the list of sketches. Your browser sends Cloudflare the URL of the page, the
+    page you came from, your browser and device type, the time taken to display
+    the page and so on. It uses no cookies and does not track you across sites.
+    It is not loaded on pages whose URL carries search conditions or similar, or
+    on sketch, profile, studio or editor pages. Only the Operator sees the
+    results, as trends per page, and they are not matched against the statistics
+    for research in section 4. Because these numbers are essential to running
+    the Service, the opt-out in section 4 does not apply to them.
+  </li>
+  <li>
+    <strong>jsDelivr</strong>: When a sketch runs, p5.js itself is loaded from
+    jsDelivr (a CDN). jsDelivr then receives your IP address and similar
+    information.
+  </li>
+  <li>
+    <strong>Sketches themselves</strong>: Sketches are programs written by other
+    users, and some may communicate with external sites. That communication
+    comes from the author's program, and the Service is not involved in it.
+  </li>
+</ul>
+<p>
+  The Service carries no advertising. The only analytics that runs in your
+  browser is the Cloudflare Web Analytics described above.
+</p>
+<p>
+  Cloudflare and GitHub are both companies in the United States, and the
+  information above may be handled in data centers outside Japan.
+</p>
+<p>
+  Apart from the above, users' information is never given to third parties
+  without their consent, except as required by law.
+</p>
+
+<ResearchStatsSection number="4. " started={true} />
+
+<h2>5. Information that is public</h2>
+<p>
+  Anyone can see public sketches, their authors' GitHub usernames and avatars,
+  the number of likes and the source sketch. People who know the URL can see
+  unlisted sketches.
+</p>
+
+<h2>6. Deleting information</h2>
+<ul>
+  <li>Logging out deletes the session and its token.</li>
+  <li>
+    The original of each sketch is in the author's Gist, which you can delete on
+    GitHub. After you delete a sketch, its Gist remains until you delete it on
+    GitHub.
+  </li>
+  <li>
+    Assets are stored separately for each environment. Ones that are no longer
+    used are, as a rule, removed after a 7-day grace period.
+  </li>
+  <li>
+    To ask for deletion of your account information, copies of your sketches,
+    your reports or similar, email <a href={mailto}>{CONTACT_EMAIL}</a>.
+  </li>
+  <li>
+    Deleted information remains for up to 30 days in the recovery records that
+    the infrastructure keeps in case of failures.
+  </li>
+</ul>
+
+<h2>7. Requests for disclosure, correction or suspension of use</h2>
+<p>
+  To ask for disclosure, correction or suspension of use of your own
+  information, email <a href={mailto}>{CONTACT_EMAIL}</a>. After confirming your
+  identity, the Operator will respond in accordance with the law.
+</p>
+
+<h2>8. Changes to this policy</h2>
+<p>
+  The Operator may change this policy. When it does, it updates the effective
+  date (version) on this page and posts the changed policy.
+  {termsPublished && (
+    <Fragment>
+      The conditions for using the Service are set out in the{" "}
+      <a href="/terms">Terms of Service</a>.
+    </Fragment>
+  )}
+</p>
+
+<h2>9. Contact</h2>
+<ul>
+  <li>
+    For general questions about this policy, use{" "}
+    <a href={CONTACT_GITHUB_URL}>GitHub</a>. Anything you write there can be
+    read by anyone.
+  </li>
+  <li>
+    For messages that include your own information, including requests for
+    deletion or disclosure, email <a href={mailto}>{CONTACT_EMAIL}</a>.
+  </li>
+</ul>

@@ -5,8 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   MARKDOWN_RATE_PERIOD,
   negotiatePage,
-  SITE_GUIDE,
+  siteGuide,
 } from "../src/lib/http/markdown-response";
+import type { PageLocale } from "../src/lib/i18n/locale";
 import type { PublicSketchSummary } from "../src/lib/sketches/store";
 
 const id = "E2EPublicSketch0";
@@ -37,11 +38,12 @@ function setup() {
   const fetchPage = (
     pathname: string,
     accept = "text/markdown",
-    method = "GET"
+    method = "GET",
+    page: PageLocale = { locale: "ja", base: "" }
   ) => {
     const url = new URL(pathname, "https://example.org");
     const req = new Request(url, { method, headers: { Accept: accept } });
-    return negotiatePage(req, url, render, {
+    return negotiatePage(req, url, page, render, {
       cache: { match, put },
       limiter: { limit },
       load,
@@ -59,11 +61,25 @@ describe("描画前の配り分け", () => {
   ])("%s ならトップの固定文だけを返す", async (accept) => {
     const { fetchPage, render, match, limit, load } = setup();
     const res = await fetchPage("/", accept);
-    expect(await res.text()).toBe(SITE_GUIDE);
+    expect(await res.text()).toBe(siteGuide({ locale: "ja", base: "" }));
     expect(res.headers.get("Vary")).toBe("Accept");
     expect(await (await fetchPage("/", accept, "HEAD")).text()).toBe("");
     for (const fn of [render, match, limit, load])
       expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("案内と作品の概要を、要求の言語で返す", async () => {
+    const { fetchPage } = setup();
+    const get = async (pathname: string, page: PageLocale) =>
+      (await fetchPage(pathname, "text/markdown", "GET", page)).text();
+    const en = { locale: "en", base: "" } as const;
+    const ja = { locale: "ja", base: "/ja" } as const;
+    expect(await get("/", en)).toContain("[editor](https://p5stage.org/edit)");
+    expect(await get("/", ja)).toContain(
+      "[エディタ](https://p5stage.org/ja/edit)"
+    );
+    expect(await get(path, en)).toContain("\n\nBy @author\n\n");
+    expect(await get(path, ja)).toContain("\n\n作者 @author\n\n");
   });
 
   it.each([

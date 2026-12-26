@@ -27,7 +27,7 @@ export const P5_VERSION: string = sharedPackage.devDependencies.p5;
 export const P5_CDN_URL = `https://cdn.jsdelivr.net/npm/p5@${P5_VERSION}/lib/p5.min.js`;
 
 const DEFAULT_HTML = `<!doctype html>
-<html lang="ja">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>sketch</title>
@@ -43,6 +43,9 @@ const DEFAULT_HTML = `<!doctype html>
 /**
  * 既定の `style.css`。キャンバスを実行面の中央に置く (#642)。
  *
+ * コメントは、画面の言語によらず英語の短い 1 行にする (#1315)。言語ごとに雛形を分けると、
+ * 「雛形のまま」の判定も言語ごとに要る。
+ *
  * 配置は作品の持ち物にしておく (runner から注入しない)。Gist やローカルで開いても
  * 同じ見た目になり、作者が消せば左上に戻せる。`createCanvas(windowWidth, windowHeight)`
  * では面いっぱいのキャンバスがそのまま収まる (`display: block` で行の下の隙間を消す)。
@@ -54,7 +57,7 @@ body {
   overflow: hidden;
 }
 
-/* キャンバスを画面の中央に置く。左上に置くならこの body の指定を消す */
+/* Center the canvas. Remove this rule to place it at the top left */
 body {
   display: grid;
   place-items: center;
@@ -74,6 +77,9 @@ body {
   overflow: hidden;
 }
 `;
+
+/** #1315 より前の既定の `index.html`。文書の言語が日本語だった。 */
+const JAPANESE_HTML = DEFAULT_HTML.replace('lang="en"', 'lang="ja"');
 
 const DEFAULT_JS = `function setup() {
   createCanvas(windowWidth, windowHeight);
@@ -104,5 +110,10 @@ export const DEFAULT_SKETCH_FILES: SketchFiles = {
  * p5.js の版の違いは指紋の側で畳むので、版を上げただけの改訂はここに足さない。
  */
 export const PAST_DEFAULT_SKETCH_FILES: readonly SketchFiles[] = [
-  { ...DEFAULT_SKETCH_FILES, "style.css": LEFT_TOP_CSS },
+  {
+    ...DEFAULT_SKETCH_FILES,
+    [ENTRY_FILE]: JAPANESE_HTML,
+    "style.css": LEFT_TOP_CSS,
+  },
+  { ...DEFAULT_SKETCH_FILES, [ENTRY_FILE]: JAPANESE_HTML },
 ];

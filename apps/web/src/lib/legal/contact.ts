@@ -12,8 +12,13 @@
  *   転送する)。転送の設定は運営者が行う。版を入れて公開する前に、届くことを確かめる
  */
 
+import type { Localized } from "@p5stage/shared";
+
 /** 本文で名乗る運営者の表示名。 */
-export const OPERATOR_NAME = "p5stage 運営者";
+export const OPERATOR_NAME: Localized = {
+  en: "the operator of p5stage",
+  ja: "p5stage 運営者",
+};
 
 /** 個人の情報を含む求めを受けるメールの窓口。 */
 export const CONTACT_EMAIL = "contact@p5stage.org";

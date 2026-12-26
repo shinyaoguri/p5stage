@@ -87,6 +87,7 @@ it("同じ作品 ID・作者・R2 キーでも Dev のライブ・回収・更�
     const page = await negotiatePage(
       new Request(url, { headers: { Accept: "text/markdown" } }),
       url,
+      { locale: "ja", base: "" },
       async () => new Response("html"),
       {
         cache: {

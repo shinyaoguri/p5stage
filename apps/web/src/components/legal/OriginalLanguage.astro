@@ -1,0 +1,26 @@
+---
+/**
+ * 規約とポリシーの正文がどちらの言語かの表示 (#1315)。両方の言語を提供していない環境では出さない。
+ *
+ * 版 (施行日) は両方の言語で同じ。
+ */
+import { LOCALE_BASES, localePath } from "../../lib/i18n/locale";
+import { legalMessages } from "../../lib/i18n/legal";
+
+const { locale, bilingual } = Astro.locals;
+const other = locale === "en" ? "ja" : "en";
+const t = legalMessages(locale);
+---
+
+{bilingual && (
+  <p id="legal-original">
+    {t.originalBefore}
+    <a
+      hreflang={other}
+      href={localePath(LOCALE_BASES[other], Astro.url.pathname)}
+    >
+      {t.originalLink}
+    </a>
+    {t.originalAfter}
+  </p>
+)}

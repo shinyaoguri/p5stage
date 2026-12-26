@@ -1,0 +1,347 @@
+---
+/** 利用規約の本文 (英語、参考の翻訳)。正文は `TermsJa.astro` で、直すときは両方を合わせる。 */
+import {
+  CONTACT_EMAIL,
+  CONTACT_GITHUB_URL,
+  OPERATOR_NAME,
+} from "../../lib/legal/contact";
+
+interface Props {
+  /** プライバシーポリシーを公開しているか。未公開ならリンクしない。 */
+  readonly privacyPublished: boolean;
+}
+
+const { privacyPublished } = Astro.props;
+const mailto = `mailto:${CONTACT_EMAIL}`;
+---
+
+<p>
+  These Terms of Service (the "Terms") set out the conditions for using p5stage
+  (the "Service"), provided by {OPERATOR_NAME.en} (the "Operator"). You must
+  agree to the Terms to save or remix sketches or to submit them to a studio.
+  Viewing and running sketches requires neither agreement nor an account.
+</p>
+<p>
+  Logging in requires a GitHub account. As under GitHub's own terms, people
+  under 13 may not log in to the Service. If you are a minor, get your parent's
+  or guardian's consent before using it.
+</p>
+
+<h2>1. About the Service</h2>
+<p>
+  The Service lets you write, run and share{" "}
+  <a href="https://p5js.org/">p5.js</a> sketches in the browser. You can publish
+  sketches, view and run other users' sketches, remix them, and submit sketches
+  to studios (places where people in a class or workshop bring their sketches
+  together).
+</p>
+
+<h2>2. Accounts and GitHub access</h2>
+<ul>
+  <li>
+    You log in to the Service with a GitHub account. The Service has no accounts
+    or passwords of its own.
+  </li>
+  <li>
+    To save sketches to your own Gists, the Service asks for GitHub's{" "}
+    <code>gist</code> permission when you log in. By GitHub's design, this
+    permission can <strong>read and write all of your Gists</strong>.
+  </li>
+  <li>
+    The Service uses this permission only on{" "}
+    <strong>
+      Gists created in the same environment and Gists previously imported into
+      it
+    </strong>
+    . The GitHub permission itself covers every Gist on the account, across
+    environments.
+  </li>
+  <li>
+    Your access token is encrypted and kept on the server, and is never sent to
+    the browser. Logging out immediately discards the token held for that login.
+    You can revoke the authorization at any time in your GitHub settings
+    (Settings → Applications).
+  </li>
+  <li>GitHub's own terms also apply to your use of your GitHub account.</li>
+</ul>
+
+<h2>3. Where sketches are stored</h2>
+<ul>
+  <li>
+    The original of each sketch is a <strong>secret Gist</strong> on the
+    author's own GitHub account. Each environment stores its sketches
+    separately, and sketches and history are not moved between environments
+    automatically. Deleting a sketch on the Service does not delete its Gist.
+  </li>
+  <li>
+    Secret Gists don't appear in GitHub's search or listings, but anyone who
+    knows the URL can read and fork them on GitHub. "Unlisted" on the Service
+    likewise means that anyone who knows the URL can view the sketch.
+  </li>
+  <li>
+    To display sketches quickly and reliably, the Service keeps copies of their
+    contents and uploaded files (assets) in its own storage.
+  </li>
+  <li>
+    Images, sounds and other assets are not included in the Gist. They exist
+    only in the Service's storage. See also section 8 on what happens to assets
+    if the Service ends.
+  </li>
+  <li>
+    The author chooses each sketch's visibility (public or unlisted) and can
+    change it later. Public sketches appear in listings and search.
+  </li>
+</ul>
+
+<h2>4. Rights in sketches and permission to use them on the Service</h2>
+<p>
+  Authors keep the rights in their sketches. The Service never takes ownership
+  of them.
+</p>
+<div class="legal-callout" id="terms-site-license">
+  <p>
+    By saving a sketch to the Service, the author gives the Operator and other
+    users of the Service permission for the following:
+  </p>
+  <ol>
+    <li>People who can see the sketch may display and run it on the Service</li>
+    <li>
+      People who can see the sketch may remix it with the Service's remix
+      feature (the Service automatically credits the source sketch and its
+      author)
+    </li>
+  </ol>
+  <p>
+    <strong>This permission does not cover reuse outside the Service</strong>,
+    which is governed by the following license.
+  </p>
+</div>
+<div class="legal-callout" id="terms-cc-by">
+  <p>
+    The author licenses every sketch saved to the Service, whatever its
+    visibility, to everyone under the{" "}
+    <a href="https://creativecommons.org/licenses/by/4.0/deed.en" rel="license">
+      Creative Commons Attribution 4.0 International license (CC BY 4.0)
+    </a>
+    , for the parts in which the author holds the rights. Anyone who credits the
+    author and the sketch may use and adapt it freely, including commercially
+    and outside the Service.
+  </p>
+  <p>
+    The license cannot be chosen per sketch. The Service writes a{" "}
+    <code>LICENSE</code> file stating this license to the sketch's Gist.
+    Permission under CC BY 4.0 cannot be revoked. Even if you delete a sketch or
+    change its visibility, people who already received it keep their permission.
+    If you don't want a sketch used outside the Service, don't save it to the
+    Service.
+  </p>
+</div>
+<ul>
+  <li>
+    A sketch's visibility decides who can see it. Only people who know the URL
+    can view and remix an unlisted sketch.
+  </li>
+  <li>
+    Existing remixes remain even if the source sketch's visibility changes or
+    the source sketch is deleted.
+  </li>
+  <li>
+    If your sketch includes other people's images, fonts, sounds, libraries or
+    other material, you must have the right to use them. Those parts are
+    governed by their own licenses.
+  </li>
+</ul>
+
+<h2>5. Running other users' sketches</h2>
+<p>
+  Sketches on the Service are programs written by other users. The Service runs
+  them isolated on an origin separate from the main site, but does not guarantee
+  their content or behavior, including any communication with external sites.
+  Decide for yourself whether to run a sketch.
+</p>
+
+<h2>6. Prohibited conduct</h2>
+<p>When using the Service, you must not:</p>
+<ul>
+  <li>
+    Violate laws or public order and morals, or do anything connected with crime
+  </li>
+  <li>
+    Infringe others' copyrights, trademarks, likeness rights, privacy or other
+    rights
+  </li>
+  <li>
+    Post programs that harm viewers' devices or other services (malware,
+    phishing, mining that uses viewers' computing resources without permission,
+    and so on)
+  </li>
+  <li>
+    Impersonate others, or present yourself as a person or organization in a
+    misleading way
+  </li>
+  <li>
+    Post content that sexually exploits children, incites violence or
+    discrimination, or is intended to harass
+  </li>
+  <li>
+    Use files served by the Service as a source (CDN) for external sites, that
+    is, hotlink them
+  </li>
+  <li>
+    Place an excessive load on the Service or its infrastructure, access it
+    without authorization, or interfere with how it works
+  </li>
+  <li>
+    Post spam or large numbers of sketches whose only purpose is advertising
+  </li>
+  <li>Use the Service in a way that violates GitHub's terms</li>
+  <li>Do anything else the Operator judges to be inappropriate</li>
+</ul>
+
+<h2>7. Infringement claims and moderation</h2>
+<ul>
+  <li>
+    If you believe a sketch on the Service infringes your rights, email{" "}
+    <a href={mailto}>{CONTACT_EMAIL}</a>. Include the sketch's URL, a
+    description of the right being infringed, and your contact details.
+  </li>
+  <li>
+    The Operator reviews each claim and, when it judges this necessary, takes
+    action such as stopping the display and delivery of the sketch. The Operator
+    then notifies the author where possible and accepts objections from the
+    author at the same address.
+  </li>
+  <li>
+    The Operator may also, without notice, stop displaying and delivering
+    sketches, or restrict accounts, that it judges to violate section 6.
+  </li>
+  <li>
+    Logged-in users can report a sketch they believe violates section 6 from the
+    sketch's page. The author is not told who reported it.
+  </li>
+  <li>
+    A sketch that several different users have reported may be temporarily
+    removed from the gallery, search and other listings until the Operator
+    reviews it. After reviewing it, the Operator decides whether to keep it out
+    of listings or restore it, without deleting it. A sketch removed from
+    listings can still be opened by its author and from its URL. The author can
+    see in the sketch's information that it has been removed, and can object at
+    the address above.
+  </li>
+  <li>
+    Users other than the host can likewise report a studio from its page.
+    Studios are opened by users, not hosted by the Operator. If the Operator
+    judges that a studio violates section 6, it may, without deleting the
+    studio, remove it from listings, hide its description and stop new people
+    from joining. Submitted sketches and memberships remain. The studio's page
+    tells members and the host that it is restricted, and objections are
+    accepted at the address above.
+  </li>
+  <li>
+    The original of each sketch is a Gist on the author's GitHub account. The
+    Service can only stop display and delivery on the Service. For the Gist on
+    GitHub, use GitHub's own procedures.
+  </li>
+</ul>
+
+<h2>8. Changes, interruptions and end of the Service</h2>
+<ul>
+  <li>The Operator may change the Service.</li>
+  <li>
+    The Operator may temporarily suspend the Service without prior notice for
+    maintenance or to deal with failures.
+  </li>
+  <li>
+    If the Service is to end, the Operator will announce it on the Service at
+    least 30 days before the end date. Between the announcement and the end
+    date, users will be able to retrieve their assets (images, sounds and other
+    files that are not kept in Gists).
+  </li>
+  <li>
+    Because the original of each sketch is in the author's Gist, authors keep
+    their sketches' code even if the Service is interrupted or ends.
+  </li>
+</ul>
+
+<h2>9. Disclaimer</h2>
+<ul>
+  <li>
+    The Service is provided as is. The Operator does not guarantee that it will
+    run without interruption, be free of errors or suit any particular purpose.
+  </li>
+  <li>
+    Disputes between users, or between a user and a third party, are to be
+    resolved between the parties.
+  </li>
+  <li>
+    The Operator is not liable for damage users suffer through their use of the
+    Service, except where caused by the Operator's intent or gross negligence.
+  </li>
+</ul>
+
+<h2>10. Changes to the Terms</h2>
+<ul>
+  <li>
+    The Operator may change the Terms. When it does, it updates the effective
+    date (version) on this page and posts the changed Terms.
+  </li>
+  <li>
+    When the version of the Terms changes, you will be asked to agree again.
+    Until you do, you can't save or remix sketches or submit them to studios.
+    You can still view, run and like sketches.
+  </li>
+</ul>
+
+<h2>11. Personal information</h2>
+<p>
+  {privacyPublished ? (
+    <Fragment>
+      The <a href="/privacy">Privacy Policy</a> describes how users' information
+      is handled.
+    </Fragment>
+  ) : (
+    "Users' information is handled according to the Privacy Policy, which the Operator sets out separately."
+  )}
+</p>
+
+<h2>12. Statistics for research</h2>
+<ul>
+  <li>
+    The Operator counts, as monthly totals that cannot identify individuals, the
+    environments in which sketches are viewed and whether viewers open a
+    sketch's process while viewing it, and uses the counts for research
+    (conference presentations, papers and so on). Only aggregated results are
+    published, and no records linked to a person or device are kept.
+  </li>
+  <li>
+    What is sent, what is kept and how to opt out are set out in{" "}
+    <a href="/privacy#research-stats">
+      "Statistics for research" in the Privacy Policy
+    </a>
+    . Opting out does not change the Service's features or appearance.
+  </li>
+  <li>
+    Agreeing to the Terms does not mean that you consent to take part in this
+    research.
+  </li>
+</ul>
+
+<h2>13. Governing law and jurisdiction</h2>
+<p>
+  The Terms are interpreted under the laws of Japan. If a dispute arises over
+  the Service, the district court with jurisdiction over the Operator's address
+  has exclusive jurisdiction as the court of first instance.
+</p>
+
+<h2>14. Contact</h2>
+<ul>
+  <li>
+    For general questions about the Terms or the Service, use{" "}
+    <a href={CONTACT_GITHUB_URL}>GitHub</a>. Anything you write there can be
+    read by anyone.
+  </li>
+  <li>
+    For messages that include personal information, such as infringement claims
+    and objections, email <a href={mailto}>{CONTACT_EMAIL}</a>.
+  </li>
+</ul>

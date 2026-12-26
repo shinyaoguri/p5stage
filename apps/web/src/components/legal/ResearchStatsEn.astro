@@ -1,0 +1,91 @@
+---
+/** 研究用の統計の説明 (英語、参考の翻訳)。正文は `ResearchStatsJa.astro` で、直すときは両方を合わせる。 */
+interface Props {
+  readonly started: boolean;
+}
+
+const { started } = Astro.props;
+---
+
+<p>
+  For research on viewing and creating (what environments sketches are viewed
+  in, and whether viewers open the code, past revisions or the editor along the
+  way), the Service collects counts from the pages of public sketches and
+  publishes aggregated results in conference presentations and papers.{" "}
+  <strong>You can stop this browser from sending them at any time</strong> with
+  the control at the bottom of this section. You don't need to log in.
+</p>
+{!started && (
+  <p class="legal-callout" id="research-stats-not-started">
+    Statistics for research are not being sent yet. Sending will start only
+    after this policy is published and the Operator's institution has approved
+    this method in an ethics review. You can opt out in advance.
+  </p>
+)}
+
+<h3>What is sent</h3>
+<ul>
+  <li>
+    Once per view in which the sketch ran in the foreground for 5 seconds.
+  </li>
+  <li>
+    That it was possible in that view to open the code, choose a past revision
+    or open the editor, and the first time each was done (once each).
+  </li>
+  <li>
+    Only the kind of measurement is sent. It contains nothing that identifies
+    the sketch, device or person (account, sketch ID, URL, time and so on), and
+    no cookies are attached.
+  </li>
+  <li>
+    Authors' views of their own sketches are counted like anyone else's, because
+    authors are not told apart.
+  </li>
+  <li>
+    Nothing is sent from unlisted sketches, inside studios, the editor or Cast
+    screens.
+  </li>
+</ul>
+
+<h3>What is kept</h3>
+<ul>
+  <li>
+    Only monthly counts are kept. The estimated country (region, for Japan), OS
+    family and device type are each counted separately and never kept in
+    combination.
+  </li>
+  <li>
+    The IP address and similar information are processed on receipt but not
+    stored for research. The IP address, its hash and the User-Agent string
+    itself are not kept.
+  </li>
+  <li>
+    The numbers count views and actions, and are not treated as numbers of
+    people. Categories with few counts are merged or not published.
+  </li>
+  <li>
+    This is separate from sketch view counts (the numbers shown to authors), and
+    the two are not linked.
+  </li>
+</ul>
+
+<h3>How to opt out</h3>
+<ul>
+  <li>
+    Sending is on by default, without asking for consent. Opting out leaves a
+    single marker in this browser (localStorage) saying so. No device identifier
+    is created.
+  </li>
+  <li>
+    The setting applies per browser. Clearing the site's data in your browser
+    also clears the marker and turns sending back on.
+  </li>
+  <li>
+    Nothing is sent from browsers with Global Privacy Control or Do Not Track
+    turned on, or from browsers that can't save the setting.
+  </li>
+  <li>
+    Nothing more is sent after you opt out. Counts already aggregated can't be
+    removed.
+  </li>
+</ul>
