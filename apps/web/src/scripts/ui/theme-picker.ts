@@ -11,6 +11,7 @@ import "../../styles/theme-picker.css";
 import {
   CUSTOM_THEME_ID,
   THEMES,
+  THEME_GROUPS,
   THEME_CHANGE_EVENT,
   THEME_COLOR_NAMES,
   themeColors,
@@ -131,15 +132,17 @@ export function createThemePicker(): HTMLElement {
   const ids: ThemeId[] = [...THEMES.map(({ id }) => id), CUSTOM_THEME_ID];
   const tiles = ids.map((id) => {
     const tile = createTile(id, group);
-    tile.input.addEventListener("change", () =>
+    tile.input.addEventListener("change", () => {
       setTheme({
         id,
         // はじめて「自分の色」を選んだときは、いまのテーマの色から始める。
         custom:
           choice.custom ??
           (id === CUSTOM_THEME_ID ? themeColors(choice) : null),
-      })
-    );
+      });
+      // 下にはみ出して出ると、色を決める欄が増えたことに気付けない。
+      if (id === CUSTOM_THEME_ID) colors.scrollIntoView({ block: "nearest" });
+    });
     return { id, ...tile };
   });
   const rows = THEME_COLOR_NAMES.map((name) => ({
@@ -152,7 +155,23 @@ export function createThemePicker(): HTMLElement {
     ),
   }));
 
-  const list = element("div", "theme-tiles", ...tiles.map(({ root }) => root));
+  const tileOf = (id: ThemeId) => tiles.find((tile) => tile.id === id)!.root;
+  const groups = Object.entries(THEME_GROUPS).map(([key, label]) => {
+    const heading = element("p", "theme-group-title", label);
+    heading.setAttribute("aria-hidden", "true");
+    const grid = element(
+      "div",
+      "theme-tiles",
+      ...THEMES.filter(({ group }) => group === key).map(({ id }) => tileOf(id))
+    );
+    const section = element("div", "theme-group", heading, grid);
+    section.setAttribute("role", "group");
+    section.setAttribute("aria-label", label);
+    return section;
+  });
+  const custom = tileOf(CUSTOM_THEME_ID);
+  custom.classList.add("theme-tile-custom");
+  const list = element("div", "theme-groups", ...groups, custom);
   list.setAttribute("role", "radiogroup");
   list.setAttribute("aria-label", "テーマ");
   const colors = element(
@@ -163,13 +182,13 @@ export function createThemePicker(): HTMLElement {
 
   const render = (): void => {
     choice = currentTheme();
-    const custom = choice.custom ?? themeColors(choice);
+    const mine = choice.custom ?? themeColors(choice);
     for (const { id, input, paint } of tiles) {
       input.checked = id === choice.id;
-      paint(themeColors({ id, custom }));
+      paint(themeColors({ id, custom: mine }));
     }
-    const tokens = themeTokens(custom);
-    for (const { name, render } of rows) render(custom[name], tokens[name]);
+    const tokens = themeTokens(mine);
+    for (const { name, render } of rows) render(mine[name], tokens[name]);
     colors.hidden = choice.id !== CUSTOM_THEME_ID;
   };
   render();

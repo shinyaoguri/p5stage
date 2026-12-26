@@ -39,10 +39,21 @@
   padding: calc(var(--unit) * 2);
 }
 
+.theme-groups {
+  display: grid;
+  gap: calc(var(--unit) * 1.5);
+}
+
+.theme-group-title {
+  margin: 0 0 calc(var(--unit) / 2);
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+
 .theme-tiles {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: calc(var(--unit) * 1.5) var(--unit);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--unit);
 }
 
 .theme-tile {
@@ -51,7 +62,22 @@
   flex-direction: column;
   gap: calc(var(--unit) / 2);
   color: var(--muted);
+  font-size: var(--text-label);
   cursor: pointer;
+}
+
+/* 「自分の色」は用意したテーマと分け、見本と名前を横に並べて 1 行に置く。 */
+.theme-tile-custom {
+  flex-direction: row;
+  gap: var(--unit);
+  align-items: center;
+  padding-top: calc(var(--unit) * 1.5);
+  border-top: var(--stroke-rule) solid var(--rule);
+  font-size: var(--text-meta);
+}
+
+.theme-tile-custom .theme-tile-sample {
+  width: calc(25% - var(--unit) * 0.75);
 }
 
 /* 選ぶ印はタイルの輪が示す。ラジオは見せず、フォーカスと読み上げのために残す。 */
@@ -67,8 +93,9 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  height: calc(var(--unit) * 6);
-  padding: var(--unit);
+  box-sizing: border-box;
+  height: calc(var(--unit) * 5);
+  padding: calc(var(--unit) * 0.75);
   outline: var(--stroke-rule) solid var(--rule);
 }
 
@@ -79,8 +106,8 @@
 }
 
 .theme-tile-accent {
-  width: calc(var(--unit) * 2);
-  height: calc(var(--unit) * 2);
+  width: calc(var(--unit) * 1.75);
+  height: calc(var(--unit) * 1.75);
 }
 
 .theme-tile:hover,
@@ -108,9 +135,7 @@
 .theme-colors {
   display: grid;
   gap: var(--unit);
-  margin-top: calc(var(--unit) * 2);
-  padding-top: calc(var(--unit) * 2);
-  border-top: var(--stroke-rule) solid var(--rule);
+  margin-top: calc(var(--unit) * 1.5);
 }
 
 .theme-colors[hidden] {
