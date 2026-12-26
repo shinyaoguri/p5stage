@@ -29,10 +29,8 @@
     { "pattern": "assets.p5stage.org/*", "zone_name": "p5stage.org" },
     { "pattern": "cast.p5stage.org/*", "zone_name": "p5stage.org" },
   ],
-  // PR ごとの確認用 URL (<alias>-p5stage-web.<subdomain>.workers.dev) を発行する。
-  // routes を宣言すると workers_dev は false と推論され、既定ではプレビュー URL も
-  // 出なくなるため、明示的に有効化する。workers.dev の常設ルートは開けない。
-  "preview_urls": true,
+  // PR では版を上げないので、版ごとの確認用 URL (workers.dev) は開けない (ADR 1289)。
+  "preview_urls": false,
   "observability": {
     "enabled": true,
   },

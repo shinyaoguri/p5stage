@@ -15,16 +15,12 @@ permissions:
 
 jobs:
   # **秒で終わる処理に独立したジョブを与えない。** Actions の課金はジョブ単位の
-  # 分切り上げなので、3 秒のジョブも 1 分として引かれる。pr-title (平均 2.7 秒) と
-  # preview deploy (平均 23 秒) はどちらも他ジョブを待つ必要が無く、verify のステップ
-  # としてまとめられる。required check は ci-gate 1 本なので、まとめても ruleset は変わらない。
+  # 分切り上げなので、3 秒のジョブも 1 分として引かれる。pr-title (平均 2.7 秒) は
+  # 他ジョブを待つ必要が無く、verify のステップとしてまとめられる。required check は
+  # ci-gate 1 本なので、まとめても ruleset は変わらない。
   verify:
     name: lint / typecheck / test / build
     runs-on: ubuntu-latest
-    # プレビュー URL を PR へ知らせるため (末尾の「プレビュー URL を PR にコメント」)。
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@v7
 
@@ -76,126 +72,16 @@ jobs:
       - run: npm test
       - run: npm run build
 
-      # ---- ここから下は pull request のときだけのプレビューデプロイ (preview だけ) ----
-      #
-      # E2E は待たない。落ちたときに実物を見て切り分けられるよう、確認用の URL は先に出す。
-      # (以前は preview-deploy という別ジョブだったが、needs は verify だけで他を待って
-      #  おらず、npm ci と build を verify と二重に走らせていた。ここへまとめて両方を解消。)
-      #
-      # プレビュー URL は <alias>-<worker 名>.<subdomain>.workers.dev で決まる。
-      # 版を上げてプレビュー URL を出すのは preview (実行環境) だけ (#347)。web の URL は
-      # 組み立てるだけで実在しない (末尾の dry-run の注記)。preview にはその名前を
-      # 本体のオリジンとして渡す (本番の本体を frame-ancestors に入れないため — ADR 0007)。
-      #
-      # fork からの PR にはシークレットが渡らないので同一リポジトリの PR に限る。
-      # 以降のステップは ready の判定だけを見る (このステップが skip されると outputs は
-      # 空になり、条件は自然に false になる)。
-      - name: プレビューの前提を確認して URL を決める
-        id: preview_guard
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # workers.dev のサブドメイン名 (例: example-account)。プレビュー URL の組み立てに使う。
-          # 秘密ではない (公開 URL の一部) のでリポジトリ変数に置く。
-          WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID が未設定のためプレビューをスキップしました"
-            exit 0
-          fi
-          if [ -z "$WORKERS_SUBDOMAIN" ]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::リポジトリ変数 CLOUDFLARE_WORKERS_SUBDOMAIN が未設定のためプレビューをスキップしました"
-            exit 0
-          fi
-
-          # エイリアスは PR 単位。commit ごとに URL が変わらないので PR コメントが陳腐化しない。
-          alias="pr-${{ github.event.pull_request.number }}"
-          {
-            echo "ready=true"
-            echo "alias=$alias"
-            echo "web_url=https://$alias-p5stage-web.$WORKERS_SUBDOMAIN.workers.dev"
-            echo "preview_url=https://$alias-p5stage-preview.$WORKERS_SUBDOMAIN.workers.dev"
-          } >> "$GITHUB_OUTPUT"
-
-      # versions upload は本番トラフィックを切り替えず、確認用の URL だけを発行する。
-      # --var で本体の本番オリジンを web のプレビュー URL の名前に差し替える (preview の
-      # 変数はこれ 1 つだけなので、他の変数を落とす心配は無い)。
-      - name: preview をバージョンアップロード
-        if: steps.preview_guard.outputs.ready == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          # pipefail が無いと tee の成功でアップロードの失敗が隠れる。
-          set -o pipefail
-          npx wrangler versions upload \
-            --preview-alias "${{ steps.preview_guard.outputs.alias }}" \
-            --var "PUBLIC_WEB_ORIGIN:${{ steps.preview_guard.outputs.web_url }}" \
-            2>&1 | tee upload.log
-          grep -qF "${{ steps.preview_guard.outputs.preview_url }}" upload.log \
-            || echo "::warning::preview のプレビュー URL が出力に見当たりません (Cloudflare 側で Preview URLs が無効かもしれません)"
-        working-directory: apps/preview
-
-      - name: プレビュー URL を PR にコメント
-        if: steps.preview_guard.outputs.ready == 'true'
-        uses: actions/github-script@v9
-        env:
-          PREVIEW_URL: ${{ steps.preview_guard.outputs.preview_url }}
-        with:
-          script: |
-            const marker = "## 🚀 Preview Deployment";
-            // **web の URL は出さない。** 出せないものを載せると、404 を踏んでから
-            // 「壊れている」と読まれる。理由と、代わりに何を見ればよいかを書く。
-            const body = [
-              marker,
-              "",
-              `- preview (実行環境): ${process.env.PREVIEW_URL} — **開いても何も動きません**。本体の iframe から読まれる前提の実行環境で、直接開くとプレースホルダが出るだけ (要件 5.1 / ADR 0007)。上がったことの確認用`,
-              "- web (本体): **プレビュー URL は出せません** — ライブ同期の Durable Object を持つ Worker には、Cloudflare がプレビュー URL を発行しないため ([制約](https://developers.cloudflare.com/workers/versions-and-deployments/preview-urls/#limitations) / ADR 0017 の申し送り)。画面と動きは「📸 画面の証跡」のコメント (静止画とアニメーション WebP) で、手で触って確かめるのは手元の `npm run dev` で。PR では web の版も上げない (`wrangler deploy --dry-run` でまとめられるかだけを確かめる — #347)",
-              "",
-              "URL は PR 単位で固定。新しい commit を push すると同じ URL の中身が入れ替わる。",
-              "",
-              `commit: ${context.sha.slice(0, 7)}`,
-            ].join("\n");
-
-            const { data: comments } = await github.rest.issues.listComments({
-              ...context.repo,
-              issue_number: context.issue.number,
-            });
-            const existing = comments.find(
-              (c) => c.user.type === "Bot" && c.body.includes(marker)
-            );
-
-            if (existing) {
-              await github.rest.issues.updateComment({
-                ...context.repo,
-                comment_id: existing.id,
-                body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                ...context.repo,
-                issue_number: context.issue.number,
-                body,
-              });
-            }
-
-      # **web は PR で版を上げない** (#347 / ADR 0088)。`wrangler deploy --dry-run` は、
-      # アダプタが wrangler.jsonc から生成した設定 (`dist/server/wrangler.json`) を wrangler が
-      # 読めて、アップロードする中身をまとめられるか (大きさもログに出る) までを確かめる。
+      # **PR では Cloudflare に版を上げない** (web は #347 / ADR 0088、preview は #1289 / ADR 1289)。
+      # preview は上の build の中で `wrangler deploy --dry-run` まで通る。web はここで、アダプタが
+      # wrangler.jsonc から生成した設定 (`dist/server/wrangler.json`) を wrangler が読めて、
+      # アップロードする中身をまとめられるか (大きさもログに出る) までを確かめる。
       # Cloudflare の API でしか分からない失敗 (大きさの上限・バインディング先の実在など) は
-      # ここでは分からず、main の deploy で初めて出る (ADR 0088 の影響)。
+      # ここでは分からず、Dev か Beta への配信で初めて出る。
       #
-      # 版を作らないので、Cloudflare の最新の版はいつも main の deploy が出した本番の版のまま —
-      # `wrangler secret put` がそのまま通る (docs/operations.md)。web にはプレビュー URL が
-      # 出ない (Durable Object を持つ Worker に Cloudflare は発行しない — ADR 0017 の申し送り)
-      # ので、版を上げても画面は確かめられなかった。Durable Object の migration
-      # (versions upload では適用できない) がある PR も同じように通る。
-      #
-      # preview のアップロードとコメントの後に置く。ここで落ちても preview の URL は先に出る。
-      # シークレットは要らない (アップロードしない) ので、fork からの PR でも走らせる。
+      # 版を作らないので、Cloudflare の最新の版はいつも本番に出ている版のまま —
+      # `wrangler secret put` がそのまま通る (docs/operations.md)。シークレットは要らないので、
+      # fork からの PR でも走らせる。
       - name: web を本番の設定でまとめられるか確かめる (版は上げない)
         if: github.event_name == 'pull_request'
         run: npx wrangler deploy --dry-run
