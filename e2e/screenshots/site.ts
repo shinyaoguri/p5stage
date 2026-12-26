@@ -34,6 +34,14 @@ const SHOTS = [
   },
   { file: "admin-narrow.png", caption: "管理画面 (390 — 縦に積む)" },
   {
+    file: "admin-deployments.png",
+    caption: "配信の状況 (1280 — 3 環境の差と、次に出る変更 #1280)",
+  },
+  {
+    file: "admin-deployments-narrow.png",
+    caption: "配信の状況 (390 — 縦の線)",
+  },
+  {
     file: "not-found.png",
     caption: "404 ページ (1280 — 短いページでもフッターは画面の下端)",
   },
@@ -198,6 +206,16 @@ function scenes(): void {
       path: shotPath("admin-narrow.png"),
       fullPage: true,
     });
+
+    await page.goto("/admin/deployments");
+    await settle(page);
+    await page.screenshot({
+      path: shotPath("admin-deployments-narrow.png"),
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await settle(page);
+    await page.screenshot({ path: shotPath("admin-deployments.png") });
   });
 
   test("404 ページ @shots", async ({ page }) => {

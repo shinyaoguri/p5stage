@@ -129,3 +129,41 @@ test("デスクトップでは 1 画面に収まり、狭い画面では縦に�
   await page.goto("/admin");
   expect(await overflow()).toBeGreaterThan(0);
 });
+
+test("配信の状況に、環境の差と次に出る変更が並ぶ (#1280)", async ({ page }) => {
+  expect(
+    (await page.request.get(`${WEB_ORIGIN}/admin/deployments`)).status()
+  ).toBe(404);
+
+  await openEditor(page);
+  await login(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/admin");
+  await page.getByRole("link", { name: "配信の状況へ" }).click();
+
+  await expect(page.getByText("本番は Dev より 7 件うしろ")).toBeVisible();
+  // 点は 1 件に 1 つで、PR へつながる。
+  await expect(page.locator(".track a")).toHaveCount(7);
+  await expect(page.locator(".track a").first()).toHaveAttribute(
+    "href",
+    "https://github.com/shinyaoguri/p5stage/pull/9001"
+  );
+  const next = page.locator("[data-next='production']");
+  await expect(next.getByRole("listitem")).toHaveCount(5);
+  await expect(
+    next.getByRole("link", { name: "新機能: 全画面のボタンを足す" })
+  ).toHaveAttribute("href", "https://github.com/shinyaoguri/p5stage/pull/9003");
+  await expect(
+    page.locator("[data-next='beta']").getByRole("listitem")
+  ).toHaveCount(2);
+
+  // 狭い画面では、線を縦に引き直して横にはみ出さない。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".track")).toBeHidden();
+  await expect(page.locator(".station")).toHaveText([/本番/, /Beta/, /Dev/]);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    )
+  ).toBeLessThanOrEqual(0);
+});
