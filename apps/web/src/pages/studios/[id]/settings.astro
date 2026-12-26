@@ -170,9 +170,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       <section class="studio-panel" id="studio-invite" data-invite>
         <h2>招待 URL</h2>
         <p class="note">
-          この URL を知っている人は、GitHub
-          でログインしてメンバーとして参加できます。チャットや LMS
-          などで配ってください。
+          この URL を開いた人は、GitHub でログインして参加できます。
         </p>
         <div class="studio-actions">
           <input
@@ -195,9 +193,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
 
     <section class="studio-panel" id="studio-host-roles" data-host-roles>
       <h2>主催</h2>
-      <p class="note">
-        主催はコレクションを足し、作品を置き、このページで設定を変えられます。メンバーを主催にしたり共同主催を主催から外したりできるのは、スタジオを作った人だけです。
-      </p>
+      <p class="note">主催を増やしたり外したりできるのは、作成者だけです。</p>
       <ul class="person-list" data-hosts>
         {hosts.map((host) => (
           <li data-host={host.login}>
@@ -242,10 +238,9 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       data-member-removal
     >
       <h2>メンバー</h2>
-      <p class="note">
-        外した人は名簿から外れ、招待 URL
-        からは参加し直せません。出した作品はコレクションに残ります。共同主催を外すときは、先に上の「主催」で主催から外してください。
-      </p>
+      {hosts.length > 1 && (
+        <p class="note">共同主催を外すときは、先に主催から外します。</p>
+      )}
       {members.length === 0 ? (
         <p class="note" data-members-empty>
           まだメンバーはいません。
@@ -349,7 +344,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               />
               <span>
                 主催とメンバーだけ
-                <small>他の人には、スタジオがあることも分かりません。</small>
+                <small>ほかの人には、あることも分かりません。</small>
               </span>
             </label>
             <label class="studio-choice">
@@ -362,8 +357,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               <span>
                 URL を知る人
                 <small>
-                  ログインしていない人も、URL
-                  を知っていれば見られます。検索や一覧には載りません。
+                  ログインなしで見られます。一覧や検索には載りません。
                 </small>
               </span>
             </label>
@@ -377,17 +371,14 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               <span>
                 公開
                 <small>
-                  「URL
-                  を知る人」と同じく誰でも見られ、加えてスタジオの一覧・トップの棚・サイトの検索に載ります。コンテストや誰でも来られる勉強会に。
+                  ログインなしで見られ、一覧・トップ・検索に載ります。
                 </small>
               </span>
             </label>
           </fieldset>
           {studio.visibility === "members" && (
             <p class="note" data-widening-note>
-              「URL を知る人」か「公開」に広げると、これから出される作品は URL
-              を知る人から見えるようになります。これまでに出された限定公開の作品は、外からは見えないままです
-              (作者が出し直すと見えるようになります)。メンバーの名前は外には出ません。
+              広げると、これから出される作品が外からも見えます。すでに出ている限定公開の作品とメンバーの名前は、見えないままです。
             </p>
           )}
           <fieldset class="studio-choices">
@@ -401,7 +392,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               />
               <span>
                 招待 URL を知る人
-                <small>上の招待 URL を配った人だけが参加できます。</small>
+                <small>招待 URL を開いた人だけが参加できます。</small>
               </span>
             </label>
             <label class="studio-choice">
@@ -415,8 +406,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               <span>
                 誰でも
                 <small>
-                  ページを見た人がログインして「参加する」から参加できます。見える範囲が「URL
-                  を知る人」か「公開」のときだけ選べます。招待 URL も使えます。
+                  ページの「参加する」から参加できます。見える範囲が「主催とメンバーだけ」のときは選べません。
                 </small>
               </span>
             </label>
@@ -458,14 +448,8 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       <section class="studio-panel" id="studio-gist-clone" data-gist-clone>
         <h2>作品の Gist をまとめて取得</h2>
         <p class="note">
-          許すと、主催 (共同主催を含む) が、メンバーがコレクションに出した作品の
-          Gist
-          を、保存した全部の版ごと手元にまとめて取得できます。取得するのは、Gist
-          を <code>git clone</code>{" "}
-          するコマンドを並べたシェルスクリプトです。採点や作品の保存などに使えます。
-        </p>
-        <p class="note">
-          許している間は、参加の画面と作品を出す欄で、メンバーにそのことを知らせます。対象になるのは、許している間に出された作品だけです。許す前や止めていた間に出された作品は、作者が出し直すまで対象になりません。主催のピックは含みません。
+          許している間に出された作品の Gist
+          を、主催の全員が、保存した全部の版ごと取得できます。メンバーにも知らせます。
         </p>
         {studio.gistClone ? (
           <p class="note" data-gist-clone-count>
@@ -473,18 +457,17 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
             {gistCloneCounts.excluded > 0 &&
               `許していない間に出された ${gistCloneCounts.excluded} 件は含みません。`}
             {gistCloneCounts.pending > 0 &&
-              `対象のうち ${gistCloneCounts.pending} 件は、出された版がまだ作者の Gist に届いていません。届く前に取得すると、その版は含まれません。`}
+              `${gistCloneCounts.pending} 件は、出された版がまだ Gist に届いていないので、今取得するとその版が入りません。`}
           </p>
         ) : (
           <p class="note" data-gist-clone-count>
-            今は許していません。主催にも Gist の場所は渡しません。
+            今は許していません。
           </p>
         )}
         {hosting && studio.gistClone && (
           <p class="note">
-            取得したスクリプトは、空のフォルダに置いて <code>sh</code>{" "}
-            で実行します (git
-            が要ります)。「番号-コレクション名/GitHubのユーザー名」の形で並びます。
+            取得したスクリプトを空のフォルダに置き、<code>sh</code> で実行します
+            (git が要ります)。
           </p>
         )}
         <div class="studio-actions">
@@ -535,7 +518,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
           <MarkdownHint />
           {!studioDescriptionsShown(studio.moderationHold) && (
             <p class="note" id="studio-description-restricted">
-              運営により制限中のため、スタジオとコレクションの説明文はページに表示されていません。ここでは原文を見て直せます。
+              運営により制限中のため、スタジオとコレクションの説明文はページに出ていません。
             </p>
           )}
           <label>
@@ -548,10 +531,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               value={studio.nameHint ?? ""}
             />
           </label>
-          <p class="note">
-            メンバーはこのスタジオの中だけで使う名前を名乗れます
-            (任意)。名乗る欄の見本に出すだけで、形式は強制しません。名前は主催とメンバーにだけ見えます。
-          </p>
+          <p class="note">メンバーが名前を名乗る欄に、見本として出します。</p>
           <div class="studio-actions">
             <button class="button button-primary" type="submit">
               保存
@@ -571,9 +551,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
           </p>
         ) : (
           <Fragment>
-            <p class="note">
-              スタジオのページに上から並ぶ順です。入れ替えてから「並びを保存」を押してください。
-            </p>
+            <p class="note">スタジオのページに、この順で並びます。</p>
             <ol class="order-list" data-order-list>
               {page.collections.map(({ collection }) => (
                 <li
@@ -629,14 +607,12 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         <h2>受付</h2>
         {archived ? (
           <p class="note">
-            受付を閉じています。作品を出す・取り下げる・新しく参加する、はできません。開け直すと、閉じる前と同じように受け付けます。
+            閉じています。作品の出し入れと新しい参加を止めています。
           </p>
         ) : (
           <p class="note">
-            閉じると、作品を出す・取り下げる・新しく参加する、ができなくなります。
-            {hosting
-              ? "ページはこれまでどおり読め、主催はスタジオの編集を続けられます。いつでも開け直せます。"
-              : "ページはこれまでどおり読めます。この環境では開け直せません。"}
+            閉じている間は、作品の出し入れと新しい参加を止めます。
+            {!hosting && "この環境では開け直せません。"}
           </p>
         )}
         <div class="studio-actions">
@@ -658,16 +634,14 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
         <h2>次の回のために複製</h2>
         <form id="studio-duplicate-form" class="studio-form">
           <p class="note">
-            コレクション ({page.collections.length}{" "}
-            個。タイトル・説明・準備中・締切・受付の開始・締切で止めるか・1
-            人が出せる作品の数・公開作品だけか)
-            と、見える範囲・参加の仕方を引き継いだ新しいスタジオを作ります。出された作品・メンバー・招待
-            URL は引き継ぎません。新しいスタジオでは、あなたが作成者になります。
+            コレクション ({page.collections.length} 個)
+            と、見える範囲・参加の仕方を引き継ぎます。出された作品・メンバー・招待
+            URL は引き継ぎません。
           </p>
           <p class="note" data-deadline-shift>
             {duplicateWeeks > 0
-              ? `締切と受付の開始は ${duplicateWeeks} 週あとにずらします (このスタジオを作ってからの経過を週で数えたもの。曜日と時刻はそのまま)。複製した後に回ごとに直せます。`
-              : "締切と受付の開始はそのまま引き継ぎます。複製した後に回ごとに直せます。"}
+              ? `締切と受付の開始は ${duplicateWeeks} 週あとにずらします。後から直せます。`
+              : "締切と受付の開始はそのまま引き継ぎます。後から直せます。"}
           </p>
           <label>
             <span>タイトル</span>
@@ -709,8 +683,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       >
         <h2>スタジオを削除</h2>
         <p class="note">
-          スタジオのページ・コレクション・招待 URL
-          が、主催にもメンバーにも見えなくなります。出された作品は作者のもので、作品ページや作者の一覧には残ります。削除できるのは作成者だけです。
+          元に戻せません。出された作品は、作者のもとに残ります。
         </p>
         <div class="studio-actions">
           <button class="button button-danger" type="button" data-studio-delete>
