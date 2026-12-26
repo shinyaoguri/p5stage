@@ -125,7 +125,7 @@ export const POST: APIRoute = async ({ request, params, url }) => {
   if (sketch === null || sketch.ownerId !== auth.session.user.id) {
     return notFound();
   }
-  const unsupported = refuseUnsupported(sketch.requiredFeature, "作品");
+  const unsupported = refuseUnsupported(sketch.requiredFeature, "sketch");
   if (unsupported !== null) return unsupported;
   // 版を足して Gist へ送るので、保存と同じ同意が要る。
   const terms = await requireTermsAccepted(auth.session);

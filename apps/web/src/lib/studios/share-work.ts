@@ -43,9 +43,3 @@ export const LIVE_FRAME_STOP_LABEL =
 /** エディタの帯のボタンの名前 (止めている間)。押すと撮り始める。 */
 export const LIVE_FRAME_RESUME_LABEL =
   "作業中の画像を見せる — いまは止めています (スタジオの所属者に見えるようになります)";
-
-/** エディタの「共有」の項目: 自動で見せている回を止める。 */
-export const SHARE_WORK_STOP_LABEL = "この回はスタジオに見せない";
-
-/** エディタの「共有」の項目: 止めた回を戻す。 */
-export const SHARE_WORK_RESUME_LABEL = "この回もスタジオに見せる";

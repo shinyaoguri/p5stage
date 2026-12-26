@@ -14,6 +14,7 @@
  * 抜けても、ログインしていなくても出ている必要がある。押したときの振る舞い (エディタでは離脱の
  * 確認を挟む) は各ページのスクリプトが `id` で引いて足す。
  */
+import { siteMessages } from "../lib/i18n/site";
 import { env } from "cloudflare:workers";
 
 import "../styles/bar-logo.css";
@@ -31,6 +32,8 @@ interface Props {
 
 const { id, label, markOnly = false } = Astro.props;
 
+const t = siteMessages(Astro.locals.locale);
+
 /** 本番と見分けるための環境名 (ADR 1145 決定 1)。本番と手元では出さない。 */
 const { P5STAGE_ENVIRONMENT } = env as unknown as Record<string, unknown>;
 const environment =
@@ -39,7 +42,8 @@ const environment =
     : P5STAGE_ENVIRONMENT === "beta"
       ? "Beta"
       : null;
-const name = environment === null ? label : `${label} — ${environment} 環境`;
+const name =
+  environment === null ? label : `${label} — ${t.environment(environment)}`;
 ---
 
 <a id={id} class="bar-logo" href="/" title={name} aria-label={name}>

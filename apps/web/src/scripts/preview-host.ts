@@ -25,6 +25,8 @@ import {
   type TransitionRequest,
 } from "@p5stage/shared";
 
+import { sketchMessages } from "../lib/i18n/sketch";
+import { pageLocale } from "./ui/page-locale";
 import { sameSketchFiles } from "./sketch/same-files";
 import { StallWatch } from "./stall-watch";
 
@@ -182,7 +184,7 @@ export class PreviewHost {
 
     this.#frame = document.createElement("iframe");
     this.#frame.className = "preview-frame";
-    this.#frame.title = "スケッチの実行結果";
+    this.#frame.title = sketchMessages(pageLocale()).output;
     this.#frame.setAttribute("sandbox", SKETCH_SANDBOX);
     this.#frame.setAttribute("allow", options.allow ?? SKETCH_ALLOW);
     this.#frame.src = new URL(RUNNER_PATH, this.#origin).href;

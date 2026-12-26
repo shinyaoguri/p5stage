@@ -11,6 +11,8 @@ import { env } from "cloudflare:workers";
 import { jsonError } from "../http/api";
 import { workerEnvironment } from "../http/edge-cache";
 import { webEnvironment } from "../http/environment";
+import type { Locale } from "../i18n/locale";
+import { sketchMessages } from "../i18n/sketch";
 import { offered } from "./access";
 import { isFeature, phaseOf } from "./stages";
 
@@ -23,16 +25,20 @@ export function featureOffered(required: string | null): boolean {
 }
 
 /** 開けない理由。Beta でも扱えないのは、Beta を前の版へ戻したとき。 */
-export function needsBetaMessage(kind: "作品" | "ステージ"): string {
+export function needsBetaMessage(
+  kind: "sketch" | "stage",
+  locale: Locale = "ja"
+): string {
+  const t = sketchMessages(locale);
   return workerEnvironment() === "beta"
-    ? `この${kind}が使っている機能を、今の Beta では扱えません`
-    : `この${kind}は Beta の新しい機能を使っています。中身を失わないよう、Beta だけで開けます`;
+    ? t.needsNewerBeta(kind)
+    : t.needsBeta(kind);
 }
 
 /** 扱えない中身への要求を断る応答。扱えるなら null。 */
 export function refuseUnsupported(
   required: string | null,
-  kind: "作品" | "ステージ"
+  kind: "sketch" | "stage"
 ): Response | null {
   return featureOffered(required)
     ? null

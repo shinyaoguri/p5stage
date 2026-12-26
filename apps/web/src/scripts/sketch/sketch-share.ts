@@ -7,11 +7,13 @@
  * ページは最大 60 秒古い。`no-store` の API の応答を使い、ページの側もそれに合わせて直す。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
 import type { Visibility } from "../../lib/sketches/sketch";
 import {
   visibilityDescription,
   visibilityLabel,
 } from "../../lib/sketches/sketch-about";
+import { pageLocale } from "../ui/page-locale";
 import { makeMenuItem } from "../ui/menu";
 import { showToast } from "../ui/toast";
 import { ShareMenu } from "./share-menu";
@@ -22,6 +24,8 @@ import {
   readPublicity,
   type Publicity,
 } from "./visibility-change";
+
+const t = sketchMessages(pageLocale());
 
 export class SketchShare {
   readonly #root: HTMLElement;
@@ -35,10 +39,8 @@ export class SketchShare {
       host,
       {
         onVisibilityChange: (next) => void this.#change(next),
-        onCopied: () =>
-          showToast("作品ページの URL をコピーしました", "success"),
-        onCopyFailed: (url) =>
-          showToast(`URL をコピーできませんでした: ${url}`, "error"),
+        onCopied: () => showToast(t.copied, "success"),
+        onCopyFailed: (url) => showToast(t.copyFailed(url), "error"),
       },
       { sketchId: root.dataset.sketchId ?? null }
     );
@@ -50,7 +52,7 @@ export class SketchShare {
       makeMenuItem({
         id: "sketch-copy-button",
         icon: "fork",
-        label: "派生を作る",
+        label: t.forkCreate,
         onClick,
       })
     );
@@ -114,7 +116,7 @@ export function showVisibilityOnPage(
   }
   const fact = root.querySelector<HTMLElement>("[data-fact='visibility'] span");
   if (fact !== null) {
-    fact.textContent = visibilityLabel(visibility);
-    fact.title = visibilityDescription(visibility);
+    fact.textContent = visibilityLabel(visibility, pageLocale());
+    fact.title = visibilityDescription(visibility, pageLocale());
   }
 }

@@ -58,9 +58,21 @@
   display: none;
 }
 
-/* 過去の版を見ている (ADR 0016)。最新へ戻るリンクは主色 (操作)。 */
-.sketch-past a {
-  margin-left: var(--unit);
+/* 過去の版を見ている (ADR 0016)。最新へ戻るリンクは主色 (操作)。狭い幅で省略するのは
+   説明だけで、リンクは必ず残す。 */
+.sketch-states .sketch-past:not([hidden]) {
+  display: flex;
+  gap: var(--unit);
+}
+
+.sketch-past > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sketch-past > a {
+  flex: none;
 }
 
 /* ---- 実行面とコードの器 ---- */

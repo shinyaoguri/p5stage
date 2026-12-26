@@ -1,5 +1,6 @@
 /** 派生を作る前に、作品名と公開範囲を決める (#975)。 */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
 import "../../styles/dialog.css";
 import { sketchPath } from "../../lib/sketches/content";
 import type { ForkInput } from "../../lib/sketches/fork";
@@ -7,8 +8,11 @@ import { LICENSE_SHORT_NAME, LICENSE_URL } from "../../lib/sketches/license";
 import { TITLE_MAX_LENGTH, type Visibility } from "../../lib/sketches/sketch";
 import { visibilityLabel } from "../../lib/sketches/sketch-about";
 import { ICONS } from "../../lib/ui/icons";
+import { pageLocale, pagePath } from "../ui/page-locale";
 import { frameDialog } from "../ui/dialog-frame";
 import type { ForkError } from "./fork-sketch";
+
+const t = sketchMessages(pageLocale());
 
 interface ForkSourceSketch {
   readonly sketchId: string;
@@ -40,7 +44,9 @@ function visibilityChoice(
   radio.name = "visibility";
   radio.value = value;
   label.appendChild(radio);
-  label.appendChild(document.createTextNode(visibilityLabel(value)));
+  label.appendChild(
+    document.createTextNode(visibilityLabel(value, pageLocale()))
+  );
   group.appendChild(label);
   return radio;
 }
@@ -50,7 +56,7 @@ function visibilityField(sourceVisibility: Visibility) {
   const group = document.createElement("fieldset");
   group.className = "fork-visibility";
   const legend = document.createElement("legend");
-  legend.textContent = "公開範囲";
+  legend.textContent = t.visibility;
   group.appendChild(legend);
   const listed = visibilityChoice(group, "public");
   const unlisted = visibilityChoice(group, "unlisted");
@@ -60,7 +66,7 @@ function visibilityField(sourceVisibility: Visibility) {
   const hint = document.createElement("p");
   hint.id = "fork-unlisted-note";
   hint.className = "app-note";
-  hint.textContent = "URL を知っている人は誰でも見られます";
+  hint.textContent = t.forkUnlistedNote;
   unlisted.setAttribute("aria-describedby", hint.id);
   group.appendChild(hint);
 
@@ -71,9 +77,7 @@ function visibilityField(sourceVisibility: Visibility) {
   warning.setAttribute("aria-live", "polite");
   function updateWarning(): void {
     warning.textContent =
-      sourceVisibility === "unlisted" && listed.checked
-        ? "元の作品は限定公開です。コードや素材、説明文、タグも新しい作品で公開されます。"
-        : "";
+      sourceVisibility === "unlisted" && listed.checked ? t.forkWarning : "";
   }
   group.addEventListener("change", updateWarning);
   group.appendChild(warning);
@@ -104,7 +108,7 @@ export function showForkDialog(
   dialog.id = "fork-dialog";
   const heading = document.createElement("h2");
   heading.id = "fork-heading";
-  heading.textContent = "この作品から派生させる";
+  heading.textContent = t.forkHeading;
   dialog.setAttribute("aria-labelledby", heading.id);
   // 最初のリンクに飛ばず、スマホのキーボードも開かずに全体を見渡せる。
   heading.tabIndex = -1;
@@ -113,11 +117,11 @@ export function showForkDialog(
 
   const origin = document.createElement("p");
   origin.className = "fork-source";
-  origin.textContent = "派生元　";
+  origin.textContent = t.forkFrom;
   origin.appendChild(
     linkTo(
       `@${source.ownerLogin} / ${source.title}`,
-      sketchPath(source.ownerLogin, source.sketchId)
+      pagePath(sketchPath(source.ownerLogin, source.sketchId))
     )
   );
   dialog.appendChild(origin);
@@ -125,7 +129,7 @@ export function showForkDialog(
   const form = document.createElement("form");
   const name = document.createElement("label");
   name.className = "app-field";
-  name.textContent = "作品名";
+  name.textContent = t.forkName;
   const title = document.createElement("input");
   title.className = "field";
   title.name = "title";
@@ -140,12 +144,12 @@ export function showForkDialog(
 
   const note = document.createElement("p");
   note.className = "app-note";
-  note.textContent = "あなたの GitHub に新しい Gist を作成します。";
+  note.textContent = t.forkGist;
   form.appendChild(note);
   const license = document.createElement("p");
   license.className = "app-note";
   license.id = "fork-license-note";
-  license.textContent = "ライセンス　";
+  license.textContent = t.forkLicense;
   license.appendChild(linkTo(LICENSE_SHORT_NAME, LICENSE_URL));
   form.appendChild(license);
 
@@ -163,14 +167,14 @@ export function showForkDialog(
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.className = "button";
-  cancel.textContent = "やめる";
+  cancel.textContent = t.cancel;
   cancel.addEventListener("click", () => dialog.close());
   actions.appendChild(cancel);
   const proceed = document.createElement("button");
   proceed.type = "submit";
   proceed.id = "fork-confirm";
   proceed.className = "button button-primary app-dialog-proceed";
-  proceed.textContent = "派生を作る";
+  proceed.textContent = t.forkCreate;
   actions.appendChild(proceed);
   form.appendChild(actions);
   dialog.appendChild(form);
@@ -181,7 +185,7 @@ export function showForkDialog(
     scope.group.disabled = busy;
     cancel.disabled = busy;
     proceed.disabled = busy;
-    proceed.textContent = busy ? "作成中…" : "派生を作る";
+    proceed.textContent = busy ? t.forkCreating : t.forkCreate;
   }
   dialog.addEventListener("cancel", (event) => {
     if (proceed.disabled) event.preventDefault();
@@ -189,7 +193,7 @@ export function showForkDialog(
   async function submit(): Promise<void> {
     if (proceed.disabled) return;
     if (title.value.trim() === "") {
-      error.textContent = "作品名を入力してください";
+      error.textContent = t.forkNameRequired;
       title.focus();
       return;
     }

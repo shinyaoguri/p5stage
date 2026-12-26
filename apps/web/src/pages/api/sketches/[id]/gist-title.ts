@@ -140,7 +140,7 @@ export const POST: APIRoute = async ({ request, url, params }) => {
   if (sketch === null || sketch.ownerId !== auth.session.user.id) {
     return notFound();
   }
-  const unsupported = refuseUnsupported(sketch.requiredFeature, "作品");
+  const unsupported = refuseUnsupported(sketch.requiredFeature, "sketch");
   if (unsupported !== null) return unsupported;
   if (sketch.gistDeletedAt !== null) {
     return jsonError(

@@ -10,10 +10,14 @@
  * 届くたびに読ませない (作者が書いている最中に読み上げが割り込むと書けない)。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
 import "../../styles/reactions.css";
 
+import { pageLocale } from "../ui/page-locale";
 import type { ReactionNotice } from "../../lib/live/message";
 import { reactionKindView, safeAvatarUrl } from "../../lib/live/reactions";
+
+const t = sketchMessages(pageLocale());
 
 /** 1 つのリアクションの見せ方。 */
 export interface ReactionBubbleView {
@@ -30,13 +34,13 @@ export interface ReactionBubbleView {
 export function reactionBubbleView(
   reaction: Pick<ReactionNotice, "kind" | "from">
 ): ReactionBubbleView {
-  const kind = reactionKindView(reaction.kind);
+  const kind = reactionKindView(reaction.kind, pageLocale());
   const name = `@${reaction.from.login}`;
   return {
     emoji: kind.emoji,
     name,
     avatarUrl: safeAvatarUrl(reaction.from.avatarUrl),
-    label: `${name} から ${kind.emoji} ${kind.label}`,
+    label: t.reactionFrom(reaction.from.login, kind.emoji, kind.label),
   };
 }
 
@@ -56,7 +60,7 @@ export class ReactionFeed {
     this.#element.id = "reaction-feed";
     this.#element.setAttribute("role", "log");
     this.#element.setAttribute("aria-live", "off");
-    this.#element.setAttribute("aria-label", "届いたリアクション");
+    this.#element.setAttribute("aria-label", t.reactionsReceived);
     host.appendChild(this.#element);
   }
 

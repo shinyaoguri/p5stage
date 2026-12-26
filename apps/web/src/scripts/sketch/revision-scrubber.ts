@@ -21,6 +21,8 @@
  * 中身は今までどおり止まった位置の版だけ取る。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
+import { pageLocale } from "../ui/page-locale";
 import {
   prependOlder,
   revisionFromSearch,
@@ -29,6 +31,8 @@ import {
   type ScrubEntry,
 } from "../../lib/sketches/revision-scrub";
 import { formatDateTime } from "../../lib/time/date-time";
+
+const t = sketchMessages(pageLocale());
 
 /** 止まってからコード領域を差し替えるまで。通り過ぎた目盛りの版は取らない。 */
 const CODE_DELAY_MS = 120;
@@ -39,11 +43,11 @@ const OLDER_RETRY_MS = 30_000;
 
 /** 見出し。左端の先の読み込みの様子と、開けなかった版をここで知らせる (読み上げもする)。 */
 const CAPTION = {
-  idle: "履歴",
-  loading: "さらに古い版を読み込んでいます",
-  failed: "今はこれより古い版を開けません",
-  end: "これより古い版はありません",
-  unavailable: "今はこの版を開けません",
+  idle: t.history,
+  loading: t.scrubLoading,
+  failed: t.scrubFailed,
+  end: t.scrubEnd,
+  unavailable: t.scrubUnavailable,
 } as const;
 
 /** その版を見せた結果。 */
@@ -94,7 +98,8 @@ export interface RevisionScrubberOptions {
 export function formatForViewer(epochMs: number): string {
   return formatDateTime(
     epochMs,
-    Intl.DateTimeFormat().resolvedOptions().timeZone
+    Intl.DateTimeFormat().resolvedOptions().timeZone,
+    pageLocale()
   );
 }
 
@@ -150,7 +155,7 @@ export class RevisionScrubber {
     this.#range.className = "sketch-scrub-range";
     this.#range.min = "0";
     this.#range.step = "1";
-    this.#range.setAttribute("aria-label", "表示する版");
+    this.#range.setAttribute("aria-label", t.revision);
     this.#range.addEventListener("input", () => this.#onInput());
     this.#range.addEventListener("change", () => this.#onChange());
 
@@ -161,7 +166,7 @@ export class RevisionScrubber {
     this.#bubbleSha = document.createElement("code");
     this.#bubbleTag = document.createElement("span");
     this.#bubbleTag.className = "sketch-scrub-tag";
-    this.#bubbleTag.textContent = "最新";
+    this.#bubbleTag.textContent = t.latest;
     this.#bubble.replaceChildren(
       this.#bubbleTime,
       this.#bubbleSha,
@@ -335,7 +340,7 @@ export class RevisionScrubber {
     );
     this.#range.setAttribute(
       "aria-valuetext",
-      isHead ? `${when} (最新)` : when
+      isHead ? t.latestAt(when) : when
     );
   }
 

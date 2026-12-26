@@ -5,8 +5,12 @@
  * 持つのは**失敗をその人の次の一手に変えること**。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
 import type { ForkInput } from "../../lib/sketches/fork";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 import { readApiFailure } from "../legal/terms-required";
+
+const t = sketchMessages(pageLocale());
 
 /** フォークできなかった理由。利用者に見せる文言にする。 */
 export class ForkError extends Error {
@@ -42,10 +46,7 @@ async function describeFailure(response: Response): Promise<ForkError> {
   const failure = readApiFailure(body);
 
   const message =
-    failure.message ??
-    (response.status === 401
-      ? "派生させるにはログインが必要です"
-      : `派生を作れませんでした (${response.status})`);
+    apiMessage(body) ?? (response.status === 401 ? t.forkLogIn : t.forkFailed);
   return new ForkError(message, failure);
 }
 
@@ -70,7 +71,7 @@ export async function forkSketch(
       }
     );
   } catch {
-    throw new ForkError("派生を作れませんでした。接続を確認してください");
+    throw new ForkError(t.forkFailed);
   }
 
   if (!response.ok) throw await describeFailure(response);
@@ -78,7 +79,7 @@ export async function forkSketch(
   const body = (await response.json()) as ForkResponse;
   const id = body.sketch?.id;
   if (typeof id !== "string" || id === "") {
-    throw new ForkError("派生を作れませんでした (応答を解釈できません)");
+    throw new ForkError(t.forkFailed);
   }
   return id;
 }

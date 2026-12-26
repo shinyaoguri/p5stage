@@ -26,6 +26,7 @@ import {
   CHANNEL_REACTIONS_PER_SECOND,
   REACTION_INTERVAL_MS,
   REACTION_KINDS,
+  reactionKindView,
   REACTION_MAX_STRIKES,
   REACTION_STRIKE_WINDOW_MS,
   VIEWER_CHANNEL_URL,
@@ -72,7 +73,7 @@ describe("種類の一覧", () => {
     expect(new Set(ids).size).toBe(ids.length);
     for (const kind of REACTION_KINDS) {
       expect(kind.emoji).not.toBe("");
-      expect(kind.label).not.toBe("");
+      expect(reactionKindView(kind.id).label).not.toBe("");
     }
   });
 });

@@ -6,6 +6,7 @@ import { defineMessages } from "./messages";
 export const siteMessages = defineMessages(
   {
     home: "p5stage home",
+    environment: (name: string) => `${name} environment`,
     siteNav: "Site",
     sketches: "Sketches",
     stages: "Stages",
@@ -39,9 +40,30 @@ export const siteMessages = defineMessages(
     sourceCode: "Source code",
     commit: (sha: string) => `p5stage commit ${sha}`,
     theme: "Theme",
+    // 確認のダイアログ
+    cancel: "Cancel",
+    close: "Close",
+    actionFailed: "Something went wrong. Try again later.",
+    notInBeta: (action: string) => `“${action}” isn't available in Beta`,
+    notInBetaNote:
+      "Beta shares its data with production, so actions that can't be undone only work there.",
+    openProduction: "Open in production",
+    // 作品ページとエディタの、帯の右端のメニュー
+    menu: "Menu",
+    menuNote: "Menu (account, source code and more)",
+    openMenu: "Open menu",
+    closeMenu: "Close menu",
+    openMenuOf: (login: string) => `Open menu (${login})`,
+    closeMenuOf: (login: string) => `Close menu (${login})`,
+    top: "Home",
+    logInWithGitHub: "Log in with GitHub",
+    loginDenied: "GitHub authorization was canceled",
+    loginInvalid: "Couldn't verify the login. Try again",
+    loginFailed: "Couldn't log in with GitHub. Try again later",
   },
   {
     home: "p5stage (トップへ)",
+    environment: (name) => `${name} 環境`,
     siteNav: "サイト",
     sketches: "作品",
     stages: "ステージ",
@@ -74,5 +96,24 @@ export const siteMessages = defineMessages(
     sourceCode: "ソースコード",
     commit: (sha) => `p5stage のコミット ${sha}`,
     theme: "テーマ",
+    cancel: "やめる",
+    close: "閉じる",
+    actionFailed:
+      "うまくいきませんでした。時間をおいてもう一度試してください。",
+    notInBeta: (action) => `「${action}」は Beta ではできません`,
+    notInBetaNote:
+      "Beta は本番と同じデータを扱うため、元に戻せない操作は本番だけでできます。",
+    openProduction: "本番で開く",
+    menu: "メニュー",
+    menuNote: "メニュー (アカウント・ソースコードなど)",
+    openMenu: "メニューを開く",
+    closeMenu: "メニューを閉じる",
+    openMenuOf: (login) => `メニューを開く (${login})`,
+    closeMenuOf: (login) => `メニューを閉じる (${login})`,
+    top: "トップ",
+    logInWithGitHub: "GitHub でログイン",
+    loginDenied: "GitHub での認可がキャンセルされました",
+    loginInvalid: "認証の経路が確認できませんでした。もう一度お試しください",
+    loginFailed: "GitHub との認証に失敗しました。時間をおいてお試しください",
   }
 );

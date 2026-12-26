@@ -38,7 +38,8 @@ const Layout = status === 200 ? BaseLayout : SiteLayout;
       </p>
     ) : status === 409 ? (
       <p>
-        {needsBetaMessage("ステージ")}。{beta && <a href={beta}>Beta で開く</a>}
+        {needsBetaMessage("stage", Astro.locals.locale)}
+        {beta && <a href={beta}>Beta で開く</a>}
       </p>
     ) : (
       <StageEditor stage={stage} copy={copy} />

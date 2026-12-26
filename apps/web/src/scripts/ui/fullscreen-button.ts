@@ -16,6 +16,8 @@
  * 押せない理由を説明できない操作は、置かない方が短い。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
+import { pageLocale } from "./page-locale";
 import { showToast } from "./toast";
 import {
   addToolbarButtonText,
@@ -24,14 +26,16 @@ import {
   setToolbarButtonLabel,
 } from "./toolbar-button";
 
+const t = sketchMessages(pageLocale());
+
 /**
  * 作品ページでの名前 (#1266 / ADR 1266)。見る人の画面は、誰も作らなくてもある既定のステージ
  * (ADR 0119 決定 4) なので、そこへ映す操作として名乗る。
  */
-export const THIS_SCREEN = "この画面に映す";
+export const THIS_SCREEN = t.thisScreen;
 
 /** `THIS_SCREEN` を頭に置いた名前。何が起きるかは後ろの括弧で補う。 */
-export const THIS_SCREEN_LABEL = `${THIS_SCREEN} (全画面表示)`;
+export const THIS_SCREEN_LABEL = t.thisScreenNote;
 
 export interface FullscreenButtonOptions {
   /** 入る側の名前。省くと「全画面表示」。 */
@@ -59,7 +63,7 @@ export interface FullscreenButtonOptions {
  */
 export function mountFullscreenButton(
   host: HTMLElement,
-  { label = "全画面表示", text }: FullscreenButtonOptions = {}
+  { label = t.fullscreen, text }: FullscreenButtonOptions = {}
 ): HTMLButtonElement | null {
   if (!document.fullscreenEnabled) return null;
 
@@ -73,7 +77,7 @@ export function mountFullscreenButton(
   const render = (): void => {
     const on = document.fullscreenElement !== null;
     setToolbarButtonIcon(button, on ? "exitFullscreen" : "fullscreen");
-    setToolbarButtonLabel(button, on ? "全画面表示を終わる" : label);
+    setToolbarButtonLabel(button, on ? t.exitFullscreen : label);
     if (text !== undefined) {
       button.querySelector(".toolbar-btn-text")?.remove();
       if (!on) addToolbarButtonText(button, text);
@@ -103,6 +107,6 @@ export async function toggleFullscreen(): Promise<void> {
       await document.exitFullscreen();
     }
   } catch {
-    showToast("全画面表示に切り替えられませんでした", "error");
+    showToast(t.fullscreenFailed, "error");
   }
 }

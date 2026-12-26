@@ -272,15 +272,11 @@ describe("loadRelatedShelves", () => {
     const shelves = await loadRelatedShelves(db, subject, null, true);
 
     expect(
-      shelves.map((shelf) => [
-        shelf.kind,
-        shelf.heading,
-        shelf.cards.map((c) => c.title),
-      ])
+      shelves.map((shelf) => [shelf.kind, shelf.cards.map((c) => c.title)])
     ).toEqual([
-      ["derivatives", "この作品の派生", ["copy"]],
-      ["owner", "author の他の作品", ["mine"]],
-      ["tag", "同じタグの作品", ["theirs"]],
+      ["derivatives", ["copy"]],
+      ["owner", ["mine"]],
+      ["tag", ["theirs"]],
     ]);
   });
 

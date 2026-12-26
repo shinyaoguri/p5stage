@@ -22,6 +22,7 @@
  *   使う側が `value` を書いて揃える (ショートカットなど、部品の外から変わることがあるため)
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
 import "../../styles/segmented-switch.css";
 import "../../styles/view-toggle.css";
 
@@ -37,7 +38,10 @@ import {
   makeMenuItem,
   setMenuItemLabel,
 } from "./menu";
+import { pageLocale } from "./page-locale";
 import { makeToolbarButton } from "./toolbar-button";
+
+const t = sketchMessages(pageLocale());
 
 /** ショートカットの表記。mac は ⌘、それ以外は Ctrl。 */
 export function viewToggleShortcuts(): { code: string; split: string } {
@@ -73,19 +77,19 @@ export class ViewToggle {
     const group = document.createElement("div");
     group.className = "segmented-switch view-toggle";
     group.setAttribute("role", "group");
-    group.setAttribute("aria-label", "表示モード");
+    group.setAttribute("aria-label", t.viewMode);
 
     this.#code = makeToolbarButton({
       id: "view-code",
       icon: "code",
-      label: `コードを表示 (${keys.code})`,
-      text: "コード",
+      label: t.showCodeKey(keys.code),
+      text: t.code,
       onClick: pickCode,
     });
     this.#split = makeToolbarButton({
       id: "view-split",
       icon: "split",
-      label: `コードと作品を分けて並べる (${keys.split})`,
+      label: t.splitCodeKey(keys.split),
       onClick: pickSplit,
     });
     group.appendChild(this.#code);
@@ -97,16 +101,16 @@ export class ViewToggle {
     const menuToggle = makeToolbarButton({
       id: "view-menu-toggle",
       icon: "view",
-      label: "表示",
+      label: t.view,
     });
     const menu = new DropdownMenu(menuHost, menuToggle, {
       id: "view-menu",
-      label: "表示",
+      label: t.view,
     });
-    menu.body.appendChild(makeMenuHeading("表示"));
-    this.#menuCode = viewMenuItem("view-menu-code", "code", "コードを表示");
+    menu.body.appendChild(makeMenuHeading(t.view));
+    this.#menuCode = viewMenuItem("view-menu-code", "code", t.showCode);
     this.#menuCode.addEventListener("click", pickCode);
-    this.#menuSplit = viewMenuItem("view-menu-split", "split", "作品と分ける");
+    this.#menuSplit = viewMenuItem("view-menu-split", "split", t.splitCode);
     this.#menuSplit.addEventListener("click", (event) => {
       // 押せない間は閉じずに残す (押しても何も起きなかったことが分かるように)。
       if (!this.#value.code) {
@@ -162,7 +166,7 @@ function viewMenuItem(
   const state = document.createElement("span");
   state.className = "view-menu-state";
   state.setAttribute("aria-hidden", "true");
-  state.textContent = "オン";
+  state.textContent = t.on;
   item.appendChild(state);
   return item;
 }
@@ -181,7 +185,7 @@ function fullscreenMenuItem(): HTMLButtonElement | null {
   });
   const render = (): void => {
     const on = document.fullscreenElement !== null;
-    setMenuItemLabel(item, on ? "全画面表示を終わる" : THIS_SCREEN);
+    setMenuItemLabel(item, on ? t.exitFullscreen : THIS_SCREEN);
   };
   document.addEventListener("fullscreenchange", render);
   render();

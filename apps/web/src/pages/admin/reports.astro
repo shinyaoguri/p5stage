@@ -55,8 +55,8 @@ const [reported, hidden] = await Promise.all([
 /** 理由ごとの数 (並びは REPORT_REASONS の順、0 件の理由は出さない)。 */
 function reasonCounts(reports: readonly { readonly reason: string }[]) {
   return REPORT_REASONS.map((reason) => ({
-    label: reason.label,
-    count: reports.filter((report) => report.reason === reason.value).length,
+    label: reportReasonLabel(reason),
+    count: reports.filter((report) => report.reason === reason).length,
   })).filter((entry) => entry.count > 0);
 }
 

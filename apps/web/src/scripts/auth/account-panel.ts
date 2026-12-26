@@ -18,22 +18,26 @@
  * ログアウト。上から下へ、見るだけのものから戻せない操作へ向かう。
  */
 
+import { siteMessages } from "../../lib/i18n/site";
 import "../../styles/account-panel.css";
 
 import { LIKES_PATH, userPath } from "../../lib/sketches/content";
 import { STUDIOS_PATH } from "../../lib/studios/paths";
 import { buildConsentDialog } from "./consent-dialog";
+import { pageLocale, pagePath } from "../ui/page-locale";
 import { makeMenuItem, makeMenuLink, makeMenuSeparator } from "../ui/menu";
 import { bindMenuPopover, type MenuPopover } from "../ui/popover-menu";
 import { setToolbarButtonIcon } from "../ui/toolbar-button";
+
+const t = siteMessages(pageLocale());
 
 /** 認可の結果を伝えるクエリ (`callback.ts` が付ける)。 */
 const AUTH_RESULT_PARAM = "auth";
 
 const FAILURE_MESSAGES: Record<string, string> = {
-  denied: "GitHub での認可がキャンセルされました",
-  invalid_state: "認証の経路が確認できませんでした。もう一度お試しください",
-  failed: "GitHub との認証に失敗しました。時間をおいてお試しください",
+  denied: t.loginDenied,
+  invalid_state: t.loginInvalid,
+  failed: t.loginFailed,
 };
 
 interface Viewer {
@@ -49,7 +53,7 @@ function sameTabLink(
   href: string
 ): HTMLAnchorElement {
   const link = makeMenuLink({ label, icon });
-  link.href = href;
+  link.href = pagePath(href);
   link.removeAttribute("target");
   link.removeAttribute("rel");
   return link;
@@ -97,12 +101,12 @@ export class AccountPanel {
     this.#who.className = "menu-note";
     this.#who.id = "account-login-name";
 
-    this.#mine = sameTabLink("自分のページ", "person", "/");
+    this.#mine = sameTabLink(t.myPage, "person", "/");
     // いいねした作品は本人にだけ見せる (ADR 0033 の決定 6)。行き先は誰でも同じ URL で、
     // 中身をセッションで引く — 入口もログイン中の人にしか出ないここに置く。
-    this.#likes = sameTabLink("いいねした作品", "heart", LIKES_PATH);
+    this.#likes = sameTabLink(t.likedSketches, "heart", LIKES_PATH);
     // 自分のスタジオ (#207 / #282)。中身はセッションの本人で引くので、これも誰でも同じ URL。
-    this.#studios = sameTabLink("スタジオ", "studio", STUDIOS_PATH);
+    this.#studios = sameTabLink(t.studios, "studio", STUDIOS_PATH);
 
     this.#extras = document.createElement("div");
     this.#extras.className = "menu-group";
@@ -110,7 +114,7 @@ export class AccountPanel {
     this.#loginItem = makeMenuItem({
       id: "login",
       icon: "github",
-      label: "GitHub でログイン",
+      label: t.logInWithGitHub,
       // 押した瞬間には飛ばさない。何を許すことになるかを先に読ませる (要件 3.6)。
       onClick: () => this.#consent.showModal(),
     });
@@ -119,7 +123,7 @@ export class AccountPanel {
     this.#logoutItem = makeMenuItem({
       id: "logout",
       icon: "logout",
-      label: "ログアウト",
+      label: t.logOut,
       onClick: () => void this.#logout(),
     });
 
@@ -144,8 +148,9 @@ export class AccountPanel {
     // 誰のメニューかを添えるので、ここで組む。
     this.#menu = bindMenuPopover(host, panel, toggle, {
       labelFor: (open) => {
-        const who = this.#viewer === null ? "" : ` (${this.#viewer.login})`;
-        return open ? `メニューを閉じる${who}` : `メニューを開く${who}`;
+        const login = this.#viewer?.login;
+        if (login === undefined) return open ? t.closeMenu : t.openMenu;
+        return open ? t.closeMenuOf(login) : t.openMenuOf(login);
       },
     });
 

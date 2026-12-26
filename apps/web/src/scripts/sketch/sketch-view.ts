@@ -17,6 +17,8 @@
  * エディタ (Monaco) は積まない。閲覧に 943KB を配るのは割に合わない (#18)。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/sketch-view.css";
 
 import {
@@ -56,6 +58,8 @@ import {
   type ShowResult,
 } from "./revision-scrubber";
 import { mountSketchCards } from "./sketch-cards";
+
+const t = sketchMessages(pageLocale());
 
 /**
  * SSR が出したコード塊。
@@ -323,7 +327,7 @@ export class SketchView {
     }
     const button = this.#gate.querySelector("button");
     if (button !== null)
-      button.textContent = permissionGateLabel(this.#blocked);
+      button.textContent = permissionGateLabel(this.#blocked, pageLocale());
   }
 
   #grantPermission(): void {
@@ -571,7 +575,7 @@ export class SketchView {
       // Gist から並べた版の時刻はコミット時刻 (#701 の SSR と同じ言い方)。
       const source = banner.querySelector<HTMLElement>(".sketch-past-source");
       if (past && source !== null && entry !== null) {
-        source.textContent = entry.source === "gist" ? "の版" : "のコピー";
+        source.textContent = entry.source === "gist" ? t.fromGist : t.fromCopy;
       }
     }
 
@@ -707,7 +711,7 @@ export class SketchView {
     );
     if (host === null) return;
 
-    const view = viewerCountView(viewers, "viewer");
+    const view = viewerCountView(viewers, "viewer", pageLocale());
     const count = host.querySelector<HTMLElement>(
       ".sketch-broadcast-viewers-count"
     );

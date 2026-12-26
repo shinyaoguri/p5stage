@@ -7,6 +7,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { login, openAccountMenu } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
 const OFFERED = {
@@ -37,6 +38,11 @@ const WRITTEN_BY_AUTHORS = [
   ".studio-card-title",
   ".studio-card-round-title",
   ".room strong",
+  ".sketch-title",
+  ".sketch-info-title",
+  ".sketch-description",
+  ".sketch-file",
+  ".fork-source a",
 ].join(",");
 
 /** 英語の画面に残った日本語。言語の切り替えのリンクと、作者が書いた文字を除く。 */
@@ -44,7 +50,8 @@ function untranslated(page: Page): Promise<string[]> {
   return page.evaluate((authors) => {
     // ログインの確認のダイアログは #1312 で訳す。
     const skipped = `script, style, [lang="ja"], #login-consent, ${authors}`;
-    const found: string[] = [document.title];
+    const work = document.querySelector(".sketch-title")?.textContent.trim();
+    const found: string[] = [document.title.replace(work ?? "", "")];
     for (const element of document.body.querySelectorAll("*")) {
       if (element.closest(skipped) !== null) continue;
       for (const name of ["aria-label", "title", "placeholder", "alt"])
@@ -103,6 +110,46 @@ test.describe("英語を既定にした環境", () => {
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
       expect(await untranslated(page), path).toEqual([]);
     }
+  });
+
+  test("作品ページは、操作のダイアログまで英語だけで出る", async ({ page }) => {
+    for (const path of [
+      SKETCH,
+      `${SKETCH}?rev=${"e2e".padEnd(40, "0")}`,
+      "/@e2e-author/E2EUnlistedSkt01",
+    ]) {
+      await page.goto(path);
+      await expect(
+        page.locator(".account-panel[data-ready='true']")
+      ).toBeAttached();
+      expect(await untranslated(page), path).toEqual([]);
+    }
+
+    await page.goto(SKETCH);
+    await login(page);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await page.locator("#sketch-fork-button").click();
+    await expect(page.locator("#fork-dialog")).toBeVisible();
+    expect(await untranslated(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+
+    await page.locator("#sketch-info-toggle").click();
+    await page.locator("#sketch-report-button").press("Enter");
+    await expect(page.locator("#report-dialog")).toBeVisible();
+    expect(await untranslated(page)).toEqual([]);
+  });
+
+  test("作品ページの言語はメニューから切り替え、限定公開はどちらでも検索に載せない", async ({
+    page,
+  }) => {
+    await page.goto("/@e2e-author/E2EUnlistedSkt01");
+    const robots = page.locator('meta[name="robots"]');
+    await expect(robots).toHaveAttribute("content", /noindex/);
+    await openAccountMenu(page);
+    await page.getByRole("link", { name: "日本語" }).click();
+    await expect(page).toHaveURL("/ja/@e2e-author/E2EUnlistedSkt01");
+    await expect(page.locator("#sketch-info-toggle")).toContainText("情報");
+    await expect(robots).toHaveAttribute("content", /noindex/);
   });
 
   test("日本語のページのリンクは、日本語のまま移る", async ({ page }) => {

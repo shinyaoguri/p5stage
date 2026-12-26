@@ -16,6 +16,8 @@
  * 送るのは種類 (`kind`) だけで、送り主を名乗る欄は無い (なりすまし防止)。
  */
 
+import type { Locale } from "../i18n/locale";
+import { sketchMessages } from "../i18n/sketch";
 import type { BroadcastSubject } from "./presence";
 import { canBroadcast, readEnvironment } from "./presence";
 import { NO_STUDIO_TIE, type StudioTie } from "../studios/live-tie";
@@ -28,11 +30,11 @@ import { NO_STUDIO_TIE, type StudioTie } from "../studios/live-tie";
  * 異体字セレクタ (U+FE0F) の有無で同じ絵文字が別の文字列になるため。
  */
 export const REACTION_KINDS = [
-  { id: "clap", emoji: "👏", label: "拍手" },
-  { id: "heart", emoji: "❤️", label: "すてき" },
-  { id: "fire", emoji: "🔥", label: "アツい" },
-  { id: "sparkles", emoji: "✨", label: "きれい" },
-  { id: "wow", emoji: "😮", label: "おどろき" },
+  { id: "clap", emoji: "👏" },
+  { id: "heart", emoji: "❤️" },
+  { id: "fire", emoji: "🔥" },
+  { id: "sparkles", emoji: "✨" },
+  { id: "wow", emoji: "😮" },
 ] as const;
 
 export type ReactionKind = (typeof REACTION_KINDS)[number]["id"];
@@ -43,13 +45,16 @@ export function isReactionKind(value: unknown): value is ReactionKind {
 }
 
 /** 種類の見せ方 (絵文字と名前)。 */
-export function reactionKindView(kind: ReactionKind): {
+export function reactionKindView(
+  kind: ReactionKind,
+  locale: Locale = "ja"
+): {
   readonly emoji: string;
   readonly label: string;
 } {
   const found = REACTION_KINDS.find((entry) => entry.id === kind);
   // 型が一覧から導かれているので見つからないことは無い。
-  return found ?? { emoji: "", label: kind };
+  return { emoji: found?.emoji ?? "", label: sketchMessages(locale)[kind] };
 }
 
 /**

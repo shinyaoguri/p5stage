@@ -10,42 +10,38 @@
  */
 
 import {
-  AI_INVOLVEMENT_UNDECLARED_LABEL,
   aiInvolvementDescription,
   aiInvolvementLabel,
   type AiInvolvement,
 } from "./ai-involvement";
 import { sketchPath, userPath } from "./content";
 import type { ListingHold } from "./fingerprint";
-import {
-  LICENSE_NAME,
-  LICENSE_PLAIN,
-  LICENSE_SHORT_NAME,
-  LICENSE_URL,
-} from "./license";
+import { LICENSE_NAME, LICENSE_SHORT_NAME, LICENSE_URL } from "./license";
 import type { Visibility } from "./sketch";
+import type { Locale } from "../i18n/locale";
+import { sketchMessages } from "../i18n/sketch";
 import { formatDateTime, SERVER_TIME_ZONE } from "../time/date-time";
 
-/** 帯の「情報」(#712 / ADR 0110 決定 3) の見出し。開くボタンの名前にも使う。 */
-export const SKETCH_INFO_HEADING = "作品情報";
-
-/** 限定公開の意味。帯の札と「情報」の注意書きが同じ言葉を使う。 */
-export const UNLISTED_NOTE =
-  "この URL を知っている人は誰でも見られます (非公開ではありません)";
+type Messages = ReturnType<typeof sketchMessages>;
 
 /** 一覧に載らない理由を、作者に向けて言う短い句 (#551 / ADR 0084)。 */
-export function listingHoldReason(hold: ListingHold): string {
-  return hold === "template"
-    ? "雛形から変えていません"
-    : "派生元から変えていません";
+export function listingHoldReason(
+  hold: ListingHold,
+  locale: Locale = "ja"
+): string {
+  const t = sketchMessages(locale);
+  return hold === "template" ? t.holdTemplate : t.holdFork;
 }
 
 /**
  * 公開なのに一覧に載らない作品の、公開範囲の行に添える注意 (#551)。限定公開の注意
- * (`UNLISTED_NOTE`) と同じ形で出す。持ち主にしか出さない (判定は持ち主にだけ返る)。
+ * (`unlistedNote`) と同じ形で出す。持ち主にしか出さない (判定は持ち主にだけ返る)。
  */
-export function listingHoldNote(hold: ListingHold): string {
-  return `このままでは一覧に載りません (${listingHoldReason(hold)})。書き換えて保存すると載ります`;
+export function listingHoldNote(
+  hold: ListingHold,
+  locale: Locale = "ja"
+): string {
+  return sketchMessages(locale).holdNote(listingHoldReason(hold, locale));
 }
 
 /**
@@ -125,67 +121,76 @@ export interface SketchFact {
 }
 
 /** 公開範囲の名前。 */
-export function visibilityLabel(visibility: Visibility): string {
-  return visibility === "public" ? "公開" : "限定公開";
+export function visibilityLabel(
+  visibility: Visibility,
+  locale: Locale = "ja"
+): string {
+  return sketchMessages(locale)[visibility];
 }
 
 /** 公開範囲の説明 (乗せたときに出す)。 */
-export function visibilityDescription(visibility: Visibility): string {
-  return visibility === "public"
-    ? "一覧・検索・タグのページに並びます"
-    : UNLISTED_NOTE;
+export function visibilityDescription(
+  visibility: Visibility,
+  locale: Locale = "ja"
+): string {
+  const t = sketchMessages(locale);
+  return visibility === "public" ? t.publicNote : t.unlistedNote;
 }
 
 /**
  * ライセンスの行。すべての作品が CC BY 4.0 なので、作品ごとの値を読まない (ADR 0098)。
  * 行そのものは残す — 外でどう使ってよいかを、作品を見た人がその場で辿れるように。
  */
-const LICENSE_FACT: SketchFact = {
+const licenseFact = (t: Messages): SketchFact => ({
   key: "license",
-  label: "ライセンス",
+  label: t.license,
   text: LICENSE_SHORT_NAME,
   href: LICENSE_URL,
   external: true,
-  title: `${LICENSE_NAME} — ${LICENSE_PLAIN}`,
-};
+  title: `${LICENSE_NAME} — ${t.licensePlain}`,
+});
 
 /** AI の関与の行。作者の自己申告で p5stage は確かめないので、説明で必ずそう断る。 */
-function aiInvolvementFact(value: AiInvolvement | null): SketchFact {
+function aiInvolvementFact(
+  value: AiInvolvement | null,
+  locale: Locale
+): SketchFact {
+  const t = sketchMessages(locale);
   if (value === null) {
     return {
       key: "ai-involvement",
-      label: "AI の関与",
-      text: AI_INVOLVEMENT_UNDECLARED_LABEL,
-      title: "作者は AI の関与を申告していません",
+      label: t.ai,
+      text: t.aiUndeclared,
+      title: t.aiUndeclaredNote,
       muted: true,
     };
   }
   return {
     key: "ai-involvement",
-    label: "AI の関与",
-    text: aiInvolvementLabel(value),
-    title: `AI の関与 (作者の申告): ${aiInvolvementDescription(value)}`,
+    label: t.ai,
+    text: aiInvolvementLabel(value, locale),
+    title: t.aiDeclared(aiInvolvementDescription(value, locale)),
   };
 }
 
 /** 派生元の行。 */
-function parentFact(parent: SketchAboutParent): SketchFact {
+function parentFact(parent: SketchAboutParent, t: Messages): SketchFact {
   switch (parent.kind) {
     case "public":
       return {
         key: "parent",
-        label: "派生元",
+        label: t.parent,
         text: parent.title,
         href: sketchPath(parent.ownerLogin, parent.id),
-        suffix: ` (${parent.ownerLogin}) から派生`,
+        suffix: t.parentAuthor(parent.ownerLogin),
       };
     case "unlisted":
-      return { key: "parent", label: "派生元", text: "限定公開の作品から派生" };
+      return { key: "parent", label: t.parent, text: t.parentUnlisted };
     case "deleted":
       return {
         key: "parent",
-        label: "派生元",
-        text: "派生元の作品は削除されました",
+        label: t.parent,
+        text: t.parentDeleted,
       };
   }
 }
@@ -200,19 +205,23 @@ export interface SketchByline {
  * 題の下に添える作者と更新 (#549)。行として並べず、題と一緒に「誰がいつ」を 1 行で言う
  * (設定ドロワーと同じ行の形にそろえたとき、作品そのものの名乗りは頭に寄せた)。
  */
-export function sketchByline(about: SketchAbout): SketchByline {
+export function sketchByline(
+  about: SketchAbout,
+  locale: Locale = "ja"
+): SketchByline {
+  const t = sketchMessages(locale);
   return {
     owner: {
       key: "owner",
-      label: "作者",
+      label: t.author,
       text: about.ownerLogin,
       href: userPath(about.ownerLogin),
     },
     updated: {
       key: "updated",
-      label: "更新",
+      label: t.updatedAt,
       // サーバでの姿 (JST)。描く側が閲覧者のタイムゾーンで描き直す (#230)。
-      text: formatDateTime(about.updatedAt, SERVER_TIME_ZONE),
+      text: formatDateTime(about.updatedAt, SERVER_TIME_ZONE, locale),
       time: about.updatedAt,
     },
   };
@@ -225,18 +234,22 @@ export function sketchByline(about: SketchAbout): SketchByline {
  * 公開範囲を足し、#549 で作者と更新を題の下の `sketchByline` へ移した)。派生でない作品には
  * 派生元の行を出さない。
  */
-export function sketchFacts(about: SketchAbout): SketchFact[] {
+export function sketchFacts(
+  about: SketchAbout,
+  locale: Locale = "ja"
+): SketchFact[] {
+  const t = sketchMessages(locale);
   const facts: SketchFact[] = [
     {
       key: "visibility",
-      label: "公開範囲",
-      text: visibilityLabel(about.visibility),
-      title: visibilityDescription(about.visibility),
+      label: t.visibility,
+      text: visibilityLabel(about.visibility, locale),
+      title: visibilityDescription(about.visibility, locale),
     },
-    LICENSE_FACT,
-    aiInvolvementFact(about.aiInvolvement),
+    licenseFact(t),
+    aiInvolvementFact(about.aiInvolvement, locale),
   ];
-  if (about.parent !== null) facts.push(parentFact(about.parent));
+  if (about.parent !== null) facts.push(parentFact(about.parent, t));
   return facts;
 }
 

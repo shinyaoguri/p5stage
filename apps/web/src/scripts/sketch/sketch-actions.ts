@@ -14,6 +14,7 @@
  * フォークできるかは `/api/sketches/:id/fork` が改めて確かめる。
  */
 
+import { sketchMessages } from "../../lib/i18n/sketch";
 import "../../styles/sketch-actions.css";
 
 import { editorPath } from "../../lib/sketches/content";
@@ -23,6 +24,7 @@ import {
   DeleteSketchError,
 } from "./delete-sketch";
 import { askIrreversible } from "../ui/irreversible-confirm";
+import { pageLocale, pagePath } from "../ui/page-locale";
 import { makeMenuItem } from "../ui/menu";
 import { openForkDialog } from "./fork-flow";
 import { showGistLink } from "./gist-link";
@@ -31,6 +33,8 @@ import { LikeButton } from "./like-button";
 import { ReportDialog, reportSender } from "./report-dialog";
 import type { SketchShare } from "./sketch-share";
 import { showViewCount } from "./view-count";
+
+const t = sketchMessages(pageLocale());
 
 /**
  * 操作の置き場 (#466 / ADR 0079)。
@@ -194,14 +198,14 @@ export class SketchActions {
     const link = document.createElement("a");
     link.className = "button button-dense";
     link.id = "sketch-edit-link";
-    link.href = editorPath(this.#sketchId);
+    link.href = pagePath(editorPath(this.#sketchId));
     const full = document.createElement("span");
     full.className = "sketch-edit-label";
-    full.textContent = "エディタで開く";
+    full.textContent = t.openEditor;
     const short = document.createElement("span");
     short.className = "sketch-edit-short";
     short.setAttribute("aria-hidden", "true");
-    short.textContent = "編集";
+    short.textContent = t.edit;
     link.appendChild(full);
     link.appendChild(short);
     return link;
@@ -212,8 +216,8 @@ export class SketchActions {
     const link = document.createElement("a");
     link.className = "button button-dense";
     link.id = "sketch-info-edit";
-    link.href = `${editorPath(this.#sketchId)}${EDIT_INFO_HASH}`;
-    link.textContent = "編集";
+    link.href = pagePath(`${editorPath(this.#sketchId)}${EDIT_INFO_HASH}`);
+    link.textContent = t.edit;
     return link;
   }
 
@@ -224,7 +228,7 @@ export class SketchActions {
     // 派生は作品ページでいちばん前に出す操作 (主色の塗り — #466)。
     button.className = "button button-primary button-dense";
     button.id = "sketch-fork-button";
-    button.textContent = "派生させる";
+    button.textContent = t.fork;
     button.addEventListener("click", () => openForkDialog(this.#root.dataset));
     return button;
   }
@@ -234,7 +238,7 @@ export class SketchActions {
     const button = makeMenuItem({
       id: "sketch-report-button",
       icon: "alert",
-      label: "この作品を通報",
+      label: t.report,
     });
     button.addEventListener("click", () => {
       // 作るのは最初に押されたときだけ。閲覧するだけの人に DOM を積まない。
@@ -249,7 +253,7 @@ export class SketchActions {
     const button = makeMenuItem({
       id: "sketch-delete-button",
       icon: "trash",
-      label: "この作品を削除",
+      label: t.delete,
     });
     // 消せなかった理由は確認のダイアログの中に出し、開いたままにする (#471)。
     button.addEventListener("click", () => {
@@ -262,7 +266,7 @@ export class SketchActions {
           } catch (error) {
             return error instanceof DeleteSketchError
               ? error.message
-              : "削除できませんでした";
+              : t.deleteFailed;
           }
           window.location.href = next;
           return null;

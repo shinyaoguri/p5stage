@@ -25,7 +25,7 @@ export const POST: APIRoute = async ({ params, request, url }) => {
   if ("response" in found) return found.response;
   const { sketch, work } = found;
 
-  const unsupported = refuseUnsupported(sketch.requiredFeature, "作品");
+  const unsupported = refuseUnsupported(sketch.requiredFeature, "sketch");
   if (unsupported !== null) return unsupported;
 
   // 自作は最新、他人の作品は作者以外に見せる版 (作品の顔) を映す (ADR 0108・0119)。

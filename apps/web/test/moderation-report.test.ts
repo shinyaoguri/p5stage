@@ -66,9 +66,7 @@ describe("parseReportInput", () => {
       new URL("../migrations/0038_reports.sql", import.meta.url),
       "utf8"
     );
-    const values = REPORT_REASONS.map((reason) => `'${reason.value}'`).join(
-      ", "
-    );
+    const values = REPORT_REASONS.map((reason) => `'${reason}'`).join(", ");
     expect(sql).toContain(`reason IN (${values})`);
     expect(reportReasonLabel("rights")).toBe("権利の侵害");
   });
@@ -111,7 +109,7 @@ describe("処分", () => {
     const note = moderationHoldNote();
     expect(note).toContain("一覧から外しています");
     for (const reason of REPORT_REASONS) {
-      expect(note).not.toContain(reason.label);
+      expect(note).not.toContain(reportReasonLabel(reason));
     }
     expect(note).not.toMatch(/\d/);
   });
@@ -148,7 +146,7 @@ describe("スタジオの処分の表示 (#529)", () => {
     const note = studioRestrictedNote();
     expect(note).toContain("運営により制限中");
     for (const reason of REPORT_REASONS) {
-      expect(note).not.toContain(reason.label);
+      expect(note).not.toContain(reportReasonLabel(reason));
     }
     expect(note).not.toMatch(/\d/);
   });
