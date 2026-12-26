@@ -28,6 +28,10 @@ import {
 import { askConfirm, type ConfirmOptions } from "../ui/confirm-dialog";
 import { askIrreversible } from "../ui/irreversible-confirm";
 import { readApiFailure } from "../legal/terms-required";
+import { siteMessages } from "../../lib/i18n/site";
+import { pageLocale } from "../ui/page-locale";
+
+const common = siteMessages(pageLocale());
 
 /**
  * API の応答。失敗のときは利用者に見せる文言を `message` に入れて返す。
@@ -64,7 +68,7 @@ export async function sendJson(
   } catch {
     return {
       ok: false,
-      message: "送れませんでした。接続を確かめてください",
+      message: common.sendOffline,
       code: null,
       termsVersion: null,
     };
@@ -79,14 +83,14 @@ export async function sendJson(
   if (response.status === 401) {
     return {
       ok: false,
-      message: "ログインが切れました。ログインし直してください",
+      message: common.loggedOut,
       code,
       termsVersion,
     };
   }
   return {
     ok: false,
-    message: message ?? `うまくいきませんでした (${response.status})`,
+    message: message ?? common.sendFailed(response.status),
     code,
     termsVersion,
   };

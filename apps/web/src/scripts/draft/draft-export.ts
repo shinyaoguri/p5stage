@@ -6,11 +6,13 @@
 
 import { archiveFolderName } from "../../lib/archive/folder-name";
 import { zipStream, type ZipEntry } from "../../lib/archive/zip";
+import { betaMessages } from "../../lib/i18n/beta";
+import { pageLocale } from "../ui/page-locale";
 import { createStore, type Store } from "../storage/idb-store";
 import { isDraftKey, LEGACY_NEW_DRAFT_KEY, parseDraft } from "./draft";
 import type { SketchDraft } from "./draft";
 
-export const UNTITLED = "名前の無い作品";
+const t = betaMessages(pageLocale());
 
 export interface StoredDraft {
   /** ほかの下書きと重ならない、フォルダ名に使える識別子。 */
@@ -47,7 +49,7 @@ export async function listDrafts(
 export function draftEntries(drafts: readonly StoredDraft[]): ZipEntry[] {
   const encoder = new TextEncoder();
   return drafts.flatMap(({ id, draft }) => {
-    const folder = `${archiveFolderName(draft.title ?? "", UNTITLED)} (${id})`;
+    const folder = `${archiveFolderName(draft.title ?? "", t.untitled)} (${id})`;
     return Object.entries(draft.files).map(([name, text]) => ({
       name: `p5stage-beta/${folder}/${name}`,
       kind: "deflate" as const,

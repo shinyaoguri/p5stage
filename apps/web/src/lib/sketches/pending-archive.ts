@@ -23,6 +23,7 @@ import type { SketchFiles } from "@p5stage/shared";
 import type { ZipEntry } from "../archive/zip";
 
 import { archiveFolderName } from "../archive/folder-name";
+import type { Locale } from "../i18n/locale";
 import type { UnsyncedRevision } from "./gist-outbox";
 import { RevisionReader, type RevisionSource } from "./revision-store";
 import type { Sketch } from "./sketch";
@@ -40,6 +41,60 @@ export interface PendingPart {
   readonly to: number;
 }
 
+interface ArchiveText {
+  /** フォルダ名の末尾。 */
+  readonly folder: string;
+  /** `versions.tsv` の見出しと、版を読めなかった理由。 */
+  readonly columns: readonly string[];
+  readonly missing: string;
+  readonly failed: string;
+  readonly readme: (
+    total: number,
+    part: PendingPart,
+    count: number,
+    unreadable: number
+  ) => readonly string[];
+}
+
+const TEXT: Readonly<Record<Locale, ArchiveText>> = {
+  en: {
+    folder: "unsynced",
+    columns: ["number", "time (UTC)", "revision", "folder", "state"],
+    missing: "unreadable (the copy is missing or broken)",
+    failed: "unreadable (temporary failure; downloading again may work)",
+    readme: (total, part, count, unreadable) => [
+      "Revisions saved on p5stage that aren't in the Gist yet.",
+      "",
+      `- This ZIP has revisions ${part.from} to ${part.to} of ${total}`,
+      "- Folders are in the order saved, named number_time (UTC)_start of the revision ID",
+      "- versions.tsv lists each number, time, revision ID, and whether it could be read",
+      unreadable === 0
+        ? "- Every revision could be read"
+        : `- ${unreadable} of ${count} revisions couldn't be read and have no folder. See versions.tsv`,
+      '- Images, sounds, and other assets aren\'t included. Get the latest ones with "Download ZIP" in the editor',
+      "",
+    ],
+  },
+  ja: {
+    folder: "未同期の版",
+    columns: ["番号", "時刻 (UTC)", "版の ID", "フォルダ", "状態"],
+    missing: "読めない (コピーが無いか壊れている)",
+    failed: "読めない (一時的な失敗。取り出し直すと読めることがある)",
+    readme: (total, part, count, unreadable) => [
+      "p5stage で保存し、まだ Gist に届いていない版です。",
+      "",
+      `- 全部で ${total} 版あり、この ZIP は ${part.from} 番から ${part.to} 番までです`,
+      "- フォルダは保存した順です。名前は「番号_時刻 (UTC)_版の ID の先頭」です",
+      "- versions.tsv に、番号・時刻・版の ID・読めたかどうかの一覧があります",
+      unreadable === 0
+        ? "- 読めなかった版はありません"
+        : `- ${count} 版のうち ${unreadable} 版は読めなかったため、フォルダがありません。どの版かは versions.tsv で分かります`,
+      "- 画像や音声などの素材は入っていません。最新版の素材は、エディタの「情報」の「ZIP でダウンロード」に入ります",
+      "",
+    ],
+  },
+};
+
 /** 版の数から、ZIP の分け方を決める。0 版なら空。 */
 export function pendingParts(total: number): PendingPart[] {
   return Array.from(
@@ -56,21 +111,18 @@ export function pendingParts(total: number): PendingPart[] {
 export function pendingFolderName(
   sketch: Pick<Sketch, "id" | "title">,
   part: PendingPart,
-  total: number
+  total: number,
+  locale: Locale = "ja"
 ): string {
   const range =
     total > PENDING_ARCHIVE_REVISIONS ? ` ${part.from}-${part.to}` : "";
-  return `${archiveFolderName(sketch.title, sketch.id)}-未同期の版${range}`;
+  return `${archiveFolderName(sketch.title, sketch.id)}-${TEXT[locale].folder}${range}`;
 }
 
 /** `20261223T010203Z`。フォルダ名に使える形で、名前の順が時刻の順になる。 */
 function compactTime(ms: number): string {
   return new Date(ms).toISOString().replace(/[-:]|\.\d+/g, "");
 }
-
-/** 版を読めなかった理由。`versions.tsv` にそのまま書く。 */
-const MISSING = "読めない (コピーが無いか壊れている)";
-const FAILED = "読めない (一時的な失敗。取り出し直すと読めることがある)";
 
 export interface PendingArchiveInput {
   readonly source: RevisionSource;
@@ -79,28 +131,31 @@ export interface PendingArchiveInput {
   readonly revisions: readonly UnsyncedRevision[];
   readonly part: PendingPart;
   readonly folder: string;
+  /** 中に入れる説明の言語。 */
+  readonly locale?: Locale;
 }
 
 /** ZIP の項目を、版を 1 つずつ読みながら順に出す。 */
 export async function* pendingArchiveEntries(
   input: PendingArchiveInput
 ): AsyncGenerator<ZipEntry, void, undefined> {
-  const { source, gistId, revisions, part, folder } = input;
+  const { source, gistId, revisions, part, folder, locale = "ja" } = input;
+  const text = TEXT[locale];
   const encoder = new TextEncoder();
   const reader = new RevisionReader(source, gistId);
-  const lines = ["番号\t時刻 (UTC)\t版の ID\tフォルダ\t状態"];
+  const lines = [text.columns.join("\t")];
   let unreadable = 0;
 
   const slice = revisions.slice(part.from - 1, part.to);
   for (const [index, { revision, committedAt }] of slice.entries()) {
     const number = part.from + index;
     let files: SketchFiles | null = null;
-    let state = MISSING;
+    let state: string = text.missing;
     try {
       files = await reader.read(revision);
     } catch (error) {
       console.error("未同期の版を読めませんでした", gistId, revision, error);
-      state = FAILED;
+      state = text.failed;
     }
     let directory = "";
     if (files === null) {
@@ -137,27 +192,7 @@ export async function* pendingArchiveEntries(
     name: `${folder}/README.txt`,
     kind: "deflate",
     data: encoder.encode(
-      readme(revisions.length, part, slice.length, unreadable)
+      text.readme(revisions.length, part, slice.length, unreadable).join("\n")
     ),
   };
-}
-
-function readme(
-  total: number,
-  part: PendingPart,
-  count: number,
-  unreadable: number
-): string {
-  return [
-    "p5stage で保存し、まだ Gist に届いていない版です。",
-    "",
-    `- 全部で ${total} 版あり、この ZIP は ${part.from} 番から ${part.to} 番までです`,
-    "- フォルダは保存した順です。名前は「番号_時刻 (UTC)_版の ID の先頭」です",
-    "- versions.tsv に、番号・時刻・版の ID・読めたかどうかの一覧があります",
-    unreadable === 0
-      ? "- 読めなかった版はありません"
-      : `- ${count} 版のうち ${unreadable} 版は読めなかったため、フォルダがありません。どの版かは versions.tsv で分かります`,
-    "- 画像や音声などの素材は入っていません。最新版の素材は、エディタの「情報」の「ZIP でダウンロード」に入ります",
-    "",
-  ].join("\n");
 }

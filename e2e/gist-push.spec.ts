@@ -656,6 +656,22 @@ test.describe("止まった同期を、残すほうを選んで再開する (#12
       await other.close();
     }
 
+    // 英語の画面にも、日本語は残らない (#1312)。
+    const english = await page.request.get(
+      `${WEB_ORIGIN}/edit/sync?sketch=${id}`,
+      {
+        headers: {
+          "X-Test-Environment": "production",
+          "X-Test-English": "production",
+        },
+      }
+    );
+    const main = /<main[\s\S]*<\/main>/.exec(await english.text())?.[0] ?? "";
+    expect(main).toContain("Use GitHub&#39;s version");
+    expect(main.replaceAll("E2E 選んで再開する", "")).not.toMatch(
+      /[\u3040-\u30ff\u4e00-\u9fff]/
+    );
+
     // 両側で変わったファイルは、選ぶまで送れない。
     await expect(file.locator("input:checked")).toHaveCount(0);
     await page.locator("#sync-submit").click();

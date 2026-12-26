@@ -10,7 +10,25 @@
 
 import { jsonError } from "../http/api";
 
-import type { GistError } from "./gist";
+import { apiErrorInEnglish } from "../i18n/api-errors";
+import type { Locale } from "../i18n/locale";
+
+import type { GistError, GistErrorKind } from "./gist";
+
+const ENGLISH_CODES: Readonly<Record<GistErrorKind, string>> = {
+  auth: "github_auth",
+  rate_limit: "github_rate_limit",
+  rejected: "github_rejected",
+  not_found: "gist_not_found",
+  api: "github_unavailable",
+  network: "github_unavailable",
+};
+
+/** 画面に直接出すときの文。英語は、同じ失敗を API が返すときと同じ文にする。 */
+export function gistErrorMessage(error: GistError, locale: Locale): string {
+  if (locale === "ja") return error.message;
+  return apiErrorInEnglish(ENGLISH_CODES[error.kind]) ?? "";
+}
 
 /**
  * @param notFound 404 だったときに返す応答。「Gist が無い」の意味が経路によって違う

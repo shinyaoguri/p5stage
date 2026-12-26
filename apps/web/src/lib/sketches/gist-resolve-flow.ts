@@ -5,6 +5,7 @@
  * 受けるとき (`POST /api/sketches/[id]/sync`) が使う。所有者かどうかは呼び出し側が確かめる。
  */
 
+import type { Localized } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import { githubOrigins } from "../session/context";
@@ -37,14 +38,21 @@ function inputOf(sketch: Owned, token: string): ResolveInput {
 }
 
 /** 選べるものを出せない理由の、作者への文言。次にすることまで言う。 */
-export const RESOLVE_BLOCK_MESSAGES: Readonly<Record<ResolveBlock, string>> = {
-  file_list:
-    "Gist のファイルが 300 を超えていて、全部を読み取れません。GitHub でファイルを減らしてから、この画面を開き直してください",
-  too_many:
-    "Gist に送っていない版が多すぎて、ここでは再開できません。下の「届いていない版」から、途中の版も含めて取り出せます",
-  broken_copy:
-    "保存した版の一部を読み取れず、ここでは再開できません。下の「届いていない版」から、読み取れる版を取り出せます",
-};
+export const RESOLVE_BLOCK_MESSAGES: Readonly<Record<ResolveBlock, Localized>> =
+  {
+    file_list: {
+      en: "The Gist has more than 300 files, so it can't all be read. Remove some on GitHub, then open this page again",
+      ja: "Gist のファイルが 300 を超えていて、全部を読み取れません。GitHub でファイルを減らしてから、この画面を開き直してください",
+    },
+    too_many: {
+      en: "There are too many unsent revisions to resume here. You can download them below",
+      ja: "Gist に送っていない版が多すぎて、ここでは再開できません。下の「届いていない版」から取り出せます",
+    },
+    broken_copy: {
+      en: "Some saved revisions can't be read, so syncing can't resume here. You can download the readable ones below",
+      ja: "保存した版の一部を読み取れず、ここでは再開できません。下の「届いていない版」から、読み取れる版を取り出せます",
+    },
+  };
 
 /** 作者が画面を開いたときに見せるもの。GitHub の失敗は `GistError` で投げる。 */
 export function openStoppedSync(

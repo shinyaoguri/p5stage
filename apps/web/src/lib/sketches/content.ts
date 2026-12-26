@@ -6,6 +6,8 @@
 
 import { DEFAULT_FILE_NAMES, type SketchFiles } from "@p5stage/shared";
 
+import type { Locale } from "../i18n/locale";
+
 /**
  * ユーザーページの正規 URL (Phase 5)。
  *
@@ -108,9 +110,14 @@ export function syncResolvePath(sketchId: string): string {
   return `/edit/sync?${SKETCH_PARAM}=${encodeURIComponent(sketchId)}`;
 }
 
-/** Gist に届いていない版をまとめた ZIP (#1226)。`part` は 1 から。 */
-export function pendingArchivePath(sketchId: string, part: number): string {
-  return `/api/sketches/${encodeURIComponent(sketchId)}/archive/pending?part=${part}`;
+/** Gist に届いていない版をまとめた ZIP (#1226)。`part` は 1 から。`locale` は中に入れる説明の言語。 */
+export function pendingArchivePath(
+  sketchId: string,
+  part: number,
+  locale: Locale = "ja"
+): string {
+  const path = `/api/sketches/${encodeURIComponent(sketchId)}/archive/pending?part=${part}`;
+  return locale === "en" ? `${path}&lang=en` : path;
 }
 
 /**

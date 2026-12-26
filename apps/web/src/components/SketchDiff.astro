@@ -9,6 +9,7 @@
  * 足した行・消した行は色だけでなく、行頭の `+` / `-` と読み上げの文字でも示す。
  * コードは Astro の式で入れるので、文字としてエスケープされる。
  */
+import { diffMessages } from "../lib/i18n/diff";
 import type { FileChange, FileDiff } from "../lib/sketches/diff";
 
 /** 2 つの側の言い表し方。前の版と後の版でないものを比べるとき (#1219) に差し替える。 */
@@ -28,17 +29,14 @@ interface Props {
   wording?: DiffWording;
 }
 
+const t = diffMessages(Astro.locals.locale);
 const REVISIONS: DiffWording = {
-  change: {
-    added: "足したファイル",
-    removed: "消したファイル",
-    modified: "変えたファイル",
-  },
-  before: "前",
-  after: "後",
-  removedLine: "消した行",
-  addedLine: "足した行",
-  count: (added, removed) => `${added} 行を足し、${removed} 行を消した`,
+  change: { added: t.added, removed: t.removed, modified: t.modified },
+  before: t.before,
+  after: t.after,
+  removedLine: t.removedLine,
+  addedLine: t.addedLine,
+  count: t.count,
 };
 
 const { diffs, wording = REVISIONS } = Astro.props;
@@ -46,7 +44,7 @@ const { diffs, wording = REVISIONS } = Astro.props;
 
 <div class="sketch-diff" data-sketch-diff>
   {diffs.length === 0 ? (
-    <p class="diff-empty">コードに違いはありません。</p>
+    <p class="diff-empty">{t.same}</p>
   ) : (
     diffs.map((diff) => (
       <section class="diff-file" data-diff-file={diff.name}>
@@ -65,25 +63,19 @@ const { diffs, wording = REVISIONS } = Astro.props;
             </span>
           )}
         </h3>
-        {diff.kind === "too-large" && (
-          <p class="diff-note">ファイルが大きすぎるので、差分を出しません。</p>
-        )}
-        {diff.kind === "omitted" && (
-          <p class="diff-note">
-            変わったファイルが多いので、このファイルの差分は省きました。
-          </p>
-        )}
+        {diff.kind === "too-large" && <p class="diff-note">{t.tooLarge}</p>}
+        {diff.kind === "omitted" && <p class="diff-note">{t.omitted}</p>}
         {diff.kind === "lines" && diff.hunks.length === 0 && (
-          <p class="diff-note">中身の無いファイルです。</p>
+          <p class="diff-note">{t.empty}</p>
         )}
         {diff.kind === "lines" && diff.hunks.length > 0 && (
           <div class="diff-scroll">
             <table class="diff-table">
               <thead class="sr-only">
                 <tr>
-                  <th scope="col">{wording.before}の行番号</th>
-                  <th scope="col">{wording.after}の行番号</th>
-                  <th scope="col">行</th>
+                  <th scope="col">{t.lineNumber(wording.before)}</th>
+                  <th scope="col">{t.lineNumber(wording.after)}</th>
+                  <th scope="col">{t.line}</th>
                 </tr>
               </thead>
               {diff.hunks.map((hunk) => (
@@ -116,7 +108,7 @@ const { diffs, wording = REVISIONS } = Astro.props;
                         )}
                         <code>{line.text}</code>
                         {line.noNewlineAtEnd && (
-                          <span class="diff-no-newline">(末尾に改行なし)</span>
+                          <span class="diff-no-newline">{t.noNewline}</span>
                         )}
                       </td>
                     </tr>

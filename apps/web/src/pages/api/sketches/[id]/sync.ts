@@ -183,7 +183,7 @@ export const POST: APIRoute = async ({ request, params, url }) => {
       return jsonError(
         409,
         "sync_blocked",
-        RESOLVE_BLOCK_MESSAGES[result.reason]
+        RESOLVE_BLOCK_MESSAGES[result.reason].ja
       );
     default:
       return new Response(null, {

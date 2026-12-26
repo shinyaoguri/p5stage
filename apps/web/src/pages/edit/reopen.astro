@@ -7,6 +7,7 @@
  * どちらの移動も履歴に残さない (戻るでここへ来ても、することが無い)。
  */
 import BaseLayout from "../../layouts/BaseLayout.astro";
+import { syncMessages } from "../../lib/i18n/sync";
 import { reopenTarget } from "../../lib/sketches/reopen";
 import { REOPEN_WAIT_MS } from "../../lib/sketches/reopen-wait";
 
@@ -15,19 +16,18 @@ export const prerender = false;
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
 const target = reopenTarget(Astro.url.search);
+const t = syncMessages(Astro.locals.locale);
 const seconds = REOPEN_WAIT_MS / 1000;
 ---
 
-<BaseLayout title="開き直しています | p5stage" noindex={true}>
+<BaseLayout title={`${t.reopening} | p5stage`} noindex={true}>
   <main class="reopen">
-    <h1>開き直しています</h1>
-    <p role="status">{seconds} 秒ほどでエディタへ戻ります。</p>
+    <h1>{t.reopening}</h1>
+    <p role="status">{t.reopeningNote(seconds)}</p>
     <p class="reopen-manual">
-      しばらくしても戻らないときは、
       <a id="reopen-back" href={target}>
-        エディタへ戻る
+        {t.backToEditor}
       </a>
-      を押してください。
     </p>
   </main>
 </BaseLayout>

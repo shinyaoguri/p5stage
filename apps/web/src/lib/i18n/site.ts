@@ -48,6 +48,9 @@ export const siteMessages = defineMessages(
     notInBetaNote:
       "Beta shares its data with production, so actions that can't be undone only work there.",
     openProduction: "Open in production",
+    sendOffline: "Couldn't send. Check your connection",
+    sendFailed: (status: number) => `Something went wrong (${status})`,
+    loggedOut: "You've been logged out. Log in again",
     // 作品ページとエディタの、帯の右端のメニュー
     menu: "Menu",
     menuNote: "Menu (account, source code and more)",
@@ -104,6 +107,9 @@ export const siteMessages = defineMessages(
     notInBetaNote:
       "Beta は本番と同じデータを扱うため、元に戻せない操作は本番だけでできます。",
     openProduction: "本番で開く",
+    sendOffline: "送れませんでした。接続を確認してください",
+    sendFailed: (status) => `うまくいきませんでした (${status})`,
+    loggedOut: "ログインが切れました。ログインし直してください",
     menu: "メニュー",
     menuNote: "メニュー (アカウント・ソースコードなど)",
     openMenu: "メニューを開く",
