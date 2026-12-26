@@ -573,7 +573,8 @@ const notice = (() => {
             hidden={files === null}
           />
         )}
-        {/* 画面を最大化する。使えない環境では中身ごと出ない (fullscreen-button.ts)。 */}
+        {/* 「この画面に映す」(ADR 1266)。画面を最大化する。使えない環境では中身ごと出ない
+                (fullscreen-button.ts)。 */}
         <div class="sketch-fullscreen" id="sketch-fullscreen"></div>
         {/* p5stage の更新の札 (#834 の案 A / ADR 0129)。新しい版を確かめるまで出ない。
                 押したときだけ読み直す (ライブの追従も作品の実行も、札が出ただけでは止めない)。 */}
@@ -770,7 +771,11 @@ const notice = (() => {
   } from "../../scripts/sketch/stats-beacon";
   import { startViewBeacon } from "../../scripts/sketch/view-beacon";
   import { mountColorSchemeSwitch } from "../../scripts/ui/color-scheme";
-  import { mountFullscreenButton } from "../../scripts/ui/fullscreen-button";
+  import {
+    mountFullscreenButton,
+    THIS_SCREEN,
+    THIS_SCREEN_LABEL,
+  } from "../../scripts/ui/fullscreen-button";
   import { AccountPanel } from "../../scripts/auth/account-panel";
 
   const root = document.querySelector<HTMLElement>(".sketch-page");
@@ -849,7 +854,12 @@ const notice = (() => {
     if (info !== null) openDrawerFromHash(info);
 
     const fullscreen = root.querySelector<HTMLElement>("#sketch-fullscreen");
-    if (fullscreen) mountFullscreenButton(fullscreen);
+    if (fullscreen) {
+      mountFullscreenButton(fullscreen, {
+        label: THIS_SCREEN_LABEL,
+        text: THIS_SCREEN,
+      });
+    }
 
     // 右端のメニューのアカウントの節 (ADR 0099 決定 5)。エディタと同じ部品。
     const account = root.querySelector<HTMLElement>("#account");

@@ -25,6 +25,7 @@
 | [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 試行。個人の公開コレクションは後続 |
 | [ステージエディタ](https://github.com/shinyaoguri/p5stage/issues/906) | 3D 案 C。模型、一致するシーンの一覧、選択した物と出力を並べる | [ADR 0906](decisions/0906-stage-editor-viewport.md) の試行 |
 | [ステージ一覧と詳細](https://github.com/shinyaoguri/p5stage/issues/1096) | 一覧は案 A の模型を並べ、詳細は案 B の模型の横に持ち主と操作を置く | [ADR 1096](decisions/1096-stage-list-and-detail.md) の試行 |
+| [作品ページの全画面](https://github.com/shinyaoguri/p5stage/issues/1266) | 「この画面に映す」と名乗り、見る人の画面が既定のステージだと示す | [ADR 1266](decisions/1266-this-screen-on-sketch-page.md) の試行 |
 | [エディタ](https://github.com/shinyaoguri/p5stage/issues/794) | 編集がそのまま上演になる。入力中は操作を薄める | 設定を最初の道具として試行。打鍵中も資料の本文を残す |
 
 ## 色と形
