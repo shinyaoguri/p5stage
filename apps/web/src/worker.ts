@@ -17,6 +17,8 @@ import { recordDailyStats } from "./lib/admin/store";
 import { runAssetGc } from "./lib/assets/gc";
 import { runDailyJobs } from "./lib/cron/daily";
 import { blockUnreleasedRequest } from "./lib/http/environment";
+import { serveLocalized } from "./lib/i18n/routing";
+import { englishOffered } from "./lib/release/access";
 import { devGate, markDevResponse } from "./lib/release/dev-gate";
 import { sweepLiveFrames } from "./lib/live/live-frame-store";
 import { sweepLiveLeftovers } from "./lib/live/sweep";
@@ -53,7 +55,9 @@ export default {
     if (refused) return refused;
     return markDevResponse(
       request,
-      await astroEntry.fetch(request, bindings, ctx),
+      await serveLocalized(request, englishOffered(request), (localized) =>
+        astroEntry.fetch(localized, bindings, ctx)
+      ),
       values
     );
   },

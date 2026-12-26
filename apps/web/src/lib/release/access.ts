@@ -168,6 +168,18 @@ export function canUseOperationAs(
   );
 }
 
+/** この環境で、英語を既定にして日本語を `/ja/` に置いているか (#1310)。本人は見ない。 */
+export function englishOffered(request: Request): boolean {
+  const context = releaseContext(
+    request,
+    env as unknown as Record<string, unknown>
+  );
+  return (
+    context !== null &&
+    offered(context.environment, context.phaseOf("englishDefault"))
+  );
+}
+
 /**
  * この環境で Cast を提供しているか (#1203)。Cast の画面・Cast からの API・Cast への入口で使う。
  *

@@ -28,11 +28,14 @@
  * **ログイン欄だけは中身を JS で描く** (`site-account.ts`)。ここに並ぶページは
  * 共有キャッシュに載るので、HTML に閲覧者ごとの違いを入れられない。
  */
+import { siteMessages } from "../lib/i18n/site";
 import { STUDIO_LIST_PATH } from "../lib/studios/listing";
 import { ICONS } from "../lib/ui/icons";
 import { PAGE_ICONS } from "../lib/ui/page-icons";
 import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 import BarLogo from "./BarLogo.astro";
+
+const t = siteMessages(Astro.locals.locale);
 
 /** フィードのパス。 */
 const EXPLORE_PATH = "/explore";
@@ -45,11 +48,11 @@ const SEARCH_PATH = "/search";
  * ページでは付けない — 今までの「作品」と同じ)。
  */
 const NAV = [
-  { name: "作品", href: EXPLORE_PATH },
-  ...(Astro.locals.hideStages ? [] : [{ name: "ステージ", href: "/stages" }]),
+  { name: t.sketches, href: EXPLORE_PATH },
+  ...(Astro.locals.hideStages ? [] : [{ name: t.stages, href: "/stages" }]),
   ...(Astro.locals.hideStudios
     ? []
-    : [{ name: "スタジオ", href: STUDIO_LIST_PATH }]),
+    : [{ name: t.studios, href: STUDIO_LIST_PATH }]),
 ] as const;
 
 const here = Astro.url.pathname;
@@ -57,8 +60,8 @@ const here = Astro.url.pathname;
 
 <header class="site-header">
   <div class="site-header-inner">
-    <BarLogo label="p5stage (トップへ)" />
-    <nav class="site-nav" aria-label="サイト">
+    <BarLogo label={t.home} />
+    <nav class="site-nav" aria-label={t.siteNav}>
       {NAV.map(({ name, href }) => (
         <a
           class="site-nav-link"
@@ -72,25 +75,24 @@ const here = Astro.url.pathname;
     <a
       class="site-nav-link site-search"
       href={SEARCH_PATH}
-      aria-label="作品を検索"
-      title="作品を検索 (/)"
+      aria-label={t.searchSketches}
+      title={`${t.searchSketches} (/)`}
       aria-current={here === SEARCH_PATH ? "page" : undefined}
     >
       <Fragment set:html={PAGE_ICONS.search} />
       <span class="site-search-label" aria-hidden="true">
-        検索
+        {t.search}
       </span>
     </a>
     <div class="site-actions">
       <a
         class="button button-primary button-dense site-new-sketch"
         href="/edit"
-        aria-label="スケッチを作る"
+        aria-label={t.newSketch}
       >
         <Fragment set:html={ICONS.add} />
-        <span>
-          <span class="site-new-sketch-object">スケッチを</span>作る
-        </span>
+        <span class="site-new-sketch-full">{t.newSketch}</span>
+        <span class="site-new-sketch-short">{t.newSketchShort}</span>
       </a>
       <div
         id="site-account"
@@ -103,7 +105,7 @@ const here = Astro.url.pathname;
   <dialog
     id="site-search-dialog"
     class="site-search-dialog"
-    aria-label="作品を検索"
+    aria-label={t.searchSketches}
   >
     <form
       class="site-search-form search-field"
@@ -119,11 +121,11 @@ const here = Astro.url.pathname;
         type="text"
         name="q"
         role="combobox"
-        aria-label="作品を検索"
+        aria-label={t.searchSketches}
         aria-autocomplete="list"
         aria-controls="site-search-options"
         aria-expanded="false"
-        placeholder="作品を検索 (3 文字以上)"
+        placeholder={t.searchPlaceholder}
         maxlength={SEARCH_QUERY_MAX_LENGTH}
         autocomplete="off"
         enterkeyhint="search"
@@ -135,7 +137,7 @@ const here = Astro.url.pathname;
       id="site-search-options"
       class="site-search-options"
       role="listbox"
-      aria-label="候補"
+      aria-label={t.suggestions}
       hidden
     ></ul>
   </dialog>
@@ -334,6 +336,11 @@ const here = Astro.url.pathname;
     margin-left: auto;
   }
 
+  /* 狭い幅でだけ出す短い名前。 */
+  .site-new-sketch-short {
+    display: none;
+  }
+
   .site-new-sketch :global(svg) {
     flex: none;
     width: 12px;
@@ -410,8 +417,12 @@ const here = Astro.url.pathname;
     }
 
     .site-search-label,
-    .site-new-sketch-object {
+    .site-new-sketch-full {
       display: none;
+    }
+
+    .site-new-sketch-short {
+      display: inline;
     }
   }
 </style>

@@ -54,6 +54,7 @@ import {
   WEB_ANALYTICS_SCRIPT_ORIGIN,
   WEB_ANALYTICS_SEND_ORIGIN,
 } from "./lib/analytics/web-analytics";
+import { requestedLocale } from "./lib/i18n/routing";
 import { canUseOperation, castOffered } from "./lib/release/access";
 import { betaClosed, closedBetaResponse } from "./lib/release/beta-closed";
 import { betaWriteRefused } from "./lib/release/beta-writes";
@@ -355,6 +356,10 @@ const trainingAgents = new Set(
 export const onRequest = defineMiddleware(async (context, next) => {
   const { request, url } = context;
   const face = faceOf(url);
+  const { locale, base, bilingual } = requestedLocale(request);
+  context.locals.locale = locale;
+  context.locals.localeBase = base;
+  context.locals.bilingual = bilingual;
   // robots.txt はどのホストでも振り分けの前に答える (#680 / ADR 0107)。本体は AI の
   // 学習用クローラだけを断り、配信ホストと cast は検索にも載せる理由が無いのですべての
   // クローラを断る。
@@ -376,7 +381,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     });
   }
   if (betaClosed()) {
-    const closed = closedBetaResponse(request, url, face);
+    const closed = closedBetaResponse(request, url, face, base);
     await drainRequestBody(request);
     if (closed !== "drafts") return closed;
     context.locals.betaClosed = true;
