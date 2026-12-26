@@ -382,7 +382,11 @@
   font-size: var(--text-label);
   font-weight: 600;
   line-height: 1.6;
-  content: "いま";
+  content: var(--live-now-label, "いま");
+}
+
+.sketch-scrub-track:lang(en)::after {
+  --live-now-label: "Now";
 }
 
 /* 「いま」と重なる吹き出しは左へ逃がす代わりに、最新の印を「いま」が兼ねる。 */

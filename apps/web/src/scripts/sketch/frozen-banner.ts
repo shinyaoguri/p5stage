@@ -10,7 +10,11 @@
  * (#168)、別の作品を開いても消えない (30 日は残る)。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/frozen-banner.css";
+
+const t = savingMessages(pageLocale());
 
 export interface FrozenBannerOptions {
   /** 「この中身で新しいスケッチを作る」が押された。 */
@@ -34,14 +38,13 @@ export class FrozenBanner {
 
     const message = document.createElement("p");
     message.className = "frozen-banner-message";
-    message.textContent =
-      "GitHub 上で Gist が削除されたため、この作品は編集できません。続けるには、この中身で新しいスケッチを作ってください。";
+    message.textContent = t.frozenBanner;
 
     const button = document.createElement("button");
     button.type = "button";
     button.className = "frozen-banner-action";
     button.id = "frozen-continue";
-    button.textContent = "この中身で新しいスケッチを作る";
+    button.textContent = t.continueInNew;
     button.addEventListener("click", () => options.onContinue());
 
     // Gist に届かないまま残った版があるときだけ出す。消すより前に、取り出せることを読ませる。
@@ -49,7 +52,7 @@ export class FrozenBanner {
     this.#export.type = "button";
     this.#export.className = "frozen-banner-action";
     this.#export.id = "frozen-export";
-    this.#export.textContent = "届いていない版を取り出す";
+    this.#export.textContent = t.exportUnsent;
     this.#export.hidden = true;
     this.#export.addEventListener("click", () => options.onExport());
 
@@ -58,7 +61,7 @@ export class FrozenBanner {
     remove.type = "button";
     remove.className = "frozen-banner-action frozen-banner-delete";
     remove.id = "frozen-delete";
-    remove.textContent = "この作品を削除";
+    remove.textContent = t.deleteSketch;
     remove.addEventListener("click", () => options.onDelete());
 
     this.#root.appendChild(message);

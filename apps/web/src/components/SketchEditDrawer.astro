@@ -1,35 +1,38 @@
 ---
+import { savingMessages } from "../lib/i18n/saving";
 /** 作品情報の編集欄。保存済みの作品で表示する。 */
 import { DESCRIPTION_MAX_LENGTH } from "../lib/sketches/sketch";
+
+const t = savingMessages(Astro.locals.locale);
 ---
 
 <div id="sketch-edit" hidden>
   <div class="sketch-drawer-section">
     <label class="sketch-drawer-field">
-      説明
+      {t.description}
       <textarea
         class="field"
         id="description-input"
         rows="3"
         maxlength={DESCRIPTION_MAX_LENGTH}
-        placeholder="どんな作品か、操作の仕方など"
+        placeholder={t.descriptionHint}
       ></textarea>
     </label>
     {/* アセットを使っている作品にだけ出る断り (#395)。出典を書くのは上の説明の欄 */}
     <p class="app-field-hint" id="license-assets-note" hidden></p>
     <label class="sketch-drawer-field">
-      タグ (カンマ区切り)
+      {t.tagsField}
       <input
         class="field"
         type="text"
         id="tags-input"
-        placeholder="generative, 3d, 実験"
+        placeholder={t.tagsHint}
         autocomplete="off"
         spellcheck="false"
       />
     </label>
     <label class="sketch-drawer-field">
-      AI の関与
+      {t.aiUse}
       <select class="field" id="ai-involvement-select"></select>
     </label>
     <p class="app-field-hint" id="ai-involvement-hint"></p>
@@ -42,7 +45,7 @@ import { DESCRIPTION_MAX_LENGTH } from "../lib/sketches/sketch";
       class="button button-primary"
       id="sketch-info-confirm"
     >
-      作品情報を保存
+      {t.saveInfo}
     </button>
   </div>
   <div class="sketch-drawer-notes">

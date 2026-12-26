@@ -59,7 +59,12 @@ function parses(code: string): boolean {
 }
 
 function snippet(body: readonly string[]): Snippet {
-  return { label: "test", role: "statement", description: "", body };
+  return {
+    label: "test",
+    role: "statement",
+    description: { en: "", ja: "" },
+    body,
+  };
 }
 
 describe("SNIPPETS (一覧)", () => {
@@ -79,7 +84,9 @@ describe("SNIPPETS (一覧)", () => {
   it("説明を持つ", () => {
     // 型定義の同じ名前の候補と並んだとき、見分けはこの説明に懸かっている。
     for (const entry of SNIPPETS) {
-      expect(entry.description.trim(), entry.label).not.toBe("");
+      for (const text of Object.values(entry.description)) {
+        expect(text.trim(), entry.label).not.toBe("");
+      }
     }
   });
 

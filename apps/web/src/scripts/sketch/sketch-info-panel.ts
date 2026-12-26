@@ -13,6 +13,7 @@
  * 撮影モードになる (`thumbnail-capture.ts`)。入れないときは押せず、理由を下に出す。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
 import { sketchMessages } from "../../lib/i18n/sketch";
 import { pageLocale, pagePath } from "../ui/page-locale";
 import "../../styles/sketch-info-panel.css";
@@ -34,6 +35,8 @@ import {
   type SketchInfo,
   type SketchInfoPanelOptions,
 } from "./sketch-info";
+
+const saving = savingMessages(pageLocale());
 
 const t = sketchMessages(pageLocale());
 
@@ -117,7 +120,7 @@ export class EditorInfoPanel {
     // 「サムネイル」の行。行の並び (`#sketch-info-facts`) は描くたびに作り直すので、要素は
     // ここで 1 度だけ作って先頭に差し込む。
     this.#thumbnailLabel = document.createElement("dt");
-    this.#thumbnailLabel.textContent = "サムネイル";
+    this.#thumbnailLabel.textContent = saving.thumbnail;
     this.#thumbnailValue = document.createElement("dd");
     this.#thumbnailValue.className = "sketch-thumbnail";
     this.#thumbnailValue.dataset.fact = "thumbnail";
@@ -157,7 +160,7 @@ export class EditorInfoPanel {
     const download = makeMenuItem({
       id: "sketch-download",
       icon: "download",
-      label: "ZIP でダウンロード",
+      label: saving.download,
       onClick: () => {
         options.onDownload();
       },
@@ -230,7 +233,9 @@ export class EditorInfoPanel {
     readonly gistUrl: string | null;
   }): void {
     const page =
-      links.sketchId === null ? null : sketchPermalink(links.sketchId);
+      links.sketchId === null
+        ? null
+        : pagePath(sketchPermalink(links.sketchId));
     for (const [selector, href] of [
       ["#sketch-history-link", page === null ? null : `${page}#history`],
       ["#sketch-related-link", page === null ? null : `${page}#related`],
@@ -251,10 +256,10 @@ export class EditorInfoPanel {
     button.setAttribute(
       "aria-label",
       view.active
-        ? "撮影モードを抜ける"
+        ? saving.exitCapture
         : view.url === null
-          ? "サムネイルを撮る (まだありません)"
-          : "サムネイルを撮り直す"
+          ? saving.capture
+          : saving.recapture
     );
     button.toggleAttribute("data-empty", view.url === null);
     if (view.url === null) {
@@ -271,8 +276,8 @@ export class EditorInfoPanel {
       !view.active && view.reason !== null
     );
     this.#thumbnailNote.textContent = view.active
-      ? "プレビューを押すとこのコマ、長押しで動き。もう一度押すと抜けます"
-      : (view.reason ?? "押すと実行プレビューで撮れます");
+      ? saving.captureActiveHint
+      : (view.reason ?? saving.captureHint);
   }
 
   /** インスペクタの説明欄を開く。作品ページの「編集」から来たとき (`#info`) もここを通る。 */

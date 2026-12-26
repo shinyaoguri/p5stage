@@ -14,11 +14,6 @@
  */
 
 import type { AiInvolvement } from "../../lib/sketches/ai-involvement";
-import { DESCRIPTION_MAX_LENGTH } from "../../lib/sketches/sketch";
-import { TAGS_MAX_COUNT, TAG_MAX_LENGTH } from "../../lib/sketches/tags";
-
-/** 書けるものの説明 (保存済みの作品を開いているとき)。 */
-export const RULES_NOTE = `説明は ${DESCRIPTION_MAX_LENGTH} 文字まで。タグは ${TAGS_MAX_COUNT} 個まで、1 つ ${TAG_MAX_LENGTH} 文字まで。大文字は小文字に、語の間の空白は - になります。公開している作品はタグの一覧ページに並び、説明とタグで検索できます。`;
 
 /** 作品の情報。名前は含めない (画面上部の入力欄が持つ)。 */
 export interface SketchInfo {
@@ -33,10 +28,6 @@ export const EMPTY_SKETCH_INFO: SketchInfo = {
   tags: [],
   aiInvolvement: null,
 };
-
-/** AI の関与の欄に常に添える断り。 */
-export const AI_INVOLVEMENT_NOTE =
-  "作者の申告として作品ページと Gist の見出しのファイルに出ます。p5stage は確かめません。";
 
 export interface SketchInfoPanelOptions {
   /**

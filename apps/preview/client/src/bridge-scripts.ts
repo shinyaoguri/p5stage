@@ -9,6 +9,40 @@
  * 重ねる。`\b` はバックスペースになり、正規表現の語の境界にならない (#935)。
  */
 
+import type { LocalizedLanguage } from "@p5stage/shared";
+
+/** 作者のコンソールに出す文。スクリプトに埋めるので、JS の文字列リテラルにしておく。 */
+const CONSOLE_TEXT = {
+  en: {
+    script: JSON.stringify("Couldn't load the script: "),
+    scriptImport: JSON.stringify(" (it, or a file it imports, wasn't found)"),
+    module: JSON.stringify(
+      "Couldn't load the module (a file it imports wasn't found)"
+    ),
+    stylesheet: JSON.stringify("Couldn't load the stylesheet: "),
+    gltf: JSON.stringify("p5's loadModel can't read glTF (.gltf / .glb): "),
+    gltfRemedy: JSON.stringify(
+      " — export it as OBJ (.obj) or STL (.stl), or load it with a library such as three.js"
+    ),
+  },
+  ja: {
+    script: JSON.stringify("スクリプトを読み込めませんでした: "),
+    scriptImport: JSON.stringify(
+      " (このファイルか、ここから import しているファイルが見つかりません)"
+    ),
+    module: JSON.stringify(
+      "module を読み込めませんでした (import しているファイルが見つかりません)"
+    ),
+    stylesheet: JSON.stringify("スタイルシートを読み込めませんでした: "),
+    gltf: JSON.stringify(
+      "p5 の loadModel は glTF (.gltf / .glb) を読めません: "
+    ),
+    gltfRemedy: JSON.stringify(
+      " — OBJ (.obj) か STL (.stl) に書き出し直してください (glTF は three.js など、p5 の外のライブラリで使えます)"
+    ),
+  },
+} as const satisfies Record<LocalizedLanguage, Record<string, string>>;
+
 /**
  * `<script>` の中へ埋め込むときに潰す文字。
  * `<` は `</script>` で文書が閉じてしまうのを防ぐため。U+2028 / U+2029 は
@@ -36,7 +70,11 @@ export function serializeForScript(value: unknown): string {
  * スケッチの代わりにコンソールへ出す知らせ ({@link modelFormatNoticeScript}) も
  * ここに続ける。
  */
-export function consoleBridgeScript(runnerOrigin: string): string {
+export function consoleBridgeScript(
+  runnerOrigin: string,
+  language: LocalizedLanguage = "ja"
+): string {
+  const text = CONSOLE_TEXT[language];
   return `<script>
 (function () {
   var TARGET = ${serializeForScript(runnerOrigin)};
@@ -102,21 +140,21 @@ export function consoleBridgeScript(runnerOrigin: string): string {
         var src = target.getAttribute("src");
         if (src) {
           send("error", [
-            "スクリプトを読み込めませんでした: " + src +
+            ${text.script} + src +
               (isModule
-                ? " (このファイルか、ここから import しているファイルが見つかりません)"
+                ? ${text.scriptImport}
                 : ""),
           ]);
         } else if (isModule) {
           send("error", [
-            "module を読み込めませんでした (import しているファイルが見つかりません)",
+            ${text.module},
           ]);
         }
         return;
       }
       if (tag === "link" && /\\bstylesheet\\b/i.test(target.rel || "")) {
         send("error", [
-          "スタイルシートを読み込めませんでした: " + target.getAttribute("href"),
+          ${text.stylesheet} + target.getAttribute("href"),
         ]);
       }
     },
@@ -124,7 +162,7 @@ export function consoleBridgeScript(runnerOrigin: string): string {
   );
 })();
 </script>
-${modelFormatNoticeScript()}`;
+${modelFormatNoticeScript(language)}`;
 }
 
 /**
@@ -150,7 +188,10 @@ ${modelFormatNoticeScript()}`;
  *
  * ES module の p5 (`import p5 from …`) は `window.p5` を置かないので、知らせは出ない。
  */
-export function modelFormatNoticeScript(): string {
+export function modelFormatNoticeScript(
+  language: LocalizedLanguage = "ja"
+): string {
+  const text = CONSOLE_TEXT[language];
   return `<script>
 (function () {
   var wrapped = null;
@@ -169,9 +210,7 @@ export function modelFormatNoticeScript(): string {
     prototype.loadModel = function (path) {
       if (isGltf(path)) {
         console.warn(
-          "p5 の loadModel は glTF (.gltf / .glb) を読めません: " + path +
-            " — OBJ (.obj) か STL (.stl) に書き出し直してください" +
-            " (glTF は three.js など、p5 の外のライブラリで使えます)"
+          ${text.gltf} + path + ${text.gltfRemedy}
         );
       }
       return original.apply(this, arguments);

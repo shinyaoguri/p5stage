@@ -7,6 +7,8 @@
  * スケッチごと画面が飛ぶ。窓で受けて、開いてから取り込む。
  */
 
+import { assetsMessages } from "../../lib/i18n/assets";
+import { pageLocale } from "../ui/page-locale";
 import { ASSET_TYPES, assetUrl, type SketchFiles } from "@p5stage/shared";
 
 import { formatBytes } from "../../lib/assets/asset";
@@ -31,6 +33,8 @@ import {
   type ManifestAsset,
 } from "./manifest-edit";
 import type { Inspector } from "../editor/inspector";
+
+const t = assetsMessages(pageLocale());
 export interface AssetsPanelOptions {
   readonly inspector: Inspector;
   /** アセットの配信オリジン (ADR 0014)。無い構成では見本を出さない。 */
@@ -63,7 +67,9 @@ function typeBadge(mime: string): string {
  * 画面の文言は日本語で固定なので、日付も端末のロケールに委ねず揃える。
  */
 function formatDate(createdAt: number): string {
-  return new Date(createdAt).toLocaleDateString("ja-JP");
+  return new Date(createdAt).toLocaleDateString(
+    pageLocale() === "en" ? "en-US" : "ja-JP"
+  );
 }
 
 export class AssetsPanel {
@@ -94,9 +100,9 @@ export class AssetsPanel {
     this.#toggle.type = "button";
     this.#toggle.id = "assets-toggle";
     this.#toggle.className = "assets-toggle";
-    this.#toggle.title = "作品で使う画像・音声・フォントなど";
+    this.#toggle.title = t.assetsNote;
     this.#toggle.innerHTML = ICONS.image;
-    this.#toggle.appendChild(document.createTextNode("アセット"));
+    this.#toggle.appendChild(document.createTextNode(t.assets));
 
     this.#container.appendChild(this.#toggle);
 
@@ -104,7 +110,7 @@ export class AssetsPanel {
     this.#body.className = "assets-panel-body";
     this.#body.id = "assets-panel-body";
     this.#body.setAttribute("role", "group");
-    this.#body.setAttribute("aria-label", "アセット");
+    this.#body.setAttribute("aria-label", t.assets);
     this.#toggle.setAttribute("aria-controls", this.#body.id);
 
     this.#picker = document.createElement("input");
@@ -166,11 +172,9 @@ export class AssetsPanel {
     this.#options.inspector
       .section("assets")
       .querySelector("small")!.textContent =
-      state.kind === "invalid" ? "要確認" : `${state.assets.length} 件`;
+      state.kind === "invalid" ? t.needsFix : t.count(state.assets.length);
     this.#dropButton.disabled = this.#busy || state.kind === "invalid";
-    this.#dropButton.textContent = this.#busy
-      ? "アップロード中…"
-      : "ここに落とすか、押して選ぶ";
+    this.#dropButton.textContent = this.#busy ? t.uploading : t.drop;
     this.#dropButton.classList.toggle("is-dragging", this.#dragging);
 
     const nodes: Node[] = [this.#dropButton, this.#picker];
@@ -180,13 +184,12 @@ export class AssetsPanel {
       const invalid = document.createElement("p");
       invalid.className = "assets-invalid";
       invalid.setAttribute("role", "alert");
-      invalid.textContent = `${state.message} (エディタで直してください)`;
+      invalid.textContent = t.invalid(state.message);
       nodes.push(invalid);
     } else if (state.assets.length === 0) {
       const empty = document.createElement("p");
       empty.className = "assets-empty";
-      empty.textContent =
-        "まだアセットはありません。画像・音声・3D モデル・データ・フォントを置けます";
+      empty.textContent = t.empty;
       nodes.push(empty);
     } else {
       const list = document.createElement("ul");
@@ -247,8 +250,8 @@ export class AssetsPanel {
     remove.innerHTML = ICONS.close;
     // 「削除」とは書かない。消えるのは作品からの参照だけで、実体も所有も残る
     // (手放す導線は 3-4b)。
-    remove.title = `${asset.name} を作品から外す`;
-    remove.setAttribute("aria-label", `${asset.name} を作品から外す`);
+    remove.title = t.remove(asset.name);
+    remove.setAttribute("aria-label", t.remove(asset.name));
     remove.addEventListener("click", () => this.#remove(asset.name));
 
     row.replaceChildren(thumb, name, size, remove);
@@ -272,14 +275,12 @@ export class AssetsPanel {
     owned.className = "assets-owned";
     const summary = document.createElement("p");
     summary.className = "assets-owned-summary";
-    summary.textContent = `持っているアセット (${rows.length})`;
+    summary.textContent = t.owned(rows.length);
 
     const note = document.createElement("p");
     note.className = "assets-owned-note";
     // 「作品から外す」との違いと、ここで見えていない危険 (ほかの作品) を先に言う。
-    note.textContent =
-      "作品から外しても保管は続き、容量を使います。削除すると容量は空きますが、" +
-      "ほかの作品で使っているアセットも並びます";
+    note.textContent = t.ownedNote;
 
     const list = document.createElement("ul");
     list.className = "assets-owned-list";
@@ -329,7 +330,7 @@ export class AssetsPanel {
     if (usedAs.length > 0) {
       const used = document.createElement("span");
       used.className = "assets-owned-used";
-      used.textContent = `${usedAs.join("・")} で使用中`;
+      used.textContent = t.usedAs(usedAs.join(t.listSeparator));
       body.appendChild(used);
     }
 
@@ -355,8 +356,8 @@ export class AssetsPanel {
     const release = document.createElement("button");
     release.type = "button";
     release.className = "assets-owned-release";
-    release.textContent = "削除";
-    release.title = "このアセットを削除して容量を空ける";
+    release.textContent = t.delete;
+    release.title = t.deleteNote;
     release.disabled = this.#busy;
     release.addEventListener("click", () => {
       release.disabled = true;
@@ -377,11 +378,9 @@ export class AssetsPanel {
   async #release(asset: AssetBlob): Promise<void> {
     if (
       !(await askIrreversible({
-        title: "このアセットを削除しますか",
-        body:
-          "削除して容量を空けます。戻すには同じファイルを" +
-          "もう一度アップロードする必要があります。",
-        confirmLabel: "削除する",
+        title: t.deleteTitle,
+        body: t.deleteBody,
+        confirmLabel: t.deleteConfirm,
         danger: true,
       }))
     ) {
@@ -404,10 +403,7 @@ export class AssetsPanel {
       usage: result.usage,
     };
     this.#render();
-    this.#options.onNotice(
-      `アセットを削除しました (${formatBytes(asset.size)} 空きました)`,
-      "info"
-    );
+    this.#options.onNotice(t.deleted(formatBytes(asset.size)), "info");
   }
 
   /** 使用量。ログインしていなければ、その旨だけを出す。 */
@@ -416,7 +412,7 @@ export class AssetsPanel {
     if (usage === null) {
       const notice = document.createElement("p");
       notice.className = "assets-quota-text";
-      notice.textContent = "ログインするとアセットを追加できます";
+      notice.textContent = t.logIn;
       this.#footer.replaceChildren(notice);
       return;
     }
@@ -431,7 +427,7 @@ export class AssetsPanel {
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", String(usage.quotaBytes));
     bar.setAttribute("aria-valuenow", String(usage.bytes));
-    bar.setAttribute("aria-label", "アセットの使用量");
+    bar.setAttribute("aria-label", t.usage);
     const fill = document.createElement("span");
     fill.className = "assets-quota-fill";
     fill.style.width = `${percent}%`;
@@ -441,9 +437,11 @@ export class AssetsPanel {
     text.className = "assets-quota-text";
     // 表示は丸めた値なので、確かめる側 (E2E) には生の数を渡す。
     text.dataset.usedBytes = String(usage.bytes);
-    text.textContent =
-      `${formatBytes(usage.bytes)} / ${formatBytes(usage.quotaBytes)} を使用中` +
-      ` (1 ファイル ${formatBytes(usage.maxAssetBytes)} まで)`;
+    text.textContent = t.usageText(
+      formatBytes(usage.bytes),
+      formatBytes(usage.quotaBytes),
+      formatBytes(usage.maxAssetBytes)
+    );
 
     this.#footer.replaceChildren(bar, text);
   }
@@ -484,7 +482,7 @@ export class AssetsPanel {
       }
       if (this.#library === null) {
         this.#queue.length = 0;
-        this.#options.onNotice("ログインするとアセットを追加できます", "error");
+        this.#options.onNotice(t.logIn, "error");
         return;
       }
 
@@ -514,7 +512,7 @@ export class AssetsPanel {
         added.push(
           edit.name === file.name.trim()
             ? edit.name
-            : `${file.name} を ${edit.name} として`
+            : t.renamed(file.name, edit.name)
         );
       }
     } finally {
@@ -523,7 +521,7 @@ export class AssetsPanel {
     }
 
     if (added.length > 0) {
-      this.#options.onNotice(`${added.join("・")} を追加しました`, "success");
+      this.#options.onNotice(t.added(added.join(t.listSeparator)), "success");
     }
     // 足したものは所有一覧にも並ぶ。応答が返すのは使用量だけなので引き直す。
     await this.#refreshLibrary();
@@ -543,7 +541,7 @@ export class AssetsPanel {
     }
     this.#options.onWrite(edit.content);
     this.#render();
-    this.#options.onNotice(`${name} を作品から外しました`, "info");
+    this.#options.onNotice(t.removed(name), "info");
   }
 
   /**

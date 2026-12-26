@@ -16,6 +16,8 @@
  *   人のほうが多く、先に置くと Enter のたびに骨組みが入る
  */
 
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import type { CompletionSource } from "./completion-sources";
 import { monaco } from "./monaco";
 import {
@@ -25,6 +27,8 @@ import {
   snippetsAt,
   type Snippet,
 } from "./snippet-completion";
+
+const t = editorMessages(pageLocale());
 
 /**
  * 並び順の頭に付ける文字。Monaco は、打った文字との一致の強さが同じ候補を
@@ -83,9 +87,12 @@ export function snippetCompletionSource(
       );
 
       return snippetsAt(context, scripts).map((snippet, index) => ({
-        label: { label: snippet.label, description: snippet.description },
+        label: {
+          label: snippet.label,
+          description: snippet.description[pageLocale()],
+        },
         kind: monaco.languages.CompletionItemKind.Snippet,
-        detail: "スニペット",
+        detail: t.snippet,
         documentation: preview(snippet),
         insertText: snippetInsertText(snippet),
         insertTextRules:

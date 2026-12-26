@@ -28,6 +28,8 @@
  * 開くボタンはメニューの共通の項目 (scripts/ui/menu.ts の `makeMenuItem`) で作る。
  */
 
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import { ICONS } from "../../lib/ui/icons";
 import "../../styles/drawer.css";
 import "../../styles/settings-panel.css";
@@ -44,6 +46,9 @@ import { DEFAULT_SETTINGS, withSetting } from "./settings";
 import { createThemeButton } from "../ui/theme-picker";
 import { focusMenuOpener, makeMenuItem, setMenuItemLabel } from "../ui/menu";
 import { createDrawerHead } from "../ui/drawer-head";
+
+const locale = pageLocale();
+const t = editorMessages(locale);
 
 export interface SettingsPanelOptions {
   /** 設定が変わった (即時反映と保存の受け口)。 */
@@ -72,7 +77,7 @@ export class SettingsPanel {
     this.#toggle = makeMenuItem({
       id: "settings-toggle",
       icon: "settings",
-      label: "エディタの設定を開く",
+      label: t.openSettings,
       onClick: () => this.toggle(),
     });
 
@@ -80,7 +85,7 @@ export class SettingsPanel {
     this.#body.className = "drawer settings-panel-body";
     this.#body.id = "settings-panel-body";
     this.#body.setAttribute("role", "group");
-    this.#body.setAttribute("aria-label", "エディタ設定");
+    this.#body.setAttribute("aria-label", t.settingsPanel);
     this.#toggle.setAttribute("aria-controls", this.#body.id);
 
     // 項目だけがスクロールする領域。ヘッダとフッタはその外に置く。
@@ -175,7 +180,7 @@ export class SettingsPanel {
     this.#toggle.classList.toggle("is-active", this.#open);
     setMenuItemLabel(
       this.#toggle,
-      this.#open ? "設定を閉じる" : "エディタの設定を開く"
+      this.#open ? t.closeSettings : t.openSettings
     );
   }
 
@@ -189,8 +194,8 @@ export class SettingsPanel {
   #createHeader(): HTMLElement {
     return createDrawerHead({
       name: "settings-panel",
-      title: "設定",
-      closeLabel: "設定を閉じる",
+      title: t.settings,
+      closeLabel: t.closeSettings,
       onClose: () => this.close(),
     });
   }
@@ -210,13 +215,13 @@ export class SettingsPanel {
 
     const heading = document.createElement("h3");
     heading.className = "settings-section-title";
-    heading.textContent = section.title;
+    heading.textContent = section.title[locale];
     element.appendChild(heading);
 
     if (section.note !== undefined) {
       const note = document.createElement("p");
       note.className = "settings-section-note";
-      note.textContent = section.note;
+      note.textContent = section.note[locale];
       element.appendChild(note);
     }
 
@@ -254,7 +259,7 @@ export class SettingsPanel {
     toggle.className = "settings-group-toggle";
     toggle.setAttribute("aria-controls", body.id);
     toggle.innerHTML = ICONS.expand;
-    toggle.prepend(group.title);
+    toggle.prepend(group.title[locale]);
     toggle.addEventListener("click", () => {
       this.#setGroupOpen(section, section.classList.contains("is-collapsed"));
     });
@@ -282,7 +287,7 @@ export class SettingsPanel {
 
     const label = document.createElement("span");
     label.className = "settings-row-label";
-    label.textContent = def.label;
+    label.textContent = def.label[locale];
 
     const { input, output } = this.#createControl(key, def);
     this.#controls.set(key, { input, output });
@@ -304,11 +309,11 @@ export class SettingsPanel {
     const row = document.createElement("label");
     row.className = "settings-row";
     row.dataset.settingKey = "siteTheme";
-    row.title = "この端末に覚えます。サイトのほかのページにも効きます";
+    row.title = t.siteThemeNote;
 
     const label = document.createElement("span");
     label.className = "settings-row-label";
-    label.textContent = "サイトのテーマ";
+    label.textContent = t.siteTheme;
 
     row.replaceChildren(label, createThemeButton());
     return row;
@@ -322,15 +327,15 @@ export class SettingsPanel {
       for (const option of def.options) {
         const element = document.createElement("option");
         element.value = option.value;
-        element.textContent = option.label;
+        element.textContent = option.label[locale];
         if (option.group === undefined) {
           group = null;
           select.appendChild(element);
           continue;
         }
-        if (group === null || group.label !== option.group) {
+        if (group === null || group.label !== option.group[locale]) {
           group = document.createElement("optgroup");
-          group.label = option.group;
+          group.label = option.group[locale];
           select.appendChild(group);
         }
         group.appendChild(element);
@@ -380,7 +385,7 @@ export class SettingsPanel {
     const reset = document.createElement("button");
     reset.type = "button";
     reset.className = "settings-panel-reset";
-    reset.textContent = "既定に戻す";
+    reset.textContent = t.resetSettings;
     reset.addEventListener("click", () => {
       this.#settings = DEFAULT_SETTINGS;
       this.#syncControls();

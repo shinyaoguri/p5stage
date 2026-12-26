@@ -18,6 +18,7 @@ import {
   MAX_TRANSITION_MS,
   MIN_TRANSITION_MS,
   TRANSITION_OPTIONS,
+  type Localized,
 } from "@p5stage/shared";
 
 import { DEFAULT_THEME_NAME, THEME_OPTIONS } from "../editor/themes";
@@ -26,18 +27,18 @@ import type { Visibility } from "../../lib/sketches/sketch";
 /** 選択肢 1 つ分。 */
 export interface SettingOption {
   readonly value: string;
-  readonly label: string;
+  readonly label: Localized;
   /**
    * 見出し (`<optgroup>` の label)。続けて並ぶ同じ見出しの選択肢を 1 つにまとめる。
    * 無ければ見出しの外に並ぶ。
    */
-  readonly group?: string;
+  readonly group?: Localized;
 }
 
 /** 数値。UI ではスライダーになる。 */
 export interface NumberSettingDef {
   readonly kind: "number";
-  readonly label: string;
+  readonly label: Localized;
   readonly min: number;
   readonly max: number;
   readonly step: number;
@@ -49,14 +50,14 @@ export interface NumberSettingDef {
 /** 真偽値。UI ではチェックボックスになる。 */
 export interface BooleanSettingDef {
   readonly kind: "boolean";
-  readonly label: string;
+  readonly label: Localized;
   readonly default: boolean;
 }
 
 /** 決まった選択肢。UI では `<select>` になる。 */
 export interface EnumSettingDef {
   readonly kind: "enum";
-  readonly label: string;
+  readonly label: Localized;
   readonly options: readonly SettingOption[];
   readonly default: string;
 }
@@ -64,14 +65,14 @@ export interface EnumSettingDef {
 /** `#rrggbb` の色。UI ではカラーピッカーになる。 */
 export interface ColorSettingDef {
   readonly kind: "color";
-  readonly label: string;
+  readonly label: Localized;
   readonly default: string;
 }
 
 /** 自由入力の文字列。UI ではテキスト欄になる。 */
 export interface TextSettingDef {
   readonly kind: "text";
-  readonly label: string;
+  readonly label: Localized;
   readonly default: string;
   readonly placeholder?: string;
 }
@@ -106,27 +107,39 @@ export const DEFAULT_FONT_FAMILY =
  * そのことを言う — ここが唯一その説明の出る場所になる。
  */
 const VISIBILITY_OPTIONS = [
-  { value: "public", label: "公開 (ギャラリーに載る)" },
-  { value: "unlisted", label: "限定公開 (URL を知る人は見られる)" },
-] as const satisfies readonly { value: Visibility; label: string }[];
+  {
+    value: "public",
+    label: {
+      en: "Public (listed for everyone)",
+      ja: "公開 (ギャラリーに載る)",
+    },
+  },
+  {
+    value: "unlisted",
+    label: {
+      en: "Unlisted (anyone with the URL)",
+      ja: "限定公開 (URL を知る人は見られる)",
+    },
+  },
+] as const satisfies readonly { value: Visibility; label: Localized }[];
 
 export const SETTING_DEFS = {
   editorTheme: {
     kind: "enum",
-    label: "コードの配色",
+    label: { en: "Code colors", ja: "コードの配色" },
     options: THEME_OPTIONS,
     default: DEFAULT_THEME_NAME,
   },
 
   fontFamily: {
     kind: "text",
-    label: "書体",
+    label: { en: "Font", ja: "書体" },
     default: DEFAULT_FONT_FAMILY,
-    placeholder: "例: 'Source Code Pro', monospace",
+    placeholder: "'Source Code Pro', monospace",
   },
   fontSize: {
     kind: "number",
-    label: "サイズ",
+    label: { en: "Size", ja: "サイズ" },
     min: 10,
     max: 48,
     step: 1,
@@ -135,7 +148,7 @@ export const SETTING_DEFS = {
   },
   fontWeight: {
     kind: "number",
-    label: "太さ",
+    label: { en: "Weight", ja: "太さ" },
     min: 100,
     max: 900,
     step: 100,
@@ -143,7 +156,7 @@ export const SETTING_DEFS = {
   },
   lineHeight: {
     kind: "number",
-    label: "行の高さ",
+    label: { en: "Line height", ja: "行の高さ" },
     min: 1,
     max: 2,
     step: 0.1,
@@ -157,17 +170,21 @@ export const SETTING_DEFS = {
    */
   textShadowBlur: {
     kind: "number",
-    label: "影のぼかし",
+    label: { en: "Shadow blur", ja: "影のぼかし" },
     min: 0,
     max: 8,
     step: 1,
     default: 3,
   },
 
-  cursorColor: { kind: "color", label: "色", default: "#ffffff" },
+  cursorColor: {
+    kind: "color",
+    label: { en: "Color", ja: "色" },
+    default: "#ffffff",
+  },
   cursorOpacity: {
     kind: "number",
-    label: "不透明度",
+    label: { en: "Opacity", ja: "不透明度" },
     min: 0.2,
     max: 1,
     step: 0.05,
@@ -175,7 +192,7 @@ export const SETTING_DEFS = {
   },
   cursorWidth: {
     kind: "number",
-    label: "太さ",
+    label: { en: "Width", ja: "太さ" },
     min: 1,
     max: 4,
     step: 1,
@@ -184,42 +201,52 @@ export const SETTING_DEFS = {
   },
   cursorStyle: {
     kind: "enum",
-    label: "形",
+    label: { en: "Shape", ja: "形" },
     options: [
-      { value: "line", label: "線" },
-      { value: "line-thin", label: "細い線" },
-      { value: "block", label: "ブロック" },
-      { value: "block-outline", label: "ブロック (枠)" },
-      { value: "underline", label: "下線" },
-      { value: "underline-thin", label: "細い下線" },
+      { value: "line", label: { en: "Line", ja: "線" } },
+      { value: "line-thin", label: { en: "Thin line", ja: "細い線" } },
+      { value: "block", label: { en: "Block", ja: "ブロック" } },
+      {
+        value: "block-outline",
+        label: { en: "Block outline", ja: "ブロック (枠)" },
+      },
+      { value: "underline", label: { en: "Underline", ja: "下線" } },
+      {
+        value: "underline-thin",
+        label: { en: "Thin underline", ja: "細い下線" },
+      },
     ],
     default: "line",
   },
   cursorBlinking: {
     kind: "enum",
-    label: "点滅",
+    label: { en: "Blinking", ja: "点滅" },
     options: [
-      { value: "blink", label: "点滅" },
-      { value: "smooth", label: "なめらか" },
-      { value: "phase", label: "フェーズ" },
-      { value: "expand", label: "拡大" },
-      { value: "solid", label: "点滅しない" },
+      { value: "blink", label: { en: "Blink", ja: "点滅" } },
+      { value: "smooth", label: { en: "Smooth", ja: "なめらか" } },
+      { value: "phase", label: { en: "Phase", ja: "フェーズ" } },
+      { value: "expand", label: { en: "Expand", ja: "拡大" } },
+      { value: "solid", label: { en: "Solid", ja: "点滅しない" } },
     ],
     default: "blink",
   },
 
   selectionOpacity: {
     kind: "number",
-    label: "選択範囲の濃さ",
+    label: { en: "Selection strength", ja: "選択範囲の濃さ" },
     min: 0,
     max: 0.5,
     step: 0.05,
     default: 0.15,
   },
-  currentLineColor: { kind: "color", label: "現在行の色", default: "#ffffff" },
+  currentLineColor: {
+    kind: "color",
+    label: { en: "Current line color", ja: "現在行の色" },
+    default: "#ffffff",
+  },
   currentLineOpacity: {
     kind: "number",
-    label: "現在行の濃さ",
+    label: { en: "Current line strength", ja: "現在行の濃さ" },
     min: 0,
     max: 0.3,
     step: 0.01,
@@ -228,7 +255,7 @@ export const SETTING_DEFS = {
 
   tabSize: {
     kind: "number",
-    label: "タブ幅",
+    label: { en: "Tab size", ja: "タブ幅" },
     min: 2,
     max: 8,
     step: 1,
@@ -236,48 +263,48 @@ export const SETTING_DEFS = {
   },
   wordWrap: {
     kind: "enum",
-    label: "折り返し",
+    label: { en: "Word wrap", ja: "折り返し" },
     options: [
-      { value: "on", label: "する" },
-      { value: "off", label: "しない" },
+      { value: "on", label: { en: "On", ja: "する" } },
+      { value: "off", label: { en: "Off", ja: "しない" } },
     ],
     default: "on",
   },
   renderWhitespace: {
     kind: "enum",
-    label: "空白の表示",
+    label: { en: "Show whitespace", ja: "空白の表示" },
     options: [
-      { value: "none", label: "なし" },
-      { value: "boundary", label: "境界" },
-      { value: "selection", label: "選択範囲" },
-      { value: "trailing", label: "行末" },
-      { value: "all", label: "すべて" },
+      { value: "none", label: { en: "None", ja: "なし" } },
+      { value: "boundary", label: { en: "Boundary", ja: "境界" } },
+      { value: "selection", label: { en: "Selection", ja: "選択範囲" } },
+      { value: "trailing", label: { en: "Trailing", ja: "行末" } },
+      { value: "all", label: { en: "All", ja: "すべて" } },
     ],
     default: "none",
   },
   indentGuides: {
     kind: "boolean",
-    label: "インデントガイド",
+    label: { en: "Indent guides", ja: "インデントガイド" },
     default: false,
   },
   bracketPairGuides: {
     kind: "boolean",
-    label: "括弧のガイド",
+    label: { en: "Bracket guides", ja: "括弧のガイド" },
     default: false,
   },
   bracketMatching: {
     kind: "boolean",
-    label: "対応する括弧の強調",
+    label: { en: "Highlight matching brackets", ja: "対応する括弧の強調" },
     default: false,
   },
   smoothScrolling: {
     kind: "boolean",
-    label: "なめらかなスクロール",
+    label: { en: "Smooth scrolling", ja: "なめらかなスクロール" },
     default: true,
   },
   stickyScroll: {
     kind: "boolean",
-    label: "スティッキースクロール",
+    label: { en: "Sticky scroll", ja: "スティッキースクロール" },
     default: false,
   },
   /**
@@ -289,19 +316,22 @@ export const SETTING_DEFS = {
    */
   semanticDiagnostics: {
     kind: "boolean",
-    label: "型の誤りに赤線を引く (名前の打ち間違い・引数の不足など)",
+    label: {
+      en: "Underline type errors (typos, missing arguments)",
+      ja: "型の誤りに赤線を引く (名前の打ち間違い・引数の不足など)",
+    },
     default: false,
   },
 
   transitionId: {
     kind: "enum",
-    label: "切り替え",
+    label: { en: "Transition", ja: "切り替え" },
     options: TRANSITION_OPTIONS,
     default: DEFAULT_TRANSITION_ID,
   },
   transitionMs: {
     kind: "number",
-    label: "長さ",
+    label: { en: "Length", ja: "長さ" },
     min: MIN_TRANSITION_MS,
     max: MAX_TRANSITION_MS,
     step: 50,
@@ -311,7 +341,10 @@ export const SETTING_DEFS = {
 
   pointerToSketch: {
     kind: "boolean",
-    label: "エディタ上のマウスの位置をスケッチへ渡す",
+    label: {
+      en: "Send the mouse position over the editor to the sketch",
+      ja: "エディタ上のマウスの位置をスケッチへ渡す",
+    },
     default: true,
   },
 
@@ -324,10 +357,22 @@ export const SETTING_DEFS = {
    */
   layout: {
     kind: "enum",
-    label: "配置",
+    label: { en: "Layout", ja: "配置" },
     options: [
-      { value: "overlay", label: "重ねる (スケッチの上にエディタ)" },
-      { value: "split", label: "左右に並べる (左にエディタ・右にスケッチ)" },
+      {
+        value: "overlay",
+        label: {
+          en: "Overlay (editor over the sketch)",
+          ja: "重ねる (スケッチの上にエディタ)",
+        },
+      },
+      {
+        value: "split",
+        label: {
+          en: "Side by side (editor left, sketch right)",
+          ja: "左右に並べる (左にエディタ・右にスケッチ)",
+        },
+      },
     ],
     default: "overlay",
   },
@@ -337,7 +382,7 @@ export const SETTING_DEFS = {
    */
   splitRatio: {
     kind: "number",
-    label: "分割表示の比率",
+    label: { en: "Split ratio", ja: "分割表示の比率" },
     min: 0.2,
     max: 0.8,
     step: 0.01,
@@ -346,7 +391,7 @@ export const SETTING_DEFS = {
 
   defaultVisibility: {
     kind: "enum",
-    label: "公開範囲",
+    label: { en: "Visibility", ja: "公開範囲" },
     options: VISIBILITY_OPTIONS,
     // 既定は限定公開。ギャラリー (フィード・検索・タグ) に載せるのは本人が公開を
     // 選んだときだけにする — 書きかけが黙って人目に出る方向へ倒さない。
@@ -402,7 +447,7 @@ export interface SettingGroup {
    * 群の見出し。省くと**折りたたまない平らな群**になる — 節にその群しか無く、
    * 節の見出しが群の名前を兼ねるとき (同じ名前を 2 段に重ねない)。
    */
-  readonly title?: string;
+  readonly title?: Localized;
   readonly keys: readonly SettingKey[];
   /**
    * 開いた状態で出す群 (#41 の 4)。
@@ -432,31 +477,34 @@ export interface SettingGroup {
  * 「今の自分の画面の設定」に見えるので、節の見出しで分ける。
  */
 export interface SettingSection {
-  readonly title: string;
+  readonly title: Localized;
   /** 見出しの下に添える 1 文。効く先が見出しだけでは伝わらないときに。 */
-  readonly note?: string;
+  readonly note?: Localized;
   readonly groups: readonly SettingGroup[];
 }
 
 /** 設定パネルの並び。ここに載せないキーは UI に出ない。 */
 export const SETTING_SECTIONS: readonly SettingSection[] = [
   {
-    title: "自分の見え方",
+    title: { en: "Your view", ja: "自分の見え方" },
     groups: [
       {
-        title: "テーマ",
+        title: { en: "Theme", ja: "テーマ" },
         keys: ["editorTheme"],
         siteTheme: true,
         defaultOpen: true,
       },
       {
-        title: "フォント",
+        title: { en: "Font", ja: "フォント" },
         keys: ["fontFamily", "fontSize", "fontWeight", "lineHeight"],
         defaultOpen: true,
       },
-      { title: "コードの影", keys: ["textShadowBlur"] },
       {
-        title: "カーソル",
+        title: { en: "Code shadow", ja: "コードの影" },
+        keys: ["textShadowBlur"],
+      },
+      {
+        title: { en: "Cursor", ja: "カーソル" },
         keys: [
           "cursorColor",
           "cursorOpacity",
@@ -466,11 +514,11 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
         ],
       },
       {
-        title: "選択と現在行",
+        title: { en: "Selection and current line", ja: "選択と現在行" },
         keys: ["selectionOpacity", "currentLineColor", "currentLineOpacity"],
       },
       {
-        title: "編集",
+        title: { en: "Editing", ja: "編集" },
         keys: [
           "tabSize",
           "wordWrap",
@@ -483,11 +531,17 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
           "semanticDiagnostics",
         ],
       },
-      { title: "再実行の演出", keys: ["transitionId", "transitionMs"] },
+      {
+        title: { en: "Rerun transition", ja: "再実行の演出" },
+        keys: ["transitionId", "transitionMs"],
+      },
       // 透過エディタの下のスケッチへマウスの動きを届けるか (ADR 0028)。マウスに
       // 反応して描き足すスケッチでは、コードを書く手の動きまで描画に残るので
       // 切れるようにする。
-      { title: "スケッチへの入力", keys: ["pointerToSketch"] },
+      {
+        title: { en: "Input to the sketch", ja: "スケッチへの入力" },
+        keys: ["pointerToSketch"],
+      },
     ],
   },
   {
@@ -495,8 +549,11 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
     // 既定で、既にある作品は帯の「共有」から変える。群が 1 つなので見出しは節が兼ね、
     // 折りたたまずに出す。ライセンスはここに無い — すべての作品が CC BY 4.0 で、選ばせ
     // ない (ADR 0098)。迷わないよう、そのことを説明で言っておく。
-    title: "新しい作品の既定",
-    note: "新しく作る作品にだけ効きます。既にある作品は「共有」から変えます。作品のライセンスはすべて CC BY 4.0 (クレジットを残せば、外でも自由に使える) です。",
+    title: { en: "New sketches", ja: "新しい作品の既定" },
+    note: {
+      en: "Applies to sketches you create from now on. Change existing ones from Share. Every sketch is licensed CC BY 4.0.",
+      ja: "これから作る作品に効きます。既にある作品は「共有」から変えます。ライセンスはすべて CC BY 4.0 です。",
+    },
     groups: [{ keys: ["defaultVisibility"] }],
   },
 ];

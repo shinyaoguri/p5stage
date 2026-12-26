@@ -1,17 +1,20 @@
 ---
+import { editorMessages } from "../lib/i18n/editor";
 import { P5_VERSION } from "@p5stage/shared";
 import { ICONS } from "../scripts/ui/toolbar-button";
+
+const t = editorMessages(Astro.locals.locale);
 ---
 
 <aside
   id="reference"
   class="editor-tool"
-  aria-label="p5.js 資料"
+  aria-label={t.referenceTitle}
   data-reading
   hidden
 >
   <div class="inspector-head" data-tool-actions>
-    <strong>p5.js 資料</strong>
+    <strong>{t.referenceTitle}</strong>
     <button
       id="reference-pin"
       class="button button-dense"
@@ -19,13 +22,13 @@ import { ICONS } from "../scripts/ui/toolbar-button";
       aria-pressed="false"
       disabled
     >
-      固定
+      {t.pin}
     </button>
     <button
       type="button"
       class="toolbar-btn"
       id="reference-close"
-      aria-label="資料を閉じる"
+      aria-label={t.closeReference}
       aria-controls="reference"
       set:html={ICONS.panelClose}
     />
@@ -36,8 +39,8 @@ import { ICONS } from "../scripts/ui/toolbar-button";
         id="reference-query"
         class="field"
         type="search"
-        placeholder="関数名で検索"
-        aria-label="関数名で検索"
+        placeholder={t.searchFunctions}
+        aria-label={t.searchFunctions}
         autocomplete="off"
         spellcheck="false"
         disabled
@@ -45,7 +48,7 @@ import { ICONS } from "../scripts/ui/toolbar-button";
       <select
         id="reference-results"
         class="field"
-        aria-label="一致する関数"
+        aria-label={t.matchingFunctions}
         hidden
       ></select>
     </div>
@@ -60,10 +63,10 @@ import { ICONS } from "../scripts/ui/toolbar-button";
         id="reference-retry"
         hidden
       >
-        説明を再試行
+        {t.retryDescription}
       </button>
       <a id="reference-official" target="_blank" rel="noopener noreferrer">
-        公式リファレンス ↗
+        {t.officialReference}
       </a>
     </article>
   </div>
@@ -73,7 +76,7 @@ import { ICONS } from "../scripts/ui/toolbar-button";
       target="_blank"
       rel="noopener noreferrer"
     >
-      p5.js {P5_VERSION} 型定義
+      {t.typeDefinitions(P5_VERSION)}
     </a>
     <a
       href={`https://github.com/processing/p5.js/blob/v${P5_VERSION}/license.txt`}

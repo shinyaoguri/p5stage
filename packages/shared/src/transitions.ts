@@ -13,6 +13,8 @@
  * 新しい演出はこのレジストリに足すだけで設定の選択肢に並ぶ。
  */
 
+import type { Localized } from "./localized";
+
 /**
  * レイヤ (スケッチ 1 枚) の初期スタイル。遷移を始める前に当てる。
  * 触るプロパティを絞ってあるのは、遷移が終わった後に確実に中立へ戻すため。
@@ -52,7 +54,7 @@ export interface TransitionPlan {
 
 export interface PreviewTransition {
   readonly id: string;
-  readonly name: string;
+  readonly name: Localized;
   readonly plan: TransitionPlan;
 }
 
@@ -62,7 +64,7 @@ const STILL: LayerPlan = { setup: {}, keyframes: null };
 /** クロスフェード (ディゾルブ)。incoming を上に重ね、入れ替わりにフェードする。 */
 const dissolve: PreviewTransition = {
   id: "dissolve",
-  name: "ディゾルブ",
+  name: { en: "Dissolve", ja: "ディゾルブ" },
   plan: {
     outgoing: { setup: {}, keyframes: [{ opacity: 1 }, { opacity: 0 }] },
     incoming: {
@@ -80,7 +82,7 @@ const dissolve: PreviewTransition = {
  */
 function makeWipe(
   id: string,
-  name: string,
+  name: Localized,
   fromLeft: boolean
 ): PreviewTransition {
   const end = fromLeft ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)";
@@ -103,7 +105,7 @@ function makeWipe(
  */
 function makeSlide(
   id: string,
-  name: string,
+  name: Localized,
   startX: string
 ): PreviewTransition {
   return {
@@ -125,7 +127,7 @@ function makeSlide(
 /** incoming が少し縮みながらフェードインする。 */
 const zoom: PreviewTransition = {
   id: "zoom",
-  name: "ズーム",
+  name: { en: "Zoom", ja: "ズーム" },
   plan: {
     outgoing: { setup: {}, keyframes: [{ opacity: 1 }, { opacity: 0 }] },
     incoming: {
@@ -140,10 +142,14 @@ const zoom: PreviewTransition = {
 
 const TRANSITIONS: readonly PreviewTransition[] = [
   dissolve,
-  makeSlide("slide-left", "スライド (左へ)", "100%"),
-  makeSlide("slide-right", "スライド (右へ)", "-100%"),
-  makeWipe("wipe-left", "ワイプ (左へ)", false),
-  makeWipe("wipe-right", "ワイプ (右へ)", true),
+  makeSlide("slide-left", { en: "Slide left", ja: "スライド (左へ)" }, "100%"),
+  makeSlide(
+    "slide-right",
+    { en: "Slide right", ja: "スライド (右へ)" },
+    "-100%"
+  ),
+  makeWipe("wipe-left", { en: "Wipe left", ja: "ワイプ (左へ)" }, false),
+  makeWipe("wipe-right", { en: "Wipe right", ja: "ワイプ (右へ)" }, true),
   zoom,
 ];
 
@@ -176,9 +182,9 @@ export const TRANSITION_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
 /** 設定 UI 用の選択肢。先頭は「なし」= 即時切替。 */
 export const TRANSITION_OPTIONS: readonly {
   readonly value: string;
-  readonly label: string;
+  readonly label: Localized;
 }[] = [
-  { value: NO_TRANSITION, label: "なし" },
+  { value: NO_TRANSITION, label: { en: "None", ja: "なし" } },
   ...TRANSITIONS.map((transition) => ({
     value: transition.id,
     label: transition.name,

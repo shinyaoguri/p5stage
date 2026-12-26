@@ -8,6 +8,8 @@
 import type { MotionRef, ThumbnailLayout } from "@p5stage/shared";
 
 import { isAiInvolvement, type AiInvolvement } from "./ai-involvement";
+import type { Locale } from "../i18n/locale";
+import { savingMessages } from "../i18n/saving";
 import type { ModerationHold } from "../moderation/report";
 
 import type { ListingHold } from "./fingerprint";
@@ -293,7 +295,10 @@ export function normalizeTitle(value: unknown): string {
 }
 
 /** 説明を整える。改行は意味を持つので残し、前後の空白だけ落とす。 */
-export function normalizeDescription(value: unknown): string {
+export function normalizeDescription(
+  value: unknown,
+  locale: Locale = "ja"
+): string {
   if (value === undefined || value === null) return "";
   if (typeof value !== "string") {
     throw new SketchInputError("説明は文字列で指定してください");
@@ -302,7 +307,7 @@ export function normalizeDescription(value: unknown): string {
   const trimmed = value.trim();
   if (trimmed.length > DESCRIPTION_MAX_LENGTH) {
     throw new SketchInputError(
-      `説明は ${DESCRIPTION_MAX_LENGTH} 文字以内にしてください`
+      savingMessages(locale).descriptionTooLong(DESCRIPTION_MAX_LENGTH)
     );
   }
   return trimmed;

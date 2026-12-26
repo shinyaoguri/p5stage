@@ -13,12 +13,16 @@
  * 閲覧者の数をインジケータの横に小さく添える (`onViewers` — #205 第 4 段)。
  */
 
+import { savingMessages } from "../../lib/i18n/saving";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/broadcast-indicator.css";
 
 import { viewerCountView } from "../../lib/live/viewers";
 import { ICONS } from "../ui/toolbar-button";
 
 import type { AuthorPresenceState } from "./author-presence";
+
+const t = savingMessages(pageLocale());
 
 /** インジケータの見せ方。 */
 export interface BroadcastIndicatorView {
@@ -32,19 +36,16 @@ export interface BroadcastIndicatorView {
   readonly viewers: string | null;
 }
 
-const LIVE_LABEL =
-  "ライブ — 一覧に「ライブ」として載っています (終えるときは「共有」のメニューから)";
+const LIVE_LABEL = t.livePublic;
 
 /** スタジオの所属者にだけ見せるライブ (#858 / ADR 0131)。一覧には載らない。 */
-const STUDIO_LIVE_LABEL =
-  "ライブ — スタジオの所属者にだけ見えています (終えるときは「共有」のメニューから)";
+const STUDIO_LIVE_LABEL = t.liveStudio;
 
 /**
  * コレクションの「作業中を見せ合う」で、選ばなくても所属者に見えている回 (#859 / ADR 0131
  * 決定 11)。作者に知られないまま見せないよう、選んだライブと同じ印で出し、止め方を言う。
  */
-const STUDIO_SHARE_LABEL =
-  "このスタジオの所属者に見えています — 作業中を見せ合うコレクションの設定です (この回だけ止めるときは「共有」のメニューから)";
+const STUDIO_SHARE_LABEL = t.liveStudioAuto;
 
 /**
  * 作者の接続の状態から、インジケータの見せ方を決める。
@@ -69,7 +70,7 @@ export function broadcastIndicatorView(
 ): BroadcastIndicatorView {
   switch (state) {
     case "connected": {
-      const count = viewerCountView(viewers, "author");
+      const count = viewerCountView(viewers, "author", pageLocale());
       const label =
         studio && auto
           ? STUDIO_SHARE_LABEL
@@ -79,7 +80,7 @@ export function broadcastIndicatorView(
       return {
         hidden: false,
         active: true,
-        label: count === null ? label : `${label}。${count.label}`,
+        label: count === null ? label : t.liveWith(label, count.label),
         viewers: count?.text ?? null,
       };
     }
@@ -87,15 +88,14 @@ export function broadcastIndicatorView(
       return {
         hidden: false,
         active: false,
-        label: "接続しています",
+        label: t.connecting,
         viewers: null,
       };
     case "refused":
       return {
         hidden: false,
         active: false,
-        label:
-          "このタブはライブに加わっていません (同じ作品を開いているタブが多すぎるか、作品がいまライブにできない状態です)",
+        label: t.liveRefused,
         viewers: null,
       };
     case "off":

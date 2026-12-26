@@ -320,7 +320,7 @@ test.describe("エディタのソースの入手経路", () => {
 
     // 取り消せばエディタに留まる。
     await home.click();
-    expect(await answerConfirm(page, "やめる")).toContain("ホームへ戻ります");
+    expect(await answerConfirm(page, "やめる")).toContain("下書きに残ります");
     await expect(confirmDialog(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/edit/);
     await expect(page.locator("#editor")).toBeVisible();

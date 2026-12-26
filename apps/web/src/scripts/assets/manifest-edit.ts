@@ -10,6 +10,8 @@
  * **編集の作法**だけ (どの名前を使えるか・重複したらどうするか)。
  */
 
+import { assetsMessages } from "../../lib/i18n/assets";
+import { pageLocale } from "../ui/page-locale";
 import {
   ASSET_MANIFEST_FILE,
   emptyAssetManifest,
@@ -20,6 +22,8 @@ import {
   type AssetManifest,
   type SketchFiles,
 } from "@p5stage/shared";
+
+const t = assetsMessages(pageLocale());
 
 /** 一覧に並ぶアセット 1 件。 */
 export interface ManifestAsset {
@@ -59,7 +63,7 @@ export type ManifestEdit =
 
 /** いまのファイル構成のアセットを読む。 */
 export function readManifestState(files: SketchFiles): ManifestState {
-  const result = readAssetManifest(files);
+  const result = readAssetManifest(files, pageLocale());
   if (result !== null && !result.ok) {
     return { kind: "invalid", message: result.message };
   }
@@ -112,10 +116,10 @@ export function uniqueAssetName(
 
 /** アセットの名前として使えない理由。使えるなら null。 */
 export function assetNameError(name: string): string | null {
-  const error = fileNameError(name);
+  const error = fileNameError(name, pageLocale());
   if (error !== null) return error;
   if (name === ASSET_MANIFEST_FILE) {
-    return `${ASSET_MANIFEST_FILE} はアセットの一覧に使う名前です`;
+    return t.reservedName(ASSET_MANIFEST_FILE);
   }
   return null;
 }
@@ -175,7 +179,7 @@ export function removeAsset(files: SketchFiles, name: string): ManifestEdit {
   if (state.kind === "invalid") return refuseInvalid(state.message);
 
   if (!(name in state.manifest.assets)) {
-    return { ok: false, message: `${name} は作品のアセットにありません` };
+    return { ok: false, message: t.notInSketch(name) };
   }
 
   const assets = { ...state.manifest.assets };
@@ -194,5 +198,5 @@ export function removeAsset(files: SketchFiles, name: string): ManifestEdit {
 
 /** 読めないマニフェストへの書き込みを断る。 */
 function refuseInvalid(message: string): ManifestEdit {
-  return { ok: false, message: `${message} (直すまで変えられません)` };
+  return { ok: false, message: t.lockedUntilFixed(message) };
 }

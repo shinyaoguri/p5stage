@@ -18,6 +18,8 @@
  *
  */
 
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import "../../styles/project-bar.css";
 
 import {
@@ -25,6 +27,8 @@ import {
   setToolbarButtonIcon,
   setToolbarButtonLabel,
 } from "../ui/toolbar-button";
+
+const t = editorMessages(pageLocale());
 
 /**
  * 実行ショートカットの表記。
@@ -62,7 +66,7 @@ export class ProjectBar {
     this.#button = makeToolbarButton({
       id: "run",
       icon: "play",
-      label: "実行",
+      label: t.run,
       // 動いていれば止める、止まっていれば動かす。それだけ。実行してから
       // 編集したかどうかは押す先を変えない (アイコンと食い違わせないため)。
       onClick: () => {
@@ -154,7 +158,7 @@ export class ProjectBar {
     setToolbarButtonIcon(this.#button, this.#running ? "stop" : "play");
     setToolbarButtonLabel(
       this.#button,
-      this.#running ? "停止" : `実行 (${runShortcutLabel()})`
+      this.#running ? t.stop : t.runKey(runShortcutLabel())
     );
     // 「実行中で、かつ実行後に編集した」だけ。止まっているときは出さない。
     this.#button.classList.toggle("is-stale", this.#running && this.#stale);
