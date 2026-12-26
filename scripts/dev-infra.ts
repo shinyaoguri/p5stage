@@ -1,4 +1,7 @@
-/** Dev 専用。運営者の要求と承認を照合し、初回開設か D1 移行だけを実行する。 */
+/**
+ * Dev の D1 と Worker を、接続先を照合してから変える (#1268 / ADR 1268)。直接起動するのは、運営者が手で起こす
+ * 初回開設と D1 移行 (dev-infra.yml)。普段の移行 (deploy-dev.ts) と Beta の配信 (deploy-beta.ts) も関数を使う。
+ */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +13,7 @@ import {
   checkRelease,
   readConfig,
   readEnvironments,
+  type Environments,
 } from "./environments.ts";
 
 type Operation = "bootstrap" | "migrate";
@@ -56,7 +60,7 @@ type Rule = {
 };
 export function checkApprovalPolicy(
   policy: { can_admins_bypass: boolean; protection_rules: Rule[] },
-  environment = "dev-infra"
+  environment: string
 ) {
   const reviewers = policy.protection_rules.find(
     (r) => r.type === "required_reviewers"
@@ -75,10 +79,7 @@ type Approval = {
   user: { login: string };
   environments: { name: string }[];
 };
-export function checkApproval(
-  approvals: Approval[],
-  environment = "dev-infra"
-) {
+export function checkApproval(approvals: Approval[], environment: string) {
   if (
     !approvals.some(
       (a: Approval) =>
@@ -90,7 +91,7 @@ export function checkApproval(
     throw Error("この実行に対する運営者の承認がありません");
 }
 
-export function runSteps(
+function runSteps(
   op: Operation,
   sha: string,
   secretFile: string | undefined,
@@ -202,6 +203,31 @@ export async function verifyCloudflare(
   }
 }
 
+/**
+ * Dev の D1 を変える唯一の入口。**接続先の照合を全部通るまで、wrangler を 1 度も呼ばない。**
+ *
+ * D1 の編集権限はデータベースごとに絞れず、このトークンは本番と Beta の D1 にも届く。人の承認の代わりに、次の
+ * 3 つがそろうことを求める。1 つの書き誤りや入れ替えでは、そろわない。
+ *   1. 設定: Dev の D1 が、本番・Beta・統計のどれとも違う (checkEnvironments)
+ *   2. GitHub: Environment に登録した Dev の ID と、設定の ID が同じ (checkRelease)
+ *   3. Cloudflare: その ID のデータベースの名前が、実際に p5stage-dev である (verifyCloudflare)
+ */
+export async function applyToDev(
+  op: Operation,
+  sha: string,
+  configs: Environments,
+  env: Record<string, string | undefined>,
+  secretFile?: string,
+  runner = wranglerRunner
+) {
+  checkRelease(configs, "dev-infra", env);
+  const account = env.CLOUDFLARE_ACCOUNT_ID ?? "";
+  const token = env.CLOUDFLARE_API_TOKEN ?? "";
+  const id = configs.dev.web.d1_databases[0]!.database_id;
+  await verifyCloudflare(op, account, token, id);
+  runSteps(op, sha, secretFile, runner(account, token));
+}
+
 async function main() {
   const env = process.env;
   const stage = process.argv[2];
@@ -222,18 +248,16 @@ async function main() {
     github("environments/dev"),
     github("environments/dev/deployment-branch-policies")
   );
-  const policy = github("environments/dev-infra");
   checkDeploymentBranch(
     "dev-infra",
-    policy,
+    github("environments/dev-infra"),
     github("environments/dev-infra/deployment-branch-policies")
   );
-  checkApprovalPolicy(policy);
   const configs = readEnvironments();
   const web = configs.dev.web;
   checkBuiltWeb(web, readConfig("web/dist/server/wrangler.json"));
-  checkRelease(configs, stage === "plan" ? "dev" : "dev-infra", env);
   if (stage === "plan") {
+    checkRelease(configs, "dev", env);
     appendFileSync(
       env.GITHUB_STEP_SUMMARY!,
       [
@@ -253,19 +277,14 @@ async function main() {
           "/tree/" +
           head +
           "/apps/web/migrations)",
-        "承認後の処理にはアカウント単位の権限が必要です。対象の設定と差分を確認してください。",
         "",
       ].join("\n\n")
     );
     return;
   }
-  checkApproval(github("actions/runs/" + env.GITHUB_RUN_ID + "/approvals"));
-  const account = env.CLOUDFLARE_ACCOUNT_ID ?? "";
-  const token = env.CLOUDFLARE_API_TOKEN ?? "";
   const secret = env.DEV_GITHUB_CLIENT_SECRET;
   if (op === "bootstrap" && !secret?.trim())
     throw Error("Dev 専用 OAuth secret が未設定です");
-  await verifyCloudflare(op, account, token, web.d1_databases[0]!.database_id);
   const dir = mkdtempSync(join(tmpdir(), "p5stage-dev-"));
   try {
     const file = op === "bootstrap" ? join(dir, "dev.json") : undefined;
@@ -275,7 +294,7 @@ async function main() {
         JSON.stringify({ DEV_GITHUB_CLIENT_SECRET: secret }),
         { mode: 0o600 }
       );
-    runSteps(op, head, file, wranglerRunner(account, token));
+    await applyToDev(op, head, configs, env, file);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
