@@ -83,7 +83,7 @@ test.describe("見える範囲を広げる", () => {
       const message = await setAccess(page, "unlisted", "invite");
       expect(message).toContain("外からは見えないまま");
       await expect(page.locator("#studio-visibility")).toHaveText(
-        "URL を知る人に見えます"
+        "URL を知る人が見られます"
       );
       // 主催とメンバーには、出された作品が全部見える。
       await gotoCollection(page, "展示");
@@ -127,7 +127,7 @@ test.describe("見える範囲を広げる", () => {
       await member.reload();
       const reopened = await openEntryPanel(collection(member, "展示"));
       await expect(reopened.locator("[data-exposure-note]")).toContainText(
-        "URL を知る人が見られます"
+        "URL を知る人に見えます"
       );
       await chooseSketch(reopened, hidden.id);
       // 出せると描き直す (`location.reload()`)。描き直しを待ってから外を見る。
