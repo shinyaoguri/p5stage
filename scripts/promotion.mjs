@@ -173,6 +173,13 @@ export function approve({ pr, merged, promotion, onBeta, freeze, source }) {
 }
 
 /**
+ * 昇格 PR のタイトル。CI が形を確かめる (scripts/check-pr-title.sh)。GitHub の作成画面には渡せないので、
+ * Beta の run の Summary に出して貼り付けてもらう。
+ */
+export const promotionTitle = (/** @type {string} */ sha) =>
+  `chore(release): ${sha.slice(0, 7)} を本番へ昇格する`;
+
+/**
  * 確かめ終えた運営者が昇格 PR を作るための、中身を埋めた GitHub の画面。
  * @param {string} repo
  * @param {string} sha
@@ -182,7 +189,6 @@ export function promotionLink(repo, sha, betaRun) {
   const query = new URLSearchParams({
     filename: `${DIRECTORY}${sha}.json`,
     value: JSON.stringify({ sha, betaRun, checked: "" }, null, 2) + "\n",
-    message: `chore(release): ${sha.slice(0, 7)} を本番へ昇格する`,
   });
   return `https://github.com/${repo}/new/main?${query}`;
 }
