@@ -14,13 +14,13 @@
  * 本文は `textContent` で入れる (テキストのまま。リンクにも Markdown にもしない)。
  */
 
-import { apiMessage } from "../ui/page-locale";
+import { submitMessages } from "../../lib/i18n/submit";
+import { apiMessage, pageLocale, pagePath } from "../ui/page-locale";
 import "../../styles/dialog.css";
 import "../../styles/studio-feedback.css";
 
 import {
   feedbackButtonLabel,
-  FEEDBACK_HELD_NOTE,
   FEEDBACK_MAX_LENGTH,
   type FeedbackItem,
   type FeedbackList,
@@ -36,6 +36,8 @@ import { frameDialog } from "../ui/dialog-frame";
 
 import { sendJson } from "./studio-forms";
 
+const t = submitMessages(pageLocale());
+
 interface FeedbackTarget {
   readonly collectionId: string;
   readonly sketchId: string;
@@ -43,10 +45,6 @@ interface FeedbackTarget {
   /** 開いたボタン。件数を書き換える。 */
   readonly opener: HTMLButtonElement;
 }
-
-/** 閉じたスタジオで書く欄の代わりに出す言葉。 */
-const ARCHIVED_NOTE =
-  "このスタジオは受付を閉じています。感想は読めますが、新しく書けません。";
 
 class FeedbackDialog {
   readonly #dialog = document.createElement("dialog");
@@ -71,7 +69,7 @@ class FeedbackDialog {
 
   open(target: FeedbackTarget): void {
     this.#current = target;
-    this.#target.textContent = `「${target.title}」`;
+    this.#target.textContent = t.awardOf(target.title);
     this.#list.replaceChildren();
     this.#empty.hidden = true;
     this.#form.hidden = true;
@@ -96,13 +94,12 @@ class FeedbackDialog {
       const response = await fetch(this.#path(target));
       if (!response.ok) {
         const body: unknown = await response.json().catch(() => null);
-        this.#error.textContent = apiMessage(body) ?? "感想を読めませんでした";
+        this.#error.textContent = apiMessage(body) ?? t.feedbackLoadFailed;
         return;
       }
       list = (await response.json()) as FeedbackList;
     } catch {
-      this.#error.textContent =
-        "感想を読めませんでした。接続を確かめてください";
+      this.#error.textContent = t.feedbackOffline;
       return;
     }
     // 読んでいる間に別の作品のダイアログに切り替わっていたら描かない。
@@ -117,7 +114,7 @@ class FeedbackDialog {
     this.#send.hidden = !list.canWrite;
     this.#archived.hidden = list.canWrite;
     const count = list.items.filter((item) => !item.held).length;
-    target.opener.textContent = feedbackButtonLabel(count);
+    target.opener.textContent = feedbackButtonLabel(count, pageLocale());
     target.opener.dataset.feedbackCount = String(count);
   }
 
@@ -136,14 +133,15 @@ class FeedbackDialog {
     time.dateTime = new Date(item.createdAt).toISOString();
     time.textContent = formatDateTime(
       item.createdAt,
-      Intl.DateTimeFormat().resolvedOptions().timeZone
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+      pageLocale()
     );
     head.appendChild(author);
     head.appendChild(time);
     if (item.revisionPath !== null) {
       const revision = document.createElement("a");
-      revision.href = item.revisionPath;
-      revision.textContent = "書いた時点の版";
+      revision.href = pagePath(item.revisionPath);
+      revision.textContent = t.feedbackRevision;
       revision.dataset.feedbackRevision = "";
       head.appendChild(revision);
     }
@@ -159,7 +157,7 @@ class FeedbackDialog {
       const held = document.createElement("p");
       held.className = "studio-feedback-held";
       held.dataset.feedbackHeld = "";
-      held.textContent = FEEDBACK_HELD_NOTE;
+      held.textContent = t.feedbackHeld;
       li.appendChild(held);
     }
 
@@ -170,7 +168,7 @@ class FeedbackDialog {
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "button button-dense";
-        remove.textContent = "消す";
+        remove.textContent = t.feedbackDelete;
         remove.dataset.feedbackDelete = "";
         remove.addEventListener("click", () => {
           void this.#delete(item);
@@ -181,7 +179,7 @@ class FeedbackDialog {
         const report = document.createElement("button");
         report.type = "button";
         report.className = "button button-dense";
-        report.textContent = "通報";
+        report.textContent = t.feedbackReport;
         report.dataset.feedbackReport = "";
         report.addEventListener("click", () => {
           let dialog = this.#reports.get(item.id);
@@ -205,11 +203,9 @@ class FeedbackDialog {
     if (this.#busy) return;
     // 他人の感想を消すのは主催の操作。取り消せないので確かめる。自分の感想も同じく確かめる。
     const confirmed = await askIrreversible({
-      title: item.own ? "自分の感想を消しますか" : "この感想を消しますか",
-      body: item.own
-        ? "消した感想は戻せません。"
-        : `${item.authorLabel} の感想を消します。消した感想は戻せません。書いた人に知らせは届きません。`,
-      confirmLabel: "消す",
+      title: item.own ? t.feedbackDeleteOwn : t.feedbackDeleteOther,
+      body: item.own ? t.noUndo : t.feedbackDeleteNote(item.authorLabel),
+      confirmLabel: t.feedbackDelete,
       danger: true,
     });
     if (!confirmed) return;
@@ -231,7 +227,7 @@ class FeedbackDialog {
     if (target === null || this.#busy) return;
     const body = this.#body.value.trim();
     if (body === "") {
-      this.#error.textContent = "感想を書いてください";
+      this.#error.textContent = t.feedbackRequired;
       return;
     }
     this.#busy = true;
@@ -260,22 +256,21 @@ class FeedbackDialog {
 
     const heading = document.createElement("h2");
     heading.id = "studio-feedback-heading";
-    heading.textContent = "感想";
+    heading.textContent = t.feedback;
     this.#target.className = "app-note";
 
     const lead = document.createElement("p");
     lead.className = "app-note";
-    lead.textContent =
-      "感想はこのスタジオの所属者だけが読めます。書いた時点の作品の版を一緒に記録します。";
+    lead.textContent = t.feedbackLead;
 
     this.#list.className = "studio-feedback-list";
     this.#list.dataset.feedbackList = "";
     this.#empty.className = "studio-feedback-empty";
-    this.#empty.textContent = "まだ感想はありません。";
+    this.#empty.textContent = t.feedbackEmpty;
     this.#empty.dataset.feedbackEmpty = "";
 
     this.#archived.className = "app-note";
-    this.#archived.textContent = ARCHIVED_NOTE;
+    this.#archived.textContent = t.feedbackArchived;
     this.#archived.dataset.feedbackArchived = "";
 
     this.#body.name = "feedback";
@@ -286,9 +281,7 @@ class FeedbackDialog {
     const field = document.createElement("label");
     field.className = "app-field";
     field.appendChild(
-      document.createTextNode(
-        `感想を書く (${String(FEEDBACK_MAX_LENGTH)} 文字まで)`
-      )
+      document.createTextNode(t.feedbackField(FEEDBACK_MAX_LENGTH))
     );
     field.appendChild(this.#body);
     this.#form.appendChild(field);
@@ -301,13 +294,13 @@ class FeedbackDialog {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "button";
-    close.textContent = "閉じる";
+    close.textContent = t.close;
     close.addEventListener("click", () => {
       if (!this.#busy) dialog.close();
     });
     this.#send.type = "button";
     this.#send.className = "button button-primary app-dialog-proceed";
-    this.#send.textContent = "送る";
+    this.#send.textContent = t.send;
     this.#send.dataset.feedbackSend = "";
     this.#send.addEventListener("click", () => void this.#submit());
     actions.appendChild(close);

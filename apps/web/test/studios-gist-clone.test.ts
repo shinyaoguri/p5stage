@@ -473,7 +473,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
     const { calls, status, stderr } = run(script, { failOn: "alice" });
     expect(calls).toHaveLength(2);
     expect(status).toBe(1);
-    expect(stderr).toContain("1 件の取得に失敗しました");
+    expect(stderr).toContain("1 failed");
   });
 
   it("出した版がまだ Gist に届いていない作品は、見出し・作品の行・実行時に知らせ、失敗に数えない", () => {
@@ -499,7 +499,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
     expect(lines[notice + 1]).toContain("/alice'");
     expect(
       lines.filter((line) =>
-        line.includes("まだ作者の Gist に届いていません。")
+        line.startsWith("# 出された版はまだ作者の Gist に届いていません")
       )
     ).toHaveLength(1);
 
@@ -524,6 +524,22 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
     const { status, stderr } = run(script);
     expect(status).toBe(0);
     expect(stderr).toBe("");
+  });
+
+  it("英語で頼めば、コメントも英語にする。題は改行を落として 1 行に収める", () => {
+    const script = buildGistCloneScript({
+      studioId: STUDIO_ID,
+      studioTitle: "Night\necho injected",
+      collections: [{ id: "c1", title: "x" }],
+      targets: [target({ sketchTitle: "Slow circles", pending: true })],
+      origin: "https://p5stage.example",
+      now: 0,
+      locale: "en",
+    });
+    expect(script).toContain("submitted to “Night echo injected” on p5stage.");
+    expect(script).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/);
+    expect(script).not.toMatch(/^echo/m);
+    expect(run(script).status).toBe(0);
   });
 
   it("対象が 0 件でも正しく終わる", () => {

@@ -10,6 +10,8 @@
  */
 
 import type { Visibility } from "../sketches/sketch";
+import type { Locale } from "../i18n/locale";
+import { submitMessages } from "../i18n/submit";
 import { formatDateTime } from "../time/date-time";
 
 import {
@@ -240,36 +242,38 @@ export function groupSubmitTargets(
  */
 export function submitStateNote(
   kind: EntryKind,
-  state: SubmitTargetState
+  state: SubmitTargetState,
+  locale: Locale = "ja"
 ): string {
-  const placed = kind === "pick" ? "置いています" : "提出済み";
+  const t = submitMessages(locale);
+  const placed = kind === "pick" ? t.placed : t.submitted;
   switch (state) {
     case "none":
       return "";
     case "submitted":
       return placed;
     case "stale":
-      return `${placed} (出した版より新しい保存があります)`;
+      return t.stale(placed);
     case "conflict":
-      return kind === "pick"
-        ? "メンバーとして出した作品なので、ここからは置き直せません"
-        : "主催のピックとして置かれているので、ここからは出せません";
+      return kind === "pick" ? t.conflictPick : t.conflictEntry;
   }
 }
 
 /** 送るボタンの文言。押せないとき (`action` が null) は今の状態を言う。 */
 export function submitActionLabel(
   kind: EntryKind,
-  action: "submit" | "resubmit" | null
+  action: "submit" | "resubmit" | null,
+  locale: Locale = "ja"
 ): string {
+  const t = submitMessages(locale);
   const pick = kind === "pick";
   switch (action) {
     case "resubmit":
-      return pick ? "置き直す" : "出し直す";
+      return pick ? t.replace : t.resubmit;
     case "submit":
-      return pick ? "置く" : "出す";
+      return pick ? t.place : t.submit;
     case null:
-      return pick ? "置いています" : "提出済み";
+      return pick ? t.placed : t.submitted;
   }
 }
 
@@ -282,18 +286,20 @@ export function receivingNote(
   kind: EntryKind,
   receiving: ReceivingState,
   opensAt: number | null,
-  timeZone: string
+  timeZone: string,
+  locale: Locale = "ja"
 ): string {
   if (kind === "pick") return "";
+  const t = submitMessages(locale);
   switch (receiving) {
     case "open":
       return "";
     case "before_open":
       return opensAt === null
-        ? "受付前"
-        : `受付前 (${formatDateTime(opensAt, timeZone)} から)`;
+        ? t.beforeOpen
+        : t.opensAt(formatDateTime(opensAt, timeZone, locale));
     case "closed":
-      return "締切で受付を終えました";
+      return t.closed;
   }
 }
 
@@ -309,12 +315,12 @@ export function limitNote(
   kind: EntryKind,
   state: SubmitTargetState,
   entryLimit: number | null,
-  limitReached: boolean
+  limitReached: boolean,
+  locale: Locale = "ja"
 ): string {
   if (kind === "pick" || entryLimit === null || state !== "none") return "";
-  return limitReached
-    ? `1 人 ${String(entryLimit)} 作品までの上限に達しています (出した作品を取り下げてから出せます)`
-    : `1 人 ${String(entryLimit)} 作品まで`;
+  const t = submitMessages(locale);
+  return limitReached ? t.limitReached(entryLimit) : t.limit(entryLimit);
 }
 
 /**
@@ -326,10 +332,12 @@ export function limitNote(
 export function publicOnlyNote(
   kind: EntryKind,
   publicOnly: boolean,
-  visibility: Visibility
+  visibility: Visibility,
+  locale: Locale = "ja"
 ): string {
   if (kind === "pick" || !publicOnly) return "";
+  const t = submitMessages(locale);
   return publicOnlyBlocks(kind, publicOnly, visibility)
-    ? "公開作品だけを受け付けます (公開に切り替えると出せます)"
-    : "公開作品だけ";
+    ? t.publicOnlyBlocked
+    : t.publicOnly;
 }

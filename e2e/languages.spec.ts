@@ -20,6 +20,7 @@ import {
   replaceEditorContent,
   setProjectName,
   settingsDrawer,
+  useFreshViewer,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 import { formsReady } from "./studio-helpers";
@@ -57,9 +58,11 @@ const WRITTEN_BY_AUTHORS = [
   ".sketch-info-title",
   ".sketch-description",
   ".sketch-file",
+  ".focus-file",
   ".fork-source a",
-  // スタジオの画面 (#1313) で訳す。
-  "#studio-submit-dialog",
+  ".template-line a",
+  ".root-title",
+  ".studio-submit-title",
 ].join(",");
 
 /** 英語の画面に残った日本語。言語の切り替えのリンクと、作者が書いた文字を除く。 */
@@ -323,6 +326,89 @@ test.describe("英語を既定にした環境", () => {
       await expect(guest).toHaveURL(`${base}${studio}`);
       if (base === "") expect(await untranslated(guest)).toEqual([]);
       await context.close();
+    }
+  });
+
+  test("コレクションは、出して感想をもらい、進み具合を見るまで英語だけで出る", async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    await openEditor(page);
+    await login(page);
+    await page.goto("/studios");
+    const create = page.locator("#studio-create-form");
+    await create.getByLabel("Title").fill("Night class");
+    await create.getByRole("button", { name: "Create" }).click();
+    await expect(page.locator("#studio-title")).toHaveText("Night class");
+    await formsReady(page);
+    const invite = await page
+      .locator("#studio-invite input[data-invite-url]")
+      .inputValue();
+
+    // 雛形は、日本語の作品ページの URL を貼っても通る。
+    await page.locator("#collection-create-open").click();
+    const form = page.locator("dialog#collection-create");
+    await form.getByLabel("Title").fill("Week 1");
+    await form.locator("input[name='template']").fill(`/ja${SKETCH}`);
+    await form.locator("input[name='deadline']").fill("2026-01-01T00:00");
+    await form.getByRole("button", { name: "Add" }).click();
+    await expect(page.locator("#collection-title")).toHaveText("Week 1");
+    await formsReady(page);
+    expect(await untranslated(page)).toEqual([]);
+    const collection = new URL(page.url()).pathname;
+    await page.locator("[data-open-entry]").click();
+    await expect(page.locator("#studio-entry-dialog")).toBeVisible();
+    expect(await untranslated(page)).toEqual([]);
+
+    const context = await browser.newContext({ extraHTTPHeaders: OFFERED });
+    const member = await context.newPage();
+    await openEditor(member);
+    await useFreshViewer(member);
+    await login(member);
+    await member.goto(invite);
+    await member.getByRole("button", { name: "Join", exact: true }).click();
+    await expect(member.locator("#studio-title")).toBeVisible();
+
+    // エディタから、保存と一緒に出す。
+    await openEditor(member);
+    await setProjectName(member, "Slow circles");
+    await member.locator("#studio-submit").click();
+    const submit = member.locator("#studio-submit-dialog");
+    await expect(submit.locator("input[name='collection']")).toBeChecked();
+    expect(await untranslated(member)).toEqual([]);
+    await submit.getByRole("button", { name: "Submit", exact: true }).click();
+    await expect(submit).toBeHidden();
+    await expect(member.locator("#studio-submit-open")).toBeVisible();
+    expect(await untranslated(member)).toEqual([]);
+
+    await member.goto(collection);
+    await formsReady(member);
+    await member.locator("[data-feedback-open]").click();
+    const feedback = member.locator("#studio-feedback-dialog");
+    await feedback.locator("[data-feedback-input]").fill("Lovely motion");
+    await feedback.getByRole("button", { name: "Send" }).click();
+    await expect(feedback.locator("[data-feedback-item]")).toHaveCount(1);
+    expect(await untranslated(member)).toEqual([]);
+    await feedback.getByRole("button", { name: "Close" }).click();
+    await member.locator("[data-collection] .card").first().click();
+    await expect(member.locator("[data-focus-view]")).toBeVisible();
+    expect(await untranslated(member)).toEqual([]);
+    await context.close();
+
+    await page.reload();
+    await formsReady(page);
+    await page.locator("[data-award-edit]").click();
+    await expect(page.locator("#studio-award-dialog")).toBeVisible();
+    expect(await untranslated(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    for (const marker of ["progress", "lineage"]) {
+      await page.goto(collection);
+      await formsReady(page);
+      await page.locator("[data-collection-menu-toggle]").click();
+      await page.locator(`[data-${marker}-link]`).click();
+      await expect(page.locator(`main[data-${marker}]`)).toBeVisible();
+      expect(await untranslated(page), marker).toEqual([]);
     }
   });
 

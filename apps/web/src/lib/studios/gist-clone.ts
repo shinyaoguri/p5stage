@@ -20,6 +20,8 @@
 
 import type { Localized } from "@p5stage/shared";
 
+import type { Locale } from "../i18n/locale";
+import { defineMessages } from "../i18n/messages";
 import { isGitHubLogin } from "../sketches/content";
 import { isGistId } from "../sketches/gist-ref";
 import { isStudioId } from "./id";
@@ -72,7 +74,44 @@ export interface GistCloneScriptInput {
   /** 作品ページの URL の頭 (`https://p5stage.example`)。 */
   readonly origin: string;
   readonly now: number;
+  /** コメントの言語。主催が開いていた設定の画面と同じにする。 */
+  readonly locale?: Locale;
 }
+
+/** スクリプトのコメント。`\n` は 1 行ずつのコメントになる。実行中の表示はどの端末でも読める英数字だけにする。 */
+const scriptMessages = defineMessages(
+  {
+    about: (studio: string) =>
+      `Clones the Gists of sketches that members submitted to “${studio}” on p5stage.`,
+    createdAt: (time: string) => `Created: ${time}`,
+    scope: (count: number) =>
+      `Sketches: ${count} (submitted while downloads were on; hosts' picks aren't included)`,
+    pending: (count: number) =>
+      `${count} of them ${count === 1 ? "has a submitted revision" : "have submitted revisions"} not in the author's Gist yet.\nRun this again later to get ${count === 1 ? "it" : "them"}.`,
+    usage: (file: string, root: string) =>
+      `Usage: run \`sh ${file}\` in the folder that holds this file.\nSketches go to ${root}/<number>-<collection>/<login> (<login>_2 and so on for more from the same person).`,
+    notes:
+      "Each Gist is a git repository with every saved revision.\nRun this again to update. Your local changes aren't overwritten.\nIf a folder now belongs to another sketch, it's reported and left as is. Run this in an empty folder instead.\nSketches belong to their authors. Use them only for the purpose you told the studio.",
+    pendingOne: "The submitted revision isn't in the author's Gist yet.",
+  },
+  {
+    about: (studio) =>
+      `p5stage のスタジオ「${studio}」で、メンバーが出した作品の Gist をまとめてクローンします。`,
+    createdAt: (time) => `作った時刻: ${time}`,
+    scope: (count) =>
+      `対象: 取得を許している間に出された作品 ${count} 件 (主催のピックは含みません)`,
+    pending: (count) =>
+      `うち ${count} 件は、出された版がまだ作者の Gist に届いていません。\n少し時間をおいてもう一度実行すると、届いた版まで更新します。`,
+    usage: (file, root) =>
+      `使い方: このファイルを置いたディレクトリで \`sh ${file}\` を実行します。\n${root}/<番号>-<コレクション>/<login> に並びます (同じ人の 2 つ目以降は <login>_2 …)。`,
+    notes:
+      "Gist は git のリポジトリなので、保存した全部の版が手元に入ります。\nもう一度実行すると最新の版まで更新します (手元の変更は上書きしません)。\n同じ名前のディレクトリに別の作品が入っていれば、触らずに知らせます。空のディレクトリで実行し直してください。\n作品は作者のものです。スタジオで伝えた目的の範囲で扱ってください。",
+    pendingOne: "出された版はまだ作者の Gist に届いていません。",
+  }
+);
+
+const comment = (text: string): string[] =>
+  text.split("\n").map((line) => `# ${line}`);
 
 /** 並べた後の 1 件。 */
 export interface GistClonePlan {
@@ -227,28 +266,19 @@ export function gistCloneFileName(studioId: string): string {
  * 数えない (届く前までの版は入る。流し直せば届いた版まで進む)。
  */
 export function buildGistCloneScript(input: GistCloneScriptInput): string {
+  const t = scriptMessages(input.locale ?? "ja");
   const plans = planGistClones(input);
   const root = gistCloneRoot(input.studioId);
   const pending = plans.filter((plan) => plan.target.pending).length;
   const lines = [
     "#!/bin/sh",
-    `# p5stage のスタジオ「${commentText(input.studioTitle)}」で、メンバーがコレクションに出した作品の Gist をまとめてクローンします。`,
-    `# 作った時刻: ${new Date(input.now).toISOString()}`,
-    `# 対象: スタジオの設定で取得を許している間に出された作品 ${plans.length} 件 (主催のピックは含みません)`,
-    ...(pending > 0
-      ? [
-          `# うち ${pending} 件は、出された版がまだ作者の Gist に届いていません (p5stage から作者の Gist へは後から送ります)。`,
-          "# 届く前に取得すると、その版は入りません。少し時間をおいてもう一度実行すると、届いた版まで更新します。",
-        ]
-      : []),
+    ...comment(t.about(commentText(input.studioTitle))),
+    ...comment(t.createdAt(new Date(input.now).toISOString())),
+    ...comment(t.scope(plans.length)),
+    ...(pending > 0 ? comment(t.pending(pending)) : []),
     "#",
-    `# 使い方: このファイルを置いたディレクトリで \`sh ${gistCloneFileName(input.studioId)}\` を実行すると、`,
-    `# ${root}/ の下に「<番号>-<コレクション>/<login>」の形で並びます (同じ人の 2 つ目以降は <login>_2 …)。`,
-    "# Gist は git のリポジトリなので、保存した全部の版 (履歴) が手元に入ります。",
-    "# もう一度実行すると、取得済みのディレクトリは最新の版まで更新します (手元の変更は上書きしません)。",
-    "# 同じ名前のディレクトリに別の作品が入っているとき (作品の取り下げやコレクションの並べ替えで並びが",
-    "# 変わったとき) は触らずに知らせるので、空のディレクトリで実行し直してください。",
-    "# 作品は作者のものです。取得した内容は、スタジオで伝えた目的の範囲で扱ってください。",
+    ...comment(t.usage(gistCloneFileName(input.studioId), root)),
+    ...comment(t.notes),
     "",
     "set -u",
     // 消えた Gist などで GitHub が認証を求めても、入力を待って止まらずに失敗として数える。
@@ -280,7 +310,7 @@ export function buildGistCloneScript(input: GistCloneScriptInput): string {
     const permalink = `${input.origin}/s/${encodeURIComponent(plan.target.sketchId)}`;
     lines.push(`# ${commentText(plan.target.sketchTitle)} — ${permalink}`);
     if (plan.target.pending) {
-      lines.push("# 出された版はまだ作者の Gist に届いていません。");
+      lines.push(...comment(t.pendingOne));
     }
     lines.push(`clone ${shellQuote(plan.cloneUrl)} ${shellQuote(plan.path)}`);
     if (plan.target.pending) {
@@ -292,7 +322,7 @@ export function buildGistCloneScript(input: GistCloneScriptInput): string {
   lines.push(
     "",
     'if [ "$failed" -gt 0 ]; then',
-    "  printf '%s 件の取得に失敗しました\\n' \"$failed\" >&2",
+    "  printf '%s failed\\n' \"$failed\" >&2",
     "  exit 1",
     "fi",
     ""

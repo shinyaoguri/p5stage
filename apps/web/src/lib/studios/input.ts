@@ -6,6 +6,7 @@
  * 利用者にそのまま見せる。
  */
 
+import { splitLocale } from "../i18n/locale";
 import { SKETCH_PARAM } from "../sketches/content";
 import { isSketchId } from "../sketches/id";
 import type { HostChange } from "./access";
@@ -372,9 +373,11 @@ export function parseSketchReference(value: unknown, origin: string): string {
     throw new StudioInputError("このサイトの作品の URL を入れてください");
   }
 
-  const segments = url.pathname.split("/").filter((part) => part !== "");
+  // 言語の付いた URL (`/ja/@login/<id>`) も同じ作品を指す (ADR 0971)。
+  const path = splitLocale(url.pathname)?.pathname ?? "";
+  const segments = path.split("/").filter((part) => part !== "");
   let candidate: string | null = null;
-  if (url.pathname === "/edit") {
+  if (path === "/edit") {
     candidate = url.searchParams.get(SKETCH_PARAM);
   } else if (
     segments.length === 2 &&

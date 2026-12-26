@@ -13,10 +13,11 @@
 
 import {
   parseRotationInterval,
-  ROTATION_TOGGLE_LABELS,
+  rotationToggleLabel,
   RotationTimer,
   type RotationState,
 } from "../../lib/studios/collection-rotation";
+import { pageLocale } from "../ui/page-locale";
 
 /** 枠のうち、順に替えるのに使うところ。 */
 export interface RotatableView {
@@ -49,7 +50,7 @@ export function startCollectionRotation(
 
   const showState = (state: RotationState): void => {
     dialog.dataset.rotation = state;
-    toggle.textContent = ROTATION_TOGGLE_LABELS[state];
+    toggle.textContent = rotationToggleLabel(state, pageLocale());
   };
   const timer = new RotationTimer({
     intervalMs: seconds * 1000,

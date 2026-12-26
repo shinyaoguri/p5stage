@@ -29,13 +29,17 @@ import {
   stepPosition,
   type FocusItem,
 } from "../../lib/studios/collection-focus";
+import { collectionPageMessages } from "../../lib/i18n/collection-page";
 import { PreviewHost } from "../preview-host";
+import { pageLocale } from "../ui/page-locale";
 import { LiveClient, type LiveState } from "../sketch/live-client";
 import { loadRevisionFiles } from "../sketch/revision-files";
 import {
   startCollectionRotation,
   type CollectionRotation,
 } from "./collection-rotation";
+
+const t = collectionPageMessages(pageLocale());
 
 /** 格子の 1 枚。 */
 export interface FocusTile {
@@ -341,7 +345,7 @@ export class CollectionFocusView {
     this.#tabs.replaceChildren();
     if (names.length > 1) {
       this.#tabs.setAttribute("role", "tablist");
-      this.#tabs.setAttribute("aria-label", "ファイル");
+      this.#tabs.setAttribute("aria-label", t.files);
       for (const name of names) {
         const tab = document.createElement("button");
         tab.type = "button";
@@ -373,11 +377,11 @@ export class CollectionFocusView {
     this.#stage.dataset.state = state;
     this.#status.textContent =
       state === "loading"
-        ? "読み込んでいます…"
+        ? t.loading
         : state === "empty"
-          ? "この作品はまだ保存されていません。"
+          ? t.notSaved
           : state === "error"
-            ? "いまこの作品を開けません。"
+            ? t.cannotOpen
             : "";
   }
 

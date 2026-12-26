@@ -7,6 +7,8 @@
  * と同じ規則) をそのまま使う。
  */
 
+import type { Locale } from "../i18n/locale";
+import { submitMessages } from "../i18n/submit";
 import { isEntryShown, type ShownEntry } from "./access";
 import type { StudioRole } from "./studio";
 
@@ -118,13 +120,13 @@ export function isFeedbackShown(
   return !held || authorId === viewerId;
 }
 
-/** 処分中の感想を書いた本人に添える知らせ。理由・数・通報者は出さない (ADR 0085 決定 5)。 */
-export const FEEDBACK_HELD_NOTE =
-  "運営の確認のため、ほかの人には表示していません";
-
 /** カードの「感想」ボタンの文言。件数を添える (ページと、書いた後のダイアログが使う)。 */
-export function feedbackButtonLabel(count: number): string {
-  return count === 0 ? "感想を書く" : `感想 ${String(count)}`;
+export function feedbackButtonLabel(
+  count: number,
+  locale: Locale = "ja"
+): string {
+  const t = submitMessages(locale);
+  return count === 0 ? t.feedbackWrite : t.feedbackCount(count);
 }
 
 /** 一覧の 1 件 (API が返し、ダイアログが描く形)。 */

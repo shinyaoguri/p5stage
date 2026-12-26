@@ -22,7 +22,8 @@
 
 import "../../styles/dialog.css";
 import "../../styles/studio-submit.css";
-import { pageLocale } from "../ui/page-locale";
+import { submitMessages } from "../../lib/i18n/submit";
+import { pageLocale, pagePath } from "../ui/page-locale";
 import { askConfirm } from "../ui/confirm-dialog";
 import { frameDialog } from "../ui/dialog-frame";
 
@@ -30,7 +31,7 @@ import { publicOnlyBlocks } from "../../lib/studios/access";
 import type { Visibility } from "../../lib/sketches/sketch";
 import { GIST_CLONE_SUBMIT_NOTICE } from "../../lib/studios/gist-clone";
 import { SHARE_WORK_SUBMIT_NOTICE } from "../../lib/studios/share-work";
-import { studioCollectionPath } from "../../lib/studios/paths";
+import { STUDIOS_PATH, studioCollectionPath } from "../../lib/studios/paths";
 import {
   submitAction,
   submitActionLabel,
@@ -49,6 +50,8 @@ import {
   sendJson,
   termsVersionOf,
 } from "./studio-forms";
+
+const t = submitMessages(pageLocale());
 
 /** 開いた時点のエディタの作品。 */
 export interface SubmitSketchState {
@@ -84,19 +87,6 @@ export interface StudioSubmitDialogOptions {
   onSubmitted(message: string, collectionUrl: string): void;
 }
 
-/** URL を知る人に見えるスタジオの知らせ。スタジオのページの出す欄と同じ言葉。 */
-export const EXPOSURE_NOTE =
-  "このスタジオは URL を知る人が見られます。限定公開の作品も、ここに出すと URL を知る人に見えます。";
-
-/** 主催が出すとピックになることの知らせ。 */
-export const PICK_NOTE =
-  "あなたはこのスタジオの主催なので、主催のピックとして置きます。";
-
-const NOT_OWN =
-  "スタジオへ出せるのは自分の作品だけです。派生させて自分の作品にしてから出してください。";
-
-const NO_TARGETS = "所属するスタジオに、作品を出せるコレクションがありません。";
-
 /** 候補 1 つ (コレクションと、その属するスタジオ)。 */
 interface Choice {
   readonly studio: SubmitTargetStudio;
@@ -106,15 +96,16 @@ interface Choice {
 /** 状態の添え書き。何も言わなければ空。 */
 function stateNote(studio: SubmitTargetStudio, target: SubmitTarget): string {
   const notes: string[] = [];
-  const state = submitStateNote(studio.kind, target.state);
+  const state = submitStateNote(studio.kind, target.state, pageLocale());
   if (state !== "") notes.push(state);
-  if (target.draft) notes.push("準備中");
+  if (target.draft) notes.push(t.draft);
   // 受付前・締切で受付を終えたコレクションには、メンバーは出せない (#530)。
   const receiving = receivingNote(
     studio.kind,
     target.receiving,
     target.opensAt,
-    Intl.DateTimeFormat().resolvedOptions().timeZone
+    Intl.DateTimeFormat().resolvedOptions().timeZone,
+    pageLocale()
   );
   if (receiving !== "") notes.push(receiving);
   // 1 人が出せる作品の数の上限 (#531)。達していれば取り下げてから出すよう言う。
@@ -122,12 +113,18 @@ function stateNote(studio: SubmitTargetStudio, target: SubmitTarget): string {
     studio.kind,
     target.state,
     target.entryLimit,
-    target.limitReached
+    target.limitReached,
+    pageLocale()
   );
   if (limit !== "") notes.push(limit);
   // 公開作品だけのコレクション (#532)。候補では条件だけを言い、止めるかは選んだときに
   // 作品の公開範囲 (保存前なら欄で選んでいる範囲) で決める (`#renderChosen`)。
-  const publicOnly = publicOnlyNote(studio.kind, target.publicOnly, "public");
+  const publicOnly = publicOnlyNote(
+    studio.kind,
+    target.publicOnly,
+    "public",
+    pageLocale()
+  );
   if (publicOnly !== "") notes.push(publicOnly);
   // 締切後の印は出した作品にだけ付く (ピックには付かない — `loadStudioPage`)。
   if (
@@ -135,9 +132,9 @@ function stateNote(studio: SubmitTargetStudio, target: SubmitTarget): string {
     studio.kind === "entry" &&
     target.receiving === "open"
   ) {
-    notes.push("締切を過ぎています (出すと締切後の印が付きます)");
+    notes.push(t.late);
   }
-  return notes.join("・");
+  return notes.join(" · ");
 }
 
 export class StudioSubmitDialog {
@@ -169,15 +166,11 @@ export class StudioSubmitDialog {
     this.#setError(null);
     this.#renderSave(sketch);
     this.#choices = new Map();
-    this.#list.replaceChildren(
-      this.#message("出せるコレクションを確かめています…")
-    );
+    this.#list.replaceChildren(this.#message(t.checking));
     this.#renderChosen();
     if (!this.#dialog.open) this.#dialog.showModal();
     if (sketch.frozen) {
-      this.#list.replaceChildren(
-        this.#message("Gist が削除された作品は保存できないため、出せません。")
-      );
+      this.#list.replaceChildren(this.#message(t.frozen));
       return;
     }
     void this.#load(sketch.sketchId);
@@ -189,7 +182,7 @@ export class StudioSubmitDialog {
     dialog.id = "studio-submit-dialog";
 
     const heading = document.createElement("h2");
-    heading.textContent = "スタジオへ出す";
+    heading.textContent = t.heading;
 
     // 保存の段取り。保存前の作品だけ、公開範囲を選ぶ。
     this.#saveSection.className = "studio-submit-save";
@@ -199,16 +192,12 @@ export class StudioSubmitDialog {
     this.#visibility.name = "visibility";
     this.#visibility.id = "studio-submit-visibility";
     this.#visibility.className = "field";
-    this.#visibility.appendChild(
-      new Option("限定公開 (URL を知る人だけ)", "unlisted")
-    );
-    this.#visibility.appendChild(
-      new Option("公開 (ギャラリーに載る)", "public")
-    );
+    this.#visibility.appendChild(new Option(t.unlistedChoice, "unlisted"));
+    this.#visibility.appendChild(new Option(t.publicChoice, "public"));
     // 公開範囲で、公開作品だけのコレクションへ出せるかが変わる (#532)。
     this.#visibility.addEventListener("change", () => this.#renderChosen());
     this.#firstSave.className = "studio-submit-first-save";
-    this.#firstSave.appendChild(this.#field("公開範囲", this.#visibility));
+    this.#firstSave.appendChild(this.#field(t.visibility, this.#visibility));
     this.#saveSection.appendChild(this.#saveNote);
     this.#saveSection.appendChild(this.#firstSave);
 
@@ -228,7 +217,7 @@ export class StudioSubmitDialog {
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "button";
-    cancel.textContent = "やめる";
+    cancel.textContent = t.cancel;
     cancel.addEventListener("click", () => this.#dialog.close());
     this.#proceed.type = "button";
     this.#proceed.id = "studio-submit-confirm";
@@ -265,17 +254,14 @@ export class StudioSubmitDialog {
     if (sketch.sketchId === null) {
       const defaults = this.#options.getDefaults();
       this.#visibility.value = defaults.visibility;
-      this.#saveNote.textContent =
-        "この作品はまだ保存していません。公開範囲を決めて保存してから出します。公開範囲は後から「共有」で変えられます。";
+      this.#saveNote.textContent = t.saveFirst;
       this.#firstSave.hidden = false;
       this.#saveSection.hidden = false;
       return;
     }
     this.#firstSave.hidden = true;
     this.#saveSection.hidden = !sketch.hasUnsavedChanges;
-    this.#saveNote.textContent = sketch.hasUnsavedChanges
-      ? "保存していない変更があります。保存してから、その版を出します。"
-      : "";
+    this.#saveNote.textContent = sketch.hasUnsavedChanges ? t.saveChanges : "";
   }
 
   async #load(sketchId: string | null): Promise<void> {
@@ -290,7 +276,7 @@ export class StudioSubmitDialog {
       // 自分の作品でなければ 404 (エディタから出せるのは自分の作品だけ — #277 の決定 3)。
       if (response.status === 404) {
         if (ticket !== this.#request) return;
-        this.#list.replaceChildren(this.#message(NOT_OWN));
+        this.#list.replaceChildren(this.#message(t.notOwn));
         return;
       }
       if (!response.ok) {
@@ -302,11 +288,7 @@ export class StudioSubmitDialog {
       studios = body.studios ?? [];
     } catch {
       if (ticket !== this.#request) return;
-      this.#list.replaceChildren(
-        this.#message(
-          "出せるコレクションを引けませんでした。開き直してください。"
-        )
-      );
+      this.#list.replaceChildren(this.#message(t.loadFailed));
       return;
     }
     if (ticket !== this.#request) return;
@@ -316,12 +298,12 @@ export class StudioSubmitDialog {
   #renderList(studios: readonly SubmitTargetStudio[]): void {
     this.#choices = new Map();
     if (studios.length === 0) {
-      const empty = this.#message(NO_TARGETS);
+      const empty = this.#message(t.noTargets);
       const link = document.createElement("a");
-      link.href = "/studios";
+      link.href = pagePath(STUDIOS_PATH);
       link.target = "_blank";
       link.rel = "noopener";
-      link.textContent = "スタジオの一覧を開く";
+      link.textContent = t.openStudios;
       empty.appendChild(document.createTextNode(" "));
       empty.appendChild(link);
       this.#list.replaceChildren(empty);
@@ -399,7 +381,7 @@ export class StudioSubmitDialog {
     this.#notes.replaceChildren();
 
     if (chosen === null || sketch === null) {
-      this.#proceed.textContent = "出す";
+      this.#proceed.textContent = t.submit;
       this.#proceed.disabled = true;
       return;
     }
@@ -407,12 +389,11 @@ export class StudioSubmitDialog {
     const { studio, collection } = chosen;
     // 外に開いたスタジオ (unlisted・public) では、出した作品が外から見えると知らせる。
     if (studio.visibility !== "members") {
-      this.#notes.appendChild(
-        this.#message(EXPOSURE_NOTE)
-      ).dataset.exposureNote = "";
+      this.#notes.appendChild(this.#message(t.exposure)).dataset.exposureNote =
+        "";
     }
     if (studio.kind === "pick") {
-      this.#notes.appendChild(this.#message(PICK_NOTE)).dataset.pickNote = "";
+      this.#notes.appendChild(this.#message(t.pickNote)).dataset.pickNote = "";
     }
     // 主催が Gist をまとめて取得できるスタジオ (#446 / ADR 0087)。対象はメンバーが出した
     // 作品だけなので、ピックには出さない。
@@ -440,7 +421,12 @@ export class StudioSubmitDialog {
     if (notPublic) {
       this.#notes.appendChild(
         this.#message(
-          publicOnlyNote(studio.kind, collection.publicOnly, "unlisted")
+          publicOnlyNote(
+            studio.kind,
+            collection.publicOnly,
+            "unlisted",
+            pageLocale()
+          )
         )
       ).dataset.publicOnlyNote = "";
     }
@@ -449,7 +435,11 @@ export class StudioSubmitDialog {
       collection.state,
       sketch.sketchId === null || sketch.hasUnsavedChanges
     );
-    this.#proceed.textContent = submitActionLabel(studio.kind, action);
+    this.#proceed.textContent = submitActionLabel(
+      studio.kind,
+      action,
+      pageLocale()
+    );
     this.#proceed.disabled = action === null || notPublic || this.#busy;
   }
 
@@ -477,7 +467,7 @@ export class StudioSubmitDialog {
     }
     if (busy) {
       this.#proceed.disabled = true;
-      this.#proceed.textContent = "送っています…";
+      this.#proceed.textContent = t.sending;
     } else {
       this.#renderChosen();
     }
@@ -516,9 +506,7 @@ export class StudioSubmitDialog {
     try {
       const saved = await this.#options.save(first);
       if (!saved.ok) {
-        this.#setError(
-          `保存できなかったので、出していません: ${saved.message}`
-        );
+        this.#setError(t.saveFailed(saved.message));
         return;
       }
 
@@ -543,18 +531,18 @@ export class StudioSubmitDialog {
       }
 
       const again = collection.state !== "none";
-      const verb =
+      // 受け付けた時点で提出済み (#1188)。主催のピックは提出ではないので言い分ける。
+      const done =
         studio.kind === "pick"
           ? again
-            ? "置き直しました"
-            : "ピックとして置きました"
+            ? t.pickDoneAgain
+            : t.pickDone
           : again
-            ? "出し直しました"
-            : "出しました";
+            ? t.doneAgain
+            : t.done;
       this.#dialog.close();
       this.#options.onSubmitted(
-        // 受け付けた時点で提出済み (#1188)。主催のピックは提出ではないので付けない。
-        `${studio.kind === "entry" ? "提出済み — " : ""}「${studio.title}」の「${collection.title}」に${verb}`,
+        done(studio.title, collection.title),
         studioCollectionPath(studio.id, collection.id)
       );
     } finally {

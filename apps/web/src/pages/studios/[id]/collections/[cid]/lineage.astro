@@ -14,6 +14,7 @@ import { env } from "cloudflare:workers";
 import LineageList from "../../../../../components/LineageList.astro";
 import SiteLayout from "../../../../../layouts/SiteLayout.astro";
 import { sketchPath, userPath } from "../../../../../lib/sketches/content";
+import { collectionPageMessages } from "../../../../../lib/i18n/collection-page";
 import { isStudioId } from "../../../../../lib/studios/id";
 import {
   countLineage,
@@ -51,6 +52,7 @@ const lineage = await loadCollectionLineage(env.DB, id, cid, session.user.id);
 if (lineage === null) return notFound();
 
 const { studio, collection, template } = lineage;
+const t = collectionPageMessages(Astro.locals.locale);
 const tree =
   template === null ? [] : lineageTree(template.sketch.id, lineage.entries);
 const count = countLineage(tree);
@@ -58,12 +60,12 @@ const submitted = lineage.entries.filter((entry) => entry.submitted).length;
 ---
 
 <SiteLayout
-  title={`${collection.title} の系譜 | ${studio.title} | p5stage`}
+  title={`${t.lineageTitle(collection.title)} | ${studio.title} | p5stage`}
   noindex={true}
 >
   <main data-lineage>
     <p class="breadcrumb">
-      <a href={STUDIOS_PATH}>スタジオ</a>
+      <a href={STUDIOS_PATH}>{t.studios}</a>
       <span aria-hidden="true">/</span>
       <a href={studioPath(studio.id)}>{studio.title}</a>
       <span aria-hidden="true">/</span>
@@ -71,21 +73,21 @@ const submitted = lineage.entries.filter((entry) => entry.submitted).length;
         {collection.title}
       </a>
     </p>
-    <h1>{collection.title} の系譜</h1>
+    <h1>{t.lineageTitle(collection.title)}</h1>
     <p class="meta">
-      <span>派生 {count} 件</span>
-      <span>このコレクションに出した {submitted} 件</span>
-      <span>主催だけが見ています</span>
+      <span>{t.remixCount(count)}</span>
+      <span>{t.submittedHere(submitted)}</span>
+      <span>{t.hostsOnly}</span>
     </p>
 
     {template === null ? (
-      <p class="empty">このコレクションには雛形がありません。</p>
+      <p class="empty">{t.noStarter}</p>
     ) : (
       <section class="lineage-root" data-lineage-root={template.sketch.id}>
         <p class="root-row">
-          <span class="root-label">雛形</span>
+          <span class="root-label">{t.starter}</span>
           {template.deleted ? (
-            <span>削除された作品</span>
+            <span>{t.deletedSketch}</span>
           ) : (
             <>
               <a
@@ -103,18 +105,16 @@ const submitted = lineage.entries.filter((entry) => entry.submitted).length;
             </>
           )}
           {template.frozen && (
-            <span class="chip chip-scope chip-small">凍結</span>
+            <span class="chip chip-scope chip-small">{t.frozen}</span>
           )}
         </p>
         {tree.length === 0 ? (
-          <p class="empty">まだ誰も派生させていません。</p>
+          <p class="empty">{t.noRemixes}</p>
         ) : (
           <LineageList nodes={tree} />
         )}
         {lineage.truncated && (
-          <p class="note">
-            派生が多いので、先頭の {LINEAGE_LIMIT} 件だけを並べています。
-          </p>
+          <p class="note">{t.lineageTruncated(LINEAGE_LIMIT)} </p>
         )}
       </section>
     )}

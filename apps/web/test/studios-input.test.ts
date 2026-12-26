@@ -371,6 +371,9 @@ describe("parseSketchReference", () => {
       `${ORIGIN}/s/${ID}`,
       `${ORIGIN}/edit?sketch=${ID}`,
       `/@someone/${ID}`,
+      // 言語の付いた URL (ADR 0971)
+      `${ORIGIN}/ja/@someone/${ID}`,
+      `${ORIGIN}/ja/edit?sketch=${ID}`,
     ]) {
       expect(parseSketchReference(url, ORIGIN)).toBe(ID);
     }
