@@ -93,6 +93,9 @@ WebP (#297)、手で触っての確認は手元の `npm run dev`。
 - エディタ機能は `~/Repos/canvastage` (メンテナの手元にあるローカルリポジトリ。無い環境では参照しない)
   を参考にする。ただしあちらは same-origin iframe / 単一パッケージ / Pages Functions が前提で、
   設計が違う箇所は移植ではなく作り替えになる
+- 外形監視 (`shinyaoguri/p5stage-status`) は本番の URL・応答・本文の文字列で障害を判定する。
+  `e2e/monitoring.spec.ts` が落ちたら、テストを緩めず、監視の側も直す。順番は `docs/operations.md` の
+  「外形監視と食い違う変更をする」
 - `worker-configuration.d.ts` は `wrangler types` の生成物。コミットしない・手で編集しない
 - 設計判断 (技術選定・アーキテクチャ・運用方針) は `docs/decisions/` の ADR に残す。番号は連番ではなく
   **その決定を扱う Issue の番号** (4 桁) にする (並行する PR と重ならない。ADR 0000 の追記)。新しい ADR には
