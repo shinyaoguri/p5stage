@@ -137,7 +137,8 @@
     "GITHUB_CLIENT_ID": "Ov23linp2caj4djTWQnz",
     "PUBLIC_STATS_ORIGIN": "",
     "PUBLIC_CF_WEB_ANALYTICS_TOKEN": "",
-    "ADMIN_GITHUB_IDS": "",
+    // 本番と同じ管理者。管理画面の変更を、昇格の前に Dev で確かめる (#1287)。
+    "ADMIN_GITHUB_IDS": "36407060",
     // Dev を使える人の GitHub 数値 ID (カンマ区切り)。公開情報で、変更は PR で行う (#1189)。
     "DEVELOPER_GITHUB_IDS": "36407060",
     // 上の開発者全員の保存を、Gist へ後からまとめて push する経路で受ける (#909 の確認)。上と同じ値にする。

@@ -104,6 +104,24 @@ it("開発者の指定は Dev と Beta でそろえて本番に置かず、数�
   }
 });
 
+it("管理画面は、Dev では本番と同じ管理者に開き、Beta では開かない (#1287)", () => {
+  const { dev, beta, production } = readEnvironments();
+  const admins = production.web.vars.ADMIN_GITHUB_IDS;
+  expect(admins).toMatch(/^[1-9]/);
+  expect(dev.web.vars.ADMIN_GITHUB_IDS).toBe(admins);
+  expect(beta.web.vars.ADMIN_GITHUB_IDS).toBe("");
+
+  for (const [target, value] of [
+    ["dev", ""],
+    ["dev", "12"],
+    ["beta", admins!],
+  ] as const) {
+    const configs = readEnvironments();
+    configs[target].web.vars.ADMIN_GITHUB_IDS = value;
+    expect(() => checkEnvironments(configs), target).toThrow();
+  }
+});
+
 it("Gist へのまとめての push は、Dev では開発者の全員に効かせる (#909)", () => {
   const { dev } = readEnvironments();
   expect(dev.web.vars.GIST_PUSH_USER_IDS).toBe(

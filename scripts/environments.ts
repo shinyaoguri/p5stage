@@ -251,7 +251,9 @@ export function checkEnvironments(configs: Environments) {
           ...vars,
           PUBLIC_ASSETS_ORIGIN,
           GITHUB_CLIENT_ID: data.client,
-          ADMIN_GITHUB_IDS: "",
+          // Beta の管理画面は本番のデータを読み書きするので開かない (#1287)。
+          ADMIN_GITHUB_IDS:
+            target === "dev" ? production.web.vars.ADMIN_GITHUB_IDS : "",
           DEVELOPER_GITHUB_IDS: developers,
           // Gist へのまとめての push は、本番の既定を変える前に Dev の全員で確かめる (#909)。
           // Beta は本番と同じ作品を保存するので、本番と同じ値にそろえる (本番に無ければ置かない)。
