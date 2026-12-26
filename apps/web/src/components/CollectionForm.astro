@@ -7,6 +7,7 @@
  * ブラウザが埋めてブラウザが読む (`lib/studios/deadline.ts`)。ここでは日時のミリ秒を
  * `data-deadline` に置くだけ。送るのは `scripts/studios/studio-forms.ts`。
  */
+import { collectionMessages } from "../lib/i18n/collection";
 import type { StudioCollection } from "../lib/studios/studio";
 import MarkdownHint from "./MarkdownHint.astro";
 import {
@@ -25,6 +26,7 @@ interface Props {
 }
 
 const { collection, templateUrl, cancelable = false } = Astro.props;
+const t = collectionMessages(Astro.locals.locale);
 ---
 
 <form
@@ -33,7 +35,7 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
   data-collection-id={collection?.id}
 >
   <label>
-    <span>タイトル</span>
+    <span>{t.title}</span>
     <input
       class="field"
       name="title"
@@ -43,7 +45,7 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
     />
   </label>
   <label>
-    <span>説明 (任意)</span>
+    <span>{t.description}</span>
     <textarea
       class="field"
       name="description"
@@ -54,7 +56,10 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
   </label>
   <MarkdownHint />
   <label>
-    <span>受付の開始 (任意 — それまではメンバーが作品を出せません)</span>
+    <span>
+      {t.opensField}
+      <small>{t.opensNote}</small>
+    </span>
     <input
       class="field"
       name="opens"
@@ -63,7 +68,10 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
     />
   </label>
   <label>
-    <span>締切 (任意 — 既定では過ぎても作品は出せ、締切後の印が付きます)</span>
+    <span>
+      {t.deadlineField}
+      <small>{t.deadlineNote}</small>
+    </span>
     <input
       class="field"
       name="deadline"
@@ -78,13 +86,14 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
       checked={collection?.closeAtDeadline ?? false}
     />
     <span>
-      締切で受付を止める
-      (締切の後はメンバーが出す・出し直す・取り下げるのを断ります)
+      {t.closeAtDeadline}
+      <small>{t.closeAtDeadlineNote}</small>
     </span>
   </label>
   <label>
     <span>
-      1 人が出せる作品の数 (任意 — 空なら無制限。主催のピックは数えません)
+      {t.entryLimit}
+      <small>{t.entryLimitNote}</small>
     </span>
     <input
       class="field"
@@ -99,7 +108,8 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
   </label>
   <label>
     <span>
-      雛形 (任意 — メンバーがここから派生させて始める作品のページの URL)
+      {t.template}
+      <small>{t.templateNote}</small>
     </span>
     <input
       class="field"
@@ -116,7 +126,7 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
       type="checkbox"
       checked={collection?.publicOnly ?? false}
     />
-    <span>公開作品だけを受け付ける (限定公開の作品は出せません)</span>
+    <span>{t.publicOnly}</span>
   </label>
   <label class="studio-checkbox">
     <input
@@ -125,13 +135,13 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
       checked={collection?.shareWork ?? false}
     />
     <span>
-      作業中を見せ合う
-      (出した作品と雛形から始めた作品を、作者がエディタで開いている間、所属者に見せます。作者はその回だけ止められます)
+      {t.shareWork}
+      <small>{t.shareWorkNote}</small>
     </span>
   </label>
   <label class="studio-checkbox">
     <input name="draft" type="checkbox" checked={collection?.draft ?? false} />
-    <span>準備中 (メンバーには見せない)</span>
+    <span>{t.draftField}</span>
   </label>
   <label class="studio-checkbox">
     <input
@@ -139,16 +149,19 @@ const { collection, templateUrl, cancelable = false } = Astro.props;
       type="checkbox"
       checked={collection?.hostsOnly ?? false}
     />
-    <span>出した作品は主催だけが見る (メンバーは自分の作品だけ)</span>
+    <span>
+      {t.hostsOnlyField}
+      <small>{t.hostsOnlyNote}</small>
+    </span>
   </label>
   <div class="studio-actions">
     {cancelable && (
       <button class="button" type="button" data-dialog-cancel>
-        やめる
+        {t.cancel}
       </button>
     )}
     <button class="button button-primary" type="submit">
-      {collection === undefined ? "足す" : "保存"}
+      {collection === undefined ? t.add : t.save}
     </button>
     <p class="studio-status" data-form-status role="status"></p>
   </div>

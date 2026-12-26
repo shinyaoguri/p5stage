@@ -13,6 +13,7 @@
  * 見本帳の「部品」にも同じ部品を載せる (`pages/design.astro`)。
  */
 import LocalTime from "./LocalTime.astro";
+import { collectionMessages } from "../lib/i18n/collection";
 import type { ReceivingChip } from "../lib/studios/collection-page";
 
 export interface CollectionFolder {
@@ -44,6 +45,7 @@ interface Props {
 }
 
 const { folders } = Astro.props;
+const t = collectionMessages(Astro.locals.locale);
 ---
 
 <ol class="folder-list" data-collection-folders>
@@ -62,12 +64,12 @@ const { folders } = Astro.props;
             <span class="folder-state">
               {folder.draft && (
                 <span class="chip chip-small chip-scope" data-draft-mark>
-                  準備中
+                  {t.draft}
                 </span>
               )}
               {folder.hostsOnly && (
                 <span class="chip chip-small chip-scope" data-hosts-only-mark>
-                  主催だけが見ています
+                  {t.hostsOnly}
                 </span>
               )}
               {folder.chip !== null && (
@@ -84,12 +86,12 @@ const { folders } = Astro.props;
               )}
               {folder.deadlineAt !== null ? (
                 <span class="folder-meta" data-folder-when>
-                  締切 <LocalTime value={folder.deadlineAt} />
+                  {t.deadline} <LocalTime value={folder.deadlineAt} />
                 </span>
               ) : (
                 folder.opensAt !== null && (
                   <span class="folder-meta" data-folder-when>
-                    受付開始 <LocalTime value={folder.opensAt} />
+                    {t.opens} <LocalTime value={folder.opensAt} />
                   </span>
                 )
               )}
@@ -97,18 +99,18 @@ const { folders } = Astro.props;
           )}
           <span class="folder-counts">
             <span class="folder-meta" data-folder-count>
-              {folder.entryCount} 作品
+              {t.sketchCount(folder.entryCount)}
             </span>
             {folder.workingCount !== null && folder.workingCount > 0 && (
               <span class="folder-working" data-folder-working>
-                {folder.workingCount} 人が作業中
+                {t.workingCount(folder.workingCount)}
               </span>
             )}
           </span>
         </span>
         <span class="folder-thumbs" aria-hidden="true">
           {folder.thumbnails.length === 0 ? (
-            <span class="folder-empty">まだ作品はありません</span>
+            <span class="folder-empty">{t.noSketches}</span>
           ) : (
             folder.thumbnails.map((thumbnail) =>
               thumbnail.url === null ? (

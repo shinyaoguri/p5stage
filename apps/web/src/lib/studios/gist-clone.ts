@@ -18,6 +18,8 @@
  * - `git clone -- <URL> <dir>` と `--` を置き、ディレクトリ名がオプションに読まれないようにする
  */
 
+import type { Localized } from "@p5stage/shared";
+
 import { isGitHubLogin } from "../sketches/content";
 import { isGistId } from "../sketches/gist-ref";
 import { isStudioId } from "./id";
@@ -26,12 +28,16 @@ import { isStudioId } from "./id";
  * 作品を出す欄の告知 (設定がオンのスタジオに、メンバーとして出すとき)。エディタの
  * 「スタジオへ出す」とスタジオページの「作品を出す」の両方に同じ文を出す。
  */
-export const GIST_CLONE_SUBMIT_NOTICE =
-  "このスタジオでは、主催が出された作品の Gist (保存した全部の版) をまとめて手元に取得できます。出すと、この作品も取得の対象になります。";
+export const GIST_CLONE_SUBMIT_NOTICE: Localized = {
+  en: "Hosts can download this sketch's Gist, with every saved revision, once you submit it.",
+  ja: "出すと、この作品の Gist (保存した全部の版) を、主催がまとめて取得できるようになります。",
+};
 
 /** 参加の画面の告知 (設定がオンのスタジオ)。 */
-export const GIST_CLONE_JOIN_NOTICE =
-  "このスタジオでは、主催が、メンバーの出した作品の Gist (保存した全部の版) をまとめて手元に取得できます。";
+export const GIST_CLONE_JOIN_NOTICE: Localized = {
+  en: "Hosts can download the Gists of sketches you submit here, with every saved revision.",
+  ja: "ここに出した作品の Gist (保存した全部の版) を、主催はまとめて取得できます。",
+};
 
 /** スクリプトに入れる作品 1 件。ストアが返す形。 */
 export interface GistCloneTarget {

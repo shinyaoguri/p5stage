@@ -5,13 +5,16 @@
  * 入力欄そのものの見た目は共通の `.field` (field.css、#415)。ここはフォームの中の並びだけを持つ。
  */
 
+/* 欄の既定の幅で格子が広がらないよう、最小の幅を 0 にする (狭い画面で枠からはみ出す)。 */
 .studio-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
 .studio-form label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25rem;
   font-size: 0.875rem;
   font-weight: 600;
@@ -43,7 +46,7 @@
 .studio-form .studio-checkbox {
   display: flex;
   gap: 0.5rem;
-  align-items: center;
+  align-items: baseline;
   font-weight: 400;
 }
 
@@ -74,8 +77,9 @@
   padding: 0;
 }
 
-.studio-form .studio-choice small {
+.studio-form label small {
   display: block;
+  font-weight: 400;
   color: var(--muted);
   font-size: 0.8125rem;
 }

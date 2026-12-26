@@ -11,6 +11,7 @@
 import LinkArrow from "../../components/LinkArrow.astro";
 import { env } from "cloudflare:workers";
 
+import { studioMessages } from "../../lib/i18n/studio";
 import MarkdownHint from "../../components/MarkdownHint.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import "../../styles/studio-forms.css";
@@ -25,6 +26,8 @@ import { listStudiosForUser } from "../../lib/studios/store";
 import { studioAccess } from "../../lib/studios/release";
 
 export const prerender = false;
+
+const t = studioMessages(Astro.locals.locale);
 
 // 描く前に決める。ログインしているかどうかで中身が変わるので、未ログインの姿も載せない。
 Astro.response.headers.set("Cache-Control", "private, no-store");
@@ -52,24 +55,24 @@ const sections: {
   heading: string;
   entries: { studio: Studio }[];
 }[] = [
-  { id: "studios-hosting", heading: "主催しているスタジオ", entries: hosting },
-  { id: "studios-joined", heading: "参加しているスタジオ", entries: joined },
+  { id: "studios-hosting", heading: t.hosting, entries: hosting },
+  { id: "studios-joined", heading: t.joined, entries: joined },
 ];
 ---
 
-<SiteLayout title="スタジオ | p5stage" noindex={true}>
+<SiteLayout title={`${t.studios} | p5stage`} noindex={true}>
   <main>
     <header class="studios-header">
-      <h1>スタジオ</h1>
+      <h1>{t.studios}</h1>
       <a class="studios-explore" id="studios-explore" href={STUDIO_LIST_PATH}>
-        公開のスタジオを探す
+        {t.findPublic}
         <LinkArrow />
       </a>
     </header>
 
     {session === null ? (
       <p class="empty" id="studios-login-required">
-        ログインすると、参加しているスタジオがここに並びます。
+        {t.loginToSee}
       </p>
     ) : (
       <Fragment>
@@ -77,7 +80,7 @@ const sections: {
           <section class="studio-section" id={section.id}>
             <h2>{section.heading}</h2>
             {section.entries.length === 0 ? (
-              <p class="empty">まだありません。</p>
+              <p class="empty">{t.none}</p>
             ) : (
               <ul class="studio-list">
                 {section.entries.map((entry) => (
@@ -85,7 +88,7 @@ const sections: {
                     <a class="studio-link" href={studioPath(entry.studio.id)}>
                       <span class="studio-title">{entry.studio.title}</span>
                       {entry.studio.archivedAt !== null && (
-                        <span class="studio-archived">受付終了</span>
+                        <span class="studio-archived">{t.closed}</span>
                       )}
                     </a>
                   </li>
@@ -97,32 +100,32 @@ const sections: {
 
         {host ? (
           <section class="studio-section">
-            <h2>スタジオを作る</h2>
+            <h2>{t.create}</h2>
             <form id="studio-create-form" class="studio-form">
               <label>
-                <span>タイトル</span>
+                <span>{t.title}</span>
                 <input
                   class="field"
                   name="title"
                   required
                   maxlength={STUDIO_TITLE_MAX_LENGTH}
-                  placeholder="例: クリエイティブコーディング入門"
+                  placeholder={t.titleExample}
                 />
               </label>
               <label>
-                <span>説明 (任意)</span>
+                <span>{t.description}</span>
                 <textarea
                   class="field"
                   name="description"
                   rows="4"
                   maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
-                  placeholder="例: 2027 前期の授業 / 12/14 開催のワークショップ"
+                  placeholder={t.descriptionExample}
                 />
               </label>
               <MarkdownHint />
               <div class="studio-actions">
                 <button class="button button-primary" type="submit">
-                  作る
+                  {t.createButton}
                 </button>
                 <p class="studio-status" data-form-status role="status"></p>
               </div>
@@ -130,7 +133,7 @@ const sections: {
           </section>
         ) : (
           <p class="empty" id="studios-create-unavailable">
-            この環境では、新しいスタジオを作れません。
+            {t.cannotCreate}
           </p>
         )}
       </Fragment>

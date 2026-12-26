@@ -6,6 +6,7 @@
  */
 
 import type { Locale } from "../i18n/locale";
+import { studioMessages } from "../i18n/studio";
 import { sketchMessages } from "../i18n/sketch";
 
 /** 通報の対象の種類 (`reports.target_type`)。感想は #535 / ADR 0120 で足した。 */
@@ -236,16 +237,16 @@ export function planFeedbackReport(
  * スタジオの所属者と主催に見せる帯 (#529)。運営が制限した (`hidden`) 間だけ出す。
  * 理由・通報の数・通報者は出さない (決定 5 と同じく通報者を守るため)。
  */
-export function studioRestrictedNote(): string {
-  return "このスタジオは運営により制限中です。説明文を表示せず、新しい参加を受け付けていません。作品と所属はそのままです。心当たりが無いときは、利用規約の窓口からお知らせください";
+export function studioRestrictedNote(locale: Locale = "ja"): string {
+  return studioMessages(locale).restricted;
 }
 
 /**
  * 通報がたまって仮に外している (`pending`) 公開のスタジオの主催に見せる知らせ (ADR 0116 の
  * 決定 5)。作品の作者への知らせ (`moderationHoldNote`) と同じく、理由・数・通報者は出さない。
  */
-export function studioListingHoldNote(): string {
-  return "運営の確認のため、このスタジオをスタジオの一覧から外しています。ページ・説明文・参加はそのままです。心当たりが無いときは、利用規約の窓口からお知らせください";
+export function studioListingHoldNote(locale: Locale = "ja"): string {
+  return studioMessages(locale).listingHeld;
 }
 
 /**

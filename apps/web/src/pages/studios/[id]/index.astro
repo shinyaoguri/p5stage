@@ -30,6 +30,8 @@ import CollectionForm from "../../../components/CollectionForm.astro";
 import SketchGrid from "../../../components/SketchGrid.astro";
 import StudioRosterList from "../../../components/StudioRosterList.astro";
 import SiteLayout from "../../../layouts/SiteLayout.astro";
+import { localePath } from "../../../lib/i18n/locale";
+import { studioMessages, visibilityChip } from "../../../lib/i18n/studio";
 import { assetsOrigin } from "../../../lib/assets/delivery-origin";
 import {
   canJoinOpen,
@@ -72,6 +74,9 @@ import "../../../styles/studio-forms.css";
 
 export const prerender = false;
 
+const { locale, localeBase } = Astro.locals;
+const t = studioMessages(locale);
+
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
 const notFound = (): Response =>
@@ -97,12 +102,6 @@ const manage = canManageStudio(role);
 // 主催の操作をこの環境で提供しているか (#1172)。招待と、書き換える操作の口だけを外す。
 const hostable = manage && hosting;
 const archived = studio.archivedAt !== null;
-/** 範囲のチップの文言 (ADR 0116)。 */
-const VISIBILITY_CHIP = {
-  members: "主催とメンバーだけが見られます",
-  unlisted: "URL を知る人が見られます",
-  public: "公開 (スタジオの一覧に載ります)",
-} as const;
 /** 誰でも参加できるスタジオの「参加する」を出すか。未ログインならログインを挟む。 */
 const joinable = canJoinOpen(role, studio);
 /**
@@ -168,7 +167,7 @@ const folders: CollectionFolder[] = page.collections.map((entry) => {
     title: collection.title,
     draft: collection.draft,
     hostsOnly: collection.hostsOnly,
-    chip: receivingChip(collection, archived, now),
+    chip: receivingChip(collection, archived, now, locale),
     deadlineAt: collection.deadlineAt,
     opensAt: collection.opensAt,
     entryCount: entry.entries.length,
@@ -192,8 +191,10 @@ const members = page.members.filter((member) => member.role === "member");
 const inviteUrl =
   page.inviteToken === null
     ? null
-    : new URL(studioJoinPath(studio.id, page.inviteToken), Astro.url.origin)
-        .href;
+    : new URL(
+        localePath(localeBase, studioJoinPath(studio.id, page.inviteToken)),
+        Astro.url.origin
+      ).href;
 
 /** 見ている人の所属の行 (名乗る欄の初期値)。所属していなければ null。 */
 const ownMember =
@@ -211,32 +212,32 @@ const ownMember =
 const memberGroups = [
   {
     id: "studio-hosts",
-    heading: "主催",
+    heading: t.host,
     roster: splitRoster(hosts),
     count: hosts.length,
   },
   {
     id: "studio-members",
-    heading: "メンバー",
+    heading: t.members,
     roster: role === null ? null : splitRoster(members),
     count: page.memberCount,
   },
 ];
 ---
 
-<SiteLayout title={`${studio.title} | スタジオ | p5stage`} noindex={true}>
+<SiteLayout title={`${studio.title} | ${t.studios} | p5stage`} noindex={true}>
   <main data-studio-id={studio.id}>
     <p class="breadcrumb">
-      <a href={STUDIOS_PATH}>スタジオ</a>
+      <a href={STUDIOS_PATH}>{t.studios}</a>
     </p>
     {restricted && role !== null && (
       <p class="studio-restricted" id="studio-restricted" role="status">
-        {studioRestrictedNote()}
+        {studioRestrictedNote(locale)}
       </p>
     )}
     {listingHeld && (
       <p class="studio-restricted" id="studio-listing-hold" role="status">
-        {studioListingHoldNote()}
+        {studioListingHoldNote(locale)}
       </p>
     )}
     <header class="studio-header">
@@ -251,10 +252,10 @@ const memberGroups = [
                   data-invite-url
                   readonly
                   value={inviteUrl}
-                  aria-label="招待 URL"
+                  aria-label={t.inviteUrl}
                 />
                 <button class="button" type="button" data-invite-copy>
-                  招待 URL をコピー
+                  {t.copyInvite}
                 </button>
                 <p class="studio-status" data-form-status role="status" />
               </div>
@@ -264,7 +265,7 @@ const memberGroups = [
               href={studioSettingsPath(studio.id)}
               id="studio-settings-link"
             >
-              設定
+              {t.settings}
             </a>
           </div>
         )}
@@ -273,10 +274,10 @@ const memberGroups = [
         立場・公開範囲・受付・既定のライセンスはチップで並べる (#397、ADR 0064 決定 3)。
         立場は墨の反転、範囲と閉じた受付は墨の枠、受付中 (いまの状態) はティールの塗り。
       */}
-      <ul class="studio-chips" aria-label="このスタジオについて">
+      <ul class="studio-chips" aria-label={t.about}>
         {role !== null && (
           <li class="chip chip-role" id="studio-role">
-            {role === "host" ? "あなたは主催です" : "あなたはメンバーです"}
+            {role === "host" ? t.youHost : t.youMember}
           </li>
         )}
         <li
@@ -284,16 +285,14 @@ const memberGroups = [
           id="studio-visibility"
           data-visibility={studio.visibility}
         >
-          {VISIBILITY_CHIP[studio.visibility]}
+          {visibilityChip(t, studio.visibility)}
         </li>
         {archived ? (
-          <li class="chip chip-scope studio-archived">
-            受付を閉じたスタジオ (作品は出せません)
-          </li>
+          <li class="chip chip-scope studio-archived">{t.closedStudio}</li>
         ) : (
           role !== null && (
             <li class="chip chip-now" id="studio-open">
-              受付中
+              {t.open}
             </li>
           )
         )}
@@ -304,8 +303,7 @@ const memberGroups = [
       */}
       {studio.visibility !== "members" && (
         <p class="note studio-not-official" id="studio-not-official">
-          このスタジオは利用者が開いたもので、p5stage
-          が主催するものではありません。
+          {t.notOfficial}
         </p>
       )}
       {descriptionsShown && studio.description !== "" && (
@@ -321,40 +319,33 @@ const memberGroups = [
       <section class="studio-panel" id="studio-join" data-join>
         {page.removed ? (
           <p class="note" id="studio-join-removed">
-            あなたはこのスタジオの主催に外されているため、参加し直せません。戻るには主催に連絡してください。
+            {t.removed}
           </p>
         ) : joinable ? (
           session === null ? (
             <Fragment>
-              <p class="note">
-                このスタジオには誰でも参加できます。参加するには GitHub
-                アカウントでログインしてください。ログインが済むと、このページに戻ってきます。
-              </p>
+              <p class="note">{t.joinOpenLogin}</p>
               <div class="studio-actions">
                 <button
                   class="button button-primary"
                   type="button"
                   id="join-login"
                 >
-                  ログインして参加する
+                  {t.loginAndJoin}
                 </button>
               </div>
             </Fragment>
           ) : (
             <Fragment>
-              <p class="note">
-                このスタジオには誰でも参加できます。参加すると作品を出せるようになり、主催とメンバーにあなたの
-                GitHub
-                のユーザー名が見えます。名前を名乗ると、それも主催とメンバーにだけ見えます。
-              </p>
+              <p class="note">{t.joinOpenNote}</p>
               <label class="studio-join-name">
-                <span>このスタジオの中だけで使う名前 (任意)</span>
+                <span>{t.memberName}</span>
                 <input
                   class="field"
                   name="memberName"
                   maxlength={MEMBER_NAME_MAX_LENGTH}
                   autocomplete="off"
-                  placeholder={studio.nameHint ?? "例: 学籍番号 氏名"}
+                  placeholder={studio.nameHint ?? t.memberNameExample}
                 />
               </label>
               <div class="studio-actions">
@@ -364,7 +355,7 @@ const memberGroups = [
                   id="join-button"
                   data-open-join
                 >
-                  参加する
+                  {t.join}
                 </button>
                 <p class="studio-status" data-form-status role="status" />
               </div>
@@ -373,20 +364,20 @@ const memberGroups = [
         ) : (
           <p class="note" id="studio-join-closed">
             {joinStopped(studio.moderationHold)
-              ? "このスタジオは現在、新しい参加を受け付けていません。"
+              ? t.joinStopped
               : archived
-                ? "このスタジオは受付を閉じているため、新しく参加できません。"
-                : "このスタジオへの参加には、主催が配る招待 URL が要ります。"}
+                ? t.joinClosed
+                : t.joinByInvite}
           </p>
         )}
         {!page.removed && joinable && studio.gistClone && (
           <p class="note" data-gist-clone-notice>
-            {GIST_CLONE_JOIN_NOTICE}
+            {GIST_CLONE_JOIN_NOTICE[locale]}
           </p>
         )}
         {!page.removed && joinable && sharesWork && (
           <p class="note" data-share-work-notice>
-            {SHARE_WORK_JOIN_NOTICE}
+            {SHARE_WORK_JOIN_NOTICE[locale]}
           </p>
         )}
       </section>
@@ -401,7 +392,7 @@ const memberGroups = [
         aria-labelledby="studio-live-heading"
         data-studio-live
       >
-        <h2 id="studio-live-heading">いま書いています</h2>
+        <h2 id="studio-live-heading">{t.writingNow}</h2>
         <SketchGrid cards={liveCards} shelf />
       </section>
     )}
@@ -412,12 +403,10 @@ const memberGroups = [
         id="studio-collections"
         data-studio-collections
       >
-        <h2>コレクション</h2>
+        <h2>{t.collections}</h2>
         {folders.length === 0 ? (
           <p class="empty">
-            {hostable
-              ? "コレクションはまだありません。下の「コレクションを足す」から、お題や回ごとに作ってください。"
-              : "コレクションはまだありません。"}
+            {hostable ? t.noCollectionsHost : t.noCollections}
           </p>
         ) : (
           <CollectionFolderList folders={folders} />
@@ -432,7 +421,7 @@ const memberGroups = [
                 id="collection-create-open"
                 disabled
               >
-                コレクションを足す
+                {t.addCollection}
               </button>
             </div>
             <dialog
@@ -440,7 +429,7 @@ const memberGroups = [
               id="collection-create"
               aria-labelledby="collection-create-heading"
             >
-              <h2 id="collection-create-heading">コレクションを足す</h2>
+              <h2 id="collection-create-heading">{t.addCollection}</h2>
               <CollectionForm cancelable={true} />
             </dialog>
           </Fragment>
@@ -456,10 +445,10 @@ const memberGroups = [
             </h2>
             {group.roster === null ? (
               <p class="empty" data-members-hidden>
-                メンバーの名前は、主催とメンバーにだけ見えます。
+                {t.membersHidden}
               </p>
             ) : group.roster.shown.length === 0 ? (
-              <p class="empty">まだいません。</p>
+              <p class="empty">{t.noPeople}</p>
             ) : (
               <>
                 <StudioRosterList
@@ -469,7 +458,7 @@ const memberGroups = [
                 />
                 {group.roster.rest.length > 0 && (
                   <details class="roster-more" data-roster-more>
-                    <summary>ほか {group.roster.rest.length} 人</summary>
+                    <summary>{t.morePeople(group.roster.rest.length)}</summary>
                     <StudioRosterList
                       members={group.roster.rest}
                       ownerId={studio.ownerId}
@@ -483,27 +472,23 @@ const memberGroups = [
         ))}
         {ownMember !== null && (
           <section id="studio-my-name">
-            <h2>あなたの名前</h2>
+            <h2>{t.yourName}</h2>
             <form class="studio-form" data-member-name-form>
               <label>
-                <span>このスタジオの中だけで使う名前 (任意)</span>
+                <span>{t.memberName}</span>
                 <input
                   class="field field-dense"
                   name="memberName"
                   maxlength={MEMBER_NAME_MAX_LENGTH}
                   autocomplete="off"
-                  placeholder={studio.nameHint ?? "例: 学籍番号 氏名"}
+                  placeholder={studio.nameHint ?? t.memberNameExample}
                   value={ownMember.displayName ?? ""}
                 />
               </label>
-              <p class="note">
-                主催とメンバーにだけ
-                {`「名前 @${ownMember.login}」`}
-                の形で見えます。空にして保存すると消えます。
-              </p>
+              <p class="note">{t.memberNameNote(ownMember.login)}</p>
               <div class="studio-actions">
                 <button class="button button-dense" type="submit">
-                  保存
+                  {t.save}
                 </button>
                 <p class="studio-status" data-form-status role="status" />
               </div>
@@ -521,7 +506,7 @@ const memberGroups = [
           id="studio-report-button"
           disabled
         >
-          このスタジオを通報
+          {t.report}
         </button>
       </footer>
     )}

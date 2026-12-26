@@ -73,7 +73,7 @@ test.describe("主催だけのコレクション", () => {
       await chooseSketch(panel, publicA);
       await panel.getByRole("button", { name: "出す", exact: true }).click();
       expect(await answerConfirm(memberA, "やめる")).toContain(
-        "作品そのものは公開のままです"
+        "作品そのものは誰でも見られます"
       );
       await expect(entry(memberA, "試験", "A の公開作品")).toHaveCount(0);
       await panel.getByRole("button", { name: "出す", exact: true }).click();

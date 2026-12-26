@@ -8,6 +8,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  confirmDialog,
   expectGeneration,
   login,
   loginAsFreshViewer,
@@ -21,6 +22,7 @@ import {
   settingsDrawer,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
+import { formsReady } from "./studio-helpers";
 
 const OFFERED = {
   "X-Test-Environment": "production",
@@ -43,10 +45,11 @@ function strayLinks(page: Page): Promise<string[]> {
 const WRITTEN_BY_AUTHORS = [
   ".card-title",
   ".card-author",
-  ".chip",
+  "a.chip",
   ".headline-title",
   ".activity a.work",
   ".tag-shelf .shelf-head",
+  ".studio-title",
   ".studio-card-title",
   ".studio-card-round-title",
   ".room strong",
@@ -119,6 +122,7 @@ test.describe("英語を既定にした環境", () => {
       "/tags/no-such-tag",
       "/likes",
       "/@e2e-author",
+      "/explore/studios",
       "/no-such-page",
     ]) {
       await page.goto(path);
@@ -269,6 +273,57 @@ test.describe("英語を既定にした環境", () => {
       "kept across languages"
     );
     expect(await strayLinks(page)).toEqual([]);
+  });
+
+  test("スタジオは、作って招待し、参加し終えるまで英語だけで出る", async ({
+    page,
+    browser,
+  }) => {
+    await openEditor(page);
+    await login(page);
+    await page.goto("/studios");
+    expect(await untranslated(page)).toEqual([]);
+
+    const create = page.locator("#studio-create-form");
+    await create.getByLabel("Title").fill("Night class");
+    await create.getByRole("button", { name: "Create" }).click();
+    await expect(page.locator("#studio-title")).toHaveText("Night class");
+    await formsReady(page);
+    expect(await untranslated(page)).toEqual([]);
+    const studio = new URL(page.url()).pathname;
+    const invite = await page
+      .locator("#studio-invite input[data-invite-url]")
+      .inputValue();
+
+    await page.goto(`${studio}/settings`);
+    await formsReady(page);
+    expect(await untranslated(page)).toEqual([]);
+    await page
+      .locator("#studio-access input[name='visibility'][value='public']")
+      .check();
+    await page
+      .locator("#studio-access")
+      .getByRole("button", { name: "Save" })
+      .click();
+    await expect(confirmDialog(page)).toBeVisible();
+    expect(await untranslated(page)).toEqual([]);
+
+    // 日本語の画面で配った URL は、参加し終えるまで日本語のまま。
+    for (const [base, join] of [
+      ["", "Join"],
+      ["/ja", "参加する"],
+    ] as const) {
+      const context = await browser.newContext({ extraHTTPHeaders: OFFERED });
+      const guest = await context.newPage();
+      await guest.goto("/edit");
+      await loginAsFreshViewer(guest);
+      await guest.goto(invite.replace("/studios/", `${base}/studios/`));
+      if (base === "") expect(await untranslated(guest)).toEqual([]);
+      await guest.getByRole("button", { name: join, exact: true }).click();
+      await expect(guest).toHaveURL(`${base}${studio}`);
+      if (base === "") expect(await untranslated(guest)).toEqual([]);
+      await context.close();
+    }
   });
 
   test("日本語のページのリンクは、日本語のまま移る", async ({ page }) => {

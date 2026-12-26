@@ -78,7 +78,7 @@ test.describe("メンバーを外す", () => {
         .getByRole("button", { name: "外す", exact: true })
         .click();
       const message = await answerConfirm(page, "外す");
-      expect(message).toContain("参加し直すことはできません");
+      expect(message).toContain("参加し直せません");
       await reloaded;
       await formsReady(page);
       await expect(removal.locator("[data-members]")).toHaveCount(0);
@@ -139,7 +139,9 @@ test.describe("スタジオの削除", () => {
       .getByRole("button", { name: "このスタジオを削除" })
       .click();
     const message = await answerConfirm(page, "削除する");
-    expect(message).toContain("出された作品は作者のもの");
+    expect(message).toContain(
+      "出された作品は、作品ページや作者の一覧に残ります"
+    );
     await expect(page).toHaveURL(STUDIOS_PATH);
     await expect(page.locator("main")).not.toContainText(title);
 

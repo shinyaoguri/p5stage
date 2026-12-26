@@ -10,6 +10,7 @@
  * 立場を変える操作 (主催にする など) はここに置かない。設定ページの「主催」「メンバー」の欄で
  * する (ADR 0063 の追記)。
  */
+import { studioMessages } from "../lib/i18n/studio";
 import { memberLabel } from "../lib/studios/access";
 import type { StudioMember } from "../lib/studios/studio";
 import { userPath } from "../lib/sketches/content";
@@ -23,6 +24,7 @@ interface Props {
 }
 
 const { members, ownerId, manage } = Astro.props;
+const t = studioMessages(Astro.locals.locale);
 ---
 
 <ul class="member-list">
@@ -60,12 +62,12 @@ const { members, ownerId, manage } = Astro.props;
       </a>
       {manage && member.role === "member" && member.displayName === null && (
         <span class="unnamed" data-unnamed>
-          名乗っていません
+          {t.unnamed}
         </span>
       )}
       {member.userId === ownerId && (
         <span class="chip chip-role chip-small" data-owner-mark>
-          作成者
+          {t.creator}
         </span>
       )}
     </li>

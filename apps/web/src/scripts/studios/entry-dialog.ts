@@ -16,6 +16,7 @@
 
 import "../../styles/dialog.css";
 import "../../styles/studio-submit.css";
+import { pageLocale } from "../ui/page-locale";
 import { askConfirm } from "../ui/confirm-dialog";
 import { frameDialog } from "../ui/dialog-frame";
 
@@ -283,14 +284,14 @@ export class StudioEntryDialog {
     // 主催が Gist をまとめて取得できるスタジオ (#446 / ADR 0087)。対象はメンバーが出した
     // 作品だけなので、ピックには出さない (エディタの出すダイアログと同じ)。
     if (this.#gistCloneNoticed()) {
-      const note = this.#message(GIST_CLONE_SUBMIT_NOTICE);
+      const note = this.#message(GIST_CLONE_SUBMIT_NOTICE[pageLocale()]);
       note.dataset.gistCloneNotice = "";
       notes.push(note);
     }
     // 作業中を見せ合うコレクション (#859 / ADR 0131)。出すと、エディタで開いている間
     // 所属者に見えるようになる。主催のピックは結び付きを作らないので出さない。
     if (target.shareWork && this.#options.kind === "entry") {
-      const note = this.#message(SHARE_WORK_SUBMIT_NOTICE);
+      const note = this.#message(SHARE_WORK_SUBMIT_NOTICE[pageLocale()]);
       note.dataset.shareWorkNotice = "";
       notes.push(note);
     }

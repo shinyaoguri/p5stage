@@ -22,6 +22,7 @@
 
 import "../../styles/dialog.css";
 import "../../styles/studio-submit.css";
+import { pageLocale } from "../ui/page-locale";
 import { askConfirm } from "../ui/confirm-dialog";
 import { frameDialog } from "../ui/dialog-frame";
 
@@ -417,14 +418,14 @@ export class StudioSubmitDialog {
     // 作品だけなので、ピックには出さない。
     if (studio.gistClone && studio.kind === "entry") {
       this.#notes.appendChild(
-        this.#message(GIST_CLONE_SUBMIT_NOTICE)
+        this.#message(GIST_CLONE_SUBMIT_NOTICE[pageLocale()])
       ).dataset.gistCloneNote = "";
     }
     // 作業中を見せ合うコレクション (#859 / ADR 0131)。出すと、エディタで開いている間
     // 所属者に見えるようになる。主催のピックは結び付きを作らないので出さない。
     if (collection.shareWork && studio.kind === "entry") {
       this.#notes.appendChild(
-        this.#message(SHARE_WORK_SUBMIT_NOTICE)
+        this.#message(SHARE_WORK_SUBMIT_NOTICE[pageLocale()])
       ).dataset.shareWorkNotice = "";
     }
 
