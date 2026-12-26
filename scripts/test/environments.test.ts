@@ -104,29 +104,31 @@ it("開発者の指定は Dev と Beta でそろえて本番に置かず、数�
   }
 });
 
-it("Gist へのまとめての push は、Dev の開発者全員にだけ効かせる (#909)", () => {
-  const { dev, beta } = readEnvironments();
+it("Gist へのまとめての push は、Dev では開発者の全員に効かせる (#909)", () => {
+  const { dev } = readEnvironments();
   expect(dev.web.vars.GIST_PUSH_USER_IDS).toBe(
     dev.web.vars.DEVELOPER_GITHUB_IDS
   );
-  expect(beta.web.vars.GIST_PUSH_USER_IDS).toBeUndefined();
 
-  for (const [target, value] of [
-    ["dev", undefined],
-    ["dev", "12"],
-    ["beta", dev.web.vars.DEVELOPER_GITHUB_IDS],
-  ] as const) {
+  for (const value of [undefined, "12"]) {
     const configs = readEnvironments();
-    if (value === undefined) delete configs[target].web.vars.GIST_PUSH_USER_IDS;
-    else configs[target].web.vars.GIST_PUSH_USER_IDS = value;
-    expect(
-      () => checkEnvironments(configs),
-      `${target} ${String(value)}`
-    ).toThrow();
+    if (value === undefined) delete configs.dev.web.vars.GIST_PUSH_USER_IDS;
+    else configs.dev.web.vars.GIST_PUSH_USER_IDS = value;
+    expect(() => checkEnvironments(configs), String(value)).toThrow();
   }
 });
 
-it("本番でまとめての push を選んだら、同じ作品を保存する Beta も同じ値にそろえる (#909)", () => {
+it("まとめての push を効かせる人は、同じ作品を保存する本番と Beta で同じにする (#909)", () => {
+  const { beta, production } = readEnvironments();
+  expect(beta.web.vars.GIST_PUSH_USER_IDS).toBe(
+    production.web.vars.GIST_PUSH_USER_IDS
+  );
+
+  for (const target of ["beta", "production"] as const) {
+    const configs = readEnvironments();
+    delete configs[target].web.vars.GIST_PUSH_USER_IDS;
+    expect(() => checkEnvironments(configs), target).toThrow();
+  }
   for (const value of ["12", "*"]) {
     const configs = readEnvironments();
     configs.production.web.vars.GIST_PUSH_USER_IDS = value;
