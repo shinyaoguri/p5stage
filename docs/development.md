@@ -388,17 +388,16 @@ node scripts/e2e-flaky-tally.mjs shinyaoguri/p5stage --days 7 --threshold 3
    静止画を対応づける。動きは途中の状態のテストとアニメーション WebP も示す。各 PR は子を `Closes #N` で閉じる (ADR 0054)。
 4. **試行を評価する。** 例として 12 月 18 日にマージし、対象の変更を含む web の本番反映が同日初めて成功すれば
    18 日から試行する。延期で 20 日に初めて成功したら親に「反映待ち」と記録した期間を除き、20 日から数える
-   ([ADR 0147](decisions/0147-scheduled-deploys-and-freeze.md))。共通化の実装を採用しても、見た目は本番で
+   ([ADR 1250](decisions/1250-production-promotion.md))。共通化の実装を採用しても、見た目は本番で
    3 日以上使い、画面の未決案がなくなってから採用し、親を閉じる。試行中の変更は同じ ADR に記録する。
    7 日を過ぎた試行は週次の freshness が知らせる。
 
 ## マージ運用
 
 main への required check は集約ジョブ **`ci-gate`** 1 本。`verify` と文書だけかを判定する `scope` の成功に加え、
-文書だけの PR を除き `e2e` の全台の成功、main では `deploy` の成功も求める (PR のプレビューのアップロードは
-`verify` のステップに含めてある)。main の `deploy` を skip してよいのは、`verify` が「反映しない」と決めた push
-(`DEPLOY_MODE` が `scheduled`・凍結中。[operations.md](operations.md#本番へ反映する時刻と凍結-832--adr-0147)・ADR 0147) だけで、
-そのときも検査の成功は同じに求める。検査と反映の合否は別のステップで出し、日次の反映枠と緊急反映は前者の成功で
+文書だけ・昇格の記録だけの PR を除き `e2e` の全台の成功を求める (PR のプレビューのアップロードは
+`verify` のステップに含めてある)。main へのマージでは本番に反映しない。反映は昇格 PR だけが起こす
+([operations.md](operations.md#本番へ昇格する-1250--adr-1250)・ADR 1250)。Dev・Beta・本番の反映は、検査のステップの成功で
 対象の SHA を選ぶので、ステップの名前を変えるときは `scripts/deploy-plan.mjs` も直す。条件付きで
 skip されるジョブを個別に required にすると「実行されない PR」で永久 pending になり
 auto-merge が詰まるため、ゲートを 1 本に集約している。

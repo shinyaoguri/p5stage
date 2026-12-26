@@ -26,6 +26,8 @@ import {
   readEnvironments,
 } from "./environments.ts";
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
+import { onlyPromotion } from "./promotion.mjs";
+// @ts-expect-error -- JS のスクリプト (型定義を持たない)。
 import { ghOk, jsonLines } from "./release.mjs";
 
 const REPO = "shinyaoguri/p5stage";
@@ -117,13 +119,8 @@ export function choose(
     return { go: false, reason: "凍結中 (DEPLOY_FREEZE) なので配信しない" };
   if (state.deployed === null)
     throw Error("Dev へ出した記録が見つからず、版の前後を確かめられません");
-  // 反映済みより新しく、必要な検査を全部通った main を選ぶ規則は本番と同じ。枠と DEPLOY_MODE は
-  // 本番だけの設定なので、それらを見ない契機として呼ぶ (凍結は上で見た)。
+  // 反映済みより新しく、必要な検査を全部通った main を選ぶ規則は、どの環境も同じ。
   return decide({
-    trigger: "emergency",
-    mode: undefined,
-    freeze: undefined,
-    now: new Date(),
     requested,
     // source をまとめて渡さない。fromGitHub は本番の版を返す deployed も持ち、Dev の版を上書きする。
     deployed: () => state.deployed,
@@ -133,6 +130,24 @@ export function choose(
 }
 
 type Git = (args: string[]) => { status: number | null; stdout: string };
+
+/**
+ * 昇格のファイルだけを足したコミットを、配る候補から外す (#1250)。アプリは変わらないのに、Dev の版だけが
+ * 進むため。いま Dev に出ている版 (until) は、前後を比べる基準なので残す。
+ */
+export const withoutPromotions = (history: Source["history"], runGit: Git) =>
+  ((until) =>
+    history(until)?.filter((sha) => {
+      if (sha === until) return true;
+      const { status, stdout } = runGit([
+        "diff-tree",
+        "--no-commit-id",
+        "--name-only",
+        "-r",
+        sha,
+      ]);
+      return status !== 0 || !onlyPromotion(stdout.split("\n").filter(Boolean));
+    }) ?? null) satisfies Source["history"];
 
 /**
  * 対象に、まだ当てていない移行があるか。あればそのファイル。
@@ -279,7 +294,10 @@ async function main() {
   const source = fromGitHub(REPO) as Source;
   if (command === "plan") {
     const state = stateFromGitHub();
-    const { go, sha, reason } = choose(env.DEPLOY_FREEZE, state, source);
+    const { go, sha, reason } = choose(env.DEPLOY_FREEZE, state, {
+      ...source,
+      history: withoutPromotions(source.history, git),
+    });
     console.log("::notice::" + reason);
     if (!go || !sha) return output({ go: "false" });
     if (git(["cat-file", "-e", `${sha}:${SELF}`]).status !== 0) {

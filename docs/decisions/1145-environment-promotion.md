@@ -8,6 +8,7 @@
 **決定 2・3 のうち Beta の部分は [ADR 1214](1214-beta-shares-production-data.md) で覆した** (2026-12-23)。
 Beta は D1・R2・Durable Objects・OAuth アプリ・Gist を本番と共通にする。以下で「環境ごとに分ける」と
 書いた箇所は、Dev と本番の間に当てはまる。
+本番への経路の切り替えは [ADR 1250](1250-production-promotion.md) で実装した (2026-12-25)。
 
 ## 文脈
 

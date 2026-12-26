@@ -15,8 +15,8 @@ cd "$(dirname "$0")/../apps/web" || exit 1
 
 # 既定は CI 向け。テストはコマンドを差し替えて、呼ばれた順と終了コードだけを見る。
 # Worker の各 version に SHA を残す (#281 / ADR 0049): タグ → SHA → Cloudflare の version と辿れる。
-# 残すのは反映する SHA (DEPLOY_SHA)。GITHUB_SHA は run が起きたときの main の先端で、日次の反映枠や
-# 緊急反映では反映する SHA と違いうる (#832) ので、代わりに使わない。
+# 残すのは反映する SHA (DEPLOY_SHA)。GITHUB_SHA は昇格 PR のマージのコミットで、反映する SHA ではない
+# (#1250) ので、代わりに使わない。
 migrate="${DEPLOY_MIGRATE_CMD:-npx wrangler d1 migrations apply p5stage --remote}"
 deploy="${DEPLOY_WEB_CMD:-npx wrangler deploy --message ${DEPLOY_SHA:?DEPLOY_SHA が要ります}}"
 

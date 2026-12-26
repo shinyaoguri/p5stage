@@ -3,40 +3,13 @@
 本番 (Cloudflare Workers) へのデプロイと、Worker に入れる設定。手元の開発は
 [development.md](development.md) を参照。
 
-> **現行の手順と移行計画**　[ADR 1145](decisions/1145-environment-promotion.md) は
-> Dev → Beta → Production の移行先を定める。移行後は運営者が Beta で確認した SHA を
-> 指定した昇格 PR をマージする。#1147 の切り替えまでは、通常のマージが
-> 本番へ届く以下の運用が続く。設計の採用だけでは反映先は変わらない。
+> **版は Dev → Beta → 本番の順に進む** ([ADR 1145](decisions/1145-environment-promotion.md))。
+> 通常のマージは [Dev に自動で出る](#dev-へ自動で配信する)。運営者が [Beta へ配り](#beta-を開設して配信する)、
+> 確かめた版を指定した [昇格 PR](#本番へ昇格する-1250--adr-1250) をマージすると、その版だけが本番に出る。
 >
 > **Beta の保存先は本番と共通にする** ([ADR 1214](decisions/1214-beta-shares-production-data.md))。
 > 設定ファイルは本番と同じ D1・R2・Durable Objects・OAuth アプリを指す (#1215)。
 > **Beta 専用の D1・R2・OAuth アプリは作らない。Beta への配信と書き込みは、本番のデータに届く。**
-
-## Beta と本番への昇格を予行する
-
-運営者が GitHub Actions で次の順に操作する (#1162)。**どちらも予行専用**。
-Cloudflare の設定や配信、PR 作成、タグ付けは行わない。環境別のブランチや SHA の手入力は不要。
-
-1. **Beta の候補を決める。** `main` 先端の CI / Deploy が成功したら、
-   [Promote to Beta (予行)](https://github.com/shinyaoguri/p5stage/actions/workflows/promote-beta.yml)
-   の Run workflow で `main` を選ぶ。起動時のコミットを Dev 用と Beta 用にビルドする。
-   完了後に Summary で対象のコミット、CI へのリンク、両環境の Worker 名と検査結果を確認する。
-2. **本番に進める版を確認する。**
-   [Promote to Production (予行)](https://github.com/shinyaoguri/p5stage/actions/workflows/promote-production.yml)
-   も Run workflow で `main` を選ぶ。直近の Beta の予行で確定した版を本番用にビルドする。
-   Summary の昇格 PR 案で、対象コミットと Beta の実行記録が手順 1 と一致することを確認する。
-   ここで予行は完了する。表示されたファイルを手でコミットしない。
-
-例えば Beta で B を確認中に `main` が C に進んでも、本番候補は B のまま。
-最新の Beta が実行中・失敗・取消の場合、以前の成功版は使わない。凍結中や再実行、
-CI の記録が変わった場合も停止する。原因を解消し、対象の CI が初回で成功した版で
-Run workflow から新しく始める。Beta の候補を替える場合は手順 1 に戻る。
-
-予行では環境設定と生成物を照合し、空の SQLite に移行 SQL を適用する。設定・依存関係、
-生成物、移行ファイルのハッシュは実行ごとの記録。実際の Dev・Beta での利用確認、
-稼働中の D1 からの移行と旧画面の互換性は別途確かめる。#1147 で旧経路を閉じてから、
-実際の Beta の合格記録を基に昇格 PR を作り、運営者のマージで指定した版だけを本番へ配る。
-予行の記録は実際の昇格に使えない。
 
 ## 環境別の設定を検査する
 
@@ -163,7 +136,7 @@ npm test -- scripts/test/environments apps/web/test/environment apps/preview/tes
 `apps/preview/wrangler.beta.jsonc` などを明示する。**既定の設定には現在も本番の接続先がある**。
 手元の通常の出力へ戻すには、環境指定を付けずに `npm run build --workspace @p5stage/web` を実行する。
 
-#1147 の配信ジョブでは、例として Beta なら `node scripts/check-environments.ts --ready beta`
+Dev と Beta の配信では、例として Beta なら `node scripts/check-environments.ts --ready beta`
 を移行や配信より前に実行し、失敗したら中止する。未発行のままでは必ず失敗する。GitHub Environment
 から `DEPLOY_ENVIRONMENT` (dev / beta)、`DEPLOY_DATABASE_ID`、`DEPLOY_OAUTH_CLIENT_ID`、
 `DEPLOY_TOKEN_NAME` (`DEV_CLOUDFLARE_API_TOKEN` / `BETA_CLOUDFLARE_API_TOKEN`) を渡す。
@@ -349,8 +322,7 @@ Cloudflare のボット対策が Actions からの接続を止めるため (#120
 
 ## デプロイの流れ
 
-main への push で GitHub Actions が Cloudflare Workers へデプロイする (既定。時刻をまとめる・止める方法は
-下の「本番へ反映する時刻と凍結」)。PR では
+本番へのデプロイは、昇格 PR のマージで GitHub Actions が行う (下の「本番へ昇格する」)。PR では
 `verify` ジョブの終盤で次のことをし、結果を PR にコメントする (本番のトラフィックは切り替えない)。
 
 - preview (実行環境): `wrangler versions upload` で PR ごとの版を上げ、プレビュー URL を出す
@@ -361,13 +333,13 @@ main への push で GitHub Actions が Cloudflare Workers へデプロイする
 ライブ同期の Durable Object を持ち、Cloudflare は Durable Object を実装した Worker に
 プレビュー URL を発行しない (ADR 0017 の申し送り。`preview_urls: true` を書いても出ない)。
 版を上げて得られるものが「まとめられるか」の確かめだけなので、web は版を作らない
-`--dry-run` で足りる。版を作らないので、Cloudflare の最新の版はいつも main の `deploy` が
+`--dry-run` で足りる。版を作らないので、Cloudflare の最新の版はいつも昇格の `deploy` が
 出した本番の版にそろい、secret をそのまま入れられる (下記「secret を入れる・替える」)。
 Durable Object の migration がある PR も同じように通る (`versions upload` では migration を
 適用できず code 10211 で落ちていたが、版を上げないので関係しない)。
 
 代わりに、Cloudflare の API でしか分からない失敗 (Worker の大きさの上限・バインディング先の
-実在など) は PR では見えず、main の `deploy` で初めて出る。`deploy` は preview → stats →
+実在など) は PR では見えず、Dev か Beta への配信で初めて出る。本番だけの設定なら昇格の `deploy` で出る。`deploy` は preview → stats →
 D1 のマイグレーション → web の順なので、web だけが拒まれると新しい preview と D1 に古い web が
 載った状態で残る (直し方は下の「反映が途中で落ちたとき」。ADR 0088 の影響)。PR での確認は次のとおり。
 
@@ -377,7 +349,7 @@ D1 のマイグレーション → web の順なので、web だけが拒まれ�
 - preview の URL: 上がったことの確認用。単独で開いても本体の iframe から読まれる前提の
   プレースホルダが出るだけ
 
-必要な設定 (未設定の間はデプロイ / プレビューをスキップする。CI は落とさない)。
+必要な設定。未設定の間、PR のプレビューはスキップして CI は落とさない。本番への反映は失敗で止まる。
 
 | 種別 | 名前 | 用途 |
 |---|---|---|
@@ -399,81 +371,67 @@ preview の PR プレビューは `--preview-alias pr-<番号>` で PR ごとに
 DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。ダッシュボードでの手作業は要らない
 (ゾーン `p5stage.org` が Cloudflare にあることが前提)。
 
-## 本番へ反映する時刻と凍結 (#832 / ADR 0147)
+## 本番へ昇格する (#1250 / ADR 1250)
 
-反映の手順は `.github/workflows/deploy.yml` の 1 つで、起こし方が 3 つある。
+**本番へ届く経路は、運営者がマージする昇格 PR だけ。** 通常のマージは Dev までで止まる。昇格 PR を作るのも
+マージするのも運営者で、エージェントは行わない ([agent-operations.md](agent-operations.md))。
 
-| 契機 | いつ | 起こすもの |
+1. 確かめたい版を [Beta に配る](#beta-を開設して配信する)
+2. 実物の Beta で確かめる。`https://beta.p5stage.org/api/revision` の `sha` が、配った版と同じことも見る
+3. その `Deploy Beta` の run の Summary にあるリンクを開く。`.github/promotions/<SHA>.json` の作成画面が、SHA と run の
+   番号を埋めた形で開くので、`checked` に確かめたことを書き、新しい枝で PR にする。中身は次の形
+
+   ```json
+   {
+     "sha": "<Beta で確かめた 40 桁の SHA>",
+     "betaRun": 12345,
+     "checked": "ログイン・保存・再表示・ライブを確かめた"
+   }
+   ```
+
+4. PR に `no-issue` ラベルを付ける。`ci-gate` が、Beta の記録と一致し、ほかの変更が混ざっていないことを確かめる。
+   作品のコードは変わらないので E2E は走らない
+5. **自動マージを使わず、運営者が自分でマージする。** `Promote to Production` が指定した版だけを反映する
+6. `https://p5stage.org/api/revision` の `sha` が、指定した版になったことを確かめる
+
+例えば Beta で B を確かめている間に main が C へ進んでも、本番に出るのは B。Beta を C に替えると、B の昇格 PR は
+通らなくなる。C を確かめ直して、新しい昇格 PR を作る。
+
+反映の順は preview → stats → D1 → web で、手順は `.github/workflows/deploy.yml` の 1 つ。Beta への配信と本番への反映は
+同じ列に並び、同時に 1 つしか走らない。進行中のものは取り消されない。
+
+**移行 (マイグレーション) は、Beta に配った時点で本番の D1 に当たる** (ADR 1214)。先に本番へ出ている必要がある変更
+(コードから列を外す → 列を落とすマイグレーション。ADR 0051) は、1 つ目が**本番に**出たのを確かめてから、2 つ目を Beta へ配る。
+
+**本番は Beta と同じか、それより古い版になる。** 保存するデータは共通なので、次の 2 つは 2 回に分けて昇格する。
+
+| 変更 | 1 回目の昇格 | 2 回目の昇格 |
 |---|---|---|
-| マージのたび (既定) | main への push の CI が検査を通った直後 | `ci.yml` |
-| 日次の反映枠 | 毎日 5〜6 時 (日本時間)。前の反映からの分をまとめて出す | `deploy-clock.yml` → `scheduled-deploy.yml` |
-| 緊急反映 | 人が起こしたとき (障害とセキュリティ対応だけ) | `scheduled-deploy.yml` の手動起動 |
+| 保存する形を変える (例: `.pack`) | 新しい形を読めるようにする | 新しい形で書き始める。先に Beta で書くと、本番で開けない |
+| Durable Object (ライブ・Gist への送信) を変える | 新旧どちらの呼び方も受けるようにする | 新しい呼び方を使う。Beta が呼ぶのは本番のコードなので、先に使うと Beta で動かない |
 
-どれを使うかはリポジトリ変数で決まる。変えるのは持ち主で、エージェントは変えない
-([agent-operations.md](agent-operations.md))。
+先行機能だけが使うデータは、`required_feature` の印を付ければ分けなくてよい (ADR 1214)。
 
-| 変数 | 値 | 効き目 |
-|---|---|---|
-| `DEPLOY_MODE` | 未設定・`immediate` | マージのたびに反映する |
-| | `scheduled` | 日次の反映枠にまとめる |
-| | それ以外 | `scheduled` とみなし、run に警告を出す (書き誤りで授業中に反映しないため) |
-| `DEPLOY_FREEZE` | 未設定・`false`・`0`・`no`・`off` | 凍結しない |
-| | それ以外 | 凍結する。マージのたびの反映も日次の反映枠も止める。理由を値に書いてよい |
+### 通常マージの反映から切り替える
 
-`DEPLOY_MODE` と `DEPLOY_FREEZE` の組み合わせごとの動き。凍結は preview・stats・D1・web のすべてに効く。
+`Deploy Beta` で 2 回配信でき、実物の Beta を確かめた後に、切り替えの PR (#1250) をマージする。
 
-| `DEPLOY_MODE` | 凍結 | main への push | 日次の反映枠 | 緊急反映 |
-|---|---|---|---|---|
-| `immediate` (既定) | なし | 反映する | しない | する |
-| `immediate` (既定) | 中 | 検査だけ (`ci-gate` は通る) | しない | する |
-| `scheduled` | なし | 検査だけ (`ci-gate` は通る) | 枠の中なら反映する | する |
-| `scheduled` | 中 | 検査だけ (`ci-gate` は通る) | しない | する |
+1. マージの直前の `https://p5stage.org/api/revision` を #1147 に残す。最初の昇格までは、この版が本番に出続ける
+2. `CI / Deploy` の main の run が動いていないことを見て、マージする
+3. マージの CI に `deploy` が無く、本番の `sha` が 1 のままであることを確かめる
+4. リポジトリ変数 `DEPLOY_MODE` を `scheduled` にする。切り替え前の `CI / Deploy` の run を再実行すると、その古い版が
+   本番に出てしまうため。古い run は当時のワークフローで動き、この値なら反映を見送る。再実行できるのは
+   [最初の実行から 30 日まで](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+   なので、30 日たったら消す。新しい経路はこの変数を読まない (`DEPLOY_FREEZE` は使い続ける)
+5. 切り替えを含む版を Beta へ配り、確かめてから、上の手順で最初の昇格をする。結果を #1147 に残す
 
-- **対象は「検査を全部通った main の SHA」のうち最も新しいもの。** 先端がまだ CI の途中か失敗なら、
-  通っているものまでさかのぼる。反映済みの SHA と同じか、それより古いものは出さない
-  (`scripts/deploy-plan.mjs`)
-- **枠を過ぎて着いた反映は見送り、次の日の枠でまとめて出す。** 遅れた反映を通すと、授業やイベントの
-  最中に当たりうる
-- **日次の反映枠と凍結の間は、複数の PR が 1 回の反映にまとまる。** 先に本番へ出ている必要がある変更 (コードから列を
-  外す → 列を落とすマイグレーション。ADR 0051) は、1 つ目が反映されたのを `https://p5stage.org/api/revision` で見てから
-  2 つ目をマージする
-- 同時に走る反映は 1 つ。進行中の反映は取り消されない。待てるのは 1 つで、3 つ目が来ると待っていた
-  反映が取り消されるので、緊急反映を続けて起こさない
-- PR の preview のアップロード (プレビュー URL) は本番のトラフィックを切り替えないので、凍結の対象外
-
-### 日次の反映枠へ切り替える前に確かめる
-
-**GitHub の schedule は時刻どおりに着かない。** 2026-12 の実績では、このリポジトリの日次の cron は 11〜20 時間
-遅れて着いている。`deploy-clock.yml` は cron を 2 時間おきに 12 本並べ、枠の 5 時間前から枠の終わりまでに
-着いた run が枠を待つ。それでも着く保証は無いので、切り替える前に到着の実績を見る。
-
-1. 既定 (マージのたび) のまま 1 週間ほど置き、時計の到着を見る。UTC の 15〜21 時に着いた run が**毎日 1 本以上**
-   あれば、切り替えてよい。無い日が続くなら切り替えず、起こし方を見直す (ADR 0147 の「検討して採らなかった案」)
-
-   ```bash
-   gh run list --workflow deploy-clock.yml --limit 100 --json createdAt -q '.[].createdAt'
-   ```
-
-2. 授業やイベントに当たらない時期に `DEPLOY_MODE` を `scheduled` にする。反映が朝に失敗していても対応できる日を選ぶ
-
-   ```bash
-   gh variable set DEPLOY_MODE --body scheduled
-   ```
-
-3. 次のマージで、CI の `deploy` が skip され `ci-gate` が通ることを見る
-4. 翌朝、`Scheduled deploy` の run を見る。`plan` の注記に反映した SHA か、見送った理由が出る。反映したときは、
-   `https://p5stage.org/api/revision` の `sha` が同じ SHA になっている
-
-   ```bash
-   gh run list --workflow scheduled-deploy.yml --limit 20
-   ```
-
-戻すときは `gh variable delete DEPLOY_MODE`。戻す前にマージした分は、次の main への push でまとめて出る。
-
-`scheduled` の間は、**朝に `Scheduled deploy` の結果を見る**のを習慣にする。枠に 1 本も着かなかった日は何も起きず、
-失敗の通知も来ない。
+戻すときは、`DEPLOY_MODE` を消してから、切り替えの PR を revert する PR をマージする。その時点で main の先端が、Beta を
+経ずに本番へ出る。
 
 ### 凍結を始める・終える
+
+凍結は、リポジトリ変数 `DEPLOY_FREEZE` に値を入れて始める。未設定・`false`・`0`・`no`・`off` は凍結しない。それ以外は
+凍結する。Beta への配信と本番への反映の両方が止まり、例外は無い。変えるのは持ち主で、エージェントは変えない。
 
 ```bash
 gh variable set DEPLOY_FREEZE --body "2027-01-20 の授業"
@@ -481,37 +439,29 @@ gh variable set DEPLOY_FREEZE --body "2027-01-20 の授業"
 
 1. 上のコマンドで始める。**始めるのは、止めたい時刻より 1 時間は前にする。** 変数が読まれる時点は公式の文書に
    書かれておらず、すでに走っている run には効かないことがある
-2. 走っている反映が無いことを見る。`CI / Deploy` の main の run と `Scheduled deploy` が動いていたら、終わるのを待つ
-   (反映の途中で取り消さない。下の「反映が途中で落ちたとき」の状態になる)
-3. 凍結中もマージは続けられる。検査は今までどおり走り、`ci-gate` も通る
-4. 終えるときは消す
+2. `Promote to Production` と `Deploy Beta` が動いていたら、終わるのを待つ (途中で取り消さない)
+3. 凍結中も、通常のマージと Dev への配信は続く。昇格 PR はマージしない。マージすると反映の run が失敗で終わる
+4. 終えるときは消す。凍結中に昇格 PR をマージしていたら、消した後に、失敗した `Promote to Production` の run を
+   運営者が全部のジョブごと再実行する (再実行で変数が読み直されるかは公式の文書に無い。凍結中と出続けるなら、
+   いまの Beta に新しい版を配り直して昇格する)
 
    ```bash
    gh variable delete DEPLOY_FREEZE
    ```
 
-   凍結中にマージした分は、日次の反映枠なら次の枠で、マージのたびなら次の main への push でまとめて出る。次の push を
-   待たずに出すなら、main の最新の `CI / Deploy` の run を、人が**全部のジョブごと**再実行する (`deploy` だけの再実行では、
-   反映しないと決めた結果が残っていて出ない。再実行で変数が読み直されるかは公式の文書に無く、出なければ次の push を待つ)
+PR の preview のアップロード (プレビュー URL) は本番のトラフィックを切り替えないので、凍結の対象外。
 
-### 緊急反映
+### 緊急に直す
 
-**障害とセキュリティ対応だけに使う。** 凍結中でも枠の外でも出せるが、検査は省けない。直しも PR でマージし、main の CI が
-検査を全部通った SHA だけを出せる。エージェントは起こさない (禁止の `gh workflow run` にあたる)。
+障害とセキュリティ対応でも手順は同じで、確かめていない版は本番に出せない。
 
-1. 直しの PR をマージし、main の `CI / Deploy` の `ci-gate` が通るのを待つ
-2. Actions の `Scheduled deploy` →「Run workflow」で、枝は `main` のまま理由を書いて起こす。`sha` を空にすると
-   検査を全部通った最新、40 桁で指定するとその SHA を出す。**凍結中や `scheduled` の間は、まだ出していないほかの変更も
-   一緒に出る** ので、直しまでの範囲を先に見る
-
-   ```bash
-   git fetch origin && git log --oneline "$(curl -s https://p5stage.org/api/revision | jq -r .sha)..origin/main"
-   ```
-
-3. run が緑なら反映されている。出せないときは赤くなり、`plan` に理由が出る (検査を通っていない・反映済みより古い など)
-
-反映済みより古い SHA は指定しても出せない (D1 のスキーマは前にしか進まない)。前のコードへ戻すのは
-`npx wrangler rollback` で、戻した後は先に凍結する。そうしないと、次の反映で戻したコードがまた出る。
+1. 直す前に影響を止めるなら、次のどちらかを選ぶ
+   - 問題の版だけに原因があれば、本体を前の版へ戻す (`npx wrangler rollback --cwd apps/web`)。D1 は戻らないので、前の版が
+     いまのスキーマで動くことを先に確かめる。**戻してよい範囲は [リリース](#リリース-版のタグ) の節の制限に従う**
+   - 続けて別の版が出るのを止めるなら凍結する
+2. 直しの PR をマージし、Dev に出たら Beta へ配る。凍結していたら、配る前に解く
+3. 直した所と、ログイン・保存・作品ページを Beta で確かめ、昇格 PR をマージする。Beta にはまだ本番に無いほかの変更も
+   入っている。範囲は `Deploy Beta` の Summary の差分で見る
 
 ### 反映が途中で落ちたとき
 
@@ -520,18 +470,19 @@ gh variable set DEPLOY_FREEZE --body "2027-01-20 の授業"
 
 | 落ちたステップ | 本番に残っている状態 | 利用者への影響 |
 |---|---|---|
+| 反映してよいか確かめ直す | すべて前のまま | 無し |
 | preview | すべて前のまま | 無し |
 | stats | preview だけ新しい | 本体と実行環境は、どちらが先に新しくなっても動くように作ってある |
-| web (D1 の適用) | preview と stats が新しい。D1 は、失敗したマイグレーションの手前まで当たっている | 前の本体が新しいスキーマで動く。列や表を消すマイグレーションなら壊れうる (2 段に分けて防ぐ — ADR 0158) |
+| web (D1 の適用) | preview と stats が新しい。D1 は、失敗したマイグレーションの手前まで当たっている (ふつうは Beta への配信で適用済み) | 前の本体が新しいスキーマで動く。列や表を消すマイグレーションなら壊れうる (2 段に分けて防ぐ — ADR 0158) |
 | web (デプロイ) | preview・stats・D1 が新しく、本体だけ前のまま | 同上 |
 
 1. 本体が動いているかを `https://p5stage.org/api/health` と、ログイン・保存・作品ページで確かめる。壊れていれば
-   障害として扱い、3 は緊急反映で行う
-2. 原因を分ける。Cloudflare 側の一時的な失敗や権限 (7403) なら、直ったところで同じ SHA を出し直せばよい。適用済みの
-   マイグレーションは読み飛ばされ、続きから当たる。コードやマイグレーションの誤りなら、直す PR をマージする。
-   **落ちた SHA より古い SHA は出さない** (D1 が先に進んでいる)
-3. 出し直す。マージのたびの反映なら、main の最新の run の `deploy` を人が再実行する。日次の反映枠なら、次の枠が
-   同じ SHA か、それより新しい SHA を自動で出し直す。待てなければ緊急反映で起こす
+   障害として扱う
+2. 原因を分ける。Cloudflare 側の一時的な失敗や権限 (7403) なら、直ったところで、落ちた `Promote to Production` の run の
+   失敗したジョブを運営者が再実行する。対象の SHA は変わらず、適用済みのマイグレーションは読み飛ばされる
+3. コードやマイグレーションの誤りなら、直す PR をマージし、Beta で確かめて新しい昇格 PR を出す。Beta をすでに別の版へ
+   進めていて再実行が通らないときも、いまの Beta の版を確かめて昇格する。**落ちた SHA より古い SHA は出さない**
+   (D1 が先に進んでいる)
 4. 反映した SHA が `https://p5stage.org/api/revision` に出ることを確かめる
 
 ### 利用停止を伴う計画作業
@@ -682,8 +633,7 @@ Gist ID、履歴、URL、提出先、権限、セッション、同期の控え�
 - 中身を読めないファイル (1MB 超・画像などテキストでないもの) は、中身を送らずに Gist に残す (#1020 /
   ADR 1187)。Gist にある blob の SHA が分からないときだけ、変数に載っていても同期を始めず PATCH のまま
 - 全員にしたのは、下の「Dev で確かめる」を通した後、まだほかに利用者がいないうち (#1270)
-- **Beta を先に、まとめて置いた版 (`.pack`、ADR 0913) を読める版へ進める。** 本番の値は merge で効くが、Beta の版は
-  `Deploy Beta` を起動するまで変わらない。古いままだと、本番で続けて実行した版が Beta で開けない
+- 値を変えても、merge では効かない。Beta は `Deploy Beta`、本番は昇格で、それぞれの版と一緒に変わる
 - 値は `apps/web/wrangler.jsonc` と `apps/web/wrangler.beta.jsonc` の `vars` に、同じ PR で同じ値を書く。Beta は本番と
   同じ作品を保存するため。食い違うと環境の設定の検査 (`scripts/environments.ts`) が落ちる
 
@@ -855,13 +805,12 @@ npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT 'sketc
 出すのは `.github/workflows/release.yml` で、人がタグを打つことはない。
 
 - **日次で出る。** 本体 (`web (本体) をデプロイ`) を最後に実際に出した `deploy` の SHA (= 本番に
-  出ている SHA) に打つ。main の先端ではない。マージのたびの反映も、日次の反映枠と緊急反映も見て、
-  反映した SHA は `deploy` のジョブの名前から読む (#832)。資格情報が無い・直前に見送ったなどで
-  デプロイを飛ばした run は、ジョブが成功でも数えない (#667)
+  出ている SHA) に打つ。main の先端でも、昇格 PR のマージでもない。Dev と Beta の配信は数えない。
+  反映した SHA は `deploy` のジョブの名前から読む (#832)。途中で落ちた反映は数えない (#667)
 - **上げ幅は squash の題で決まる。** 前の版から 0.x の間は `feat` と `!` で minor、`fix` と
   `perf` で patch。どれも無い日は出ない。ノートも同じ題から組む (`scripts/release.mjs`)
-- **急ぐときは PR に `release:now` ラベルを付けて merge する。** その PR が本番へ反映されたところで、
-  日次を待たずに出る。早まるのは版だけで、反映は早まらない (日次の反映枠なら、次の枠で反映された直後に出る)
+- **急ぐときは PR に `release:now` ラベルを付けて merge する。** その PR を含む版が本番へ昇格したところで、
+  日次を待たずに出る。早まるのは版だけで、昇格は早まらない
 - **Cloudflare の version との辿り方。** `deploy` は `wrangler deploy --message <SHA>` で出すので、
   タグ → SHA → Worker の version と辿れる (`npx wrangler deployments list --cwd apps/web` の
   message 欄)。巻き戻すときは、この SHA から `wrangler rollback` の対象の version を選ぶ。
@@ -888,7 +837,7 @@ npx wrangler secret put <名前> --cwd apps/web
 ```
 
 secret の変更は**最新の版を基に**新しい版を作ってデプロイする。PR の CI は web の版を
-上げない (`wrangler deploy --dry-run` だけ — #347) ので、最新の版はいつも main の `deploy` が
+上げない (`wrangler deploy --dry-run` だけ — #347) ので、最新の版はいつも昇格の `deploy` が
 出した本番の版で、そのまま通る。入れた後、最新のデプロイが secret の変更の版で 100% に
 なっていることを確かめる。
 
@@ -907,27 +856,25 @@ PR の CI が上げた版が残っている、`wrangler rollback` で前の版�
 本番に出ていないコードが出てしまうので、wrangler (API) が拒んでいる。**最新の版を本番の版に
 そろえてから**入れ直す。
 
-**`wrangler rollback` の後は下の手順を使わない。** main の `deploy` を再実行すると、戻したばかりの
-コードがまた本番に出る。戻した原因を直したコードを main に出し (その `deploy` で最新の版 = 本番の版に
+**`wrangler rollback` の後は下の手順を使わない。** 昇格の `deploy` を再実行すると、戻したばかりの
+コードがまた本番に出る。戻した原因を直した版を昇格し (その `deploy` で最新の版 = 本番の版に
 なる)、それから `secret put` する。
 
-**`DEPLOY_MODE` が `scheduled` のときと凍結中は、1〜2 の代わりに緊急反映で、いま本番に出ている SHA
-(`https://p5stage.org/api/revision`) を指定して出し直す** (CI は `deploy` を走らせない。同じ SHA なのでコードは変わらない)。
-
-1. main の最新の push の CI を確かめる。**最新でない run を再実行すると古いコードへ戻る**ので、
-   必ず最新の 1 本を使う (実行中なら終わるのを待つ。終われば 3 へ進んでよい)
+1. 最新の `Promote to Production` の run を確かめる。**最新でない run は、反映済みより古い版として止まる**。
+   run の SHA が、いま本番に出ている SHA (`https://p5stage.org/api/revision`) と、いま Beta に出ている SHA の両方と
+   同じことを見る。Beta が先に進んでいれば再実行は通らないので、2 の代わりに、いまの Beta の版を確かめて昇格する。
+   切り替えの後にまだ一度も昇格していないときも同じ
 
    ```bash
-   gh run list --workflow ci.yml --branch main --event push --limit 1
+   gh run list --workflow promote-production.yml --branch main --limit 1
    ```
 
-2. その run の `deploy` ジョブを再実行する (Actions の画面で deploy を Re-run しても同じ)。
-   `wrangler deploy` が main のコードで版を作って 100% 出すので、最新の版 = 本番の版になる。
-   D1 のマイグレーションは適用済みが読み飛ばされ、preview・web は同じコードを出し直すだけ
+2. その run を運営者が全部のジョブごと再実行する。凍結中は通らない。
+   `wrangler deploy` が同じコードで版を作って 100% 出すので、最新の版 = 本番の版になる。
+   D1 のマイグレーションは適用済みが読み飛ばされる
 
    ```bash
-   gh run view <run の ID> --json jobs -q '.jobs[] | select(.name | startswith("deploy")) | .databaseId'
-   gh run rerun <run の ID> --job <上で出た job の ID>
+   gh run rerun <run の ID>
    ```
 
 3. 終わったらすぐ上の `wrangler secret put` を打ち直し、`wrangler deployments list` で確かめる

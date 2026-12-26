@@ -19,12 +19,15 @@ import {
   checkRequest,
   choose,
   deployBeta,
-  deployJobName,
-  DEPLOY_STEP,
-  findDeployed,
   readBookmark,
   unappliedMigrations,
 } from "../deploy-beta";
+import {
+  BETA_STEP as DEPLOY_STEP,
+  betaJobName as deployJobName,
+  findDeployed,
+  // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
+} from "../promotion.mjs";
 import { checkApproval, checkApprovalPolicy } from "../dev-infra";
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
 import { deploymentOf } from "../release.mjs";
@@ -84,11 +87,11 @@ describe("出した記録", () => {
   const find = (jobs: ReturnType<typeof job>[][], wanted?: string) =>
     findDeployed(
       jobs.map((_, id) => ({ id })),
-      (id) => jobs[id]!,
+      (id: number) => jobs[id]!,
       deployJobName,
       DEPLOY_STEP,
       wanted
-    );
+    )?.sha ?? null;
 
   it("出したステップが成功した、いちばん新しい run の版を採る", () => {
     expect(
