@@ -19,15 +19,6 @@ export const DEFAULT_SKETCH_GRID_SIZE: SketchGridSize = "s";
 /** `localStorage` のキー。 */
 export const SKETCH_GRID_SIZE_STORAGE_KEY = "p5stage:sketch-grid-size";
 
-/** 切り替えに出す名前。並びは小さい順。 */
-export const SKETCH_GRID_SIZE_LABELS: Readonly<Record<SketchGridSize, string>> =
-  {
-    xs: "極小",
-    s: "小",
-    m: "中",
-    l: "大",
-  };
-
 export function isSketchGridSize(value: unknown): value is SketchGridSize {
   return (
     typeof value === "string" &&

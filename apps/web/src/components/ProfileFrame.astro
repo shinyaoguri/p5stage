@@ -17,6 +17,7 @@
  * `profile-headline.ts` がその場で中身を差し替える。帯の DOM の形はそちらの `renderHeadline`
  * と揃える。「見出しの作品を選ぶ」は限定公開のタブと同じく隠して描き、本人だけに出す。
  */
+import { profileMessages } from "../lib/i18n/profile";
 import { PAGE_ICONS } from "../lib/ui/page-icons";
 import type { HeadlineView } from "../lib/users/headline";
 import {
@@ -49,11 +50,7 @@ interface Props {
 const { user, sketchCount, topTags, current, unlistedCount, headline } =
   Astro.props;
 
-const joined = new Date(user.createdAt).toLocaleDateString("ja-JP", {
-  year: "numeric",
-  month: "long",
-  timeZone: "Asia/Tokyo",
-});
+const t = profileMessages(Astro.locals.locale);
 
 const profileLoginAttribute = { [PROFILE_LOGIN_ATTRIBUTE]: user.login };
 const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
@@ -85,13 +82,13 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
         )}
         <span class="headline-caption">
           <span class="headline-title">{headline.title}</span>
-          <span class="headline-go">作品を見る</span>
+          <span class="headline-go">{t.openHeadline}</span>
         </span>
       </a>
     )}
   </div>
 
-  <aside class="profile" aria-label="プロフィール">
+  <aside class="profile" aria-label={t.profile}>
     <div class="identity">
       {user.avatarUrl !== null ? (
         <img
@@ -115,7 +112,7 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
       target="_blank"
       rel="noopener noreferrer"
     >
-      GitHub で見る
+      {t.onGitHub}
     </a>
 
     <button
@@ -125,23 +122,23 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
       data-headline-edit
       {...ownTabAttribute}
     >
-      見出しの作品を選ぶ
+      {t.chooseHeadline}
     </button>
 
     <ul class="facts">
       <li class="fact-count">
         <Fragment set:html={PAGE_ICONS.sketchCount} />
-        公開作品 <strong>{sketchCount}</strong>
+        {t.publicSketches} <strong>{sketchCount}</strong>
       </li>
       <li class="fact-joined">
         <Fragment set:html={PAGE_ICONS.joined} />
-        {joined}から参加
+        {t.joined(user.createdAt)}
       </li>
     </ul>
 
     {topTags.length > 0 && (
       <section class="tags" aria-labelledby="tags-heading">
-        <h2 id="tags-heading">よく使うタグ</h2>
+        <h2 id="tags-heading">{t.topTags}</h2>
         <ul>
           {topTags.map(({ tag, count }) => (
             <li>
@@ -157,21 +154,21 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
   </aside>
 
   <div class="content">
-    <nav class="tabs" aria-label="プロフィールの表示">
+    <nav class="tabs" aria-label={t.profileTabs}>
       {current === "works" ? (
         <span class="tab" aria-current="page">
-          作品
+          {t.sketches}
           <span class="badge">{sketchCount}</span>
         </span>
       ) : (
         <a class="tab" href={userPath(user.login)}>
-          作品
+          {t.sketches}
           <span class="badge">{sketchCount}</span>
         </a>
       )}
       {current === "unlisted" ? (
         <span class="tab" aria-current="page">
-          限定公開
+          {t.unlisted}
           <span class="badge">{unlistedCount ?? 0}</span>
         </span>
       ) : (
@@ -181,7 +178,7 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
           hidden
           {...ownTabAttribute}
         >
-          限定公開
+          {t.unlisted}
         </a>
       )}
     </nav>

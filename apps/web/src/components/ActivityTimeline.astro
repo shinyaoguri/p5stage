@@ -9,6 +9,7 @@
  * 「+n」。JS は使わない — サムネイルは作品へのリンクで、`title` がホバーで作品名を
  * 言う。振り分けは `lib/users/activity.ts`。
  */
+import { profileMessages } from "../lib/i18n/profile";
 import type { SketchCard } from "../lib/sketches/card";
 import {
   type ActivityTimeline,
@@ -20,6 +21,7 @@ interface Props {
 }
 
 const { timeline } = Astro.props;
+const t = profileMessages(Astro.locals.locale);
 
 interface Slot {
   readonly card: SketchCard;
@@ -46,31 +48,16 @@ const slotsOf = (
     ...stacked.toReversed(),
   ];
 };
-
-const describe = (
-  year: number,
-  month: number,
-  createdCount: number,
-  revisedCount: number
-): string => {
-  if (createdCount === 0 && revisedCount === 0) {
-    return `${year}年${month}月: 作品なし`;
-  }
-  const parts = [
-    createdCount > 0 ? `新作 ${createdCount} 作品` : null,
-    revisedCount > 0 ? `手を入れた作品 ${revisedCount}` : null,
-  ].filter((part) => part !== null);
-  return `${year}年${month}月: ${parts.join("・")}`;
-};
 ---
 
 <figure class="activity">
   <figcaption class="activity-total">
-    過去 1 年で 新作 <strong class="created-total">{timeline.total}</strong>{" "}
-    作品
+    {t.pastYear} · {t.newSketches}{" "}
+    <strong class="created-total">{timeline.total}</strong>
     {timeline.revisedTotal > 0 && (
       <>
-        ・手を入れた作品{" "}
+        {" "}
+        · {t.revisedSketches}{" "}
         <strong class="revised-total">{timeline.revisedTotal}</strong>
       </>
     )}
@@ -96,7 +83,12 @@ const describe = (
           return (
             <li
               class="month"
-              aria-label={describe(year, month, createdCount, revisedCount)}
+              aria-label={t.monthSummary(
+                year,
+                month,
+                createdCount,
+                revisedCount
+              )}
               data-month={`${year}-${String(month).padStart(2, "0")}`}
               data-created={createdCount}
               data-revised={revisedCount}
@@ -122,7 +114,7 @@ const describe = (
                       href={slot.card.href}
                       title={
                         slot.revised
-                          ? `${slot.card.title} (手を入れた)`
+                          ? t.revisedTitle(slot.card.title)
                           : slot.card.title
                       }
                     >
@@ -143,7 +135,7 @@ const describe = (
               <span class="overflow">{overflow > 0 ? `+${overflow}` : ""}</span>
               <span class="label" aria-hidden="true">
                 <span class="year">{showYear ? year : ""}</span>
-                {month}月
+                {t.monthLabel(year, month)}
               </span>
             </li>
           );

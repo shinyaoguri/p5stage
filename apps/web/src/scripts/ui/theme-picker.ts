@@ -20,17 +20,16 @@ import {
   type ThemeColors,
   type ThemeId,
 } from "../../lib/theme";
+import { themeMessages } from "../../lib/i18n/theme";
 import { THEMES, THEME_GROUPS } from "../../lib/theme-presets";
 import { HEX_COLOR } from "../../lib/ui/color";
 import { createDrawerHead } from "./drawer-head";
 import { drawFrame } from "./frame";
+import { pageLocale } from "./page-locale";
 import { setTheme, currentTheme } from "./page-theme";
 
-const COLOR_LABELS: Readonly<Record<ThemeColorName, string>> = {
-  bg: "背景",
-  fg: "文字",
-  accent: "主色",
-};
+const locale = pageLocale();
+const t = themeMessages(locale);
 
 function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -50,7 +49,11 @@ function createTile(id: ThemeId, group: string) {
   input.name = group;
   input.value = id;
 
-  const letter = element("span", "theme-tile-letter", "あ");
+  const letter = element(
+    "span",
+    "theme-tile-letter",
+    locale === "en" ? "A" : "あ"
+  );
   const accent = element("span", "theme-tile-accent");
   const sample = element("span", "theme-tile-sample", letter, accent);
   sample.setAttribute("aria-hidden", "true");
@@ -59,7 +62,7 @@ function createTile(id: ThemeId, group: string) {
     "theme-tile",
     input,
     sample,
-    element("span", "theme-tile-name", themeLabel(id))
+    element("span", "theme-tile-name", themeLabel(id, locale))
   );
   return {
     root,
@@ -78,7 +81,7 @@ function createColorRow(
   name: ThemeColorName,
   onChange: (color: string) => void
 ) {
-  const label = COLOR_LABELS[name];
+  const label = t[name];
   const picker = element("input", "theme-color-picker");
   picker.type = "color";
   picker.setAttribute("aria-label", label);
@@ -87,7 +90,7 @@ function createColorRow(
   code.maxLength = 7;
   code.spellcheck = false;
   code.autocomplete = "off";
-  code.setAttribute("aria-label", `${label}の番号`);
+  code.setAttribute("aria-label", t.colorCode(label));
   const note = element("p", "theme-color-note");
   note.setAttribute("aria-live", "polite");
   let shown = "";
@@ -112,8 +115,7 @@ function createColorRow(
       shown = color;
       picker.value = color;
       code.value = color;
-      note.textContent =
-        used === color ? "" : `読めるように ${used} で表示しています`;
+      note.textContent = used === color ? "" : t.adjusted(used);
       note.hidden = used === color;
     },
   };
@@ -153,7 +155,7 @@ export function createThemePicker(): HTMLElement {
 
   const tileOf = (id: ThemeId) => tiles.find((tile) => tile.id === id)!.root;
   const groups = Object.entries(THEME_GROUPS).map(([key, label]) => {
-    const heading = element("p", "theme-group-title", label);
+    const heading = element("p", "theme-group-title", label[locale]);
     heading.setAttribute("aria-hidden", "true");
     const grid = element(
       "div",
@@ -162,14 +164,14 @@ export function createThemePicker(): HTMLElement {
     );
     const section = element("div", "theme-group", heading, grid);
     section.setAttribute("role", "group");
-    section.setAttribute("aria-label", label);
+    section.setAttribute("aria-label", label[locale]);
     return section;
   });
   const custom = tileOf(CUSTOM_THEME_ID);
   custom.classList.add("theme-tile-custom");
   const list = element("div", "theme-groups", ...groups, custom);
   list.setAttribute("role", "radiogroup");
-  list.setAttribute("aria-label", "テーマ");
+  list.setAttribute("aria-label", t.theme);
   const colors = element(
     "div",
     "theme-colors",
@@ -201,11 +203,11 @@ function themePanel(): HTMLElement {
   created.id = "theme-panel";
   created.popover = "auto";
   created.setAttribute("role", "dialog");
-  created.setAttribute("aria-label", "テーマ");
+  created.setAttribute("aria-label", t.theme);
   created.replaceChildren(
     createDrawerHead({
-      title: "テーマ",
-      closeLabel: "テーマを閉じる",
+      title: t.theme,
+      closeLabel: t.close,
       name: "theme-panel",
       onClose: () => created.hidePopover(),
     }),
@@ -250,7 +252,7 @@ export function createThemeButton(): HTMLButtonElement {
   const button = element("button", "button button-dense");
   button.type = "button";
   const render = (): void => {
-    button.textContent = themeLabel(currentTheme().id);
+    button.textContent = themeLabel(currentTheme().id, locale);
   };
   render();
   window.addEventListener(THEME_CHANGE_EVENT, render);

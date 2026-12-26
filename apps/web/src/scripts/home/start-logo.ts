@@ -17,6 +17,8 @@
  */
 
 import { THEME_CHANGE_EVENT } from "../../lib/theme";
+import { homeMessages } from "../../lib/i18n/home";
+import { pageLocale } from "../ui/page-locale";
 import { prefersReducedMotion } from "../ui/reduced-motion";
 
 export interface LogoParts {
@@ -52,6 +54,7 @@ function drawsOnGpu(): boolean {
 
 export function startLogo(parts: LogoParts): void {
   const { stage, canvas, controls, toggle } = parts;
+  const t = homeMessages(pageLocale());
 
   const load = async (): Promise<void> => {
     const { createLogoStage } = await import("./logo-stage");
@@ -87,7 +90,7 @@ export function startLogo(parts: LogoParts): void {
         : playing
           ? "playing"
           : "stopped";
-      toggle.textContent = playing ? "動きを止める" : "動かす";
+      toggle.textContent = playing ? t.logoStop : t.logoPlay;
     };
     // 出てすぐ組み替えず、最初の形をひと呼吸見せてから動かす
     logo.setPlaying(playing);

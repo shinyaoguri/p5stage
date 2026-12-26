@@ -14,6 +14,7 @@
  *
  * 並ぶのは公開中の作品だけ (`listLikedSketches`)。
  */
+import { browseMessages } from "../lib/i18n/browse";
 import { env } from "cloudflare:workers";
 
 import SketchGrid from "../components/SketchGrid.astro";
@@ -32,6 +33,8 @@ export const prerender = false;
 
 /** 1 ページに並べる件数。続きは `?before=` で引く (ほかの一覧と同じ)。 */
 const LIKED_LIMIT = 24;
+
+const t = browseMessages(Astro.locals.locale);
 
 // 描く前に決める。ログインしているかどうかで中身が変わるので、未ログインの姿も載せない。
 Astro.response.headers.set("Cache-Control", "private, no-store");
@@ -68,26 +71,24 @@ const cards = toSketchCards(page.items, assetsOrigin(), !Astro.locals.hideLive);
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 ---
 
-<SiteLayout title="いいねした作品 | p5stage" noindex={true}>
+<SiteLayout title={t.likedTitle} noindex={true}>
   <main>
     <header class="likes-header">
-      <h1>いいねした作品</h1>
+      <h1>{t.likedHeading}</h1>
     </header>
 
     {session === null ? (
       <p class="empty" id="likes-login-required">
-        ログインすると、いいねした作品がここに並びます。
+        {t.likedLogIn}
       </p>
     ) : cards.length === 0 && cursor.kind === "after" ? (
       /* 続きのページが空 (最後の 1 件を外した直後など — #226) */
       <p class="empty" id="list-end">
-        この先に並ぶ作品はありません。
-        <a href={firstPageHref(Astro.url)}>最初のページへ戻る</a>
+        {t.endOfList} <a href={firstPageHref(Astro.url)}>{t.firstPage}</a>
       </p>
     ) : cards.length === 0 ? (
       <p class="empty" id="likes-empty">
-        いいねした作品はまだありません。
-        <a href="/explore">新着の作品を見る</a>
+        {t.noLiked} <a href="/explore">{t.seeLatest}</a>
       </p>
     ) : (
       <SketchGrid cards={cards} nextHref={nextHref} />

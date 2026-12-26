@@ -16,8 +16,11 @@ import "../../styles/dialog.css";
 
 import type { HeadlineCandidate, HeadlineView } from "../../lib/users/headline";
 
+import { profileMessages } from "../../lib/i18n/profile";
+
 import { startCardMotion } from "./card-motion";
 import { frameDialog } from "./dialog-frame";
+import { pageLocale } from "./page-locale";
 import { showToast } from "./toast";
 
 /** 帯を入れる枠 (ProfileFrame.astro)。中身は帯か空。 */
@@ -29,11 +32,7 @@ const EDIT_SELECTOR = "[data-headline-edit]";
 
 const ENDPOINT = "/api/users/me/headline";
 
-/** 選んだ作品がいま出せないときの但し書き (見本帳 #949 と同じ文言)。 */
-const UNAVAILABLE_NOTICE =
-  "選んだ作品はいま公開されていないので、ふつうの見出しを出しています。公開に戻ると、また出ます。";
-
-const FAILED = "うまくいきませんでした。時間をおいてもう一度試してください。";
+const t = profileMessages(pageLocale());
 
 interface ChoiceResponse {
   readonly sketchId: string | null;
@@ -85,7 +84,7 @@ export function renderHeadline(
   title.textContent = view.title;
   const go = document.createElement("span");
   go.className = "headline-go";
-  go.textContent = "作品を見る";
+  go.textContent = t.openHeadline;
   caption.appendChild(title);
   caption.appendChild(go);
 
@@ -142,22 +141,16 @@ async function sendChoice(
     });
     const body = (await response.json().catch(() => null)) as {
       headline?: unknown;
-      message?: unknown;
     } | null;
     if (!response.ok) {
       return {
-        message:
-          response.status === 404
-            ? "この作品は選べなくなりました。読み直してから選び直してください。"
-            : typeof body?.message === "string"
-              ? body.message
-              : FAILED,
+        message: response.status === 404 ? t.headlineGone : t.failed,
       };
     }
     const view = readHeadlineView(body?.headline ?? null);
-    return view === undefined ? { message: FAILED } : { view };
+    return view === undefined ? { message: t.failed } : { view };
   } catch {
-    return { message: FAILED };
+    return { message: t.failed };
   }
 }
 
@@ -170,29 +163,28 @@ function openDialog(choice: ChoiceResponse, slot: HTMLElement): void {
 
   const heading = document.createElement("h2");
   heading.id = "headline-dialog-heading";
-  heading.textContent = "見出しの作品を選ぶ";
+  heading.textContent = t.chooseHeadline;
 
   const note = document.createElement("p");
   note.className = "app-note";
-  note.textContent =
-    "選んだ作品の動くサムネイルを、プロフィールの名前の上に出します。押すと作品のページへ移ります。";
+  note.textContent = t.headlineNote;
 
   const field = document.createElement("label");
   field.className = "app-field app-field-separated";
-  field.textContent = "見出しに置く作品";
+  field.textContent = t.headlineField;
   const select = document.createElement("select");
   select.className = "field";
   select.name = "headline";
   const none = document.createElement("option");
   none.value = "";
-  none.textContent = "置かない";
+  none.textContent = t.headlineNone;
   select.appendChild(none);
   // 選んだまま出せなくなった作品は候補に無い。選択を残したまま閉じられるよう、印だけ並べる。
   const keptUnavailable = choice.sketchId !== null && !choice.shown;
   if (keptUnavailable) {
     const kept = document.createElement("option");
     kept.value = choice.sketchId ?? "";
-    kept.textContent = "いま公開されていない作品 (選んだまま)";
+    kept.textContent = t.headlineKept;
     select.appendChild(kept);
   }
   for (const candidate of choice.candidates) {
@@ -207,9 +199,9 @@ function openDialog(choice: ChoiceResponse, slot: HTMLElement): void {
   const hint = document.createElement("span");
   hint.className = "app-field-hint";
   hint.textContent = keptUnavailable
-    ? UNAVAILABLE_NOTICE
+    ? t.headlineUnavailable
     : choice.candidates.length === 0
-      ? "公開中の作品がまだありません。作品を公開すると選べます。"
+      ? t.headlineNoCandidates
       : "";
   hint.dataset.headlineNotice = "";
   field.appendChild(hint);
@@ -223,11 +215,11 @@ function openDialog(choice: ChoiceResponse, slot: HTMLElement): void {
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.className = "button";
-  cancel.textContent = "やめる";
+  cancel.textContent = t.cancel;
   const save = document.createElement("button");
   save.type = "button";
   save.className = "button button-primary app-dialog-proceed";
-  save.textContent = "保存";
+  save.textContent = t.save;
   actions.appendChild(cancel);
   actions.appendChild(save);
 
@@ -270,9 +262,7 @@ function openDialog(choice: ChoiceResponse, slot: HTMLElement): void {
       renderHeadline(slot, result.view);
       dialog.close();
       showToast(
-        sketchId === null
-          ? "見出しの作品を外しました"
-          : "見出しの作品を保存しました",
+        sketchId === null ? t.headlineRemoved : t.headlineSaved,
         "success"
       );
     });
@@ -302,7 +292,7 @@ export function startProfileHeadline(root: Document): void {
     void fetchChoice().then((choice) => {
       edit.disabled = false;
       if (choice === null) {
-        showToast(FAILED, "error");
+        showToast(t.failed, "error");
         return;
       }
       openDialog(choice, slot);

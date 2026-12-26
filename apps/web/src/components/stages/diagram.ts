@@ -1,9 +1,13 @@
 // 保存した配置の正投影。各札に WebGL コンテキストを作らず、光の届き方は編集画面で扱う。
 import { Euler, MathUtils, Vector3 } from "three";
+import { stageCardMessages } from "../../lib/i18n/stages";
 import type { StageScene, Vec3 } from "../../lib/stages/model";
 import { THEME_CHANGE_EVENT } from "../../lib/theme";
+import { pageLocale } from "../../scripts/ui/page-locale";
 import { polygons } from "./shapes";
 import type { Surface } from "./mesh";
+
+const card = stageCardMessages(pageLocale());
 
 interface Face {
   points: Vector3[];
@@ -167,8 +171,8 @@ export async function diagram(root: HTMLElement) {
       ctx.fillText(String(i + 1), x(p), y(p));
     });
     tally.textContent = missing.length
-      ? "GLB " + missing.length + " 点"
-      : "投影面 " + count + " 面";
+      ? card.missingModels(missing.length)
+      : card.faces(count);
     for (const b of buttons)
       b.setAttribute("aria-pressed", String(b.dataset.angle === view));
     canvas.dataset.view = view;

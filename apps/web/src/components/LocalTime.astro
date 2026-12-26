@@ -22,7 +22,7 @@ const { value } = Astro.props;
 <time
   datetime={new Date(value).toISOString()}
   data-local-time
-  set:text={formatDateTime(value, SERVER_TIME_ZONE)}
+  set:text={formatDateTime(value, SERVER_TIME_ZONE, Astro.locals.locale)}
 />
 
 <script>

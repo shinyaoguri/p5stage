@@ -1,4 +1,5 @@
 ---
+import { stageCardMessages } from "../../lib/i18n/stages";
 import { betaUrl } from "../../lib/release/beta-url";
 import {
   featureOffered,
@@ -50,6 +51,7 @@ function aspect(width: number, height: number) {
   while (b !== 0) [a, b] = [b, a % b];
   return width / a + "∶" + height / a;
 }
+const card = stageCardMessages(Astro.locals.locale);
 const views = [
   ["all", "全体"],
   ["audience", "客席から"],
@@ -148,7 +150,9 @@ const views = [
           {drawable && (
             <div class="specs">
               <span class="spec" data-face-count></span>
-              <span class="spec">出力 {stage.scene.projectors.length} 台</span>
+              <span class="spec">
+                {card.outputs(stage.scene.projectors.length)}
+              </span>
               {stage.scene.projectors.map(({ width, height, mount }, i) => (
                 <span class="spec">
                   {i + 1} · {width} × {height} ({aspect(width, height)}) ·{" "}
@@ -217,11 +221,13 @@ const views = [
             </span>
             {shown ? (
               <>
-                <span class="spec">出力 {room.scene.projectors.length} 台</span>
+                <span class="spec">
+                  {card.outputs(room.scene.projectors.length)}
+                </span>
                 <span class="spec" data-face-count></span>
               </>
             ) : (
-              <span class="spec">Beta で開けます</span>
+              <span class="spec">{card.betaOnly}</span>
             )}
           </a>
         );

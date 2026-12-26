@@ -16,6 +16,7 @@
  * 共通の検索欄 (field.css の `.search-field`、#480)。送るボタンは欄の左端の虫眼鏡で、
  * 名前 (「検索」) は読み上げにだけ出す。
  */
+import { browseMessages } from "../lib/i18n/browse";
 import { PAGE_ICONS } from "../lib/ui/page-icons";
 import { SEARCH_QUERY_MAX_LENGTH } from "../lib/sketches/search";
 
@@ -32,6 +33,7 @@ interface Props {
 }
 
 const { query = "", autofocus = false } = Astro.props;
+const t = browseMessages(Astro.locals.locale);
 ---
 
 <form
@@ -41,9 +43,9 @@ const { query = "", autofocus = false } = Astro.props;
   role="search"
 >
   <label class="sr-only" for="search-q">
-    作品を検索
+    {t.searchSketches}
   </label>
-  <button class="search-field-icon" type="submit" aria-label="検索">
+  <button class="search-field-icon" type="submit" aria-label={t.search}>
     <Fragment set:html={PAGE_ICONS.search} />
   </button>
   <input
@@ -52,7 +54,7 @@ const { query = "", autofocus = false } = Astro.props;
     type="search"
     name="q"
     value={query}
-    placeholder="作品を検索 (3 文字以上)"
+    placeholder={t.searchPlaceholder}
     maxlength={SEARCH_QUERY_MAX_LENGTH}
     autocomplete="off"
     enterkeyhint="search"

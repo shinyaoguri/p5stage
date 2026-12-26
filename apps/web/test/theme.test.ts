@@ -82,15 +82,20 @@ describe("用意したテーマ", () => {
   it("既定はティールで、名前と id が重ならない", () => {
     expect(THEMES[0].id).toBe(DEFAULT_THEME.id);
     expect(new Set(THEMES.map(({ id }) => id)).size).toBe(THEMES.length);
-    expect(new Set(THEMES.map(({ label }) => label)).size).toBe(THEMES.length);
+    expect(new Set(THEMES.map(({ label }) => label.ja)).size).toBe(
+      THEMES.length
+    );
+    expect(new Set(THEMES.map(({ label }) => label.en)).size).toBe(
+      THEMES.length
+    );
   });
 
-  it.each(THEMES)("$label は選んだ 3 色のまま読める", ({ colors }) => {
+  it.each(THEMES)("$label.ja は選んだ 3 色のまま読める", ({ colors }) => {
     expect(themeTokens(colors)).toMatchObject(colors);
     expect(unreadable(colors)).toEqual([]);
   });
 
-  it.each(THEMES)("$label は色と分類が一覧の決まりに合う", (theme) => {
+  it.each(THEMES)("$label.ja は色と分類が一覧の決まりに合う", (theme) => {
     for (const color of Object.values(theme.colors)) {
       expect(color).toMatch(/^#[0-9a-f]{6}$/);
     }
@@ -99,15 +104,18 @@ describe("用意したテーマ", () => {
     }
   });
 
-  it.each(THEMES)("$label の主色は、意味を持つ色と紛れない", ({ colors }) => {
-    const t = themeTokens(colors);
-    const close = (["live", "danger", "ok", "info", "warn"] as const).filter(
-      (name) => distance(t.accent, t[name]) < MIN_DISTANCE
-    );
-    expect(close).toEqual([]);
-  });
+  it.each(THEMES)(
+    "$label.ja の主色は、意味を持つ色と紛れない",
+    ({ colors }) => {
+      const t = themeTokens(colors);
+      const close = (["live", "danger", "ok", "info", "warn"] as const).filter(
+        (name) => distance(t.accent, t[name]) < MIN_DISTANCE
+      );
+      expect(close).toEqual([]);
+    }
+  );
 
-  it.each(THEMES)("$label は、ほかのテーマと見分けが付く", (theme) => {
+  it.each(THEMES)("$label.ja は、ほかのテーマと見分けが付く", (theme) => {
     const close = THEMES.filter(
       ({ id, colors }) =>
         id !== theme.id &&

@@ -10,6 +10,8 @@
  * 区別せず、他人には何も示さない。限定公開は URL の推測困難性だけが防御なので
  * (ADR 0011)、ID を本人以外へ渡さない。
  */
+import { browseMessages } from "../../lib/i18n/browse";
+import { profileMessages } from "../../lib/i18n/profile";
 import { env } from "cloudflare:workers";
 
 import ProfileFrame from "../../components/ProfileFrame.astro";
@@ -44,6 +46,9 @@ const UNLISTED_LIST_LIMIT = 24;
 
 /** サイドバーに並べるタグの数。プロフィールと同じ。 */
 const TOP_TAG_LIMIT = 8;
+
+const list = browseMessages(Astro.locals.locale);
+const t = profileMessages(Astro.locals.locale);
 
 const notFound = () =>
   new Response(null, {
@@ -90,7 +95,7 @@ const cards = toSketchCards(page.items, assetsOrigin(), !Astro.locals.hideLive);
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
 ---
 
-<SiteLayout title={`限定公開の作品 | ${user.login} | p5stage`} noindex={true}>
+<SiteLayout title={t.unlistedTitle(user.login)} noindex={true}>
   <ProfileFrame
     user={user}
     sketchCount={sketchCount}
@@ -101,15 +106,15 @@ const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
   >
     <section aria-labelledby="unlisted-heading">
       <h2 id="unlisted-heading" class="profile-section-heading">
-        限定公開の作品
+        {t.unlistedSketches}
       </h2>
       {cards.length === 0 && paged ? (
         <p class="profile-empty" id="list-end">
-          この先に並ぶ作品はありません。
-          <a href={firstPageHref(Astro.url)}>最初のページへ戻る</a>
+          {list.endOfList}{" "}
+          <a href={firstPageHref(Astro.url)}>{list.firstPage}</a>
         </p>
       ) : cards.length === 0 ? (
-        <p class="profile-empty">限定公開の作品はありません。</p>
+        <p class="profile-empty">{t.noUnlisted}</p>
       ) : (
         <SketchGrid cards={cards} showAuthor={false} nextHref={nextHref} />
       )}

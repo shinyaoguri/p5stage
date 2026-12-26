@@ -12,12 +12,15 @@
  * 要求ごとに描けばこのページ自体がミドルウェアを通り、配信ホストでは本文の無い
  * 404 (「無い」とだけ) で断られる (ADR 0014)。
  */
+import { browseMessages } from "../lib/i18n/browse";
 import SiteLayout from "../layouts/SiteLayout.astro";
 
 export const prerender = false;
+
+const t = browseMessages(Astro.locals.locale);
 ---
 
-<SiteLayout title="ページが見つかりません — p5stage" noindex>
+<SiteLayout title={t.notFoundTitle} noindex>
   <main class="not-found">
     <div class="stage" aria-hidden="true">
       <canvas id="not-found-canvas"></canvas>
@@ -26,27 +29,24 @@ export const prerender = false;
 
     <div class="body">
       <p class="code">404 Not Found</p>
-      <h1>ページが見つかりませんでした</h1>
-      <p class="message">
-        URL
-        が違っているか、作品が削除されたか、公開範囲が変わった可能性があります。
-      </p>
+      <h1>{t.notFoundHeading}</h1>
+      <p class="message">{t.notFoundMessage}</p>
 
       {/* 改行と字下げはビルドで詰められるので、行を要素で組む */}
       <code class="snippet" aria-hidden="true">
         <span class="line">
           <span class="kw">function</span> <span class="fn">draw</span>() {"{"}
         </span>
-        <span class="line indent cm">// ここにはまだ何も描かれていません</span>
+        <span class="line indent cm">{t.notFoundComment}</span>
         <span class="line">{"}"}</span>
       </code>
 
       <div class="actions">
         <a class="button button-primary" href="/">
-          トップへ戻る
+          {t.goHome}
         </a>
         <a class="button" href="/edit">
-          スケッチを作る
+          {t.newSketch}
         </a>
       </div>
     </div>
