@@ -2,15 +2,17 @@
 import SiteLayout from "../../../layouts/SiteLayout.astro";
 import StageBrowser from "../../../components/stages/StageBrowser.astro";
 import { readableStage } from "../../../lib/stages/access";
+import { stagePageMessages } from "../../../lib/i18n/stages";
 export const prerender = false;
 Astro.response.headers.set("Cache-Control", "private, no-store");
 const access = await readableStage(Astro.request, Astro.params.id ?? "");
 const stage = access?.stage;
 if (!stage) Astro.response.status = 404;
+const t = stagePageMessages(Astro.locals.locale);
 ---
 
 <SiteLayout
-  title={(stage?.name ?? "ステージが見つかりません") + " | p5stage"}
+  title={(stage?.name ?? t.notFound) + " | p5stage"}
   noindex={!access?.browse || stage?.visibility !== "public"}
 >
   <main>
@@ -18,8 +20,8 @@ if (!stage) Astro.response.status = 404;
       <StageBrowser {...access} />
     ) : (
       <p>
-        ステージが見つかりません。
-        {!Astro.locals.hideStages && <a href="/stages">一覧に戻る</a>}
+        {t.notFoundNote}{" "}
+        {!Astro.locals.hideStages && <a href="/stages">{t.back}</a>}
       </p>
     )}
   </main>

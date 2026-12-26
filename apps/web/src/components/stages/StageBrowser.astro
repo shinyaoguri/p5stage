@@ -1,5 +1,7 @@
 ---
-import { stageCardMessages } from "../../lib/i18n/stages";
+import { localePath } from "../../lib/i18n/locale";
+import { stageNames } from "../../lib/i18n/stage-names";
+import { stageCardMessages, stagePageMessages } from "../../lib/i18n/stages";
 import { betaUrl } from "../../lib/release/beta-url";
 import {
   featureOffered,
@@ -8,6 +10,7 @@ import {
 import StageExport from "./StageExport.astro";
 import type { Stage } from "../../lib/stages/model";
 import { userPath } from "../../lib/sketches/content";
+import { visibilityLabel } from "../../lib/sketches/sketch-about";
 import { castEntryOrigin } from "../../lib/cast/release";
 interface Props {
   items?: Stage[];
@@ -51,11 +54,14 @@ function aspect(width: number, height: number) {
   while (b !== 0) [a, b] = [b, a % b];
   return width / a + "∶" + height / a;
 }
-const card = stageCardMessages(Astro.locals.locale);
+const { locale, localeBase } = Astro.locals;
+const card = stageCardMessages(locale);
+const t = stagePageMessages(locale);
+const names = stageNames(locale);
 const views = [
-  ["all", "全体"],
-  ["audience", "客席から"],
-  ["top", "上から"],
+  ["all", t.viewAll],
+  ["audience", t.viewAudience],
+  ["top", t.viewTop],
 ];
 ---
 
@@ -63,24 +69,24 @@ const views = [
   {list && (
     <>
       <div class="heading">
-        <h1>ステージ</h1>
+        <h1>{t.stages}</h1>
         {create && (
           <a class="button button-dense" href="/stages/new">
-            ステージを作る
+            {t.create}
           </a>
         )}
       </div>
       <div class="strip">
-        <nav class="switch" aria-label="表示するステージ">
+        <nav class="switch" aria-label={t.shown}>
           <a href="/stages" aria-current={!list.owner ? "page" : undefined}>
-            すべて
+            {t.all}
           </a>
           {list.login && (
             <a
               href={"/stages?owner=" + list.login}
               aria-current={mine ? "page" : undefined}
             >
-              自分の公開ステージ
+              {t.mine}
             </a>
           )}
           {list.owner && !mine && (
@@ -90,14 +96,14 @@ const views = [
           )}
         </nav>
       </div>
-      {!items.length && <p>公開されたステージはありません。</p>}
+      {!items.length && <p>{t.none}</p>}
     </>
   )}
   {stage ? (
     <>
       {browse && (
         <a class="back" data-back href="/stages">
-          一覧に戻る
+          {t.back}
         </a>
       )}
       <div
@@ -107,8 +113,8 @@ const views = [
       >
         {!drawable && (
           <p>
-            {needsBetaMessage("stage", Astro.locals.locale)}
-            {beta && <a href={beta}>Beta で開く</a>}
+            {needsBetaMessage("stage", locale)}{" "}
+            {beta && <a href={beta}>{t.openBeta}</a>}
           </p>
         )}
         {drawable && (
@@ -119,10 +125,10 @@ const views = [
               height="544"
               data-stage-diagram
               role="img"
-              aria-label={stage.name + " の出力配置"}
+              aria-label={t.diagram(stage.name)}
             ></canvas>
             <div class="strip">
-              <div role="group" aria-label="視点" class="switch">
+              <div role="group" aria-label={t.view} class="switch">
                 {views.map(([key, caption]) => (
                   <button
                     type="button"
@@ -133,7 +139,7 @@ const views = [
                   </button>
                 ))}
               </div>
-              <span class="key">番号はプロジェクタ</span>
+              <span class="key">{t.numbers}</span>
             </div>
             <p role="status" data-notice></p>
           </div>
@@ -156,14 +162,16 @@ const views = [
               {stage.scene.projectors.map(({ width, height, mount }, i) => (
                 <span class="spec">
                   {i + 1} · {width} × {height} ({aspect(width, height)}) ·{" "}
-                  {mount}
+                  {names.name(mount)}
                 </span>
               ))}
             </div>
           )}
           <p class="key">
-            {stage.visibility === "public" ? "公開" : "限定公開"} · 版{" "}
-            {stage.version}
+            {t.revision(
+              visibilityLabel(stage.visibility, locale),
+              stage.version
+            )}
           </p>
           <div class="actions">
             {edit && (
@@ -171,7 +179,7 @@ const views = [
                 class="button button-dense"
                 href={"/stages/" + stage.id + "/edit"}
               >
-                編集する
+                {t.edit}
               </a>
             )}
             {copy && (
@@ -179,15 +187,15 @@ const views = [
                 class="button button-dense"
                 href={"/stages/new?from=" + stage.id}
               >
-                複製する
+                {t.copy}
               </a>
             )}
             {cast && (
               <a
                 class="button button-primary button-dense"
-                href={cast + "/?stage=" + stage.id}
+                href={cast + localePath(localeBase, "/") + "?stage=" + stage.id}
               >
-                Cast で開く
+                {t.cast}
               </a>
             )}
           </div>
@@ -217,7 +225,7 @@ const views = [
             <strong>{room.name}</strong>
             <span class="who">
               @{room.owner}
-              {list?.login === room.owner ? "（自分）" : ""}
+              {list?.login === room.owner ? t.you : ""}
             </span>
             {shown ? (
               <>
@@ -236,16 +244,20 @@ const views = [
   )}
   {list?.next && (
     <a class="back" href={list.next}>
-      次のステージを見る
+      {t.more}
     </a>
   )}
 </div>
 <script>
+  import { splitLocale } from "../../lib/i18n/locale";
   const back = document.querySelector<HTMLAnchorElement>("[data-back]");
   if (back) {
     if (document.referrer) {
       const prior = new URL(document.referrer);
-      if (prior.origin === location.origin && prior.pathname === "/stages") {
+      if (
+        prior.origin === location.origin &&
+        splitLocale(prior.pathname)?.pathname === "/stages"
+      ) {
         back.href =
           prior.pathname +
           prior.search +

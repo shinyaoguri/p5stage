@@ -168,12 +168,27 @@ export function canUseOperationAs(
   );
 }
 
-/** この環境で、英語を既定にして日本語を `/ja/` に置いているか (#1310)。本人は見ない。 */
-export function englishOffered(request: Request): boolean {
-  const context = releaseContext(
-    request,
-    env as unknown as Record<string, unknown>
+/**
+ * 環境と段階だけで決めるときの照合。
+ *
+ * Cast のホストへの要求からも呼ぶので、要求先の代わりにこの Worker の本体の origin で照合する。
+ */
+function siteContext(request: Request): ReturnType<typeof releaseContext> {
+  const values = env as unknown as Record<string, unknown>;
+  const origin = values.PUBLIC_WEB_ORIGIN;
+  if (typeof origin !== "string" || !URL.canParse(origin)) return null;
+  return releaseContext(
+    new Request(origin, { headers: request.headers }),
+    values
   );
+}
+
+/**
+ * この環境で、英語を既定にして日本語を `/ja/` に置いているか (#1310)。本体と Cast の画面で使う
+ * (#1314)。本人は見ない。
+ */
+export function englishOffered(request: Request): boolean {
+  const context = siteContext(request);
   return (
     context !== null &&
     offered(context.environment, context.phaseOf("englishDefault"))
@@ -186,17 +201,9 @@ export function englishOffered(request: Request): boolean {
  * **本人は見ない。** Cast のホストには本体の Cookie が届かないので、環境と段階だけで決める。Dev で
  * 本体の API を使える人は、入口の `dev-gate.ts` が先に確かめている。上演を始めてよいかは、本体の
  * API が `cast.perform` で本人ごとに判定する。
- *
- * Cast のホストへの要求からも呼ぶので、要求先の代わりにこの Worker の本体の origin で照合する。
  */
 export function castOffered(request: Request): boolean {
-  const values = env as unknown as Record<string, unknown>;
-  const origin = values.PUBLIC_WEB_ORIGIN;
-  if (typeof origin !== "string" || !URL.canParse(origin)) return false;
-  const context = releaseContext(
-    new Request(origin, { headers: request.headers }),
-    values
-  );
+  const context = siteContext(request);
   return (
     context !== null &&
     offered(context.environment, context.phaseOf("castPerforming"))

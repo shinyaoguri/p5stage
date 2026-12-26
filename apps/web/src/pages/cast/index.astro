@@ -16,9 +16,12 @@
 import { OriginConfigError } from "@p5stage/shared";
 
 import CastConsole from "../../components/cast/CastConsole.astro";
+import LanguageLink from "../../components/LanguageLink.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { castFaceOrigins } from "../../lib/cast/cast-origin";
 import type { CastFaceOrigins } from "../../lib/cast/cast-origin";
+import { castMessages } from "../../lib/i18n/cast";
+import { localePath } from "../../lib/i18n/locale";
 import { LOGIN_PATH, NEXT_PARAM } from "../../lib/session/return-to";
 
 export const prerender = false;
@@ -32,6 +35,7 @@ try {
   configError = error.message;
 }
 
+const t = castMessages(Astro.locals.locale);
 const closed = Astro.locals.castClosed === true;
 const stageId = closed ? null : Astro.url.searchParams.get("stage");
 
@@ -43,7 +47,10 @@ if (origins !== null) {
   const login = new URL(LOGIN_PATH, origins.web);
   login.searchParams.set(
     NEXT_PARAM,
-    new URL("/" + back.search, origins.cast).href
+    new URL(
+      localePath(Astro.locals.localeBase, "/") + back.search,
+      origins.cast
+    ).href
   );
   loginHref = login.href;
 }
@@ -54,14 +61,17 @@ if (origins !== null) {
     {closed || origins === null ? (
       <div class="cast-notice">
         <h1>cast</h1>
-        <p>p5stage の作品を、実際の会場に映すための画面です。</p>
+        <p>{t.intro}</p>
         {closed ? (
           <p id="cast-closed" role="alert">
-            この環境では Cast を使えません。
+            {t.closed}
           </p>
         ) : (
-          <p role="alert">設定に誤りがあり、cast を開けません: {configError}</p>
+          <p role="alert">{t.misconfigured(configError ?? "")}</p>
         )}
+        <p>
+          <LanguageLink path="/" />
+        </p>
       </div>
     ) : (
       <CastConsole {origins} {loginHref} {stageId} />

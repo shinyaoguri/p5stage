@@ -9,6 +9,12 @@ import {
   type Candidate,
   type Located,
 } from "../../lib/stages/locate";
+import { stageNames } from "../../lib/i18n/stage-names";
+import { stageSurveyMessages } from "../../lib/i18n/stage-survey";
+import { pageLocale } from "../../scripts/ui/page-locale";
+
+const t = stageSurveyMessages(pageLocale());
+const names = stageNames(pageLocale());
 
 /** 入れたままの文字と、選んだ候補。欄を作り直しても失わない。 */
 export interface Distances {
@@ -98,14 +104,18 @@ export const kept = (value: string) => (value === UNREADABLE ? "" : value);
 
 /** 会場で実物と見比べられるよう、測った点からの向きで言う。 */
 function describe(pos: Vec3, a: PointDef, b: PointDef) {
-  const height = `床から ${metres(pos[1])}\u00a0m${pos[1] < -0.0005 ? " 下" : ""}`;
+  const height = t.height(metres(pos[1]), pos[1] < -0.0005);
   const way = offsets(a.pos, b.pos, pos);
-  if (!way)
-    return `X ${pos[0].toFixed(2)}、Z ${pos[2].toFixed(2)}\u00a0m、${height}`;
+  if (!way) return t.atPlace(pos[0].toFixed(2), pos[2].toFixed(2), height);
   const { ahead, left } = way;
-  return (
-    `${a.code} から ${b.code} の${ahead < -0.0005 ? "逆" : ""}向きに ${metres(ahead)}\u00a0m、` +
-    `${left < 0 ? "右" : "左"}へ ${metres(left)}\u00a0m、${height}`
+  return t.along(
+    names.code(a.code),
+    names.code(b.code),
+    metres(ahead),
+    ahead < -0.0005,
+    metres(left),
+    left < 0,
+    height
   );
 }
 
@@ -116,15 +126,13 @@ export function solve(draft: Distances, points: PointDef[]): Solved {
   let error = "";
   for (const point of points) {
     const n = distance(draft.by.get(point.code) ?? "");
-    if (n === null)
-      error = `距離は 0 より大きく ${MAX} m までで入れてください（3,000 mm は 3）。`;
+    if (n === null) error = t.badDistance(MAX);
     if (!n) continue;
     used.push(point);
     anchors.push({ pos: point.pos, distance: n });
   }
   const level = read(draft.level, -MAX) ?? undefined;
-  if (read(draft.level, -MAX) === null)
-    error = `高さは −${MAX}〜${MAX} m で入れてください。`;
+  if (read(draft.level, -MAX) === null) error = t.badHeight(MAX);
   const located = error || !anchors.length ? null : locate(anchors, level);
   const candidates = located?.ok ? located.candidates : [];
   // 入力が変わって候補が消えたら、前に選んだ位置は使わない。
@@ -144,15 +152,14 @@ export function solve(draft: Distances, points: PointDef[]): Solved {
 }
 
 const missText = (misses: number[], used: PointDef[]) =>
-  "採寸とのずれ " +
-  misses.map((m, i) => `${used[i]!.code} ${mm(m)}`).join("、");
+  t.misses(misses.map((m, i) => `${names.code(used[i]!.code)} ${mm(m)}`));
 
 function candidateLines(solved: Solved, radio: string) {
   const { candidates, chosen, used, anchors, level } = solved;
   const spare = anchors.length - (level === undefined ? 3 : 2);
   const list = document.createElement("fieldset");
   list.className = "se-candidates";
-  add(list, text("legend", "位置の候補"));
+  add(list, text("legend", t.candidates));
   candidates.forEach((c, i) => {
     const row = text("label", "");
     const input = document.createElement("input");
@@ -163,40 +170,26 @@ function candidateLines(solved: Solved, radio: string) {
     add(
       row,
       input,
-      text("b", `候補${i + 1}`),
+      text("b", t.candidate(i + 1)),
       text("span", describe(c.pos, used[0]!, used[1]!))
     );
     add(list, row);
   });
   const lines: HTMLElement[] = [list];
-  if (candidates.length > 1)
-    lines.push(
-      callout(
-        "当てはまる位置が2つあります。模型の候補1と候補2を見比べて、実物の側を選んでください。測った点の線や面から外れた点を足すと、1つに決まります。"
-      )
-    );
+  if (candidates.length > 1) lines.push(callout(t.twoPlaces));
   const c = chosen ?? candidates[0]!;
   lines.push(
-    text(
-      "p",
-      `位置の誤差の目安 約 ${Math.round(c.spread * 1000)} mm`,
-      "se-muted"
-    ),
+    text("p", t.spread(Math.round(c.spread * 1000)), "se-muted"),
     // ちょうどの数の距離はいつでもそろう。0 mm と見せると、確かめたように読める。
     text(
       "p",
       spare > 0 || c.misses.some((m) => Math.abs(m) >= 0.0005)
         ? missText(c.misses, used)
-        : "余分に測った距離がないので、測り違いは見分けられません。確かめるときは、もう1点から測ってください。",
+        : t.noSpare,
       "se-muted"
     )
   );
-  if (c.spread > LIMIT)
-    lines.push(
-      callout(
-        "位置の誤差が大きくなります。別の方向に離れた点を足すか、距離を測り直してください。"
-      )
-    );
+  if (c.spread > LIMIT) lines.push(callout(t.wideSpread));
   return lines;
 }
 
@@ -204,38 +197,24 @@ function candidateLines(solved: Solved, radio: string) {
 function linesOf(solved: Solved, radio: string, count: number) {
   const { error, located, anchors, level, used } = solved;
   if (error) return [callout(error, true)];
-  if (!located)
-    return [
-      text(
-        "p",
-        "測った点だけ入れ、ほかは空欄にします。高さがわかれば2点、わからなければ3点から測ってください。",
-        "se-muted"
-      ),
-    ];
+  if (!located) return [text("p", t.howTo, "se-muted")];
   if (located.ok) return candidateLines(solved, radio);
   if (located.reason === "few")
     return [
       callout(
-        `位置を決めるには、あと${located.need}点から測ってください。` +
-          (level === undefined ? "床からの高さを入れると1点減らせます。" : "") +
-          (count < anchors.length + located.need
-            ? "基準点は「追加」から増やせます。"
-            : "")
+        t.fewDistances(
+          located.need,
+          level === undefined,
+          count < anchors.length + located.need
+        )
       ),
     ];
   if (located.reason === "line")
     return [
-      callout(
-        level === undefined
-          ? "測った点が一直線に並んでいるので、位置が決まりません。線から離れた点を足すか、床からの高さを入れてください。"
-          : "測った点が真上から見て重なっているので、位置が決まりません。水平に離れた点を足してください。"
-      ),
+      callout(level === undefined ? t.distancesInLine : t.distancesAbove),
     ];
   return [
-    callout(
-      "この距離がそろう位置がありません。距離・基準点の位置・床からの高さを確かめて、測り直してください。",
-      true
-    ),
+    callout(t.distancesConflict, true),
     text("p", missText(located.misses, used), "se-muted"),
   ];
 }
@@ -251,20 +230,20 @@ export function distanceForm(
   draft.level = kept(draft.level);
   const fields = [
     group(
-      "基準点からの直線距離",
+      t.distances,
       "m",
       ...list.map((p) =>
-        field(`${p.code} ${p.name}`, draft.by.get(p.code) ?? "", {
-          k: "distance",
-          anchor: p.code,
-        })
+        field(
+          `${names.code(p.code)} ${names.name(p.name)}`,
+          draft.by.get(p.code) ?? "",
+          {
+            k: "distance",
+            anchor: p.code,
+          }
+        )
       )
     ),
-    group(
-      "床からの高さ",
-      "m",
-      field("わかるときだけ", draft.level, { k: "level" })
-    ),
+    group(t.floorHeight, "m", field(t.ifKnown, draft.level, { k: "level" })),
   ];
   const inputs = fields.flatMap((el) => [
     ...el.querySelectorAll<HTMLInputElement>("input"),

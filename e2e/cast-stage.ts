@@ -106,9 +106,13 @@ export async function openConsole(page: Page, stage?: string): Promise<void> {
 }
 
 /** 作品を ID で選ぶ。 */
-export async function selectWork(page: Page, id: string): Promise<void> {
+export async function selectWork(
+  page: Page,
+  id: string,
+  button = "選ぶ"
+): Promise<void> {
   await page.locator("#cast-work").fill(id);
-  await page.getByRole("button", { name: "選ぶ", exact: true }).click();
+  await page.getByRole("button", { name: button, exact: true }).click();
 }
 
 /** 選んである作品を映し、開いた出力窓を返す。 */

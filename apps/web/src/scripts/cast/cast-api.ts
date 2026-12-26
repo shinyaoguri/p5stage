@@ -3,8 +3,11 @@
 import type { AssetUrls, SketchFiles } from "@p5stage/shared";
 
 import type { CastWork } from "../../lib/cast/work-access";
+import { castMessages } from "../../lib/i18n/cast";
+import { splitLocale } from "../../lib/i18n/locale";
 import { isSketchId } from "../../lib/sketches/id";
 import type { Sketch } from "../../lib/sketches/sketch";
+import { apiMessage, pageLocale } from "../ui/page-locale";
 
 export type { CastWork };
 
@@ -37,14 +40,12 @@ export interface Program {
 
 const OFFLINE: Refusal = {
   kind: "offline",
-  message: "p5stage と通信できず、確かめられませんでした",
+  message: castMessages(pageLocale()).offline,
 };
 
 function refusalOf(status: number, body: unknown): Refusal {
-  const { error, message } = (body ?? {}) as {
-    error?: unknown;
-    message?: unknown;
-  };
+  const { error } = (body ?? {}) as { error?: unknown };
+  const message = apiMessage(body);
   const kind: RefusalKind | null =
     status === 401
       ? "login"
@@ -53,9 +54,7 @@ function refusalOf(status: number, body: unknown): Refusal {
         : error === "work_unavailable" || error === "work_not_ready"
           ? "work"
           : null;
-  return kind === null || typeof message !== "string"
-    ? OFFLINE
-    : { kind, message };
+  return kind === null || message === null ? OFFLINE : { kind, message };
 }
 
 export class CastApi {
@@ -122,6 +121,7 @@ export function readWorkReference(text: string, web: string): string | null {
   if (!URL.canParse(value)) return null;
   const url = new URL(value);
   if (url.origin !== web) return null;
-  const [, owner = "", id = ""] = url.pathname.split("/");
+  const [, owner = "", id = ""] =
+    splitLocale(url.pathname)?.pathname.split("/") ?? [];
   return owner.startsWith("@") && isSketchId(id) ? id : null;
 }

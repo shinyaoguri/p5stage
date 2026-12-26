@@ -2,9 +2,10 @@ import { MODEL_BYTES, StageError } from "./model";
 
 function check(value: unknown): asserts value {
   if (!value)
-    throw new StageError(
-      "外部参照のない静的な GLB 2.0 を選んでください（20MB・30万三角形まで）"
-    );
+    throw new StageError({
+      ja: "外部参照のない静的な GLB 2.0 を選んでください（20MB・30万三角形まで）",
+      en: "Choose a static, self-contained GLB 2.0 file (up to 20 MB and 300,000 triangles)",
+    });
 }
 function objects(list: unknown): Record<string, unknown>[] {
   check(
@@ -41,7 +42,10 @@ export function validateGlb(bytes: Uint8Array) {
       new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(20, end))
     );
   } catch {
-    throw new StageError("GLB の構造を読み取れません");
+    throw new StageError({
+      ja: "GLB の構造を読み取れません",
+      en: "The GLB's structure can't be read",
+    });
   }
   check(
     doc?.asset?.version === "2.0" &&

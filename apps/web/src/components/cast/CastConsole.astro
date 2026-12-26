@@ -12,9 +12,11 @@
  * 動きは `scripts/cast/console.ts`。作品は `cast-canvas` の中の、別オリジンの iframe でだけ動く。
  */
 import type { CastFaceOrigins } from "../../lib/cast/cast-origin";
+import { castMessages } from "../../lib/i18n/cast";
 import { ICONS } from "../../lib/ui/icons";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
 import { DRAWER_CLOSE_ICON } from "../../scripts/ui/drawer-head";
+import LanguageLink from "../LanguageLink.astro";
 import MappingTools from "./MappingTools.astro";
 import OutputMap from "./OutputMap.astro";
 import "../../styles/drawer.css";
@@ -27,6 +29,7 @@ interface Props {
 }
 
 const { origins, loginHref, stageId } = Astro.props;
+const t = castMessages(Astro.locals.locale);
 ---
 
 <div
@@ -40,22 +43,22 @@ const { origins, loginHref, stageId } = Astro.props;
   <div class="cast-bar">
     <p class="cast-now" aria-live="polite" aria-atomic="true">
       <span class="cast-title" data-part="title">
-        作品を選んでください
+        {t.chooseWork}
       </span>
       <span class="cast-author" data-part="author"></span>
     </p>
-    <div class="cast-group" role="group" aria-label="編集面">
+    <div class="cast-group" role="group" aria-label={t.panels}>
       <button
         type="button"
         class="toolbar-btn cast-text-btn"
         data-panel-toggle="works"
         aria-expanded="true"
         aria-controls="cast-surface"
-        aria-label="作品"
-        title="作品を選ぶ"
+        aria-label={t.works}
+        title={t.chooseWork}
       >
         <span class="cast-icon" set:html={ICONS.studio} />
-        <span class="cast-btn-text">作品</span>
+        <span class="cast-btn-text">{t.works}</span>
       </button>
       <button
         type="button"
@@ -63,11 +66,11 @@ const { origins, loginHref, stageId } = Astro.props;
         data-panel-toggle="output"
         aria-expanded="false"
         aria-controls="cast-surface"
-        aria-label="出力 0/1"
-        title="出力窓"
+        aria-label={t.outputCount("0/1")}
+        title={t.outputWindows}
       >
         <span class="cast-icon" set:html={PAGE_ICONS.outputs} />
-        <span class="cast-btn-text">出力</span>
+        <span class="cast-btn-text">{t.output}</span>
         <span class="cast-count" data-part="output-count">
           0/1
         </span>
@@ -78,11 +81,11 @@ const { origins, loginHref, stageId } = Astro.props;
         data-panel-toggle="mapping"
         aria-expanded="false"
         aria-controls="cast-surface"
-        aria-label="マッピング"
-        title="四隅とマスクを合わせる"
+        aria-label={t.mapping}
+        title={t.mappingHint}
       >
         <span class="cast-icon" set:html={PAGE_ICONS.mapping} />
-        <span class="cast-btn-text">マッピング</span>
+        <span class="cast-btn-text">{t.mapping}</span>
       </button>
     </div>
     <button
@@ -91,30 +94,30 @@ const { origins, loginHref, stageId } = Astro.props;
       data-control="blackout"
       aria-keyshortcuts="B"
     >
-      <span data-part="blackout-label">ブラックアウト</span>
+      <span data-part="blackout-label">{t.blackout}</span>
       <kbd aria-hidden="true">B</kbd>
     </button>
     <button
       type="button"
       class="button button-dense button-danger"
       data-control="end"
-      title="出力窓を閉じ、作品を止める"
+      title={t.endHint}
       disabled
     >
-      終了
+      {t.end}
     </button>
   </div>
 
   <div class="cast-band" role="status">
     <strong data-part="black" hidden>
-      ブラックアウト中
+      {t.black}
     </strong>
-    <span data-part="state">映していません</span>
+    <span data-part="state">{t.idle}</span>
     <span class="cast-warn" data-part="warning" hidden></span>
     <span class="cast-warn" data-part="refusal" hidden></span>
     {stageId && (
       <span id="cast-stage" data-stage={stageId}>
-        ステージを確認しています…
+        {t.checkingStage}
       </span>
     )}
   </div>
@@ -128,24 +131,24 @@ const { origins, loginHref, stageId } = Astro.props;
     <div class="cast-surface" id="cast-surface" data-part="surface">
       <div class="drawer-head">
         <h2 class="drawer-title" data-part="surface-title">
-          作品
+          {t.works}
         </h2>
         <button
           type="button"
           class="drawer-close"
           data-control="close-surface"
-          aria-label="編集面を閉じる"
-          title="編集面を閉じる (Esc)"
+          aria-label={t.closePanel}
+          title={`${t.closePanel} (Esc)`}
           set:html={DRAWER_CLOSE_ICON}
         />
       </div>
 
       <div class="cast-tools" data-panel="works">
         <p class="cast-meta" id="cast-session" aria-live="polite">
-          ログインの状態を確かめています…
+          {t.checkingLogin}
         </p>
         <form class="cast-find" data-part="find">
-          <label for="cast-work">作品の URL か ID</label>
+          <label for="cast-work">{t.reference}</label>
           <input
             class="field field-dense"
             id="cast-work"
@@ -155,7 +158,7 @@ const { origins, loginHref, stageId } = Astro.props;
             required
           />
           <button type="submit" class="button button-dense">
-            選ぶ
+            {t.select}
           </button>
         </form>
         <p class="cast-warn" data-part="select-error" role="alert" hidden></p>
@@ -169,13 +172,16 @@ const { origins, loginHref, stageId } = Astro.props;
             class="button button-primary button-dense"
             data-control="start"
           >
-            映す
+            {t.start}
           </button>
         </div>
-        <h3 class="cast-cap">自分の作品</h3>
+        <h3 class="cast-cap">{t.ownWorks}</h3>
         <ul class="cast-works" data-part="works"></ul>
         <p class="cast-meta" data-part="works-note">
-          読み込んでいます…
+          {t.loadingWorks}
+        </p>
+        <p class="cast-meta">
+          <LanguageLink path="/" />
         </p>
       </div>
 
@@ -192,14 +198,12 @@ const { origins, loginHref, stageId } = Astro.props;
               class="button button-dense"
               data-control="output"
             >
-              開く
+              {t.open}
             </button>
             <span class="cast-meta" data-part="output-state"></span>
           </li>
         </template>
-        <p class="cast-meta">
-          出力窓をプロジェクタの画面へ動かし、窓の中をダブルクリックすると全画面になります。
-        </p>
+        <p class="cast-meta">{t.outputNote}</p>
       </div>
 
       <div class="cast-tools" data-panel="mapping" hidden>

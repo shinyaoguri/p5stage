@@ -3,9 +3,19 @@ import {
   MODEL_BYTES,
   MAX_SOLIDS,
   parseStage,
+  StageError,
   type Stage,
 } from "../../lib/stages/model";
 import type { ModelMesh } from "./mesh";
+import { stageEditorMessages } from "../../lib/i18n/stage-editor";
+import { stageNames } from "../../lib/i18n/stage-names";
+import { stagePageMessages } from "../../lib/i18n/stages";
+import { apiMessage, pageLocale, pagePath } from "../../scripts/ui/page-locale";
+
+const locale = pageLocale();
+const t = stageEditorMessages(locale);
+const files = stagePageMessages(locale);
+const names = stageNames(locale);
 
 class StageUnavailable extends Error {}
 
@@ -24,15 +34,11 @@ async function send<T>(
     },
   });
   const result = (await response.json()) as T & {
-    message?: string;
     error?: string;
   };
   if (!response.ok && result.error === "stage_unavailable")
-    throw new StageUnavailable(result.message);
-  if (!response.ok)
-    throw new Error(
-      result.message ?? "保存できませんでした。ログインと通信を確認してください"
-    );
+    throw new StageUnavailable(apiMessage(result) ?? t.saveFailed);
+  if (!response.ok) throw new Error(apiMessage(result) ?? t.saveFailed);
   return result;
 }
 
@@ -73,7 +79,11 @@ export async function startEditor(root: HTMLElement) {
     root.inert = false;
     const report = (error: unknown) => {
       status.textContent =
-        error instanceof Error ? error.message : "保存できませんでした";
+        error instanceof StageError
+          ? error.text[locale]
+          : error instanceof Error
+            ? error.message
+            : t.saveError;
     };
     // 数値の入力中だけ change より先に離脱を防ぐ。確定後は配置を戻した結果も反映する。
     let editing: HTMLInputElement | null = null;
@@ -107,9 +117,9 @@ export async function startEditor(root: HTMLElement) {
       if (!selected) return;
       root.inert = true;
       try {
-        if (selected.size > MODEL_BYTES) throw new Error("GLB は20MBまでです");
+        if (selected.size > MODEL_BYTES) throw new Error(t.glbTooLarge);
         if (handle.snapshot().solids.length >= MAX_SOLIDS)
-          throw new Error("立体は128個までです");
+          throw new Error(t.tooManyFaces);
         const bytes = new Uint8Array(await selected.arrayBuffer());
         const hash = await sha256Hex(bytes);
         if (!models.has(hash)) models.set(hash, await readModel(bytes));
@@ -143,7 +153,7 @@ export async function startEditor(root: HTMLElement) {
       }
       add(
         "stage.json",
-        "模型の設定（JSON）",
+        files.settingsFile,
         new Blob([JSON.stringify(input, null, 2)], { type: "application/json" })
       );
       const seen = new Set<string>();
@@ -152,7 +162,7 @@ export async function startEditor(root: HTMLElement) {
         seen.add(hash);
         add(
           hash + ".glb",
-          name + "（GLB）",
+          files.modelFile(names.name(name)),
           new Blob([models.get(hash)!.bytes], { type: "model/gltf-binary" })
         );
       }
@@ -161,7 +171,7 @@ export async function startEditor(root: HTMLElement) {
     async function save(asCopy: boolean, openCast: boolean) {
       if (root.inert) return;
       root.inert = true;
-      status.textContent = "保存中…";
+      status.textContent = t.saving;
       try {
         const prior = asCopy ? null : current;
         const input = parseStage({
@@ -175,8 +185,7 @@ export async function startEditor(root: HTMLElement) {
             "/api/stages/models",
             models.get(s.hash)!.bytes
           );
-          if (hash !== s.hash)
-            throw new Error("GLB の保存を確認できませんでした");
+          if (hash !== s.hash) throw new Error(t.glbUnconfirmed);
           registered.add(hash);
         }
         const next = await send<Stage>(
@@ -191,23 +200,26 @@ export async function startEditor(root: HTMLElement) {
         current = next;
         name.value = next.name;
         visibility.value = next.visibility;
-        root.querySelector('[data-part="title"]')!.textContent =
-          "ステージを編集";
+        root.querySelector('[data-part="title"]')!.textContent = t.editTitle;
         const detail =
           root.querySelector<HTMLAnchorElement>('[data-part="path"]')!;
-        detail.querySelector("span")!.textContent = "ステージの詳細";
+        detail.querySelector("span")!.textContent = t.detail;
         const back = root.querySelector<HTMLAnchorElement>(
           '[data-part="size-back"]'
         )!;
-        detail.href = back.href = "/stages/" + next.id;
-        back.querySelector("span")!.textContent = "ステージの詳細へ";
-        history.replaceState(null, "", "/stages/" + next.id + "/edit");
+        detail.href = back.href = pagePath("/stages/" + next.id);
+        back.querySelector("span")!.textContent = t.toDetail;
+        history.replaceState(
+          null,
+          "",
+          pagePath("/stages/" + next.id + "/edit")
+        );
         editing = null;
         download.hidden = true;
         copy.hidden = true;
         handle.saved(next.version);
         if (openCast && root.dataset.cast) {
-          const target = new URL("/", root.dataset.cast);
+          const target = new URL(pagePath("/"), root.dataset.cast);
           target.searchParams.set("stage", next.id);
           location.assign(target);
         }
@@ -234,8 +246,7 @@ export async function startEditor(root: HTMLElement) {
     copy.addEventListener("click", () => void save(true, false));
   } catch {
     root.inert = false;
-    loading.textContent =
-      "模型を読み込めませんでした。再読み込みしてください。";
+    loading.textContent = t.loadFailed;
     root
       .querySelectorAll("button:not([popovertarget]),input,select")
       .forEach((el) => el.setAttribute("disabled", ""));

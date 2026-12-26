@@ -5,6 +5,7 @@ import type { Stage } from "../../lib/stages/model";
 import StageEditor from "./StageEditor.astro";
 import { betaUrl } from "../../lib/release/beta-url";
 import { needsBetaMessage } from "../../lib/release/required-feature";
+import { stagePageMessages } from "../../lib/i18n/stages";
 interface Props {
   stage: Stage | null;
   status: number;
@@ -13,33 +14,34 @@ interface Props {
 }
 const { status, stage, copy } = Astro.props;
 const beta = betaUrl(Astro.url.href);
+const t = stagePageMessages(Astro.locals.locale);
 const Layout = status === 200 ? BaseLayout : SiteLayout;
 ---
 
-<Layout title="ステージエディタ | p5stage" noindex={true}>
+<Layout title={`${t.editorTitle} | p5stage`} noindex={true}>
   <main class:list={{ notice: status !== 200 }}>
     {Astro.props.unavailable ? (
       <p>
-        この環境ではステージを作成・編集できません。
+        {t.unavailable}{" "}
         {Astro.params.id && (
           <a href={"/stages/" + encodeURIComponent(Astro.params.id)}>
-            ステージの詳細を開く
+            {t.openDetail}
           </a>
         )}
       </p>
     ) : status === 401 ? (
-      <p>ログインするとステージを作成・編集できます。</p>
+      <p>{t.login}</p>
     ) : status === 404 ? (
-      <p>ステージが見つかりません。</p>
+      <p>{t.notFoundNote}</p>
     ) : status === 403 ? (
       <p>
-        持ち主だけが編集できます。
-        <a href={"/stages/new?from=" + stage?.id}>自分のステージに複製する</a>
+        {t.ownerOnly}{" "}
+        <a href={"/stages/new?from=" + stage?.id}>{t.copyToMine}</a>
       </p>
     ) : status === 409 ? (
       <p>
-        {needsBetaMessage("stage", Astro.locals.locale)}
-        {beta && <a href={beta}>Beta で開く</a>}
+        {needsBetaMessage("stage", Astro.locals.locale)}{" "}
+        {beta && <a href={beta}>{t.openBeta}</a>}
       </p>
     ) : (
       <StageEditor stage={stage} copy={copy} />

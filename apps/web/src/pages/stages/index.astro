@@ -5,6 +5,7 @@ import StageBrowser from "../../components/stages/StageBrowser.astro";
 import { stageAccess } from "../../lib/stages/access";
 import { isGitHubLogin } from "../../lib/sketches/content";
 import { listStagePage } from "../../lib/stages/store";
+import { stagePageMessages } from "../../lib/i18n/stages";
 export const prerender = false;
 Astro.response.headers.set("Cache-Control", "private, no-store");
 const query = Astro.url.searchParams;
@@ -23,9 +24,13 @@ if (!browse)
 const page = await listStagePage(env.DB, owner, query.get("after"));
 const next = new URLSearchParams(owner ? { owner } : {});
 if (page.after) next.set("after", page.after);
+const t = stagePageMessages(Astro.locals.locale);
 ---
 
-<SiteLayout title="ステージ | p5stage" noindex={!!owner || query.has("after")}>
+<SiteLayout
+  title={`${t.stages} | p5stage`}
+  noindex={!!owner || query.has("after")}
+>
   <main>
     <StageBrowser
       items={page.items}

@@ -1,10 +1,14 @@
 ---
 import type { Stage } from "../../lib/stages/model";
+import { stagePageMessages } from "../../lib/i18n/stages";
+import { stageNames } from "../../lib/i18n/stage-names";
 interface Props {
   stage?: Stage;
   restricted: boolean;
 }
 const { stage, restricted } = Astro.props;
+const t = stagePageMessages(Astro.locals.locale);
+const names = stageNames(Astro.locals.locale);
 const path = stage && "/api/stages/" + stage.id;
 const models = new Map(
   stage?.scene.solids.flatMap((s) =>
@@ -14,25 +18,23 @@ const models = new Map(
 ---
 
 <details class="stage-export" open={restricted}>
-  <summary>手元に保存</summary>
-  {restricted && (
-    <p>この環境では編集できません。保存済みの模型をダウンロードできます。</p>
-  )}
+  <summary>{t.download}</summary>
+  {restricted && <p>{t.downloadOnly}</p>}
   {path ? (
     <>
       <a download href={path + "?download"}>
-        模型の設定（JSON）
+        {t.settingsFile}
       </a>
       {Array.from(models, ([hash, name]) => (
         <a download href={path + "/" + hash + "?download"}>
-          {name}（GLB）
+          {t.modelFile(names.name(name))}
         </a>
       ))}
     </>
   ) : (
     <>
-      <a aria-disabled="true">模型の設定（JSON）</a>
-      <a aria-disabled="true">展示台（GLB）</a>
+      <a aria-disabled="true">{t.settingsFile}</a>
+      <a aria-disabled="true">{t.modelExample}</a>
     </>
   )}
 </details>

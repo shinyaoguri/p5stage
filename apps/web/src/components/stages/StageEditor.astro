@@ -5,12 +5,15 @@ import "../../styles/menu.css";
 import "../../styles/toolbar-button.css";
 import { SOURCE_CODE_URL } from "../../lib/site/source";
 import type { Stage } from "../../lib/stages/model";
+import { stageEditorMessages } from "../../lib/i18n/stage-editor";
 import { castEntryOrigin } from "../../lib/cast/release";
 interface Props {
   stage: Stage | null;
   copy: boolean;
 }
 const { stage, copy } = Astro.props;
+const { locale } = Astro.locals;
+const t = stageEditorMessages(locale);
 const backPath = stage ? "/stages/" + stage.id : "/stages";
 const cast = castEntryOrigin(Astro.request);
 const visibility = copy ? "unlisted" : (stage?.visibility ?? "unlisted");
@@ -19,13 +22,13 @@ import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
 
 const SHELF = [
-  { add: "room", label: "部屋", icon: PAGE_ICONS.room },
-  { add: "box", label: "箱", icon: PAGE_ICONS.solidBox },
-  { add: "prism", label: "斜面", icon: PAGE_ICONS.solidPrism },
-  { add: "ico", label: "多面体", icon: PAGE_ICONS.solidPolyhedron },
-  { add: "wall", label: "壁・板", icon: PAGE_ICONS.solidPanel },
-  { add: "projector", label: "プロジェクタ", icon: PAGE_ICONS.projector },
-  { add: "point", label: "基準点", icon: PAGE_ICONS.referencePoint },
+  { add: "room", label: t.room, icon: PAGE_ICONS.room },
+  { add: "box", label: t.box, icon: PAGE_ICONS.solidBox },
+  { add: "prism", label: t.prism, icon: PAGE_ICONS.solidPrism },
+  { add: "ico", label: t.ico, icon: PAGE_ICONS.solidPolyhedron },
+  { add: "wall", label: t.wall, icon: PAGE_ICONS.solidPanel },
+  { add: "projector", label: t.projector, icon: PAGE_ICONS.projector },
+  { add: "point", label: t.point, icon: PAGE_ICONS.referencePoint },
 ] as const;
 
 const id = (name: string) => `stage-editor-${name}`;
@@ -41,46 +44,42 @@ const id = (name: string) => `stage-editor-${name}`;
   aria-labelledby={id("title")}
 >
   <header class="se-bar">
-    <BarLogo label="p5stage (トップへ)" markOnly />
+    <BarLogo label={t.home} markOnly />
     <h1 id={id("title")} class="se-sr" data-part="title">
-      {copy ? "ステージを複製" : stage ? "ステージを編集" : "ステージを作る"}
+      {copy ? t.copyTitle : stage ? t.editTitle : t.createTitle}
     </h1>
     <div class="se-identity">
       <a class="se-path" data-part="path" href={backPath}>
         <Fragment set:html={PAGE_ICONS.previous} />
         <span>
-          {copy && stage
-            ? "複製元 · " + stage.name
-            : stage
-              ? "ステージの詳細"
-              : "ステージ一覧"}
+          {copy && stage ? t.copyOf(stage.name) : stage ? t.detail : t.list}
         </span>
       </a>
-      <label class="se-name" title="名前を編集">
+      <label class="se-name" title={t.rename}>
         <input
           data-control="name"
-          aria-label="名前"
+          aria-label={t.name}
           type="text"
           maxlength={TITLE_MAX_LENGTH}
-          value={stage?.name ?? "新しいステージ"}
-          placeholder="ステージ名"
+          value={stage?.name ?? t.newStage}
+          placeholder={t.namePlaceholder}
           autocomplete="off"
         />
         <Fragment set:html={PAGE_ICONS.rename} />
       </label>
-      <label class="se-visibility" title="公開範囲">
+      <label class="se-visibility" title={t.visibility}>
         <Fragment set:html={ICONS.visibility} />
         <select
           data-control="visibility"
-          aria-label="公開範囲"
+          aria-label={t.visibility}
           aria-describedby="stage-visibility-note"
           autocomplete="off"
         >
           <option value="public" selected={visibility === "public"}>
-            {visibilityLabel("public")}
+            {visibilityLabel("public", locale)}
           </option>
           <option value="unlisted" selected={visibility === "unlisted"}>
-            {visibilityLabel("unlisted")}
+            {visibilityLabel("unlisted", locale)}
           </option>
         </select>
         <Fragment set:html={ICONS.expand} />
@@ -93,13 +92,13 @@ const id = (name: string) => `stage-editor-${name}`;
         data-control="export"
         hidden
       >
-        手元に保存
+        {t.download}
       </button>
-      <dialog data-export aria-label="入力内容を手元に保存">
-        <p>入力内容を手元に保存</p>
+      <dialog data-export aria-label={t.downloadHeading}>
+        <p>{t.downloadHeading}</p>
         <div data-downloads></div>
         <form method="dialog">
-          <button class="button button-dense">閉じる</button>
+          <button class="button button-dense">{t.close}</button>
         </form>
       </dialog>
       <p class="se-status" data-part="status" role="status"></p>
@@ -109,7 +108,7 @@ const id = (name: string) => `stage-editor-${name}`;
         data-control="save"
       >
         <Fragment set:html={ICONS.save} />
-        保存
+        {t.save}
       </button>
       <button
         type="button"
@@ -117,7 +116,7 @@ const id = (name: string) => `stage-editor-${name}`;
         data-control="copy"
         hidden
       >
-        複製して保存
+        {t.saveCopy}
       </button>
       <button
         type="button"
@@ -126,24 +125,24 @@ const id = (name: string) => `stage-editor-${name}`;
         disabled={!cast}
       >
         <Fragment set:html={PAGE_ICONS.projector} />
-        保存して Cast で開く
+        {t.saveAndCast}
       </button>
       <div class="menu-host">
         <button
           type="button"
           class="toolbar-btn"
           popovertarget={id("info")}
-          aria-label="ステージエディタの情報"
-          title="ステージエディタの情報"
+          aria-label={t.info}
+          title={t.info}
           set:html={ICONS.info}
         />
         <div class="menu-panel" id={id("info")} popover>
           <div class="menu-body">
             <p class="menu-note" id="stage-visibility-note">
-              限定公開は URL を知る人が閲覧・複製できます。
+              {t.visibilityNote}
             </p>
             <p class="menu-note" id="stage-glb-note">
-              GLB は外部ファイルを含まない静止模型で、1ファイル20MBまでです。
+              {t.glbNote}
             </p>
             <div class="menu-separator"></div>
             <a
@@ -152,7 +151,7 @@ const id = (name: string) => `stage-editor-${name}`;
               target="_blank"
               rel="noopener noreferrer"
             >
-              ソースコード
+              {t.source}
             </a>
           </div>
         </div>
@@ -166,39 +165,29 @@ const id = (name: string) => `stage-editor-${name}`;
     aria-labelledby={id("size-h")}
   >
     <Fragment set:html={PAGE_ICONS.outputs} />
-    <h2 id={id("size-h")}>広い画面で開いてください</h2>
-    <p>編集には幅 960px 以上、高さ 540px 以上の表示領域が必要です。</p>
-    <p class="se-size-start">
-      PC でウィンドウを広げるか、タブレットを横向きにしてお試しください。
-    </p>
-    <p class="se-size-resume">
-      このページを開いたまま画面を広げると、編集を再開できます。
-    </p>
+    <h2 id={id("size-h")}>{t.sizeHeading}</h2>
+    <p>{t.sizeNeeded}</p>
+    <p class="se-size-start">{t.sizeStart}</p>
+    <p class="se-size-resume">{t.sizeResume}</p>
     <a class="button button-primary" data-part="size-back" href={backPath}>
       <Fragment set:html={PAGE_ICONS.previous} />
-      <span>
-        {copy
-          ? "複製元のステージへ"
-          : stage
-            ? "ステージの詳細へ"
-            : "ステージ一覧へ"}
-      </span>
+      <span>{copy ? t.toSource : stage ? t.toDetail : t.toList}</span>
     </a>
   </section>
 
   <div class="se-work">
     <section class="se-col se-scene" aria-labelledby={id("scene-h")}>
       <div class="se-col-head">
-        <h2 id={id("scene-h")}>シーン</h2>
+        <h2 id={id("scene-h")}>{t.scene}</h2>
         <div class="menu-host">
           <button type="button" class="se-add" popovertarget={id("add")}>
             <Fragment set:html={ICONS.add} />
-            追加
+            {t.add}
             <Fragment set:html={ICONS.expand} />
           </button>
           <div class="menu-panel" data-part="shelf" id={id("add")} popover>
             <div class="menu-body">
-              <p class="menu-heading">部屋・立体</p>
+              <p class="menu-heading">{t.roomsAndObjects}</p>
               {SHELF.map((item) => (
                 <Fragment>
                   {item.add === "projector" && (
@@ -221,7 +210,7 @@ const id = (name: string) => `stage-editor-${name}`;
                   class="menu-item-icon"
                   set:html={PAGE_ICONS.importModel}
                 />
-                GLB を読み込む
+                {t.importGlb}
               </button>
             </div>
           </div>
@@ -231,29 +220,33 @@ const id = (name: string) => `stage-editor-${name}`;
       <div class="se-tree" data-part="tree">
         <details open>
           <summary>
-            部屋<small data-part="room-count"></small>
+            {t.rooms}
+            <small data-part="room-count"></small>
           </summary>
           <ul data-part="room"></ul>
         </details>
         <details open>
           <summary>
-            立体<small data-part="solid-count"></small>
+            {t.objects}
+            <small data-part="solid-count"></small>
           </summary>
           <ul data-part="solids"></ul>
         </details>
         <details open>
           <summary>
-            プロジェクタ<small data-part="projector-count"></small>
+            {t.projectors}
+            <small data-part="projector-count"></small>
           </summary>
           <ul data-part="projectors"></ul>
         </details>
         <details open>
           <summary>
-            基準点<small data-part="point-count"></small>
+            {t.points}
+            <small data-part="point-count"></small>
           </summary>
           <ul data-part="points"></ul>
         </details>
-        <h3>視点</h3>
+        <h3>{t.viewpoint}</h3>
         <button
           type="button"
           class="se-row"
@@ -262,49 +255,50 @@ const id = (name: string) => `stage-editor-${name}`;
           aria-pressed="false"
         >
           <Fragment set:html={ICONS.visibility} />
-          客席の目安
+          {t.seat}
         </button>
       </div>
       <div class="se-summary">
         <h3>
-          投影状況<small data-part="facecount"></small>
+          {t.coverage}
+          <small data-part="facecount"></small>
         </h3>
         <div data-part="summary"></div>
       </div>
     </section>
 
-    <section class="se-viewport" data-part="viewport" aria-label="3D のビュー">
+    <section class="se-viewport" data-part="viewport" aria-label={t.viewport}>
       <div class="se-overlay">
         <label class="se-picker se-views">
           <Fragment set:html={ICONS.camera} />
-          <select aria-label="視点" data-part="views" autocomplete="off">
+          <select aria-label={t.viewpoint} data-part="views" autocomplete="off">
             <option value="free" disabled hidden>
-              自由視点
+              {t.viewFree}
             </option>
             <option value="focus" disabled hidden>
-              選択位置
+              {t.viewFocus}
             </option>
-            <option value="all">全体</option>
-            <option value="seat">客席</option>
-            <option value="top">真上</option>
-            <optgroup label="軸方向">
-              <option value="x">右側面</option>
-              <option value="-x">左側面</option>
-              <option value="y">上面</option>
-              <option value="-y">下面</option>
-              <option value="z">正面</option>
-              <option value="-z">背面</option>
+            <option value="all">{t.viewAll}</option>
+            <option value="seat">{t.viewSeat}</option>
+            <option value="top">{t.viewTop}</option>
+            <optgroup label={t.axes}>
+              <option value="x">{t.axisX}</option>
+              <option value="-x">{t.axisMinusX}</option>
+              <option value="y">{t.axisY}</option>
+              <option value="-y">{t.axisMinusY}</option>
+              <option value="z">{t.axisZ}</option>
+              <option value="-z">{t.axisMinusZ}</option>
             </optgroup>
-            <optgroup label="投影視点" data-part="pviews"></optgroup>
+            <optgroup label={t.fromProjector} data-part="pviews"></optgroup>
           </select>
           <Fragment set:html={ICONS.expand} />
         </label>
         <label class="se-picker se-modes">
           <Fragment set:html={PAGE_ICONS.layers} />
-          <select aria-label="表示方法" data-part="modes" autocomplete="off">
-            <option value="0">テスト図形</option>
-            <option value="1">当たり方</option>
-            <option value="2">面の色分け</option>
+          <select aria-label={t.display} data-part="modes" autocomplete="off">
+            <option value="0">{t.testPattern}</option>
+            <option value="1">{t.byCoverage}</option>
+            <option value="2">{t.byFace}</option>
           </select>
           <Fragment set:html={ICONS.expand} />
         </label>
@@ -315,22 +309,22 @@ const id = (name: string) => `stage-editor-${name}`;
           class="se-tools se-gizmo"
           data-part="gizmo-modes"
           role="group"
-          aria-label="編集ツール"
+          aria-label={t.tools}
         >
           <button
             type="button"
             data-gizmo="select"
-            aria-label="選択"
-            title="選択"
+            aria-label={t.select}
+            title={t.select}
           >
             <Fragment set:html={ICONS.pointer} />
           </button>
           <button
             type="button"
             data-gizmo="translate"
-            aria-label="移動"
+            aria-label={t.move}
             aria-keyshortcuts="W"
-            title="移動 (W)"
+            title={`${t.move} (W)`}
             disabled
           >
             <Fragment set:html={PAGE_ICONS.move} />
@@ -338,9 +332,9 @@ const id = (name: string) => `stage-editor-${name}`;
           <button
             type="button"
             data-gizmo="rotate"
-            aria-label="回転"
+            aria-label={t.rotate}
             aria-keyshortcuts="E"
-            title="回転 (E)"
+            title={`${t.rotate} (E)`}
             disabled
           >
             <Fragment set:html={PAGE_ICONS.rotate} />
@@ -351,7 +345,7 @@ const id = (name: string) => `stage-editor-${name}`;
           data-part="axes"
           hidden
           role="group"
-          aria-label="軸方向から見る"
+          aria-label={t.lookAlong}
         >
           <svg viewBox="-50 -50 100 100" aria-hidden="true">
             {["x", "y", "z"].map((axis) => (
@@ -378,13 +372,16 @@ const id = (name: string) => `stage-editor-${name}`;
       </div>
       <p class="se-legend" data-part="legend" hidden>
         <span>
-          <i class="se-key se-key-none"></i>映らない
+          <i class="se-key se-key-none"></i>
+          {t.dark}
         </span>
         <span>
-          <i class="se-key se-key-one"></i>1 台だけ
+          <i class="se-key se-key-one"></i>
+          {t.oneOnly}
         </span>
         <span>
-          <i class="se-key se-key-many"></i>重なり
+          <i class="se-key se-key-many"></i>
+          {t.overlap}
         </span>
       </p>
       <div class="se-bottom">
@@ -395,33 +392,33 @@ const id = (name: string) => `stage-editor-${name}`;
         <div
           class="se-tools se-navigation"
           role="group"
-          aria-label="視点の操作"
+          aria-label={t.navigation}
         >
           <button
             type="button"
             data-part="frame-selection"
-            aria-label="選択物に寄る"
-            title="選択物に寄る (F)"
+            aria-label={t.frame}
+            title={`${t.frame} (F)`}
             aria-keyshortcuts="F"
             disabled
           >
             <Fragment set:html={PAGE_ICONS.frameSelection} />
           </button>
-          <button type="button" data-part="home" title="最初の全体表示に戻す">
+          <button type="button" data-part="home" title={t.resetViewTitle}>
             <Fragment set:html={PAGE_ICONS.resetView} />
-            視点を戻す
+            {t.resetView}
           </button>
         </div>
       </div>
       <p class="se-loading" data-part="loading">
-        3D を読み込んでいます…
+        {t.loading}
       </p>
       <p class="se-fallback" data-part="fallback" hidden>
-        この端末では 3D を描けない。面ごとの当たり方は一覧と欄で見られる。
+        {t.fallback}
       </p>
     </section>
 
-    <section class="se-col se-side" aria-label="選んだ物と出力">
+    <section class="se-col se-side" aria-label={t.side}>
       <div class="se-inspector" data-part="inspector">
         <div class="se-col-head">
           <h2 data-part="selection-title"></h2>
@@ -433,7 +430,7 @@ const id = (name: string) => `stage-editor-${name}`;
             disabled
           >
             <Fragment set:html={PAGE_ICONS.resetPlacement} />
-            配置を戻す
+            {t.resetPlacement}
           </button>
         </div>
         <div data-part="settings"></div>
@@ -444,7 +441,7 @@ const id = (name: string) => `stage-editor-${name}`;
         <div class="se-col-head">
           <h2>
             <Fragment set:html={PAGE_ICONS.projector} />
-            出力プレビュー
+            {t.preview}
           </h2>
           <span data-part="pview-res"></span>
         </div>
@@ -452,12 +449,13 @@ const id = (name: string) => `stage-editor-${name}`;
           class="se-pview-tabs"
           data-part="pview-tabs"
           role="group"
-          aria-label="プレビューする出力"
+          aria-label={t.previewWhich}
         ></div>
         <div class="se-pview-stage" data-part="pview-stage"></div>
         <details>
           <summary>
-            投影面の内訳<small data-part="pview-cap"></small>
+            {t.breakdown}
+            <small data-part="pview-cap"></small>
           </summary>
           <ul class="se-pview-list" data-part="pview-list"></ul>
         </details>
@@ -1295,6 +1293,7 @@ const id = (name: string) => `stage-editor-${name}`;
 
   .se-col :global(code) {
     color: var(--muted);
+    white-space: nowrap;
     font-family: var(--code-font-family);
     font-size: var(--text-meta);
   }
@@ -1399,6 +1398,10 @@ const id = (name: string) => `stage-editor-${name}`;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
     gap: calc(var(--unit) * 0.75);
+  }
+
+  .se-inspector :global(.se-r3 label > span) {
+    flex: none;
   }
 
   .se-inspector :global(label:has([data-k])) {

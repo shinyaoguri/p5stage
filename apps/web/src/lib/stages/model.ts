@@ -1,4 +1,4 @@
-import { isSha256Hex } from "@p5stage/shared";
+import { isSha256Hex, type Localized } from "@p5stage/shared";
 import {
   isVisibility,
   TITLE_MAX_LENGTH,
@@ -75,9 +75,22 @@ export interface Stage extends StageInput {
   /** 中身を開くのに要る機能 (#1237)。印が無ければ null。 */
   requiredFeature: string | null;
 }
-export class StageError extends Error {}
-function check(ok: unknown, message = "模型の値が不正です"): asserts ok {
-  if (!ok) throw new StageError(message);
+/** API は日本語の文と符号を返す。編集画面は `text` からページの言語を選ぶ。 */
+export class StageError extends Error {
+  readonly text: Localized;
+  constructor(text: Localized) {
+    super(text.ja);
+    this.text = text;
+  }
+}
+function check(
+  ok: unknown,
+  text: Localized = {
+    ja: "模型の値が不正です",
+    en: "The model has an invalid value",
+  }
+): asserts ok {
+  if (!ok) throw new StageError(text);
 }
 function record(value: unknown): Record<string, unknown> {
   check(value && typeof value === "object" && !Array.isArray(value));
@@ -88,7 +101,10 @@ function label(value: unknown) {
     typeof value === "string" &&
       value.trim().length > 0 &&
       value.length <= TITLE_MAX_LENGTH,
-    "名前を1〜100文字で入力してください"
+    {
+      ja: "名前を1〜100文字で入力してください",
+      en: "Enter a name of 1–100 characters",
+    }
   );
   return value.trim();
 }
@@ -101,7 +117,10 @@ function vec(value: unknown): Vec3 {
   return [finite(value[0]), finite(value[1]), finite(value[2])];
 }
 function pixels(n: unknown) {
-  check(Number.isInteger(n), "解像度は整数で指定してください");
+  check(Number.isInteger(n), {
+    ja: "解像度は整数で指定してください",
+    en: "Resolution must be a whole number",
+  });
   return finite(n, 1, 8192);
 }
 function solid(value: unknown): SolidDef {
@@ -136,10 +155,10 @@ function solid(value: unknown): SolidDef {
     floorTone: s.floorTone === true,
   };
   if (kind === "glb") {
-    check(
-      typeof s.hash === "string" && isSha256Hex(s.hash),
-      "GLB の識別子が不正です"
-    );
+    check(typeof s.hash === "string" && isSha256Hex(s.hash), {
+      ja: "GLB の識別子が不正です",
+      en: "The GLB identifier is invalid",
+    });
     out.hash = s.hash;
     const groups = s.groups ?? [];
     check(Array.isArray(groups));
@@ -192,53 +211,68 @@ function rooms(value: unknown, solids: SolidDef[]): RoomDef[] {
       if (raw[side] === undefined) continue;
       const code = label(raw[side]);
       const face = free.get(code);
-      check(face && fits(room, side, face), "部屋の寸法と面の位置が合いません");
+      check(face && fits(room, side, face), {
+        ja: "部屋の寸法と面の位置が合いません",
+        en: "The room size doesn't match its surfaces",
+      });
       // 1 枚の面を 2 つの部屋で使わせない。
       free.delete(code);
       room.faces[side] = code;
     }
-    check(Object.keys(room.faces).length > 0, "面のない部屋は保存できません");
+    check(Object.keys(room.faces).length > 0, {
+      ja: "面のない部屋は保存できません",
+      en: "A room needs at least one surface",
+    });
     return room;
   });
-  check(
-    new Set(out.map((r) => r.code)).size === out.length,
-    "部屋の識別子が重複しています"
-  );
+  check(new Set(out.map((r) => r.code)).size === out.length, {
+    ja: "部屋の識別子が重複しています",
+    en: "Two rooms have the same code",
+  });
   return out;
 }
 function points(value: unknown): PointDef[] {
   check(Array.isArray(value));
-  check(value.length <= MAX_POINTS, `基準点は${MAX_POINTS}個までです`);
+  check(value.length <= MAX_POINTS, {
+    ja: `基準点は${MAX_POINTS}個までです`,
+    en: `You can have up to ${MAX_POINTS} reference points`,
+  });
   const out = value.map((item: unknown) => {
     const p = record(item);
     return { code: label(p.code), name: label(p.name), pos: vec(p.pos) };
   });
-  check(
-    new Set(out.map((p) => p.code)).size === out.length,
-    "基準点の識別子が重複しています"
-  );
+  check(new Set(out.map((p) => p.code)).size === out.length, {
+    ja: "基準点の識別子が重複しています",
+    en: "Two reference points have the same code",
+  });
   return out;
 }
 export function parseStage(value: unknown): StageInput {
   const s = record(value);
-  check(isVisibility(s.visibility), "公開範囲を選んでください");
+  check(isVisibility(s.visibility), {
+    ja: "公開範囲を選んでください",
+    en: "Choose a visibility",
+  });
   const scene = record(s.scene);
-  check(
-    Array.isArray(scene.solids) && scene.solids.length >= 1,
-    "映す面がありません。部屋か立体を追加してください"
-  );
-  check(scene.solids.length <= MAX_SOLIDS, "立体と部屋の面は128個までです");
+  check(Array.isArray(scene.solids) && scene.solids.length >= 1, {
+    ja: "映す面がありません。部屋か立体を追加してください",
+    en: "There's nothing to project on. Add a room or an object",
+  });
+  check(scene.solids.length <= MAX_SOLIDS, {
+    ja: "立体と部屋の面は128個までです",
+    en: "You can have up to 128 objects and room surfaces",
+  });
   check(
     Array.isArray(scene.projectors) &&
       scene.projectors.length >= 1 &&
       scene.projectors.length <= MAX_PROJECTORS,
-    "プロジェクタを1〜16台置いてください"
+    { ja: "プロジェクタを1〜16台置いてください", en: "Place 1–16 projectors" }
   );
   const solids = scene.solids.map(solid);
-  check(
-    new Set(solids.map((s) => s.code)).size === solids.length,
-    "立体の識別子が重複しています"
-  );
+  check(new Set(solids.map((s) => s.code)).size === solids.length, {
+    ja: "立体の識別子が重複しています",
+    en: "Two objects have the same code",
+  });
   return {
     name: label(s.name),
     visibility: s.visibility,

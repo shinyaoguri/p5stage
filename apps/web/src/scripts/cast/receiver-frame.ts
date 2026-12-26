@@ -16,6 +16,9 @@ import {
   type ReceiverState,
 } from "@p5stage/shared";
 
+import { castMessages } from "../../lib/i18n/cast";
+import { pageLocale } from "../ui/page-locale";
+
 export interface ReceiverOptions {
   /** 置く窓。出力窓は操作画面とは別の窓。 */
   readonly view: Window;
@@ -40,7 +43,7 @@ export class ReceiverFrame {
 
     const iframe = view.document.createElement("iframe");
     iframe.className = "cast-receiver";
-    iframe.title = "投影する映像";
+    iframe.title = castMessages(pageLocale()).picture;
     iframe.setAttribute("sandbox", SKETCH_SANDBOX);
     iframe.inert = true;
     iframe.src = receiverUrl(runOrigin, place);
