@@ -172,6 +172,7 @@ const presencePingMs = presenceTiming(
     loadDraft,
   } from "../scripts/draft/draft-store";
   import { LeaveGuard } from "../scripts/draft/leave-guard";
+  import { buildLoginHref } from "../lib/session/return-to";
   import { prepareReload } from "../lib/site/update-reload";
   import { setBeforeReload } from "../scripts/ui/update-notice";
   import { openNewDraft } from "../scripts/draft/open-draft";
@@ -1314,6 +1315,31 @@ const presencePingMs = presenceTiming(
           );
         });
       },
+      /*
+       * ログインが切れたと断られた (#1264)。GitHub の側だけで切れると画面はログイン中のまま
+       * なので、理由と直し方を出す。作者が保存を押したときは問いにし、自動保存のときは
+       * 書いている手を止めない知らせにする (押し損ねても、保存を押せば問いが出る)。
+       */
+      onLoginRequired: (message, explicit) => {
+        if (!explicit) {
+          showToast(message, "error", {
+            label: "ログインし直す",
+            onClick: () => void loginAgain(),
+          });
+          return;
+        }
+        void askConfirm({
+          title: "保存できませんでした",
+          body: [
+            message,
+            "ログインの後、この作品に戻ります。書きかけの内容は下書きに残ります。",
+          ],
+          confirmLabel: "GitHub へ進む",
+          cancelLabel: "あとで",
+        }).then((go) => {
+          if (go) void loginAgain();
+        });
+      },
       onCreated: (id, created) => {
         showSketchIdInUrl(id);
         // 作った時に送った名前は正本に載っている (#780)。作っている間に付け替えた名前は
@@ -1583,6 +1609,13 @@ const presencePingMs = presenceTiming(
         confirm: (question) => askConfirm({ ...question }),
         allowLeave: () => leaveGuard.allowLeave(),
       });
+    /** ログアウトを挟まずに認可へ進み、同じ作品へ戻る (#1264)。 */
+    const loginAgain = async () => {
+      if (await leaveKeepingDraft()) {
+        const { pathname, search } = window.location;
+        window.location.assign(buildLoginHref(pathname + search));
+      }
+    };
     /** 作品が止まらなくなったので、同じタブで開き直す (#586 / ADR 0007 の追記)。 */
     const reopen = async () => {
       if (await leaveKeepingDraft()) {

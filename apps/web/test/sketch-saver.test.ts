@@ -993,6 +993,87 @@ describe("Gist が消えて凍結したとき (ADR 0026)", () => {
   });
 });
 
+describe("GitHub の認証が切れて断られたとき (#1264)", () => {
+  const MESSAGE = "GitHub の認証が切れました。ログインし直してください";
+  const signedOut = () =>
+    Response.json({ error: "github_auth", message: MESSAGE }, { status: 401 });
+
+  function createLoginSaver(sketchId: string | null): {
+    saver: SketchSaver;
+    asked: { explicit: boolean; message: string }[];
+  } {
+    const asked: { explicit: boolean; message: string }[] = [];
+    const saver = new SketchSaver({
+      getFiles: () => FILES,
+      onState: () => {},
+      onLoginRequired: (message, explicit) => asked.push({ explicit, message }),
+      sketchId,
+    });
+    return { saver, asked };
+  }
+
+  it("初回の保存で断られたら、明示の保存として知らせて変更を残す", async () => {
+    stubApi({ put: signedOut });
+    const { saver, asked } = createLoginSaver(null);
+
+    await saver.saveNow({ title: "波紋", visibility: "unlisted" });
+
+    expect(asked).toEqual([{ explicit: true, message: MESSAGE }]);
+    expect(saver.state.status).toBe("error");
+    expect(saver.hasUnsentChanges).toBe(true);
+  });
+
+  it("p5stage のセッションが切れて器を作れないときも知らせる", async () => {
+    stubApi({
+      create: () => Response.json({ error: "unauthorized" }, { status: 401 }),
+    });
+    const { saver, asked } = createLoginSaver(null);
+
+    await saver.saveNow({ title: "波紋", visibility: "unlisted" });
+
+    expect(asked).toEqual([
+      {
+        explicit: true,
+        message: "ログインが切れました。ログインし直してください",
+      },
+    ]);
+  });
+
+  it("自動保存では次に保存できるまで 1 回だけ、明示の保存では毎回知らせる", async () => {
+    let refuse = true;
+    stubApi({
+      put: () => (refuse ? signedOut() : Response.json({ gist: GIST })),
+    });
+    const { saver, asked } = createLoginSaver("SKETCH0000000000");
+    saver.adopt("SKETCH0000000000", GIST);
+    const run = async (code: string) => {
+      saver.markDirty();
+      saver.scheduleSave({ ...FILES, "sketch.js": code });
+      await vi.runAllTimersAsync();
+    };
+    const kinds = () => asked.map((call) => call.explicit);
+
+    await run("// 1");
+    await run("// 2");
+    expect(kinds()).toEqual([false]);
+
+    await saver.saveNow();
+    await saver.saveNow();
+    expect(kinds()).toEqual([false, true, true]);
+    // 押した保存が列に残っていても、その後の自動保存を明示の保存と取り違えない。
+    await run("// 3");
+    expect(kinds()).toEqual([false, true, true]);
+
+    // ログインし直して保存できたら、次に切れたときにまた知らせる。
+    refuse = false;
+    await saver.saveNow();
+    expect(saver.state.status).toBe("saved");
+    refuse = true;
+    await run("// 4");
+    expect(kinds()).toEqual([false, true, true, false]);
+  });
+});
+
 describe("利用規約への同意が要ると断られたとき (#290)", () => {
   const termsRequired = () =>
     Response.json(
