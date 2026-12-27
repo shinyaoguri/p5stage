@@ -1,11 +1,13 @@
 // 投影面に置いた作品から、出力ごとの見え方を計算する (ADR 1393)。位置は m、出力は左上を原点とする px。
 import {
+  edgeRamps,
   invertHomography,
   quadHomography,
   rectQuad,
   type CastMapping,
   type CastPlacement,
   type CastThrow,
+  type Edges,
   type Homography,
   type Matrix34,
   type OutputView,
@@ -160,12 +162,20 @@ export function placedWhole(
   };
 }
 
+/** 面の上の四隅の辺からの近さを、ステージの点から求める係数。 */
+function fadeOn(face: VenueSurface, area: Quad, fade: Edges): number[] {
+  const [x, y, w] = onSurface(face);
+  return edgeRamps(area, fade).flatMap(([a, b, c]) =>
+    combine(combine(x, a, y, b), 1, w, c)
+  );
+}
+
 /** 面に置いた作品を描く指示。隠したものと、模型に無い面のものは除く。 */
 const drawsOf = (
   surfaces: Venue["surfaces"],
   placements: readonly CastPlacement[]
 ): ViewDraw[] =>
-  placements.flatMap(({ surface, source, area, hidden }) => {
+  placements.flatMap(({ surface, source, area, hidden, fade }) => {
     const face = hidden ? undefined : surfaces.get(surface);
     const place = toRect(area, source);
     return face && place
@@ -174,6 +184,7 @@ const drawsOf = (
             part: face.part,
             place: flat(after(place, onSurface(face))),
             source,
+            ...(fade && { fade: fadeOn(face, area, fade) }),
           },
         ]
       : [];

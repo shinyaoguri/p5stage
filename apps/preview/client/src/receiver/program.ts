@@ -57,6 +57,34 @@ export function setTint(
   gl.uniform1f(gl.getUniformLocation(program, "u_lift"), lift);
 }
 
+/** 画素の値から光の量への指数。機器の階調は測らず、一般的な値とみなす (ADR 1410)。 */
+export const TONE = "2.2";
+
+/**
+ * ふちのぼかし (#1458)。`u_fade` は辺ごとに 4 つの係数で、点に掛けると、辺の上で 0、内側へ幅のぶん
+ * 入った所で 1 になる。光の量をなだらかに変える不透明度を返す。
+ */
+export const FADE = `uniform mat4 u_fade;
+float softened(vec4 point) {
+  vec4 light = smoothstep(0.0, 1.0, point * u_fade);
+  return pow(light.x * light.y * light.z * light.w, 1.0 / ${TONE});
+}`;
+
+/** ぼかすものだけ、下の絵と混ぜて描く。ぼかさなければ、今までと同じ画素になる。 */
+export function drawFaded(
+  gl: WebGL2RenderingContext,
+  at: WebGLUniformLocation | null,
+  fade: readonly number[] | undefined,
+  draw: () => void
+): void {
+  if (fade === undefined) return draw();
+  gl.uniformMatrix4fv(at, false, fade);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  draw();
+  gl.disable(gl.BLEND);
+}
+
 export function link(
   gl: WebGL2RenderingContext,
   vertex: string,

@@ -22,7 +22,7 @@ import {
 import { castMessages } from "../../lib/i18n/cast";
 import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
 import { pageLocale } from "../ui/page-locale";
-import type { MappingEditor, MappingSelection } from "./mapping";
+import { SHARP, type MappingEditor, type MappingSelection } from "./mapping";
 import { showNumber, watchTyping } from "./number-field";
 import { ReceiverFrame } from "./receiver-frame";
 import { ZoomView } from "./zoom";
@@ -31,6 +31,7 @@ const t = castMessages(pageLocale());
 
 const surfaces = castSurfaceMessages(pageLocale());
 
+const EDGES = ["top", "right", "bottom", "left"] as const;
 const MARKS = ["hidden", "locked"] as const;
 const markOf = (row: HTMLElement, mark: string) =>
   row.querySelector<HTMLButtonElement>(`[data-row="${mark}"]`)!;
@@ -171,6 +172,9 @@ export class MappingPanel {
     disable("remove-point", locked || points.length <= MIN_CAST_MASK_POINTS);
     this.#part("reset").hidden = face === null;
     this.#part("source").hidden = face === null || editor.onSurfaces;
+    this.#part("fade").hidden = face === null || editor.onSurfaces;
+    this.#part("blur").hidden = mask === null;
+    disable("mask-blur", locked);
     this.#part("add-point").hidden = mask === null;
     this.#part("remove-point").hidden = mask === null;
     this.#part("remove").textContent =
@@ -191,7 +195,9 @@ export class MappingPanel {
       for (const edge of ["x", "y", "width", "height"] as const) {
         setNumber(`source-${edge}`, face.source[edge]);
       }
-    }
+      for (const edge of EDGES)
+        setNumber(`fade-${edge}`, (face.fade ?? SHARP)[edge]);
+    } else setNumber("mask-blur", editor.maskMarks(selection.index).blur ?? 0);
 
     this.#part("box").style.setProperty(
       "--output-ratio",
@@ -320,6 +326,9 @@ export class MappingPanel {
         editor.setSource({ [edge]: value })
       );
     }
+    for (const edge of EDGES)
+      onNumber(`fade-${edge}`, (value) => editor.setFade({ [edge]: value }));
+    onNumber("mask-blur", (value) => editor.setMaskBlur(value));
     for (const [name, action] of [
       ["add-face", () => editor.addFace()],
       ["add-mask", () => editor.addMask()],

@@ -32,6 +32,18 @@ const NUMBERS = [
     open: false,
     fields: { x: "X", y: "Y", width: t.width, height: t.height },
   },
+  {
+    kind: "fade",
+    title: t.fade,
+    step: 0.05,
+    open: false,
+    fields: {
+      top: t.top,
+      right: t.rightEdge,
+      bottom: t.bottom,
+      left: t.left,
+    },
+  },
 ];
 ---
 
@@ -189,6 +201,7 @@ const NUMBERS = [
                           type="number"
                           class="field field-dense"
                           step={key === "angle" ? 1 : step}
+                          min={kind === "fade" ? 0 : undefined}
                           data-number={kind}
                           data-key={key}
                         />

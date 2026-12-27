@@ -215,6 +215,7 @@ export {
   MAX_PERSPECTIVE_RATIO,
   QUAD_CORNERS,
   constrainQuadCorner,
+  edgeRamps,
   fitRect,
   invertHomography,
   isConvexQuad,
@@ -224,6 +225,7 @@ export {
 } from "./cast-geometry";
 export type {
   CastFitMode,
+  Edges,
   Homography,
   Point,
   Quad,

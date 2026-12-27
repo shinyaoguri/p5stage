@@ -454,6 +454,32 @@ describe("テストパターン (#1453)", () => {
     expect(0.5 * gain[0] + lift).toBeCloseTo(0.5);
   });
 
+  it("ぼかす幅は、出力の画素から窓の画素に直す (#1458)", () => {
+    const { output } = layoutOf();
+    const [face] = output.faces;
+    const corner = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 0, y: 10 },
+    ];
+    const layout = layoutOf({
+      output: {
+        ...output,
+        faces: [{ ...face!, fade: { top: 100, right: 0, bottom: 0, left: 0 } }],
+        masks: [corner, corner],
+        maskMarks: [{}, { blur: 40 }],
+      },
+    });
+    const half = { width: HD.width / 2, height: HD.height / 2 };
+    const picture = mappedPicture(layout, HD, half);
+    expect(picture.blurs).toEqual([0, 20]);
+    const fade = picture.faces[0]!.fade!;
+    // 上の辺から 25 px で半分。ほかの辺は、どこでも 1。
+    expect(fade[1]! * 25 + fade[3]!).toBeCloseTo(0.5);
+    expect(fade.slice(4)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    expect(mappedPicture(layoutOf(), HD, HD)).not.toHaveProperty("blurs");
+  });
+
   it("柄は絵の端まで描き、動く柄は時刻だけで位置が決まる", () => {
     const drawn = (pattern: CastPattern, at = 0) => {
       const rects: number[][] = [];

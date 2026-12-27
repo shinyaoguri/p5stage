@@ -30,6 +30,7 @@ import {
   type CastOutput,
   type CastPlacement,
   type CastTest,
+  type Edges,
   type OutputLayout,
   type Point,
   type Quad,
@@ -70,6 +71,9 @@ const DARK: OutputView = {
   draws: [],
 };
 
+/** ふちをぼかさない。 */
+export const SHARP: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
+
 const FIRST_FACE = { kind: "face", index: 0, point: 0 } as const;
 
 /** 元に戻せる回数。 */
@@ -101,12 +105,18 @@ const replaced = <T>(list: readonly T[], index: number, item: T): T[] =>
 const without = <T>(list: readonly T[], index: number): T[] =>
   list.filter((_, at) => at !== index);
 
-/** 出力に渡す形。隠したマスクは、受け側に送らない。 */
+/** 出力に渡す形。隠したマスクは、受け側に送らない。残りのマスクは、ぼかす幅だけを添える。 */
 function withoutHiddenMasks(output: CastOutput): CastOutput {
   const { maskMarks, ...rest } = output;
-  return maskMarks === undefined
-    ? output
-    : { ...rest, masks: rest.masks.filter((_, i) => !maskMarks[i]?.hidden) };
+  if (maskMarks === undefined) return output;
+  const shown = maskMarks.filter(({ hidden }) => !hidden);
+  return {
+    ...rest,
+    masks: rest.masks.filter((_, i) => !maskMarks[i]?.hidden),
+    ...(shown.some(({ blur }) => blur) && {
+      maskMarks: shown.map(({ blur }) => (blur ? { blur } : {})),
+    }),
+  };
 }
 
 export class MappingEditor {
@@ -262,11 +272,19 @@ export class MappingEditor {
     return kind === "mask" && this.maskMarks(index).locked === true;
   }
 
-  markMask(index: number, mark: keyof CastMaskMarks, on: boolean): void {
+  markMask(index: number, mark: "hidden" | "locked", on: boolean): void {
     const next = { ...this.maskMarks(index), [mark]: on || undefined };
     this.#change({
       maskMarks: replaced(this.#allMaskMarks(), index, next as CastMaskMarks),
     });
+  }
+
+  /** 選んでいるマスクの、ふちのぼかす幅 (出力の画素)。 */
+  setMaskBlur(blur: number): void {
+    const { kind, index } = this.#selection;
+    if (kind !== "mask" || this.maskLocked) return;
+    const next = { ...this.maskMarks(index), blur };
+    this.#change({ maskMarks: replaced(this.#allMaskMarks(), index, next) });
   }
 
   #allMaskMarks(): CastMaskMarks[] {
@@ -474,13 +492,15 @@ export class MappingEditor {
     this.#commit({ placements: without(placements, index) });
   }
 
-  /** 選んでいる配置の、作品の範囲か面の上の四隅を変える。 */
+  /** 選んでいる配置の、作品の範囲・面の上の四隅・ふちのぼかしを変える。 */
   changePlacement({
     source,
     area,
+    fade,
   }: {
     readonly source?: Partial<Rect>;
     readonly area?: Quad;
+    readonly fade?: Partial<Edges>;
   }): void {
     const { placements } = this.#mapping;
     const { placement } = this;
@@ -491,6 +511,7 @@ export class MappingEditor {
         ...placement,
         ...(source && { source: this.#within(placement.source, source) }),
         ...(area && { area }),
+        ...(fade && { fade: { ...(placement.fade ?? SHARP), ...fade } }),
       }),
     });
   }
@@ -644,6 +665,16 @@ export class MappingEditor {
     const { face } = this;
     if (face === null) return;
     this.#replaceFace({ ...face, source: this.#within(face.source, change) });
+  }
+
+  /** 選んでいる面の、ふちのぼかす幅を変える (出力の画素)。 */
+  setFade(change: Partial<Edges>): void {
+    const { face } = this;
+    if (face === null || this.onSurfaces) return;
+    this.#replaceFace({
+      ...face,
+      fade: { ...(face.fade ?? SHARP), ...change },
+    });
   }
 
   #within(source: Rect, change: Partial<Rect>): Rect {

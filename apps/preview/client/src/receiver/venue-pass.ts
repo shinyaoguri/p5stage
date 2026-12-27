@@ -12,7 +12,16 @@ import {
   type VenueMesh,
 } from "@p5stage/shared";
 
-import { MARKS, TINT, link, setTint, type Tint } from "./program";
+import {
+  FADE,
+  MARKS,
+  TINT,
+  TONE,
+  drawFaded,
+  link,
+  setTint,
+  type Tint,
+} from "./program";
 
 /** 模型と見え方。`matrix` は出力の画素、`draws` の行列と範囲は映像を 0〜1 とした座標へ写す。 */
 export interface Venue extends OutputView {
@@ -52,8 +61,7 @@ precision highp int;
 precision highp sampler2DArray;
 const int MOST = ${MAX_CAST_OUTPUTS};
 const float NEAR = 0.05;
-// 画素の値から光の量への指数。機器の階調は測らず、一般的な値とみなす。
-const float TONE = 2.2;
+const float TONE = ${TONE};
 uniform int u_count;
 uniform mat3x4 u_thrown[MOST];
 uniform vec4 u_aways[MOST];
@@ -97,6 +105,7 @@ in vec3 v_point;
 out vec4 color;
 ${MARKS}
 ${TINT}
+${FADE}
 float shareOf(vec3 front) {
   float own = 0.0;
   float most = 0.0;
@@ -140,7 +149,10 @@ void main() {
   vec3 front = cross(dFdx(v_point), dFdy(v_point)) * u_turn;
   if (uv == clamp(uv, 0.0, 1.0)) color.rgb = texture(u_image, uv).rgb;
   // 受け持ちを掛ける前に色を変える。後にすると、足した光が重なりの割合からずれる。
-  color.rgb = marked(tinted(color.rgb), (uv - u_source.xy) / u_source.zw);
+  vec3 plain = tinted(color.rgb);
+  color.rgb = marked(plain, (uv - u_source.xy) / u_source.zw);
+  // 枠線は、ぼかしたふちの上でも見せる。
+  if (color.rgb == plain) color.a = softened(vec4(v_point, 1.0));
   // 分けるのは光の量なので、画素の値へ直して掛ける。
   if (u_self >= 0) color.rgb *= pow(shareOf(front), 1.0 / TONE);
 }`;
@@ -549,7 +561,7 @@ export class VenuePass {
     }
 
     gl.uniform1i(paint, 1);
-    for (const { part, place, source } of draws) {
+    for (const { part, place, source, fade } of draws) {
       const { start, count } = parts[part] ?? {};
       if (start === undefined || count === undefined) continue;
       if (alone !== null && part !== alone) continue;
@@ -569,7 +581,9 @@ export class VenuePass {
         source.width,
         source.height
       );
-      gl.drawArrays(gl.TRIANGLES, start, count);
+      drawFaded(gl, at("u_fade"), fade, () =>
+        gl.drawArrays(gl.TRIANGLES, start, count)
+      );
     }
     for (const test of [gl.DEPTH_TEST, gl.CULL_FACE, gl.SCISSOR_TEST])
       gl.disable(test);

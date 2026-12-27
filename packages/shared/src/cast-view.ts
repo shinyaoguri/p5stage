@@ -32,6 +32,11 @@ export interface ViewDraw {
   readonly place: Matrix34;
   /** 仮想キャンバスの切り出し範囲。外は描かない。 */
   readonly source: Rect;
+  /**
+   * ふちのぼかし (#1458)。ステージの点 (x, y, z, 1) に掛けると、辺の上で 0、内側へ幅のぶん入った所で 1 に
+   * なる 4 つずつの係数を、4 辺ぶん並べる。
+   */
+  readonly fade?: readonly number[];
 }
 
 /**
@@ -189,8 +194,11 @@ export function parseOutputView(value: unknown): OutputView | null {
     const place = readNumbers(draw.place, 12);
     const { x, y, width, height } = draw.source;
     const source = readNumbers([x, y, width, height], 4);
+    const fade =
+      draw.fade === undefined ? undefined : readNumbers(draw.fade, 16);
     if (
       place === null ||
+      fade === null ||
       source === null ||
       !isIndex(draw.part, MAX_VENUE_PARTS)
     )
@@ -204,6 +212,7 @@ export function parseOutputView(value: unknown): OutputView | null {
         width: source[2]!,
         height: source[3]!,
       },
+      ...(fade && { fade }),
     });
   }
   const share =
