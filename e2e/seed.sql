@@ -729,6 +729,51 @@ SELECT 'E2ERosterClass01', 4400000 + n, 'member', 1000 + n,
        END
 FROM students;
 
+-- 提出状況の表 (#1333)。40 人 × 15 回で、回が進むほど出していない人が多い。
+-- 種の作品は提出の数にだけ使うので、Gist の無い限定公開にする。
+DELETE FROM studio_entries WHERE sketch_id LIKE 'E2ESub%';
+DELETE FROM studio_collections WHERE studio_id = 'E2ESubmissions01';
+DELETE FROM studio_members WHERE studio_id = 'E2ESubmissions01';
+
+INSERT OR REPLACE INTO studios
+  (id, owner_id, title, description, invite_token, created_at, updated_at)
+VALUES
+  ('E2ESubmissions01', 20250812, 'プログラミング演習', '', 'E2ESubmissionsInvite0001', 0, 0);
+
+INSERT INTO studio_members (studio_id, user_id, role, joined_at, display_name)
+VALUES ('E2ESubmissions01', 20250812, 'host', 0, NULL);
+
+INSERT INTO studio_members (studio_id, user_id, role, joined_at, display_name)
+SELECT 'E2ESubmissions01', user_id, role, joined_at, display_name
+  FROM studio_members WHERE studio_id = 'E2ERosterClass01' AND role = 'member';
+
+INSERT INTO studio_collections
+  (id, studio_id, title, description, position, deadline_at, created_at, updated_at)
+WITH RECURSIVE weeks(w) AS (SELECT 1 UNION ALL SELECT w + 1 FROM weeks WHERE w < 15)
+SELECT 'E2ESubWeek' || printf('%06d', w), 'E2ESubmissions01',
+       '第 ' || w || ' 回 ' || CASE w % 5
+         WHEN 1 THEN '図形と座標' WHEN 2 THEN '色' WHEN 3 THEN '繰り返し'
+         WHEN 4 THEN '動きと乱数' ELSE '関数にまとめる' END,
+       '', w, 1807500000000 + w * 604800000, 0, 0
+FROM weeks;
+
+INSERT OR REPLACE INTO sketches
+  (id, owner_id, title, visibility, current_revision, created_at, updated_at)
+WITH RECURSIVE weeks(w) AS (SELECT 1 UNION ALL SELECT w + 1 FROM weeks WHERE w < 15),
+               students(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM students WHERE n < 40)
+SELECT 'E2ESub' || printf('%05d', w) || printf('%05d', n), 4400000 + n, '課題 ' || w,
+       'unlisted', printf('%040d', w * 100 + n), 0, 0
+FROM weeks, students WHERE (n * 7 + w * 5) % 17 >= w - 1;
+
+INSERT INTO studio_entries
+  (collection_id, sketch_id, added_by, added_at, added_revision, kind)
+SELECT 'E2ESubWeek0' || substr(id, 7, 5), id, owner_id,
+       1807500000000 + CAST(substr(id, 7, 5) AS INTEGER) * 604800000
+         + CASE WHEN (owner_id * 3 + CAST(substr(id, 7, 5) AS INTEGER)) % 11 = 0
+                THEN 3600000 ELSE -86400000 END,
+       current_revision, 'entry'
+  FROM sketches WHERE id LIKE 'E2ESub%';
+
 -- 種の作品はすべて区切り済み (作品の顔がある — #679 / ADR 0108)。migration 0046・0047 が
 -- 既存の作品に当てる埋め戻しと同じ式。種はマイグレーションの後に入るので、ここで当て直す。
 -- 種の後に E2E がエディタで保存した版は、台帳の時刻がこの境より新しいので区切りまで伏せる。
