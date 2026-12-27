@@ -38,6 +38,9 @@ export const castSurfaceMessages = defineMessages(
     placeCorner: (corner: string) => `On the surface: ${corner}`,
     roam: "Venue. Drag to look around, scroll to zoom, press a surface to choose it",
     resetView: "Reset view",
+    simulate: "Simulated projection",
+    simulateNote:
+      "Show only where light from the projectors and displays lands",
     paneGap: "Panel divider",
     paneGapNote:
       "Drag or use the arrow keys to resize. Double-click to even out",
@@ -90,6 +93,8 @@ export const castSurfaceMessages = defineMessages(
     placeCorner: (corner) => `面の上: ${corner}`,
     roam: "会場。ドラッグで見回し、スクロールで寄り、面を押して選ぶ",
     resetView: "視点を戻す",
+    simulate: "模擬投影",
+    simulateNote: "プロジェクタとディスプレイの光が届く所だけに映す",
     paneGap: "パネルの境目",
     paneGapNote: "ドラッグか矢印キーで大きさを変える。ダブルクリックで均等に",
     minimize: "最小化",

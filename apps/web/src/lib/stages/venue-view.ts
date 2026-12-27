@@ -5,6 +5,7 @@ import {
   rectQuad,
   type CastMapping,
   type CastPlacement,
+  type CastThrow,
   type Homography,
   type Matrix34,
   type OutputView,
@@ -225,6 +226,38 @@ export function frontView(
     : null;
 }
 
+/** 出力の画素への行列 (現場の補正の前) と、奥行き。ディスプレイは画面を正面から見る。 */
+function aimed(
+  surfaces: Venue["surfaces"],
+  target: VenueOutput,
+  size: Size
+): { rows: Rows34; depth: Row; screen: VenueSurface | null } | null {
+  if (target.kind === "projector")
+    return { ...projectorRows(target.optics), screen: null };
+  const screen = surfaces.get(target.surface);
+  return screen
+    ? { rows: frontRows(screen, size), depth: [0, 0, 0, 1], screen }
+    : null;
+}
+
+/** 模擬投影で、`index` 番目の出力の絵を当てる機器。 */
+export function throwOf(
+  { surfaces, outputs }: Venue,
+  index: number,
+  size: Size
+): CastThrow | null {
+  const target = outputs[index];
+  const aim = target && aimed(surfaces, target, size);
+  return target && aim
+    ? {
+        matrix: flat(aim.rows),
+        depth: aim.depth,
+        from: target.kind === "projector" ? target.optics.pos : null,
+        part: aim.screen?.part ?? null,
+      }
+    : null;
+}
+
 /** `index` 番目の出力の見え方。配置を持たない設定なら null。 */
 export function outputView(
   { surfaces, outputs }: Venue,
@@ -234,16 +267,10 @@ export function outputView(
   const target = outputs[index];
   const output = mapped[index];
   if (!placements || !target || !output) return null;
-  const screen =
-    target.kind === "display" ? surfaces.get(target.surface) : undefined;
-  let rows: Rows34;
-  let depth: Row = [0, 0, 0, 1];
-  if (target.kind === "projector")
-    ({ rows, depth } = projectorRows(target.optics));
-  else {
-    if (!screen) return null;
-    rows = frontRows(screen, output.size);
-  }
+  const aim = aimed(surfaces, target, output.size);
+  if (!aim) return null;
+  const { depth, screen } = aim;
+  let { rows } = aim;
   const correct =
     output.correction && correcting(output.correction, output.size);
   if (correct) rows = after(correct, rows);

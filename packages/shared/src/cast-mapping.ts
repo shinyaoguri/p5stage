@@ -26,7 +26,9 @@ import {
 } from "./cast-geometry";
 import {
   MAX_CAST_PLACEMENTS,
+  parseCastThrow,
   parseOutputView,
+  type CastThrow,
   type OutputView,
 } from "./cast-view";
 
@@ -120,6 +122,15 @@ export interface OutputLayout {
   readonly output: CastOutput;
   /** 模型から計算した見え方。あれば `faces` の代わりに描く。 */
   readonly view?: OutputView;
+  /** 模擬投影で模型に当てる、出力ごとの絵 (#1404)。`view` のある編集の絵だけに使う。 */
+  readonly beams?: readonly CastBeam[];
+}
+
+/** 出力 1 つの最終の絵と、それを当てる機器。 */
+export interface CastBeam {
+  /** 出力窓に渡すのと同じ並び。 */
+  readonly layout: OutputLayout;
+  readonly throw: CastThrow;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -320,7 +331,19 @@ export function parseOutputLayout(value: unknown): OutputLayout | null {
   if (output === null) return null;
   if (value.view === undefined) return { canvas, fit, output };
   const view = parseOutputView(value.view);
-  return view === null ? null : { canvas, fit, output, view };
+  if (view === null) return null;
+  if (value.beams === undefined) return { canvas, fit, output, view };
+  const beams = readList(value.beams, 0, MAX_CAST_OUTPUTS, readBeam);
+  return beams === null ? null : { canvas, fit, output, view, beams };
+}
+
+function readBeam(value: unknown): CastBeam | null {
+  if (!isRecord(value) || !isRecord(value.layout)) return null;
+  // 当てる絵の中で、さらに模擬投影はしない。
+  if (value.layout.beams !== undefined) return null;
+  const layout = parseOutputLayout(value.layout);
+  const thrown = parseCastThrow(value.throw);
+  return layout === null || thrown === null ? null : { layout, throw: thrown };
 }
 
 /** 合わせ込む前の出力。仮想キャンバスの全体を、縦横比を保って 1 面に収める。 */

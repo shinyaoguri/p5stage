@@ -17,6 +17,7 @@ import {
   defaultCastOutput,
   parseCastMapping,
   rectQuad,
+  type CastBeam,
   type CastFace,
   type CastFitMode,
   type CastMapping,
@@ -34,6 +35,7 @@ import {
 import {
   outputView,
   placedWhole,
+  throwOf,
   type Venue,
 } from "../../lib/stages/venue-view";
 
@@ -182,6 +184,16 @@ export class MappingEditor {
     if (this.#mapping.placements === undefined) return layout;
     const view = this.#venue && outputView(this.#venue, this.#mapping, output);
     return { ...layout, view: view ?? DARK };
+  }
+
+  /** 模擬投影で模型に当てる、出力ごとの最終の絵。中身は出力窓に渡すものと同じ (#1404)。 */
+  beams(): CastBeam[] {
+    const venue = this.#venue;
+    if (venue === null) return [];
+    return this.#mapping.outputs.flatMap(({ size }, index) => {
+      const thrown = throwOf(venue, index, size);
+      return thrown ? [{ layout: this.layout(index), throw: thrown }] : [];
+    });
   }
 
   /** ステージの模型。面ごとの配置があるときだけ要る。読み込むまでは null。 */
