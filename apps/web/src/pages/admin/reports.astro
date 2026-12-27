@@ -8,6 +8,7 @@
  * 戻す」かを決める。どちらもその対象の未処理の
  * 通報を片付ける。処分しているものは下に並べ、後から戻せるようにする。
  *
+ * 個人のコレクション (#1540) は、非表示にすると運営にもページが見えないので、説明をここに出す。
  * 感想 (#535 / ADR 0120) は、運営がスタジオの所属者ではなくページで読めないので、本文の
  * 全文をここに出す。
  *
@@ -31,6 +32,7 @@ import {
   listHiddenTargets,
   listReportedTargets,
 } from "../../lib/moderation/store";
+import { userCollectionPath } from "../../lib/collections/collection";
 import { sketchPath } from "../../lib/sketches/content";
 import { studioPath } from "../../lib/studios/paths";
 import { formatDateTime, SERVER_TIME_ZONE } from "../../lib/time/date-time";
@@ -64,6 +66,7 @@ const ACTION_PREFIXES: Record<ReportTarget, string> = {
   sketch: "/api/admin/reports/",
   studio: "/api/admin/reports/studios/",
   feedback: "/api/admin/reports/feedback/",
+  collection: "/api/admin/reports/collections/",
 };
 
 const actionPath = (target: ReportTarget, id: string) =>
@@ -78,12 +81,15 @@ const targetPath = (
 ): string | null => {
   if (target === "sketch") return sketchPath(ownerLogin, id);
   if (target === "studio") return studioPath(id);
+  if (target === "collection") return userCollectionPath(ownerLogin, id);
   return studioId === null ? null : studioPath(studioId);
 };
 
 /** 公開範囲の表示名。作品は公開 / 限定公開、スタジオは見える範囲。 */
 function visibilityLabel(target: ReportTarget, visibility: string): string {
-  if (target === "sketch") return visibility === "public" ? "公開" : "限定公開";
+  if (target === "sketch" || target === "collection") {
+    return visibility === "public" ? "公開" : "限定公開";
+  }
   const scope = visibility === "members" ? "所属者だけ" : "URL を知る人";
   return target === "feedback" ? `スタジオは${scope}` : scope;
 }
@@ -118,6 +124,9 @@ function visibilityLabel(target: ReportTarget, visibility: string): string {
                 }
                 data-feedback-id={
                   entry.targetType === "feedback" ? entry.targetId : undefined
+                }
+                data-collection-id={
+                  entry.targetType === "collection" ? entry.targetId : undefined
                 }
               >
                 <div class="report-head">
@@ -214,7 +223,9 @@ function visibilityLabel(target: ReportTarget, visibility: string): string {
     </section>
 
     <section aria-labelledby="hidden-heading">
-      <h2 id="hidden-heading">処分している作品・スタジオ・感想</h2>
+      <h2 id="hidden-heading">
+        処分している作品・スタジオ・感想・コレクション
+      </h2>
       {hidden.length === 0 ? (
         <p class="note">処分しているものはありません</p>
       ) : (
@@ -232,11 +243,15 @@ function visibilityLabel(target: ReportTarget, visibility: string): string {
               data-feedback-id={
                 entry.targetType === "feedback" ? entry.targetId : undefined
               }
+              data-collection-id={
+                entry.targetType === "collection" ? entry.targetId : undefined
+              }
             >
               <span class="chip chip-scope target-type">
                 {reportTargetLabel(entry.targetType)}
               </span>
-              {entry.targetType === "feedback" ? (
+              {entry.targetType === "feedback" ||
+              entry.targetType === "collection" ? (
                 <span>{entry.title}</span>
               ) : (
                 <a

@@ -67,6 +67,10 @@ export async function purgeResolvedReports(
                    WHERE f.id = r.target_id
                      AND f.moderation_hold IS NOT NULL
                      AND st.deleted_at IS NULL))
+               OR (r.target_type = 'collection' AND EXISTS (
+                  SELECT 1 FROM user_collections c
+                   WHERE c.id = r.target_id
+                     AND c.moderation_hold IS NOT NULL))
              )
            LIMIT ?
         )`

@@ -72,7 +72,9 @@ const notFound = () =>
 
 const cid = Astro.params.cid ?? "";
 if (Astro.locals.hideCollections || !isStudioId(cid)) return notFound();
-const collection = await getUserCollection(env.DB, cid);
+const viewerId =
+  (await currentSession(Astro.request, Date.now()))?.user.id ?? null;
+const collection = await getUserCollection(env.DB, cid, viewerId);
 const login = Astro.params.login ?? "";
 if (
   collection === null ||
@@ -85,9 +87,16 @@ if (!isCanonicalLogin(login, collection.ownerLogin)) {
   return Astro.redirect(path, 302);
 }
 
-const viewerId =
-  (await currentSession(Astro.request, Date.now()))?.user.id ?? null;
 const own = viewerId === collection.ownerId;
+/** 運営が外している間、持ち主にだけ知らせる。理由と通報者は出さない (ADR 0085 決定 5)。 */
+const held =
+  collection.moderationHold === "hidden"
+    ? t.hiddenNote
+    : own &&
+        collection.moderationHold === "pending" &&
+        collection.visibility === "public"
+      ? t.unlistedNote
+      : null;
 const showLive = !Astro.locals.hideLive;
 const origin = assetsOrigin();
 const sketches = (
@@ -104,12 +113,13 @@ const onlyOwner = (id: string): boolean =>
   collection.visibility === "public" &&
   sketches.find((sketch) => sketch.id === id)?.visibility === "unlisted";
 
-const held = new Set(sketches.map(({ id }) => id));
+const placed = new Set(sketches.map(({ id }) => id));
 const choices = own
   ? toSketchCards(
       (await listSketchesByOwner(env.DB, collection.ownerId, CHOICES_LIMIT))
         .filter(
-          ({ id, currentRevision }) => currentRevision !== null && !held.has(id)
+          ({ id, currentRevision }) =>
+            currentRevision !== null && !placed.has(id)
         )
         .map((sketch) => ({
           ...sketch,
@@ -162,6 +172,11 @@ try {
       <span aria-hidden="true">/</span>
       <a href={userCollectionsPath(collection.ownerLogin)}>{t.collections}</a>
     </p>
+    {held !== null && (
+      <p class="collection-held" role="status" data-moderation-note>
+        {held}
+      </p>
+    )}
     <header class="collection-header">
       <div class="collection-heading">
         <h1>{collection.title}</h1>
@@ -224,6 +239,19 @@ try {
         </div>
       )}
     </section>
+
+    {viewerId !== null && !own && (
+      <footer class="collection-report">
+        <button
+          class="button button-dense"
+          type="button"
+          data-report-open
+          disabled
+        >
+          {t.report}
+        </button>
+      </footer>
+    )}
 
     {own && (
       <dialog
@@ -387,6 +415,11 @@ try {
 <script>
   import { startAddSketches } from "../../../scripts/collections/add-sketches";
   import { startEditCollection } from "../../../scripts/collections/edit-collection";
+  import {
+    COLLECTION_REPORT_WORDING,
+    collectionReportSender,
+    ReportDialog,
+  } from "../../../scripts/sketch/report-dialog";
   import { startCollectionTiles } from "../../../scripts/studios/collection-tiles";
   import { startCardMotion } from "../../../scripts/ui/card-motion";
   import { startCopyCode } from "../../../scripts/ui/copy-code";
@@ -397,6 +430,19 @@ try {
   if (main) {
     startAddSketches(main);
     startEditCollection(main);
+  }
+  const report =
+    document.querySelector<HTMLButtonElement>("[data-report-open]");
+  if (main && report) {
+    let dialog: ReportDialog | null = null;
+    report.addEventListener("click", () => {
+      dialog ??= new ReportDialog(
+        collectionReportSender(main.dataset.userCollection ?? ""),
+        COLLECTION_REPORT_WORDING
+      );
+      dialog.open();
+    });
+    report.disabled = false;
   }
   startCardMotion(document, "video[data-md-video]");
   startCopyCode(document);
@@ -420,6 +466,24 @@ try {
 
   .breadcrumb a {
     color: var(--muted);
+  }
+
+  .collection-held {
+    max-width: 48rem;
+    margin: 0 0 1rem;
+    padding: 0.5rem 0.75rem;
+    border: var(--stroke) solid var(--warn);
+    color: var(--warn);
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+
+  .collection-report {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 3rem;
+    padding-top: 1rem;
+    border-top: var(--stroke-rule) solid var(--rule);
   }
 
   .collection-header {

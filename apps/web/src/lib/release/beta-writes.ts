@@ -18,6 +18,7 @@ type WritePlace = "anywhere" | "production";
 /** キーは `<メソッド> <Astro の経路>`。いいねを外す・結果を伏せる・外した人を戻すは、元に戻せる。 */
 export const API_WRITES: Readonly<Record<string, WritePlace>> = {
   "POST /api/admin/reports/[sketchId]": "anywhere",
+  "POST /api/admin/reports/collections/[collectionId]": "anywhere",
   "POST /api/admin/reports/feedback/[feedbackId]": "anywhere",
   "POST /api/admin/reports/studios/[studioId]": "anywhere",
   "POST /api/assets": "anywhere",
@@ -34,6 +35,7 @@ export const API_WRITES: Readonly<Record<string, WritePlace>> = {
   "POST /api/collections": "anywhere",
   "DELETE /api/collections/[id]": "production",
   "PATCH /api/collections/[id]": "anywhere",
+  "POST /api/collections/[id]/report": "anywhere",
   "POST /api/collections/[id]/sketches": "anywhere",
   "DELETE /api/research/log": "production",
   "PUT /api/research/recording": "anywhere",

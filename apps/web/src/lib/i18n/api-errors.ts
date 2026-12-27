@@ -76,6 +76,7 @@ const API_ERRORS: Readonly<Record<string, string>> = {
   not_addable: "You can add your own saved sketches and public sketches",
   not_public: "Only public sketches are accepted. Make it public first",
   not_saved: "Save this sketch first",
+  own_collection: "You can't report your own collection",
   own_feedback: "You can't report your own comment",
   own_sketch: "You can't do this with your own sketch",
   own_studio: "You can't report your own studio",

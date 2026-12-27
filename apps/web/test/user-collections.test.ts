@@ -15,12 +15,22 @@ import {
   listUserCollections,
 } from "../src/lib/collections/store";
 import { CREATION_LIMITS } from "../src/lib/limits/creation";
+import {
+  purgeResolvedReports,
+  REPORT_RETENTION_MS,
+} from "../src/lib/moderation/retention";
+import {
+  decideModeration,
+  listHiddenTargets,
+  listReportedTargets,
+} from "../src/lib/moderation/store";
 import * as phases from "../src/lib/release/stages";
 import { POST as create } from "../src/pages/api/collections/index";
 import {
   DELETE as erase,
   PATCH as change,
 } from "../src/pages/api/collections/[id]/index";
+import { POST as report } from "../src/pages/api/collections/[id]/report";
 import { POST as add } from "../src/pages/api/collections/[id]/sketches";
 import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
 
@@ -69,7 +79,10 @@ beforeEach(() => {
       .run(id, owner, id, visibility, `gist-${id}`, revision, revision);
   }
   DB = asD1(sql);
-  Object.assign(env, environmentOrigins("production"), { DB });
+  Object.assign(env, environmentOrigins("production"), {
+    DB,
+    REPORT_RATE_LIMITER: { limit: async () => ({ success: true }) },
+  });
   vi.spyOn(phases, "phaseOf").mockReturnValue("production");
 });
 afterEach(() => {
@@ -117,7 +130,7 @@ const seen = async (id: string, by: number | null) =>
 describe("作る・書き換える・消す", () => {
   it("作った直後は限定公開で、本人の一覧にだけ出る", async () => {
     const id = await made("  並べて\n読む ");
-    expect(await getUserCollection(DB, id)).toMatchObject({
+    expect(await getUserCollection(DB, id, ALICE)).toMatchObject({
       title: "並べて 読む",
       description: "",
       visibility: "unlisted",
@@ -132,14 +145,14 @@ describe("作る・書き換える・消す", () => {
     const id = await made();
     expect((await patch(id, { description: "説明" })).status).toBe(204);
     expect((await patch(id, { visibility: "public" })).status).toBe(204);
-    expect(await getUserCollection(DB, id)).toMatchObject({
+    expect(await getUserCollection(DB, id, ALICE)).toMatchObject({
       title: "はじめての p5.js",
       description: "説明",
       visibility: "public",
     });
     // 空の説明へ戻せる。
     await patch(id, { description: "" });
-    expect((await getUserCollection(DB, id))?.description).toBe("");
+    expect((await getUserCollection(DB, id, ALICE))?.description).toBe("");
     expect(await countPublicCollections(DB, ALICE)).toBe(1);
   });
 
@@ -164,7 +177,9 @@ describe("作る・書き換える・消す", () => {
       await call(erase, "DELETE", { id }),
     ];
     expect(answers.map(({ status }) => status)).toEqual([404, 404, 404]);
-    expect((await getUserCollection(DB, id))?.title).toBe("はじめての p5.js");
+    expect((await getUserCollection(DB, id, ALICE))?.title).toBe(
+      "はじめての p5.js"
+    );
     expect(await seen(id, ALICE)).toEqual([MINE]);
     viewer = 0;
     expect((await patch(id, { title: "x" })).status).toBe(401);
@@ -184,7 +199,7 @@ describe("作る・書き換える・消す", () => {
     const id = await made();
     await put(id, MINE);
     expect((await call(erase, "DELETE", { id })).status).toBe(204);
-    expect(await getUserCollection(DB, id)).toBeNull();
+    expect(await getUserCollection(DB, id, ALICE)).toBeNull();
     expect(
       sql.prepare("SELECT COUNT(*) AS n FROM user_collection_items").get()
     ).toEqual({ n: 0 });
@@ -281,5 +296,125 @@ describe("見える作品", () => {
     sql.exec(`UPDATE sketches SET ${set} WHERE id = '${THEIRS}'`);
     expect(await seen(id, ALICE)).toEqual([]);
     expect(await seen(id, null)).toEqual([]);
+  });
+});
+
+describe("通報と運営の処分 (#1540)", () => {
+  const SPAM = { reason: "spam", note: "説明の宣伝" };
+  const send = (id: string, by: number) => {
+    viewer = by;
+    return call(report, "POST", { id, body: SPAM });
+  };
+  /** ALICE の公開のコレクション。 */
+  async function shared(): Promise<string> {
+    const id = await made();
+    await put(id, MINE);
+    await patch(id, { visibility: "public", description: "宣伝です" });
+    return id;
+  }
+  const listed = async (by: number | null) =>
+    (await listUserCollections(DB, ALICE, by, 4)).map(
+      ({ collection }) => collection.id
+    );
+
+  it("ほかの人が通報でき、運営の一覧に説明ごと並ぶ", async () => {
+    const id = await shared();
+    expect((await send(id, BOB)).status).toBe(204);
+    expect(await listReportedTargets(DB)).toMatchObject([
+      {
+        targetType: "collection",
+        targetId: id,
+        ownerLogin: "alice",
+        visibility: "public",
+        body: "宣伝です",
+        hold: null,
+        reports: [{ reason: "spam", note: "説明の宣伝", reporterLogin: "bob" }],
+      },
+    ]);
+  });
+
+  it("持ち主・無いもの・まだ出していない環境では断る", async () => {
+    const id = await shared();
+    expect(await send(id, ALICE)).toMatchObject({
+      status: 422,
+      body: { error: "own_collection" },
+    });
+    expect((await send(id16("nowhere"), BOB)).status).toBe(404);
+    expect((await send("x", BOB)).status).toBe(404);
+    expect((await send(id, 0)).status).toBe(401);
+    vi.mocked(phases.phaseOf).mockReturnValue("dev");
+    expect((await send(id, BOB)).status).toBe(404);
+    expect(await listReportedTargets(DB)).toEqual([]);
+  });
+
+  it("3 人の通報で一覧から仮に外す。URL からは開ける", async () => {
+    const id = await shared();
+    for (const by of [11, 12, 13]) {
+      sql.exec(
+        `INSERT INTO users (id,login,created_at,updated_at) VALUES (${by},'u${by}',1,1)`
+      );
+      expect(await listed(BOB)).toEqual([id]);
+      await send(id, by);
+    }
+    expect(await listed(BOB)).toEqual([]);
+    expect(await countPublicCollections(DB, ALICE)).toBe(0);
+    expect(await listed(ALICE)).toEqual([id]);
+    expect(await getUserCollection(DB, id, BOB)).toMatchObject({
+      moderationHold: "pending",
+    });
+  });
+
+  it("非表示にすると持ち主にしか見えず、戻せる", async () => {
+    const id = await shared();
+    await send(id, BOB);
+    expect(await decideModeration(DB, "collection", id, "hidden", 5)).toBe(
+      true
+    );
+    expect(await getUserCollection(DB, id, BOB)).toBeNull();
+    expect(await getUserCollection(DB, id, null)).toBeNull();
+    expect(await listed(null)).toEqual([]);
+    expect(await getUserCollection(DB, id, ALICE)).toMatchObject({
+      moderationHold: "hidden",
+    });
+    expect((await send(id, BOB)).status).toBe(404);
+    expect(await listReportedTargets(DB)).toEqual([]);
+    expect(await listHiddenTargets(DB)).toMatchObject([
+      { targetType: "collection", targetId: id, body: "宣伝です" },
+    ]);
+    // 書き換えても、処分は外れない。
+    viewer = ALICE;
+    await patch(id, { description: "", visibility: "unlisted" });
+    expect(await getUserCollection(DB, id, BOB)).toBeNull();
+
+    await decideModeration(DB, "collection", id, null, 6);
+    expect(await getUserCollection(DB, id, BOB)).not.toBeNull();
+    expect(await listHiddenTargets(DB)).toEqual([]);
+  });
+
+  it("消すと通報も片付く。片付いた通報は、処分中の間だけ残す", async () => {
+    const id = await shared();
+    await send(id, BOB);
+    // 持ち主でない人の「消す」では、通報を片付けない。
+    await call(erase, "DELETE", { id });
+    expect(await listReportedTargets(DB)).toHaveLength(1);
+
+    await decideModeration(DB, "collection", id, "hidden", 5);
+    const later = 5 + REPORT_RETENTION_MS;
+    expect((await purgeResolvedReports(DB, later)).deleted).toBe(0);
+    viewer = ALICE;
+    expect((await call(erase, "DELETE", { id })).status).toBe(204);
+    expect((await purgeResolvedReports(DB, later)).deleted).toBe(1);
+  });
+
+  it("通報の表を作り直しても、索引が揃っている", () => {
+    const names = sql
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'reports' AND name LIKE 'reports_%'"
+      )
+      .all()
+      .map(({ name }) => name);
+    expect(names).toEqual(
+      expect.arrayContaining(["reports_open", "reports_resolved"])
+    );
   });
 });
