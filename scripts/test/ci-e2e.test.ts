@@ -24,10 +24,19 @@ it("16 台すべてが走り切り、通常の E2E を分担する", () => {
     "fail-fast": false,
     matrix: { shard: Array.from({ length: 16 }, (_, i) => i + 1) },
   });
+  const list = "$RUNNER_TEMP/e2e-shard.txt";
+  const plan = steps.find((s: { run?: string }) =>
+    s.run?.includes("e2e-shard.ts")
+  );
+  expect(plan.run).toBe(
+    `node scripts/e2e-shard.ts \${{ matrix.shard }}/\${{ strategy.job-total }} > "${list}"`
+  );
+  // 担当を決められない台を、E2E の揺れとして見逃さない
+  expect(plan["continue-on-error"]).toBeUndefined();
   expect(steps).toContainEqual(
     expect.objectContaining({
       id: "e2e",
-      run: "npm run test:e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}",
+      run: `npm run test:e2e -- --test-list="${list}"`,
       "continue-on-error": "${{ github.event_name == 'push' }}",
     })
   );

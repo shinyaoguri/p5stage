@@ -228,7 +228,8 @@ export function mountCalibrate(
       add(panel, body);
       compose(target, body);
       panel.addEventListener("toggle", () => {
-        if (!panel.isConnected) return;
+        // 開いた形で組み立てた直後にも遅れて届く。その間に入れた十字を見当で上書きしない。
+        if (!panel.isConnected || panel.open === open) return;
         open = panel.open;
         if (!open) view.stop();
         const m = currentMark();

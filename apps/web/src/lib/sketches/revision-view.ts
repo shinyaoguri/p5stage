@@ -11,12 +11,34 @@ import type { Sketch } from "./sketch";
 export const REVISION_LIST_LIMIT = 20;
 
 /**
- * p5stage が版のコピーを持つ範囲 (作品ごとに新しい方から N 版 — ADR 0109 決定 2)。
- *
- * 古い版の一覧 (#701) は、この窓までを台帳から、その先を作者の Gist から並べる。
- * 窓の外のコピーを片付ける Cron (#700) も同じ値を使う。
+ * p5stage が版のコピーを持つ範囲のうち、いつまでも持つ分 (作品ごとに新しい方から N 版 —
+ * ADR 0109 決定 2)。
  */
 export const REVISION_RETENTION = 100;
+
+/**
+ * 直近の編集は、N 版を超えていてもこの時間だけ持つ (#914 / ADR 0914)。授業の直後に、書き始めた
+ * 所まで GitHub へ行かずにたどれるようにする。
+ */
+export const RECENT_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 直近の編集で持つ、作品ごとの上限。作者 1 人が 1 時間に保存できる数 (ADR 0148 の追記) と同じで、
+ * 5 秒おきに 90 分実行した分 (1,080 版) が入る。
+ */
+export const RECENT_RETENTION_LIMIT = 1200;
+
+/**
+ * 並びの先頭から続けて持っている範囲 (窓)。新しい方から N 版と、24 時間以内に載った版のうち
+ * 新しい方から `RECENT_RETENTION_LIMIT` 版まで。
+ *
+ * 古い版の一覧 (#701) は窓までを台帳から、その先を作者の Gist から並べる。窓の外のコピーを
+ * 片付ける Cron (#700) も同じ範囲を使う。**どちらも先頭からの続きで、時刻が進むと縮むだけ**
+ * なので、一覧が窓に入れた版は、それまでの片付けで消えていない。
+ */
+export function recentSince(now: number): number {
+  return now - RECENT_RETENTION_MS;
+}
 
 /** 古い版の一覧 (`/api/sketches/:id/revisions`) が 1 回に返す件数の上限。 */
 export const OLDER_REVISIONS_PAGE_LIMIT = 100;

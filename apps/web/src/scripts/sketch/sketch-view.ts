@@ -40,7 +40,7 @@ import {
   scrubTimeline,
   type ScrubEntry,
 } from "../../lib/sketches/revision-scrub";
-import { REVISION_LIST_LIMIT } from "../../lib/sketches/revision-view";
+import { OLDER_REVISIONS_PAGE_LIMIT } from "../../lib/sketches/revision-view";
 import { PreviewHost } from "../preview-host";
 import type { ArtInk } from "../ui/art-ink";
 
@@ -122,7 +122,8 @@ async function fetchRevision(
 }
 
 /**
- * 左端の先の古い版の一覧を取る (#702)。1 回に並べ足すのは SSR と同じ 20 件。
+ * 左端の先の古い版の一覧を取る (#702)。1 回に 100 件まで並べ足す — 授業の 1 コマで数百版になるので、
+ * 20 件ずつでは書き始めた所へ着くまでに何十回も左端へ動かすことになる (#914)。
  * 取れなければ投げる (シークバーが「今はこれより古い版を開けません」を出し、しばらく後に取り直す)。
  */
 async function fetchOlder(
@@ -130,7 +131,7 @@ async function fetchOlder(
   before: string
 ): Promise<OlderPage> {
   const response = await fetch(
-    olderRevisionsUrl(sketchId, before, REVISION_LIST_LIMIT)
+    olderRevisionsUrl(sketchId, before, OLDER_REVISIONS_PAGE_LIMIT)
   );
   if (!response.ok) {
     throw new Error(`古い版の一覧を取得できません (${response.status})`);

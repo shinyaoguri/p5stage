@@ -5,6 +5,7 @@
  * 本物の文を流して確かめる (`gist-blobs.test.ts` と同じ形)。R2 は偽物。約束は次のとおり。
  *
  * - 台帳の新しい方から N 版は残す。N ちょうどなら何も消さない
+ * - 24 時間以内に載った版は、N の外でも作品ごとの上限まで残す (#914 / ADR 0914)
  * - 止めた版 (今の版・作品の顔・スタジオに出した版) は N の外でも残す
  * - 消す版の `blob_refs` は `gist_blobs` へ写してから消す
  * - 凍結した作品は止めた版だけを残し、`gist_blobs` を落とす
@@ -34,7 +35,11 @@ import {
   STATE_QUERIES,
 } from "../src/lib/sketches/revision-retention";
 import { packKey, revisionKey } from "../src/lib/sketches/revision-store";
-import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
+import {
+  RECENT_RETENTION_LIMIT,
+  RECENT_RETENTION_MS,
+  REVISION_RETENTION,
+} from "../src/lib/sketches/revision-view";
 import {
   buildActivityTimeline,
   timelineStartDate,
@@ -137,7 +142,9 @@ function bucket(): R2Bucket {
 
 const OWNER = 7;
 const NOW = 1_800_000_000_000;
-const DAY = 24 * 60 * 60 * 1000;
+const DAY = RECENT_RETENTION_MS;
+/** 直近の編集 (24 時間 — #914) に入らない時刻。版の仕込みはここから始める。 */
+const OLD = NOW - 2 * DAY;
 
 /** 版の SHA。`rev<n>` で、n が大きいほど新しい。 */
 const rev = (n: number) => `rev${String(n).padStart(4, "0")}`;
@@ -150,7 +157,7 @@ interface SketchSetup {
   readonly current?: number;
   readonly published?: number;
   readonly frozen?: boolean;
-  /** 版の保存時刻の起点。 */
+  /** 版の保存時刻の起点。既定は `OLD`。 */
   readonly at?: number;
 }
 
@@ -169,7 +176,7 @@ function statement(sql: string): StatementSync {
 
 function addSketch(setup: SketchSetup): void {
   const current = setup.current ?? setup.count - 1;
-  const at = setup.at ?? NOW;
+  const at = setup.at ?? OLD;
   statement(
     `INSERT INTO sketches
        (id, owner_id, gist_id, title, visibility, created_at, updated_at,
@@ -243,9 +250,9 @@ function hasCopy(gist: string, n: number): boolean {
 
 /**
  * 消せるのに残っている版 (滞留)。片付けの SQL とは別に、窓関数で数え直す。
- * 作品の数と版の数を返す。
+ * `now` の片付けが見るべき作品の数と版の数を返す。
  */
-function backlog(): {
+function backlog(now = NOW): {
   readonly sketches: number;
   readonly revisions: number;
 } {
@@ -258,14 +265,15 @@ function backlog(): {
                  FROM gist_revisions) r
          JOIN sketches s ON s.gist_id = r.gist_id
         WHERE s.deleted_at IS NULL
-          AND r.newer > CASE WHEN s.gist_deleted_at IS NULL THEN ? ELSE 0 END
+          AND (s.gist_deleted_at IS NOT NULL
+               OR (r.newer > ? AND (r.created_at < ? OR r.newer > ?)))
           AND r.revision IS NOT s.current_revision
           AND r.revision IS NOT s.published_revision
           AND NOT EXISTS (SELECT 1 FROM studio_entries e
                            WHERE e.sketch_id = s.id
                              AND e.added_revision = r.revision)`
     )
-    .get(REVISION_RETENTION);
+    .get(REVISION_RETENTION, now - DAY, RECENT_RETENTION_LIMIT);
   return {
     sketches: Number(row?.sketches),
     revisions: Number(row?.revisions),
@@ -365,6 +373,57 @@ describe("最新 N 版の外を片付ける", () => {
     sqlite.exec("UPDATE gist_revisions SET created_at = 0");
     await run();
     expect(revisions("g-a")).toHaveLength(REVISION_RETENTION);
+  });
+});
+
+describe("直近の編集は N 版を超えても残す (#914 / ADR 0914)", () => {
+  it("24 時間以内に載った版は、N の外でも残す (見にも行かない)", async () => {
+    addSketch({ id: "A", gist: "g-a", count: 720, at: NOW - DAY });
+    const report = await run();
+    expect(report).toMatchObject({ scanned: 0, removed: 0, wrapped: true });
+    expect(revisions("g-a")).toHaveLength(720);
+    expect(hasCopy("g-a", 0)).toBe(true);
+  });
+
+  it("24 時間を過ぎた版から消え、次の日には N 版に戻る", async () => {
+    // rev0〜rev9 だけが 24 時間より前。
+    addSketch({ id: "A", gist: "g-a", count: 720, at: NOW - DAY - 10 });
+    expect((await run()).removed).toBe(10);
+    expect(revisions("g-a")[0]).toBe(rev(10));
+
+    expect((await run({ now: NOW + DAY })).removed).toBe(
+      710 - REVISION_RETENTION
+    );
+    expect(revisions("g-a")).toHaveLength(REVISION_RETENTION);
+  });
+
+  it("24 時間以内でも、作品ごとの上限を超えた分は消す", async () => {
+    addSketch({
+      id: "A",
+      gist: "g-a",
+      count: RECENT_RETENTION_LIMIT + 7,
+      at: NOW - DAY,
+    });
+    submit("A", 3);
+    expect((await run()).removed).toBe(6);
+    expect(revisions("g-a").slice(0, 2)).toEqual([rev(3), rev(7)]);
+  });
+
+  it("古い版ばかりなら、最新 N 版は 24 時間を過ぎても残す", async () => {
+    addSketch({
+      id: "A",
+      gist: "g-a",
+      count: REVISION_RETENTION + 1,
+      at: NOW - 300 * DAY,
+    });
+    expect((await run()).removed).toBe(1);
+    expect(revisions("g-a")).toHaveLength(REVISION_RETENTION);
+  });
+
+  it("凍結した作品では、直近の版も残さない", async () => {
+    addSketch({ id: "A", gist: "g-a", count: 5, frozen: true, at: NOW - 100 });
+    await run();
+    expect(revisions("g-a")).toEqual([rev(4)]);
   });
 });
 
@@ -525,7 +584,10 @@ describe("まとめて受け取った版 (#913 / ADR 0913)", () => {
       const frozen = pick(4) === 0;
       const published = pick(count);
       const submitted = pick(count);
-      addSketch({ id, gist, count, published, frozen });
+      // 24 時間以内に載った版が N を超えることもある (#914)。`recent` 番より新しい版がそれに当たる。
+      const recent = pick(2) === 0 ? count : pick(count);
+      const at = NOW - DAY - recent;
+      addSketch({ id, gist, count, published, frozen, at });
       submit(id, submitted);
       const groups: number[][] = [];
       for (let from = 0; from < count;) {
@@ -539,7 +601,8 @@ describe("まとめて受け取った版 (#913 / ADR 0913)", () => {
       const expected = groups
         .filter(
           (group) =>
-            (!frozen && group.at(-1)! >= count - REVISION_RETENTION) ||
+            (!frozen &&
+              group.at(-1)! >= Math.min(count - REVISION_RETENTION, recent)) ||
             [count - 1, published, submitted].some((n) => group.includes(n))
         )
         .flat();
@@ -556,7 +619,7 @@ describe("まとめて受け取った版 (#913 / ADR 0913)", () => {
       else expect(before.length).toBeGreaterThanOrEqual(numbers(gist).length);
       r2.failDeleteOn = null;
       failBatchOn = null;
-      for (let again = 0; again < 3; again += 1) await run({ limits });
+      for (let again = 0; again < 6; again += 1) await run({ limits });
 
       expect(numbers(gist)).toEqual(expected);
       expect(unreadable(gist)).toEqual([]);
@@ -971,13 +1034,15 @@ describe("合成データで滞留の推移を見る (#799)", () => {
 
     // 初日の滞留: 消す版が 20 ずつ残る 30 作品と、300 版残る 1 作品。
     sqlite.exec("BEGIN");
-    create(300, false, NOW - DAY);
-    for (let index = 0; index < 30; index += 1) create(20, false, NOW - DAY);
+    create(300, false, OLD);
+    for (let index = 0; index < 30; index += 1) create(20, false, OLD);
     sqlite.exec("COMMIT");
 
     const trajectory: Day[] = [];
     for (let day = 0; day < days; day += 1) {
-      const now = NOW + day * DAY;
+      // その日の片付けで消せるようになる分 (前の日に保存された版 — #914)。
+      const now = NOW + (day - 1) * DAY;
+      const cron = now + DAY + DAY / 2;
       sqlite.exec("BEGIN");
       for (let index = 0; index < inflow.newSketches; index += 1) {
         create(1 + Math.floor(next() * inflow.maxExpired), false, now);
@@ -999,9 +1064,9 @@ describe("合成データで滞留の推移を見る (#799)", () => {
       sqlite.exec("COMMIT");
 
       queries = 0;
-      const report = await run({ limits, now: now + DAY / 2 });
+      const report = await run({ limits, now: cron });
       trajectory.push({
-        ...backlog(),
+        ...backlog(cron),
         scanned: report.scanned,
         queries,
         wrapped: report.wrapped,

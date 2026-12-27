@@ -11,7 +11,10 @@ import {
   boards,
   box,
   boxAt,
+  crate,
   deskHit,
+  ground,
+  groundHit,
   hit,
   markAt,
   match,
@@ -264,6 +267,46 @@ test("平らな面に映すプロジェクタは、映った絵の大きさと�
   ]);
 });
 
+test("平らな面のプロジェクタどうしは、重なりの幅を入れて並べられる (#1493)", async ({
+  page,
+}) => {
+  await open(page);
+  await more(page, "display").click();
+  await more(page, "projector").click();
+  await target(page, 0, "flat").check();
+  await more(page, "projector").click();
+  await next(page).click();
+  const names = await setup(page).locator("[data-open]").allTextContents();
+  const at = (name: string) => names.findIndex((x) => x.includes(name));
+  const [first, last] = [
+    at("プロジェクタの画面"),
+    names.findLastIndex((x) => x.includes("プロジェクタの画面")),
+  ];
+  await setup(page).locator(`[data-open="${last}"]`).click();
+  await value(page, "to").selectOption(String(first));
+  await value(page, "lap").fill("40");
+  await value(page, "base").focus();
+  await expect(value(page, "gap")).toHaveValue("0");
+  await expect(setup(page).locator(".vs-space .lap")).toHaveCount(1);
+  await stored(page);
+  const { scene } = await saved(page);
+  const [a, b] = scene.solids.filter((s: { code: string }) =>
+    s.code.startsWith("PS")
+  );
+  expect(Math.abs(b.pos[0] - a.pos[0])).toBeCloseTo(a.params.w - 0.4, 5);
+
+  await page.reload();
+  await expect(setup(page)).toHaveAttribute("data-ready", "true");
+  await setup(page).locator(`[data-open="${last}"]`).click();
+  await expect(value(page, "lap")).toHaveValue("40");
+  // 間隔を入れると、重なりは 0 に戻る。ディスプレイの隣では、重ねられない。
+  await value(page, "gap").fill("10");
+  await value(page, "base").focus();
+  await expect(value(page, "lap")).toHaveValue("0");
+  await value(page, "to").selectOption(String(at("ディスプレイ")));
+  await expect(value(page, "lap")).toBeDisabled();
+});
+
 test("保存できないときは理由とやり直しを出し、入れた値を失わない", async ({
   page,
 }) => {
@@ -496,6 +539,49 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
       /箱 1/,
     ]);
     await expect(size(page, "depth")).toHaveValue("60");
+  });
+
+  test("壁と床の 6 点から始めると、前の箱は測らずに決まり、開き直しても残る (#1492)", async ({
+    page,
+  }) => {
+    test.slow();
+    await open(page);
+    await addLamp(page);
+    await next(page).click();
+    await forward(page);
+    await add(page, "floor");
+    for (const [key, cm] of [
+      ["width", "240"],
+      ["height", "150"],
+      ["depth", "160"],
+    ] as const)
+      await size(page, key).fill(cm);
+    for (const n of [0, 1, 2, 3, 4, 5])
+      await match(page, n, groundHit(ground, n));
+    await expect(result(page)).toContainText("位置が決まりました");
+    await add(page, "box");
+    for (const n of [0, 1, 2, 3, 4, 5, 6])
+      await match(page, n, groundHit(crate, n));
+    await expect(size(page, "width")).toHaveAttribute(
+      "placeholder",
+      /^自動 (49|50|51)(\.\d)?$/
+    );
+    await expect(setup(page).locator("[data-doubts]")).toBeHidden();
+    await stored(page);
+
+    const { scene } = await saved(page);
+    expect(scene.solids.map((s: { code: string }) => s.code)).toEqual([
+      "WF1W",
+      "WF1F",
+      "BX1",
+    ]);
+    await page.reload();
+    await expect(setup(page)).toHaveAttribute("data-ready", "true");
+    await expect(setup(page).locator("[data-thing]")).toHaveText([
+      /壁と床 1/,
+      /箱 1/,
+    ]);
+    await expect(size(page, "depth")).toHaveValue("160");
   });
 
   test("箱を 3 台で囲んでも、位置を求めている間に画面が止まらない (#1491)", async ({

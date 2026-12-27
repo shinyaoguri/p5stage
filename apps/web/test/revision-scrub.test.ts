@@ -16,6 +16,7 @@ import {
   RevisionCache,
   revisionFromSearch,
   scrubPosition,
+  scrubTicks,
   scrubTimeline,
   scrubUrl,
   type ScrubEntry,
@@ -467,5 +468,36 @@ describe("revisionBytes", () => {
       (9 + 3 + 4 + 1) * 2
     );
     expect(revisionBytes({})).toBe(0);
+  });
+});
+
+describe("scrubTicks (#914)", () => {
+  it("60 件までは版ごとに 1 本", () => {
+    expect(scrubTicks(5).map((tick) => tick.position)).toEqual([
+      0, 0.25, 0.5, 0.75, 1,
+    ]);
+    expect(scrubTicks(60)).toHaveLength(60);
+  });
+
+  it("長い並びでは間引き、両端は残す", () => {
+    const ticks = scrubTicks(720);
+    expect(ticks).toHaveLength(60);
+    expect(ticks[0]?.position).toBe(0);
+    expect(ticks.at(-1)?.position).toBe(1);
+  });
+
+  it("編集の回の境目は、同じ位置の目盛りに代えて 1 本だけ描く (#1511)", () => {
+    expect(scrubTicks(5, [2])).toEqual([
+      { position: 0, sessionEnd: false },
+      { position: 0.25, sessionEnd: false },
+      { position: 0.5, sessionEnd: true },
+      { position: 0.75, sessionEnd: false },
+      { position: 1, sessionEnd: false },
+    ]);
+  });
+
+  it("長い並びでも、境目は間引かずにその版の位置へ描く (#1511)", () => {
+    const ends = scrubTicks(720, [100, 401]).filter((tick) => tick.sessionEnd);
+    expect(ends.map((tick) => tick.position)).toEqual([100 / 719, 401 / 719]);
   });
 });

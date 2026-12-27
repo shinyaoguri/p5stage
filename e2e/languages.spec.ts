@@ -514,9 +514,10 @@ test.describe("英語を既定にした環境", () => {
     );
 
     await app.getByLabel("Name", { exact: true }).fill("Black box");
-    await app.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(app.locator('[data-part="status"]')).toHaveText(
-      "Saved · revision 1"
+    await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+    await expect(app.locator('[data-part="save-state"]')).toHaveAttribute(
+      "data-save-state",
+      "saved"
     );
     expect(await untranslated(page)).toEqual([]);
     await page.getByRole("link", { name: "Stage page" }).click();
@@ -596,8 +597,12 @@ test.describe("英語を既定にした環境", () => {
     await expect(page).toHaveURL("/ja/explore");
 
     // その場で開く検索は、候補も欄の送り先もブラウザで決まる。
-    await page.keyboard.press("/");
+    // 移った直後は、まだキーを受け取れないことがある。
     const search = page.locator("#site-search-dialog");
+    await expect(async () => {
+      if (!(await search.isVisible())) await page.keyboard.press("/");
+      await expect(search).toBeVisible({ timeout: 1_000 });
+    }).toPass();
     await search.getByRole("combobox").fill("neon");
     await search.getByRole("option").first().waitFor();
     await page.keyboard.press("Enter");

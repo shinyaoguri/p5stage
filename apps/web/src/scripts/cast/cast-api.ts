@@ -20,6 +20,7 @@ import { isSketchId } from "../../lib/sketches/id";
 import type { Sketch } from "../../lib/sketches/sketch";
 import { fitsKeepalive } from "../autosave/save-request";
 import { apiMessage, pageLocale } from "../ui/page-locale";
+import type { Notice } from "./stage-notice";
 
 export type { CastWork };
 
@@ -186,6 +187,21 @@ export class CastApi {
     return this.#send("POST", path, input);
   }
 
+  /** 上演していることを、ステージのページに出す (#1508)。`notice` が null なら下げる。 */
+  notePerformance(
+    stage: string,
+    notice: Pick<Notice, "work" | "mapping"> | null
+  ): Promise<Answer<unknown>> {
+    const path = `/api/cast/performances?stage=${encodeURIComponent(stage)}`;
+    return this.#call(path, {
+      method: notice === null ? "DELETE" : "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(notice ?? {}),
+      // 窓を閉じるときにも届くようにする。
+      keepalive: true,
+    });
+  }
+
   mapping(id: string, signal?: AbortSignal): Promise<Answer<StoredMapping>> {
     return this.#call(`/api/cast/mappings/${encodeURIComponent(id)}`, {
       signal,
@@ -235,7 +251,8 @@ export class CastApi {
           ...(init.signal ? [init.signal] : []),
         ]),
       });
-      const body: unknown = await response.json();
+      const body: unknown =
+        response.status === 204 ? null : await response.json();
       return response.ok
         ? { ok: true, value: body as T }
         : { ok: false, refusal: refusalOf(response.status, body) };

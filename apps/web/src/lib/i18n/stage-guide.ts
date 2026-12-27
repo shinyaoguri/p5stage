@@ -19,7 +19,7 @@ export const stageGuideMessages = defineMessages(
     matchNote:
       "Move the crosshair onto real corners. Include corners at different depths, not only on one wall.",
     checkNote:
-      "Project the outline and look at edges you didn't use. If they're off, measure or match again, then save.",
+      "Project the outline and look at edges you didn't use. If they're off, measure or match again.",
     count: (n: number) => String(n),
     matched: (done: number, all: number) => `${done}/${all}`,
     rough: "Not matched to the real projector yet. This position is temporary.",
@@ -43,7 +43,7 @@ export const stageGuideMessages = defineMessages(
     matchNote:
       "十字を実物の角に合わせます。壁だけでなく、手前の箱など奥行きの違う角も使います。",
     checkNote:
-      "輪郭を映し、合わせるのに使わなかった角を見ます。ずれていれば測り直すか合わせ直し、よければ保存します。",
+      "輪郭を映し、合わせるのに使わなかった角を見ます。ずれていれば、測り直すか合わせ直します。",
     count: (n) => String(n),
     matched: (done, all) => `${done}/${all}`,
     rough: "まだ実物に合わせていません。今の位置は仮のものです。",

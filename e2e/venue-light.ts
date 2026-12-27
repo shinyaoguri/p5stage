@@ -102,6 +102,36 @@ export const deskHit = (piece: Piece, corner: number) =>
     )
   )!.map(Math.round) as Pixel;
 
+/** 天井から、壁と床の境を見下ろす (#1492)。角の無い所はテープの目印。前に測らない箱を置く。 */
+const ceiling: Optics = {
+  ...real,
+  pos: [0.4, 2.8, 4.8],
+  rot: [-0.51, 0.08, 0.01],
+  throwRatio: 1.05,
+};
+export const ground: Piece = {
+  kind: "floor",
+  width: 2.4,
+  height: 1.5,
+  depth: 1.6,
+  base: 0,
+};
+export const crate: Piece = {
+  kind: "box",
+  width: 0.5,
+  depth: 0.4,
+  height: 0.6,
+  base: 0,
+};
+export const groundHit = (piece: Piece, corner: number) =>
+  project(
+    ceiling,
+    standing(
+      piece === crate ? { x: 0.3, z: 0.8, yaw: 0.35 } : { x: 0, z: 0, yaw: 0 },
+      cornersOf(piece)[corner]!
+    )
+  )!.map(Math.round) as Pixel;
+
 /** 選んでいる角の、絵の上の画素。 */
 export const markAt = (page: Page) =>
   page

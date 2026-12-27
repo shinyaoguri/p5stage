@@ -2,6 +2,7 @@
 import { project, type Optics } from "../../lib/stages/calibrate";
 import {
   placesOf,
+  projected,
   solidsOf,
   stacked,
   type Panel,
@@ -110,7 +111,28 @@ export function venuePicture(
   const me = panels[selected]!;
   const b = boxes[selected]!;
   const x = spots[selected]!.x;
-  let sizes = text(at(x, b.top), cm(me.width), "", -8);
+  // 平らな面に重ねた所は、光が 2 台から当たる。
+  const laps = boxes.flatMap((a, i) =>
+    boxes.slice(0, i).flatMap((o, k) => {
+      const [left, right] = [
+        Math.max(a.left, o.left),
+        Math.min(a.right, o.right),
+      ];
+      const [low, high] = [
+        Math.max(a.bottom, o.bottom),
+        Math.min(a.top, o.top),
+      ];
+      return projected(panels[i]!) &&
+        projected(panels[k]!) &&
+        left < right &&
+        low < high
+        ? [
+            `<polygon class="lap" points="${[at(left, high), at(right, high), at(right, low), at(left, low)].join(" ")}"/>`,
+          ]
+        : [];
+    })
+  );
+  let sizes = laps.join("") + text(at(x, b.top), cm(me.width), "", -8);
   if (b.bottom > 0 && !(selected && me.side === "above"))
     sizes +=
       line([x, 0, 0], [x, b.bottom, 0], "size") +
@@ -130,8 +152,18 @@ export function venuePicture(
     sizes +=
       line(from, to, "size") +
       (stacked(me)
-        ? text(at(b.right + 0.2, (from[1] + to[1]) / 2), cm(me.gap), "", 4)
-        : text(at((from[0] + to[0]) / 2, y - 0.03), cm(me.gap), "", 18));
+        ? text(
+            at(b.right + 0.2, (from[1] + to[1]) / 2),
+            cm(Math.abs(me.gap)),
+            "",
+            4
+          )
+        : text(
+            at((from[0] + to[0]) / 2, y - 0.03),
+            cm(Math.abs(me.gap)),
+            "",
+            18
+          ));
   }
   return `<svg viewBox="0 0 ${view.width} ${view.height}" aria-hidden="true">${floor}${figure}${shapes}${sizes}</svg>`;
 }
