@@ -339,7 +339,7 @@ export function orbitFrom({ mesh }: Venue, seat: Vec3): Orbit {
     center,
     yaw: Math.hypot(x, z) < 0.01 ? 0 : Math.atan2(x, z),
     pitch: 0.25,
-    far: Math.max(0.5, Math.hypot(...sub(high, low)) * 0.95),
+    far: Math.max(0.5, Math.hypot(...sub(high, low)) * 1.12),
   };
 }
 export function orbitOptics(
