@@ -266,4 +266,55 @@ describe("会場の物とステージの行き来 (#1449)", () => {
     expect(venueShaped({ ...scene, solids: [apart, ...rest] })).toBe(false);
     expect(venueShaped({ ...scene, solids: rest })).toBe(false);
   });
+
+  it("壁と床は 2 枚の面になり、読み戻すと 1 つに戻る (#1492)", () => {
+    const floor: Thing = {
+      code: "WF1",
+      name: "壁と床 1",
+      piece: { kind: "floor", width: 2.4, height: 1.5, depth: 1.6, base: 0 },
+      spot: { x: 0.4, z: -0.2, yaw: 0.5 },
+    };
+    const solids = solidsWith([], [floor]);
+    expect(solids.map((s) => s.code)).toEqual(["WF1W", "WF1F"]);
+    const corners = cornersOf(floor.piece).map((c) => standing(floor.spot!, c));
+    // どちらの面も、左上・右上・右下・左下の順に、合わせた点と同じ所にある。
+    const wanted = [
+      [0, 1, 2, 3],
+      [3, 2, 4, 5],
+    ];
+    solids.forEach((s, side) =>
+      [
+        [-1, 1],
+        [1, 1],
+        [1, -1],
+        [-1, -1],
+      ].forEach(([x, y], i) =>
+        placed(
+          { pos: s.pos, rot: s.rot!.map((n) => (n * Math.PI) / 180) as Vec3 },
+          [(x! * s.params.w!) / 2, (y! * s.params.h!) / 2, 0]
+        ).forEach((n, k) =>
+          expect(n).toBeCloseTo(corners[wanted[side]![i]!]![k]!, 9)
+        )
+      )
+    );
+
+    const scene: StageScene = {
+      solids,
+      projectors: [solvedProjector(roughProjector("PJ1"), real)],
+      rooms: [],
+      seat: [0, 0, 3],
+    };
+    expect(venueShaped(scene)).toBe(true);
+    const { things } = readVenue(scene);
+    expect(things).toHaveLength(1);
+    expect(things[0]).toMatchObject({
+      code: "WF1",
+      name: "壁と床 1",
+      piece: { kind: "floor", width: 2.4, depth: 1.6 },
+    });
+    // エディタで片方だけ動かしたら、この画面では直せない。
+    const [wall, ground] = solids;
+    const apart = { ...ground!, pos: [1, 0, 1] as Vec3 };
+    expect(venueShaped({ ...scene, solids: [wall!, apart] })).toBe(false);
+  });
 });

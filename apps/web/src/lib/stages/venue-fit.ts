@@ -35,9 +35,11 @@ export type Piece = { width: number; height: number; base: number } & (
    * `depth` は左の面の幅。`open` は直角からのずれ (ラジアン) で、光から求める。
    */
   | { kind: "corner"; depth: number; open?: number }
+  /** 壁と、その手前の床 (#1492)。`width` と `height` は壁、`depth` は床の奥行き。角の無い所は目印を貼る。 */
+  | { kind: "floor"; depth: number }
 );
 /**
- * 物の置き場所。`x`・`z` は底の中央 (直角の 2 面では合わせ目)、`yaw` は上から見て反時計回り。
+ * 物の置き場所。`x`・`z` は底の中央 (直角の 2 面では合わせ目、壁と床では境の中央)、`yaw` は上から見て反時計回り。
  */
 export interface Spot {
   x: number;
@@ -82,7 +84,7 @@ export type Fitted =
   /** 大きさか角の取り違えで、どの置き方でもそろわない。 */
   | { ok: false; reason: "mismatch"; misses: number[] };
 
-/** 正面から見て左上から時計回り。箱は手前の面、奥の面の順。直角の 2 面は、左・合わせ目・右。 */
+/** 正面から見て左上から時計回り。箱は手前の面、奥の面の順。直角の 2 面は、左・合わせ目・右。壁と床は、壁の後に床の手前の右・左。 */
 export function cornersOf(piece: Piece): Vec3[] {
   const { width: w, height: h, base } = piece;
   if (piece.kind === "corner") {
@@ -101,6 +103,12 @@ export function cornersOf(piece: Piece): Vec3[] {
     [w / 2, base, z],
     [-w / 2, base, z],
   ];
+  if (piece.kind === "floor")
+    return [
+      ...face(0),
+      [w / 2, base, piece.depth],
+      [-w / 2, base, piece.depth],
+    ];
   return piece.kind === "wall"
     ? face(0)
     : [...face(piece.depth / 2), ...face(-piece.depth / 2)];
@@ -141,7 +149,11 @@ type Part = { count: number } & (
 /** 大きさをすべて測った物。これだけで先にプロジェクタを決める。 */
 const firm = (piece: Piece) => piece.kind !== "box" || !piece.free?.length;
 /** 手前を客席に向けた、直角の 2 面の向き。 */
-export const FACING = -Math.PI / 4;
+const FACING = -Math.PI / 4;
+/** 何も決まっていないときの向き。内側を手前へ向ける。 */
+export const facing = ({ kind }: Piece) => (kind === "corner" ? FACING : 0);
+/** 向きの違う面がつながっていて、それだけでプロジェクタが決まる物。前に置いた箱を測らなくてよくなる。 */
+export const deep = ({ kind }: Piece) => kind === "corner" || kind === "floor";
 
 /** 位置と向きの 6 つに、レンズシフトと、分からないときは投射比が加わる。 */
 const variables = ({ known }: Lamp) => (known ? 7 : 8);
@@ -332,15 +344,16 @@ function search(
     ).length;
     return { guess, cost, list, count: total(parts) - square };
   }
-  /** プロジェクタが、直角の 2 面の内側にあるか。裏から照らす置き方も、同じくらいよく合う。 */
+  /** プロジェクタが、直角の 2 面や壁と床の内側にあるか。裏から照らす置き方も、同じくらいよく合う。 */
   const inside = ({ lamps: on, spots, pieces: shapes }: Guess) =>
     basis.every((m) => {
       const piece = shapes[m.piece]!;
       const [state, spot] = [on[m.lamp], spots[m.piece]];
-      if (piece.kind !== "corner" || !state || !spot) return true;
+      if (!deep(piece) || !state || !spot) return true;
       const [x, y, z] = sub(state.pos, [spot.x, piece.base, spot.z]);
       const [c, s] = [Math.cos(spot.yaw), Math.sin(spot.yaw)];
-      return y > 0 && x * c - z * s > 0 && x * s + z * c > 0;
+      const front = y > 0 && x * s + z * c > 0;
+      return front && (piece.kind === "floor" || x * c - z * s > 0);
     });
   type Settled = ReturnType<typeof settle>;
 
@@ -506,14 +519,12 @@ function search(
   // 奥行きのある 2 面が、いちばんよい基準になる。
   const weight = (p: number) =>
     basis.filter((m) => m.lamp === first && m.piece === p).length +
-    (pieces[p]!.kind === "corner" ? 1 : 0);
+    (deep(pieces[p]!) ? 1 : 0);
   const near = seenBy(first).sort((a, b) => weight(b) - weight(a));
   const anchor = near[0]!;
   const nobody = lamps.map(() => null);
   const origin = pieces.map((_, i) =>
-    i === anchor
-      ? { x: 0, z: 0, yaw: pieces[i]!.kind === "corner" ? FACING : 0 }
-      : null
+    i === anchor ? { x: 0, z: 0, yaw: facing(pieces[i]!) } : null
   );
   let found = refined(
     around(first, origin).map((state) => {

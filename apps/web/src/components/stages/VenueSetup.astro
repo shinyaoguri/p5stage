@@ -30,6 +30,7 @@ const shapeOf = (piece: Piece) => {
 const size = { width: 1, height: 1, base: 0 };
 const shapes = [
   ["corner", l.addCornerButton, shapeOf({ kind: "corner", ...size, depth: 1 })],
+  ["floor", l.addFloor, shapeOf({ kind: "floor", ...size, depth: 1 })],
   ["wall", l.addWall, shapeOf({ kind: "wall", ...size })],
   ["box", l.addBox, shapeOf({ kind: "box", ...size, depth: 1 })],
 ] as const;
@@ -1002,6 +1003,10 @@ const kinds = [
   .vs-panels :global(.sketch .back) {
     stroke: var(--rule);
     stroke-dasharray: 3 3;
+  }
+
+  .vs-panels :global(.sketch .taped) {
+    stroke-dasharray: 6 4;
   }
 
   .vs-panels :global(.sketch button) {

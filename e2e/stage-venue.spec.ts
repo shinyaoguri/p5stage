@@ -11,7 +11,10 @@ import {
   boards,
   box,
   boxAt,
+  crate,
   deskHit,
+  ground,
+  groundHit,
   hit,
   markAt,
   match,
@@ -496,6 +499,49 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
       /箱 1/,
     ]);
     await expect(size(page, "depth")).toHaveValue("60");
+  });
+
+  test("壁と床の 6 点から始めると、前の箱は測らずに決まり、開き直しても残る (#1492)", async ({
+    page,
+  }) => {
+    test.slow();
+    await open(page);
+    await addLamp(page);
+    await next(page).click();
+    await forward(page);
+    await add(page, "floor");
+    for (const [key, cm] of [
+      ["width", "240"],
+      ["height", "150"],
+      ["depth", "160"],
+    ] as const)
+      await size(page, key).fill(cm);
+    for (const n of [0, 1, 2, 3, 4, 5])
+      await match(page, n, groundHit(ground, n));
+    await expect(result(page)).toContainText("位置が決まりました");
+    await add(page, "box");
+    for (const n of [0, 1, 2, 3, 4, 5, 6])
+      await match(page, n, groundHit(crate, n));
+    await expect(size(page, "width")).toHaveAttribute(
+      "placeholder",
+      /^自動 (49|50|51)(\.\d)?$/
+    );
+    await expect(setup(page).locator("[data-doubts]")).toBeHidden();
+    await stored(page);
+
+    const { scene } = await saved(page);
+    expect(scene.solids.map((s: { code: string }) => s.code)).toEqual([
+      "WF1W",
+      "WF1F",
+      "BX1",
+    ]);
+    await page.reload();
+    await expect(setup(page)).toHaveAttribute("data-ready", "true");
+    await expect(setup(page).locator("[data-thing]")).toHaveText([
+      /壁と床 1/,
+      /箱 1/,
+    ]);
+    await expect(size(page, "depth")).toHaveValue("160");
   });
 
   test("箱を 3 台で囲んでも、位置を求めている間に画面が止まらない (#1491)", async ({
