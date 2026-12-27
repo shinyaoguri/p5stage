@@ -12,7 +12,9 @@ import { githubOrigins } from "../session/context";
 
 import {
   inspectStoppedSync,
+  readGithubSide,
   resolveStoppedSync,
+  type GithubSide,
   type Resolution,
   type ResolveBlock,
   type ResolveInput,
@@ -60,6 +62,15 @@ export function openStoppedSync(
   token: string
 ): Promise<StoppedSync> {
   return inspectStoppedSync(inputOf(sketch, token));
+}
+
+/** 別の作品として保存する、GitHub の側の中身 (#1230)。GitHub の失敗は `GistError` で投げる。 */
+export function openGithubSide(
+  sketch: Owned,
+  token: string,
+  tip: string
+): Promise<GithubSide> {
+  return readGithubSide(inputOf(sketch, token), tip);
 }
 
 /**

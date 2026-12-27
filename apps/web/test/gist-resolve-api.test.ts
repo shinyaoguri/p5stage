@@ -75,14 +75,20 @@ afterEach(() => {
   for (const key of Object.keys(env)) delete env[key];
 });
 
-async function post(
+const post = (body: unknown, options: Sending = {}) =>
+  send(() => import("../src/pages/api/sketches/[id]/sync"), body, options);
+
+interface Sending {
+  id?: string;
+  origin?: string;
+}
+
+async function send(
+  load: () => Promise<unknown>,
   body: unknown,
-  { id = SKETCH, origin }: { id?: string; origin?: string } = {}
+  { id = SKETCH, origin }: Sending = {}
 ) {
-  const { POST } =
-    (await import("../src/pages/api/sketches/[id]/sync")) as unknown as {
-      POST: APIRoute;
-    };
+  const { POST } = (await load()) as { POST: APIRoute };
   const url = new URL(
     `/api/sketches/${id}/sync`,
     String(env.PUBLIC_WEB_ORIGIN)
@@ -101,11 +107,21 @@ async function post(
     params: { id },
   } as unknown as Parameters<APIRoute>[0])) as Response;
   const text = await response.text();
-  const { error, message } = (text === "" ? {} : JSON.parse(text)) as {
+  const {
+    error,
+    message,
+    id: made,
+  } = (text === "" ? {} : JSON.parse(text)) as {
     error?: string;
     message?: string;
+    id?: string;
   };
-  return { status: response.status, error, message };
+  return {
+    status: response.status,
+    error,
+    message,
+    ...(made === undefined ? {} : { id: made }),
+  };
 }
 
 /** 同じファイルを両側で変えて止める。画面が見せる先端と版を返す。 */
@@ -218,5 +234,174 @@ describe("POST /api/sketches/[id]/sync", () => {
       status: 400,
       error: "invalid_body",
     });
+  });
+});
+
+describe("POST /api/sketches/[id]/sync/copy (#1230)", () => {
+  const copy = (body: unknown, options: Sending = {}) =>
+    send(
+      () => import("../src/pages/api/sketches/[id]/sync/copy"),
+      body,
+      options
+    );
+  /** 新しく作られた Gist のファイルと、消された Gist の ID。 */
+  let created: Record<string, { content: string }>[];
+  let deleted: string[];
+
+  beforeEach(() => {
+    created = [];
+    deleted = [];
+    const github = globalThis.fetch;
+    vi.stubGlobal("fetch", (async (resource, init) => {
+      const url = new URL(String(resource));
+      if (init?.method === "DELETE") {
+        deleted.push(url.pathname);
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname !== "/gists") return github(resource, init);
+      const { files } = JSON.parse(String(init?.body)) as {
+        files: Record<string, { content: string }>;
+      };
+      created.push(files);
+      const gistId = String(created.length).repeat(20);
+      return Response.json({
+        id: gistId,
+        html_url: `https://gist.example/${gistId}`,
+        public: false,
+        owner: { id: ALICE },
+        history: [
+          { version: "c".repeat(40), committed_at: "2026-12-23T00:00:00Z" },
+        ],
+      });
+    }) as typeof fetch);
+  });
+
+  const copies = () =>
+    bench.rows<Record<string, unknown>>(
+      `SELECT id, title, visibility, gist_id, forked_from_revision
+         FROM sketches WHERE forked_from_sketch_id = '${SKETCH}'`
+    );
+
+  it("GitHub の側を限定公開の新しい作品にし、元の作品は p5stage の側で再開できる", async () => {
+    bench.sqlite.exec(
+      `UPDATE sketches SET visibility = 'public', title = '${"長".repeat(100)}';
+       INSERT INTO sketch_tags (sketch_id, tag, position) VALUES ('${SKETCH}', 'wave', 0)`
+    );
+    const shown = await conflict();
+    const made = await copy({ tip: shown.tip });
+    expect(made).toMatchObject({ status: 201 });
+    expect(copies()).toEqual([
+      {
+        id: made.id,
+        title: `${"長".repeat(91)} (GitHub)`,
+        visibility: "unlisted",
+        gist_id: "1".repeat(20),
+        forked_from_revision: shown.tip,
+      },
+    ]);
+    expect(created[0]?.["sketch.js"]?.content).toBe("// GITHUB\n");
+    expect(created[0]).toHaveProperty("LICENSE");
+    expect(
+      bench.rows(`SELECT tag FROM sketch_tags WHERE sketch_id = '${made.id}'`)
+    ).toEqual([{ tag: "wave" }]);
+
+    // 元の作品は止まったまま。作者が選ぶと、どちらの版も履歴に残って再開する。
+    expect(woken).toEqual([]);
+    expect(
+      await post({ ...shown, choices: { "sketch.js": "p5stage" } })
+    ).toMatchObject({ status: 204 });
+    expect((await bench.step()).kind).toBe("synced");
+    expect(bench.gist.show(bench.gist.tip(), "sketch.js")).toBe("// P5STAGE\n");
+    expect(bench.gist.history()).toContain(shown.tip);
+  });
+
+  it("二重に押しても 1 つしか作らず、同じ作品を返す", async () => {
+    const { tip } = await conflict();
+    const both = await Promise.all([copy({ tip }), copy({ tip })]);
+    expect(both.map(({ status }) => status).sort()).toEqual([200, 201]);
+    expect(both[0].id).toBe(both[1].id);
+    expect(copies()).toHaveLength(1);
+    // 負けたほうの Gist は、作者のアカウントに残さない。
+    expect(created).toHaveLength(2);
+    expect(deleted).toHaveLength(1);
+    expect(deleted[0]).not.toContain(String(copies()[0]?.gist_id));
+
+    expect(await copy({ tip })).toMatchObject({ status: 200, id: both[0].id });
+    expect(created).toHaveLength(2);
+    // 作者が消した後なら、もう一度作れる。
+    bench.sqlite.exec(
+      `UPDATE sketches SET deleted_at = 1 WHERE id = '${both[0].id}'`
+    );
+    expect(await copy({ tip })).toMatchObject({ status: 201 });
+  });
+
+  it("画面を開いた後に Gist が動いていたら、何も作らずに知らせる", async () => {
+    const { tip } = await conflict();
+    bench.gist.edit({ "sketch.js": "// GITHUB_AGAIN\n" });
+    const before = bench.snapshot();
+    expect(await copy({ tip })).toMatchObject({
+      status: 409,
+      error: "sync_moved",
+    });
+    expect(bench.snapshot()).toEqual(before);
+    expect(created).toEqual([]);
+  });
+
+  it.each([
+    [
+      "作者が持たない素材",
+      {
+        "assets.json": JSON.stringify({
+          version: 1,
+          assets: {
+            "a.png": { sha256: "a".repeat(64), size: 1, mime: "image/png" },
+          },
+        }),
+      },
+      "sync_copy_invalid",
+      "アセット",
+    ],
+    [
+      "読めないファイル",
+      { "photo.png": new Uint8Array([0x89, 0x50, 0xff, 0xfe, 0]) },
+      "sync_copy_unreadable",
+      "photo.png",
+    ],
+    [
+      "ファイル数の上限",
+      Object.fromEntries(
+        Array.from({ length: 297 }, (_, i) => [`f${i}.js`, "// f\n"])
+      ),
+      "sync_copy_invalid",
+      "ファイル",
+    ],
+  ])("%s があれば理由を言って断る", async (_, edit, error, reason) => {
+    await bench.save(js("// P5STAGE\n"));
+    bench.gist.edit({ "sketch.js": "// GITHUB\n", ...edit });
+    await bench.step();
+    const { tip } = await bench.open();
+    expect(await copy({ tip })).toMatchObject({
+      status: 422,
+      error,
+      message: expect.stringContaining(reason) as unknown,
+    });
+    expect(created).toEqual([]);
+    expect(copies()).toEqual([]);
+  });
+
+  it("作者以外・ログインしていない人・同意していない作者・形の違う要求は断る", async () => {
+    const { tip } = await conflict();
+    expect(await copy({})).toMatchObject({ status: 400 });
+    expect(
+      await copy({ tip }, { origin: "https://evil.example" })
+    ).toMatchObject({ status: 403 });
+    viewer.id = ALICE + 1;
+    expect(await copy({ tip })).toMatchObject({ status: 404 });
+    viewer.id = null;
+    expect(await copy({ tip })).toMatchObject({ status: 401 });
+    viewer.id = ALICE;
+    env.TERMS_VERSION = "2026-12-01";
+    expect(await copy({ tip })).toMatchObject({ error: "terms_required" });
+    expect(created).toEqual([]);
   });
 });

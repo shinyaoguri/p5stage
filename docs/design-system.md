@@ -20,11 +20,11 @@
 |---|---|---|
 | [共通の操作](decisions/0124-hover-feedback.md) | 白黒反転と四隅の L 字で、ポインターのある操作を示す | 採用。作品リンクは下記の例外 |
 | [メニュー](https://github.com/shinyaoguri/p5stage/issues/402#issuecomment-7799129734) | 右上から外枠を描く。外枠の十字は外し、項目の L 字は残す | 採用（[ADR 0154](decisions/0154-menus-as-one-popover-component.md)） |
-| [作品一覧](https://github.com/shinyaoguri/p5stage/issues/984) | 交点の十字を外す。作品名と作者は左下の札を維持 | 札は案 A。交点の十字なしは試行中 |
-| [作品のホバー](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7812729163) | カーソルが画像に入った点から太い白枠を両方向に伸ばす | 8px・200ms で試行（[ADR 0159](decisions/0159-grid-entry-frame.md)） |
-| [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 試行。個人の公開コレクションは後続 |
-| [ステージエディタ](https://github.com/shinyaoguri/p5stage/issues/906) | 3D 案 C。模型、一致するシーンの一覧、選択した物と出力を並べる | [ADR 0906](decisions/0906-stage-editor-viewport.md) の試行 |
-| [ステージ一覧と詳細](https://github.com/shinyaoguri/p5stage/issues/1096) | 一覧は案 A の模型を並べ、詳細は案 B の模型の横に持ち主と操作を置く | [ADR 1096](decisions/1096-stage-list-and-detail.md) の試行 |
+| [作品一覧](https://github.com/shinyaoguri/p5stage/issues/984) | 交点の十字を外す。作品名と作者は左下の札を維持 | 採用。札は案 A、交点の十字なし |
+| [作品のホバー](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7812729163) | カーソルが画像に入った点から太い白枠を両方向に伸ばす | 採用。8px・200ms（[ADR 0159](decisions/0159-grid-entry-frame.md)） |
+| [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 採用（[ADR 0155](decisions/0155-home-shelves-and-site-nav.md)）。派生の棚は #1372 で系譜に改める。個人の公開コレクションは後続 |
+| [ステージエディタ](https://github.com/shinyaoguri/p5stage/issues/906) | 3D 案 C。模型、一致するシーンの一覧、選択した物と出力を並べる | 採用（[ADR 0906](decisions/0906-stage-editor-viewport.md)） |
+| [ステージ一覧と詳細](https://github.com/shinyaoguri/p5stage/issues/1096) | 一覧は案 A の模型を並べ、詳細は案 B の模型の横に持ち主と操作を置く | 採用（[ADR 1096](decisions/1096-stage-list-and-detail.md)） |
 | [作品ページの全画面](https://github.com/shinyaoguri/p5stage/issues/1266) | 「この画面に映す」と名乗り、見る人の画面が既定のステージだと示す | [ADR 1266](decisions/1266-this-screen-on-sketch-page.md) の試行 |
 | [テーマ](https://github.com/shinyaoguri/p5stage/issues/1298) | 既定は明るいティール。端末の明暗に従わず、見る人がテーマか自分の色を選ぶ | [ADR 1298](decisions/1298-viewer-chooses-theme.md) の試行。一覧は [theme-presets.ts](../apps/web/src/lib/theme-presets.ts) |
 | [エディタ](https://github.com/shinyaoguri/p5stage/issues/794) | 編集がそのまま上演になる。入力中は操作を薄める | 設定を最初の道具として試行。打鍵中も資料の本文を残す |
@@ -132,10 +132,10 @@ Tab で外へ移動したとき、実行面を押したときに閉じる。帯�
 ### トップと共通ナビ
 
 [案 A「棚を巡る」](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927)を選び、
-[ADR 0155](decisions/0155-home-shelves-and-site-nav.md) で試行中。
+[ADR 0155](decisions/0155-home-shelves-and-site-nav.md) で採用した。
 
 - 最上部に「スケッチを書き始める」「作品を見る」と、組み替わり続ける立体のロゴを置く
-  ([ADR 1221](decisions/1221-living-logo-on-home.md) で試行中)。その下に、ライブ中 → 新着の作品 →
+  ([ADR 1221](decisions/1221-living-logo-on-home.md))。その下に、ライブ中 → 新着の作品 →
   派生が続いている作品 → ステージ → スタジオ → タグから → できること、の順で棚を並べる。
 - 新着の作品・ステージ・スタジオは、件数が足りなくても見出し・一覧へのリンク・短い案内を残す。
   ライブ中・派生・タグは少なければ棚を省く。見本で水増ししない。

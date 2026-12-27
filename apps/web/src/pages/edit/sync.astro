@@ -9,6 +9,10 @@
  * - 両側で変わったファイルは、既定を決めずに選んでもらう。片側だけの変更は既定を決めて畳む
  * - 差分は `-` が p5stage、`+` が GitHub
  *
+ * どちらも捨てたくないときは、GitHub の側を別の作品として保存できる (#1230。
+ * `POST /api/sketches/[id]/sync/copy`)。保存したら、この作品は全部 p5stage の側を選んだ状態にする。再開は
+ * 作者が押す。
+ *
  * 止まっている間は、Gist に届いていない版を途中の版も含めて ZIP で取り出せる (#1226)。Gist が消えて
  * 凍結した作品では再開できないので、残った版の取り出しだけを見せる (無ければエディタへ戻す)。
  *
@@ -40,7 +44,7 @@ import {
 } from "../../lib/sketches/gist-resolve-flow";
 import { isSketchId } from "../../lib/sketches/id";
 import { pendingParts } from "../../lib/sketches/pending-archive";
-import { getSketch } from "../../lib/sketches/store";
+import { findOwnCopy, getSketch } from "../../lib/sketches/store";
 import "../../styles/studio-forms.css";
 
 export const prerender = false;
@@ -110,6 +114,11 @@ const heading = frozen ? t.exportTitle : t.resumeTitle;
 
 const choose = found?.kind === "choose" ? found : null;
 const retry = found?.kind === "retry" ? found : null;
+// もう別の作品として保存してあれば、開き直しても p5stage の側を選んだ状態で続ける。
+const copyId =
+  choose === null
+    ? null
+    : await findOwnCopy(env.DB, session.user.id, sketch.id, choose.tip);
 
 const side = (key: "local" | "remote") =>
   Object.fromEntries(
@@ -285,7 +294,10 @@ const options = (file: FileChoice) =>
                         name={`choice-${index}`}
                         value={option.side}
                         data-file={file.name}
-                        checked={file.preset === option.side}
+                        checked={
+                          (copyId === null ? file.preset : "p5stage") ===
+                          option.side
+                        }
                         required
                       />
                       <span>
@@ -332,6 +344,34 @@ const options = (file: FileChoice) =>
       </form>
     )}
 
+    {choose !== null && (
+      <section class="copy" id="sync-copy">
+        <h2>{t.copyTitle}</h2>
+        <p id="sync-copy-note">{copyId === null ? t.copyNote : t.copySaved}</p>
+        <p class="studio-actions">
+          <button
+            type="button"
+            class="button"
+            id="sync-copy-save"
+            hidden={copyId !== null}
+          >
+            {t.copySave}
+          </button>
+          <a
+            class="button"
+            id="sync-copy-open"
+            href={copyId === null ? undefined : editorPath(copyId)}
+            target="_blank"
+            rel="noopener"
+            hidden={copyId === null}
+          >
+            {t.copyOpen}
+          </a>
+        </p>
+        <p class="studio-status" id="sync-copy-status" role="status" />
+      </section>
+    )}
+
     {unsent > 0 && (
       <section class="unsent" id="sync-unsent">
         <h2>{t.unsent(unsent)}</h2>
@@ -356,6 +396,7 @@ const options = (file: FileChoice) =>
   import { retryAfterTerms } from "../../scripts/legal/terms-required";
   import { sendJson, termsVersionOf } from "../../scripts/studios/studio-forms";
   import { syncMessages } from "../../lib/i18n/sync";
+  import { editorPath } from "../../lib/sketches/content";
   import { pageLocale, pagePath } from "../../scripts/ui/page-locale";
 
   const t = syncMessages(pageLocale());
@@ -368,6 +409,58 @@ const options = (file: FileChoice) =>
   if (form && submit && reload && status) {
     const { sketchId = "", tip, revision, back = "/edit" } = form.dataset;
 
+    const save = document.querySelector<HTMLButtonElement>("#sync-copy-save");
+    const open = document.querySelector<HTMLAnchorElement>("#sync-copy-open");
+    const note = document.querySelector<HTMLElement>("#sync-copy-note");
+    const copyStatus = document.querySelector<HTMLElement>("#sync-copy-status");
+
+    // 再開と保存を同時に走らせない。先に再開すると、見せた先端はもう無い。
+    const busy = (on: boolean) => {
+      submit.disabled = on;
+      if (save) save.disabled = on;
+    };
+    const outdated = () => {
+      submit.hidden = true;
+      if (save) save.hidden = true;
+      reload.hidden = false;
+    };
+
+    if (save && open && note && copyStatus) {
+      save.addEventListener("click", async () => {
+        busy(true);
+        copyStatus.dataset.kind = "info";
+        copyStatus.textContent = t.copySaving;
+        const result = await retryAfterTerms(
+          () =>
+            sendJson(
+              `/api/sketches/${encodeURIComponent(sketchId)}/sync/copy`,
+              "POST",
+              { tip }
+            ),
+          termsVersionOf,
+          confirmTerms
+        );
+        busy(false);
+        if (!result.ok) {
+          copyStatus.dataset.kind = "error";
+          copyStatus.textContent = result.message;
+          if (result.code === "sync_moved") outdated();
+          return;
+        }
+        for (const input of form.querySelectorAll<HTMLInputElement>(
+          'input[data-file][value="p5stage"]'
+        )) {
+          input.checked = true;
+        }
+        open.href = pagePath(editorPath(String(result.body.id)));
+        open.hidden = false;
+        open.focus();
+        save.hidden = true;
+        note.textContent = "";
+        copyStatus.textContent = t.copySaved;
+      });
+    }
+
     const resume = async () => {
       const chosen = form.querySelectorAll<HTMLInputElement>(
         "input[data-file]:checked"
@@ -375,7 +468,7 @@ const options = (file: FileChoice) =>
       const choices = Object.fromEntries(
         [...chosen].map((input) => [input.dataset.file ?? "", input.value])
       );
-      submit.disabled = true;
+      busy(true);
       status.dataset.kind = "info";
       status.textContent = t.resuming;
       const result = await retryAfterTerms(
@@ -393,13 +486,12 @@ const options = (file: FileChoice) =>
         location.replace(pagePath(back));
         return;
       }
-      submit.disabled = false;
+      busy(false);
       status.dataset.kind = "error";
       status.textContent = result.message;
       if (result.code === "sync_moved") {
         // 見せている内容はもう古い。同じものを送り直させない。
-        submit.hidden = true;
-        reload.hidden = false;
+        outdated();
       }
       if (result.code === "sync_invalid") {
         // 直すには、畳んである片側だけの変更を選び直すことがある。
@@ -459,12 +551,14 @@ const options = (file: FileChoice) =>
     line-height: 1.85;
   }
 
+  .copy,
   .unsent {
     max-width: 44rem;
     margin-top: 2.5rem;
     line-height: 1.85;
   }
 
+  .copy > p,
   .unsent > p {
     margin: 0.5rem 0 0;
   }
