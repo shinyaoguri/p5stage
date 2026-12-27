@@ -82,7 +82,7 @@ import {
   type SubmitTargetState,
 } from "../../../../../lib/studios/submit-target";
 import { canStartFromTemplate } from "../../../../../lib/studios/template";
-import { renderDescription } from "../../../../../lib/studios/markdown";
+import { renderMarkdown } from "../../../../../lib/markdown/render";
 import {
   loadStudioPage,
   type StudioPageEntry,
@@ -555,7 +555,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
       {descriptionsShown && collection.description !== "" && (
         <div
           class="collection-description markdown"
-          set:html={renderDescription(collection.description, {
+          set:html={renderMarkdown(collection.description, {
             headingBase: 4,
           })}
         />

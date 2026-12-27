@@ -265,6 +265,7 @@ const presencePingMs = presenceTiming(
   import { withSetting } from "../scripts/settings/settings";
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
   import { Inspector } from "../scripts/editor/inspector";
+  import { ReadmePanel } from "../scripts/editor/readme-panel";
   import { Credits } from "../scripts/editor/credits";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
   import { showToast } from "../scripts/ui/toast";
@@ -652,6 +653,29 @@ const presencePingMs = presenceTiming(
       return editorCodeView(settings.layout, interact.active);
     }
 
+    // 解説 (#1403)。書くのは README.md のタブで、右のパネルは読む側の見た目を出す。
+    const readmePanel = new ReadmePanel({
+      getFiles: () => editor.getFiles(),
+      getActiveFile: () => editor.activeFile,
+      onEdit: (name, create) => {
+        if (create) {
+          if (saver.frozen) {
+            showToast(FROZEN_MESSAGE, "error");
+            return;
+          }
+          // 中身の無いファイルは Gist に保存できないので、題を入れて始める。
+          const title = projectBar.name.trim() || t.readme;
+          editor.addFile(name, `# ${title}\n\n`);
+          interact.exit();
+          editor.focusEnd();
+          return;
+        }
+        editor.open(name);
+        interact.exit();
+        editor.focus();
+      },
+    });
+
     const inspector = new Inspector({
       settings,
       view: currentView(),
@@ -659,6 +683,7 @@ const presencePingMs = presenceTiming(
       onSelectView: selectView,
       onFormat: () => void editor.format(),
       loadReference: (signal) => editor.loadReference(signal),
+      loadReadme: () => readmePanel.load(),
     });
 
     // 作品に重ねた文字の色を、作品の明るさに合わせる (#1276 / ADR 1276)。
@@ -1010,12 +1035,14 @@ const presencePingMs = presenceTiming(
       onChange: (fileName) => {
         onEdited();
         if (fileName === ASSET_MANIFEST_FILE) refreshAssets();
+        readmePanel.sync();
       },
       onFilesChanged: (fileNames, activeFile) => {
         tabs.render(fileNames, activeFile);
         inspector.setFormattable(editor.formattable);
         onEdited();
         refreshAssets();
+        readmePanel.sync();
       },
     });
     inspector.setFormattable(editor.formattable);

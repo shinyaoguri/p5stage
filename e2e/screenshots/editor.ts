@@ -25,6 +25,7 @@ import {
 } from "../helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "../origins";
 import {
+  README_SAMPLE,
   captureFor,
   SEED_AUTHOR,
   FOREIGN_SKETCH,
@@ -77,6 +78,11 @@ const SHOTS = [
   {
     file: "inspector-reference.png",
     caption: "右のパネルの「資料」(明) #1275",
+  },
+  {
+    file: "inspector-readme.png",
+    caption:
+      "右のパネルの「解説」。README.md を読む側の見た目で出す (ADR 1403)",
   },
   {
     file: "quiet-reference.png",
@@ -401,7 +407,7 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("editor-find.png") });
   });
 
-  test("右のパネルの 4 つのタブ @shots", async ({ page }) => {
+  test("右のパネルの 5 つのタブ @shots", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openEditor(page);
     await login(page);
@@ -416,6 +422,7 @@ function scenes(): void {
       ["view", "light"],
       ["assets", "dark"],
       ["reference", "light"],
+      ["readme", "dark"],
     ] as const) {
       await setTheme(page, scheme);
       await openInspector(page, tab);
@@ -423,6 +430,11 @@ function scenes(): void {
         await expect(
           page.locator("#reference-browse .menu-item").first()
         ).toBeVisible();
+      if (tab === "readme") {
+        await page.locator("#readme-start").click();
+        await replaceEditorContent(page, README_SAMPLE);
+        await expect(page.locator("#readme-body .md-code")).toBeVisible();
+      }
       await page.locator("#inspect-close").focus();
       await settle(page);
       await page.screenshot({ path: shotPath(`inspector-${tab}.png`) });

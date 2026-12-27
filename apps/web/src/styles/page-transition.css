@@ -74,6 +74,11 @@
   view-transition-name: sketch-bar-view;
 }
 
+/* 解説のボタンと欄は作品ページにしか無い。欄に名前が無いと、移る間だけ実行面の下に隠れて見える。 */
+#sketch-readme {
+  view-transition-name: sketch-readme;
+}
+
 .sketch-bar #sketch-info-toggle {
   view-transition-name: sketch-bar-info;
 }

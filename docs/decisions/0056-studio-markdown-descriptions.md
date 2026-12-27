@@ -21,7 +21,7 @@ iframe (動画プレーヤー) を本体のページに入れるのも初めて�
 
 ### 1. サーバで markdown-it を使って描画し、生の HTML は許さない
 
-`lib/studios/markdown.ts` の `renderDescription` が、ページを描画するときに Workers で HTML にする。
+`lib/markdown/render.ts` の `renderMarkdown` が、ページを描画するときに Workers で HTML にする。
 JS が無くても読める (UI 刷新 U-1)。保存するのは原文のままで、テーブルのスキーマは変えない。
 
 - markdown-it を `html: false` で使う。書かれた `<script>` などは文字のまま出る。出る要素は

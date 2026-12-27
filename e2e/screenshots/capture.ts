@@ -254,3 +254,20 @@ export function captureFor<T extends readonly Shot[]>() {
     ): Promise<void> => saveMotion(page, testInfo, motion),
   };
 }
+
+/** 解説 (README.md) の見本 (ADR 1403)。エディタと作品ページで同じものを撮る。 */
+export const README_SAMPLE = [
+  "# 潮目は、2 つの色の足し算でできている",
+  "",
+  "8px ごとの四角に、**横の位置**で赤、**縦の位置**で緑を足しています。",
+  "",
+  "```js",
+  "// 端から端までを 0〜255 に写す",
+  "fill((x * 255) / width, (y * 255) / height, 60);",
+  "```",
+  "",
+  "## やってみよう",
+  "",
+  "- `60` を `220` に変えて、青を強くする",
+  "- 8px を 32px に変えて、粗くする",
+].join("\n");

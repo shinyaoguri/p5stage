@@ -441,7 +441,7 @@ export function infoPanel(page: Page): Locator {
 
 export async function openInspector(
   page: Page,
-  tab: "work" | "view" | "assets" | "reference" = "work"
+  tab: "work" | "view" | "assets" | "reference" | "readme" = "work"
 ): Promise<void> {
   const dock = page.locator("#inspector");
   if (await dock.isHidden()) await page.locator("#inspect-open").click();

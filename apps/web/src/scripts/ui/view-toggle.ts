@@ -38,6 +38,7 @@ import {
   makeMenuItem,
   setMenuItemLabel,
 } from "./menu";
+import type { IconName } from "../../lib/ui/icons";
 import { isMac, shortcutLabel } from "../../lib/ui/shortcut-list";
 import { pageLocale } from "./page-locale";
 import { makeToolbarButton } from "./toolbar-button";
@@ -158,9 +159,9 @@ export class ViewToggle {
 }
 
 /** 「表示」の項目。今オンかは `aria-pressed` と「オン」の札が言う。 */
-function viewMenuItem(
+export function viewMenuItem(
   id: string,
-  icon: "code" | "split",
+  icon: IconName,
   label: string
 ): HTMLButtonElement {
   const item = makeMenuItem({ id, icon, label });

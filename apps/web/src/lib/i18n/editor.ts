@@ -57,6 +57,12 @@ export const editorMessages = defineMessages(
       "Go to the sketch page (Ctrl/⌘-click to open it in another window)",
     // p5.js の資料
     reference: "Reference",
+    // 解説 (README.md)
+    readme: "Notes",
+    readmeEmpty:
+      "Explain how this sketch works in Markdown. The notes are saved with it as README.md.",
+    readmeStart: "Start writing",
+    readmeEdit: "Edit README.md",
     pin: "Pin",
     unpin: "Unpin",
     searchFunctions: "Search p5.js functions",
@@ -232,6 +238,11 @@ export const editorMessages = defineMessages(
     toSketchPage: "作品ページへ",
     sketchPageNote: "作品ページへ移る (Ctrl/⌘ を押しながらで別の窓)",
     reference: "資料",
+    readme: "解説",
+    readmeEmpty:
+      "作品の仕組みや作り方を Markdown で書けます。README.md として作品と一緒に保存します。",
+    readmeStart: "解説を書く",
+    readmeEdit: "README.md を編集",
     pin: "固定",
     unpin: "固定を解除",
     searchFunctions: "p5.js の関数名で検索",

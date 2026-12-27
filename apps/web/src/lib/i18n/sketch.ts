@@ -63,6 +63,8 @@ export const sketchMessages = defineMessages(
     output: "Sketch output",
     toLatest: "Go to latest",
     // 情報
+    readme: "Notes",
+    readmeFromParent: "Notes from the original sketch",
     info: "About",
     infoLabel: "About this sketch",
     tags: "Tags",
@@ -302,6 +304,8 @@ export const sketchMessages = defineMessages(
     cancel: "やめる",
     output: "スケッチの実行結果",
     toLatest: "最新へ",
+    readme: "解説",
+    readmeFromParent: "元の作品の解説",
     info: "情報",
     infoLabel: "作品情報",
     tags: "タグ",

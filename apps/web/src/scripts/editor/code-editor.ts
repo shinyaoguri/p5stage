@@ -652,6 +652,15 @@ export class CodeEditor {
     this.#editor.focus();
   }
 
+  /** 開いているファイルの末尾にカーソルを置く。書き出しを用意したファイルを開いたときに使う。 */
+  focusEnd(): void {
+    const model = this.#editor.getModel();
+    if (model !== null) {
+      this.#editor.setPosition(model.getFullModelRange().getEndPosition());
+    }
+    this.#editor.focus();
+  }
+
   /**
    * 書き換えを止める / 戻す (ADR 0026 の凍結)。
    *

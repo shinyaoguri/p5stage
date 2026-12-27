@@ -23,7 +23,7 @@ function find<T extends HTMLElement = HTMLElement>(selector: string): T {
 type Picker = HTMLElement & Pick<HTMLSelectElement, "value" | "selectedIndex">;
 
 /** パネルのタブ。 */
-type Tab = "work" | "view" | "assets" | "reference";
+type Tab = "work" | "view" | "assets" | "reference" | "readme";
 type Section = "work" | "assets" | "share";
 
 export interface InspectorOptions {
@@ -35,6 +35,8 @@ export interface InspectorOptions {
   onFormat(): void;
   /** p5.js の資料の読み込み。「資料」のタブを見せている間だけ動く。 */
   readonly loadReference: ToolTab<Tab>["load"];
+  /** 解説の描画。「解説」のタブを見せている間だけ動く。 */
+  readonly loadReadme: ToolTab<Tab>["load"];
 }
 
 export class Inspector {
@@ -93,6 +95,10 @@ export class Inspector {
         tab("reference", "#reference", {
           reading: true,
           load: options.loadReference,
+        }),
+        tab("readme", "#inspect-readme", {
+          reading: true,
+          load: options.loadReadme,
         }),
       ],
     });

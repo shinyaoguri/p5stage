@@ -44,7 +44,7 @@ import {
 import { findReplacement } from "./revision-aliases";
 import { findRevision, shownAt } from "./revision-log";
 import { getRevision } from "./revision-store";
-import { isSealedAt, type Sketch } from "./sketch";
+import { faceOf, isSealedAt, type Sketch } from "./sketch";
 import {
   markDeliveryBlocked,
   markGistDeleted,
@@ -332,6 +332,27 @@ export async function resolveSketchContent(
       };
     }
     return { kind: "unavailable", reason: unavailableReason(error) };
+  }
+}
+
+/**
+ * 作品の顔のコピーを、手元にあるときだけ読む。GitHub へは行かず、埋め直しも確かめ直しもしない。
+ * 読めなければ null。別の作品のページで比べるためのもので、中身を閲覧者へ出す道には使わない。
+ */
+export async function readFaceCopy(
+  sketch: Sketch
+): Promise<SketchFiles | null> {
+  const { gistId, currentRevision } = faceOf(sketch);
+  if (gistId === null || currentRevision === null) return null;
+  try {
+    return await readCopy(
+      gistId,
+      currentRevision,
+      sketch,
+      sketch.publishedRevision === currentRevision
+    );
+  } catch {
+    return null;
   }
 }
 

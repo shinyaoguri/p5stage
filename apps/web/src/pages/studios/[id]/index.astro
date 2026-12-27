@@ -64,7 +64,7 @@ import {
   studioSettingsPath,
 } from "../../../lib/studios/paths";
 import { MEMBER_NAME_MAX_LENGTH } from "../../../lib/studios/input";
-import { renderDescription } from "../../../lib/studios/markdown";
+import { renderMarkdown } from "../../../lib/markdown/render";
 import { loadStudioPage } from "../../../lib/studios/store";
 import { studioAccess } from "../../../lib/studios/release";
 import { toSketchCards } from "../../../lib/sketches/card";
@@ -311,7 +311,7 @@ const memberGroups = [
         <div
           class="studio-description markdown"
           id="studio-description"
-          set:html={renderDescription(studio.description, { headingBase: 3 })}
+          set:html={renderMarkdown(studio.description, { headingBase: 3 })}
         />
       )}
     </header>

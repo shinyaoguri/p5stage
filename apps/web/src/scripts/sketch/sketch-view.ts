@@ -175,6 +175,8 @@ export interface SketchViewOptions {
    * (届くまでは既定の「作品」のまま、空のコード欄を重ねも並べもしない)。
    */
   onReveal?(): void;
+  /** 別の版の中身を画面に出した (版の行き来と、作者の保存への追従)。 */
+  onFiles?(files: SketchFiles): void;
   /** 版のシークバーを立てた (過去の版を選べる表示になった — 研究用の統計 #826)。 */
   onRevisionsAvailable?(): void;
   /**
@@ -496,6 +498,7 @@ export class SketchView {
     this.#reveal();
     if (revision !== this.#viewing) {
       this.#render(files);
+      this.#options.onFiles?.(files);
       this.#viewing = revision;
       this.#root.dataset.revision = revision;
     }

@@ -23,7 +23,7 @@ const overflow = (page: Page): Promise<number> =>
     .locator(".inspect-panel:not([hidden])")
     .evaluate((panel) => panel.scrollHeight - panel.clientHeight);
 
-test("パネルは 4 つのタブに分かれ、切り替えも開閉も作品の寸法と入力を変えない", async ({
+test("パネルは 5 つのタブに分かれ、切り替えも開閉も作品の寸法と入力を変えない", async ({
   page,
 }) => {
   await openEditor(page);
@@ -36,6 +36,7 @@ test("パネルは 4 つのタブに分かれ、切り替えも開閉も作品�
     "表示",
     "アセット",
     "資料",
+    "解説",
   ]);
   await expect(title).toHaveRole("heading");
   await page.locator("#project-name").fill("Tidal Lines");
@@ -46,6 +47,7 @@ test("パネルは 4 つのタブに分かれ、切り替えも開閉も作品�
     ["表示", "#view-mode-controls"],
     ["アセット", "#assets-panel-body"],
     ["資料", "#reference-query"],
+    ["解説", "#readme-start"],
     ["作品", "#project-name"],
   ] as const) {
     await dock.getByRole("tab", { name }).click();
@@ -115,7 +117,7 @@ test("タブはキーボードだけで移れて、Esc で閉じるとコード�
   );
   await page.locator("#inspect-tab-work").focus();
   await page.keyboard.press("ArrowLeft");
-  await expect(page.locator("#inspect-tab-reference")).toBeFocused();
+  await expect(page.locator("#inspect-tab-readme")).toBeFocused();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#inspect-tab-view")).toBeFocused();

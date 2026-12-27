@@ -1,10 +1,12 @@
 /**
- * スタジオとコレクションの説明を Markdown から HTML にする (#274 / ADR 0056)。
+ * スタジオとコレクションの説明 (#274 / ADR 0056) と、スケッチの解説 (#1403) を Markdown から
+ * HTML にする。
  *
  * **生の HTML は許さない** (`html: false`)。書かれた `<script>` は文字のまま出る。
  * 出る要素は記法から生まれるものと、ここで描く画像・動画・埋め込みだけなので、
  * 後段のサニタイザは置かない (ADR 0024 の dompurify はブラウザ専用で、ここでは使わない)。
- * サーバ (Workers) で描くので、JS が無くても読める。
+ * ページではサーバ (Workers) で描くので、JS が無くても読める。エディタの下見は同じ関数を
+ * ブラウザで使う。
  *
  * 守ること:
  *
@@ -24,7 +26,7 @@ import markdownIt, {
   type Token,
 } from "markdown-it";
 
-import { highlightCode } from "../markdown/highlight";
+import { highlightCode } from "./highlight";
 
 /** リンクにしてよい URL の形。`normalizeLink` を通った後の値に当てる。 */
 const SAFE_LINK = /^(?:https?:|mailto:)/i;
@@ -114,7 +116,7 @@ function attrOf(token: Token | undefined, name: string): string | null {
 
 /** 描くときに渡す値。 */
 type RenderEnv = {
-  /** 説明の中の `#` をどの段の見出しにするか (ページの見出しの階層の下に入れる)。 */
+  /** 本文の中の `#` をどの段の見出しにするか (ページの見出しの階層の下に入れる)。 */
   readonly headingBase: number;
 };
 
@@ -135,7 +137,7 @@ function createRenderer(): MarkdownIt {
   md.validateLink = (url) => SAFE_LINK.test(url.trim());
 
   // 見出しの段を下げる。h6 で止める。
-  md.core.ruler.push("studio_heading_base", (state) => {
+  md.core.ruler.push("heading_base", (state) => {
     const base = (state.env as Partial<RenderEnv>).headingBase ?? 1;
     for (const token of state.tokens) {
       if (token.type !== "heading_open" && token.type !== "heading_close") {
@@ -147,7 +149,7 @@ function createRenderer(): MarkdownIt {
   });
 
   // 段落の中身が URL そのもののリンク 1 つだけなら、埋め込みに置き換える。
-  md.core.ruler.push("studio_embed", (state) => {
+  md.core.ruler.push("embed", (state) => {
     const tokens = state.tokens;
     for (let index = 0; index + 2 < tokens.length; index += 1) {
       const open = tokens[index];
@@ -162,14 +164,14 @@ function createRenderer(): MarkdownIt {
       }
       const embed = embedOfLine(inline.children ?? []);
       if (embed === null) continue;
-      const token = new state.Token("studio_embed", "", 0);
+      const token = new state.Token("embed", "", 0);
       token.meta = { src: embed.src, title: embed.title };
       token.block = true;
       tokens.splice(index, 3, token);
     }
   });
 
-  md.renderer.rules.studio_embed = (tokens, index) => {
+  md.renderer.rules.embed = (tokens, index) => {
     const meta = tokens[index]?.meta;
     const embed: Embed = {
       src: String(meta?.src ?? ""),
@@ -245,10 +247,10 @@ function embedOfLine(children: readonly Token[]): Embed | null {
 let renderer: MarkdownIt | null = null;
 
 /**
- * 説明を HTML にする。`headingBase` は説明の中の `#` を何段の見出しにするか。
- * 空の説明は空文字を返す。
+ * 本文を HTML にする。`headingBase` は本文の中の `#` を何段の見出しにするか。
+ * 空の本文は空文字を返す。
  */
-export function renderDescription(
+export function renderMarkdown(
   text: string,
   options: { readonly headingBase: number }
 ): string {
