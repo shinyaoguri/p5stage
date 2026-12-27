@@ -81,6 +81,7 @@ test("コード・入力欄・作品のどこからでも保存でき、変更�
   // 作品を操作しているとき。フォーカスは別オリジンの iframe の中にある。
   await typeIntoEditor(page, "// three");
   await expect(saveButton(page)).toHaveAttribute("data-save-status", "dirty");
+  await openInspector(page, "view");
   await page.locator("#view-art").click();
   await expect(previewFrame(page)).toBeFocused();
   await expect(async () => {

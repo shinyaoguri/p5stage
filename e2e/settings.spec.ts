@@ -11,11 +11,12 @@
  * 「新しい作品の既定」の 2 節に分かれていること (#313)。
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
   accountMenuToggle,
   openEditor,
+  openInspector,
   openSettings,
   readStoredSettings,
   settingControl,
@@ -23,15 +24,23 @@ import {
 } from "./helpers";
 import { setTheme } from "./theme";
 
+/** 右のパネルの「表示」のタブのスライダー。書体まわりはここだけにある (#1275)。 */
+async function viewSlider(
+  page: Page,
+  key: "fontSize" | "textShadowBlur"
+): Promise<Locator> {
+  await openInspector(page, "view");
+  return page.locator(`[data-param="${key}"]`);
+}
+
 /** 行の高さは既定 1.5 なので、文字サイズから行の高さが決まる。 */
 const lineHeightFor = (fontSize: number) => `${fontSize * 1.5}px`;
 
 test.describe("エディタ設定", () => {
   test("文字サイズの変更は即座に効き、リロードしても残る", async ({ page }) => {
     await openEditor(page);
-    await openSettings(page);
 
-    await (await settingControl(page, "fontSize")).fill("28");
+    await (await viewSlider(page, "fontSize")).fill("28");
 
     // 書体まわりは Monaco が自前で持つので、CSS 変数ではなく実際の行に出る。
     const line = page.locator("#editor .view-line").first();
@@ -59,9 +68,8 @@ test.describe("エディタ設定", () => {
 
   test("変えた直後にリロードしても残る (#26)", async ({ page }) => {
     await openEditor(page);
-    await openSettings(page);
 
-    await (await settingControl(page, "fontSize")).fill("28");
+    await (await viewSlider(page, "fontSize")).fill("28");
     await expect(page.locator("#editor .view-line").first()).toHaveCSS(
       "font-size",
       "28px"
@@ -95,9 +103,8 @@ test.describe("エディタ設定", () => {
     page,
   }) => {
     await openEditor(page);
-    await openSettings(page);
 
-    await (await settingControl(page, "textShadowBlur")).fill("5");
+    await (await viewSlider(page, "textShadowBlur")).fill("5");
 
     // CSS でしか触れない層。Monaco のオプションと二重に指定しない (ADR 0076)。
     await expect
@@ -111,7 +118,7 @@ test.describe("エディタ設定", () => {
       .toBe("var(--code-shadow-edge), 0 0 5px var(--bg), 0 0 5px var(--bg)");
     // 影は行の層から文字へ継承される。地は敷かない (札をやめた — ADR 0076)。
     // 作品の明るさに合わせている間は、塗るほうが影も持つ (ADR 1276)。
-    await (await settingControl(page, "adaptTextColor")).uncheck();
+    await page.locator("#inspect-adapt-color").uncheck();
     const line = page.locator("#editor .view-line > span").first();
     await expect(line).toHaveCSS("text-shadow", /5px/);
     await expect(line).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -125,9 +132,8 @@ test.describe("エディタ設定", () => {
     const line = page.locator("#editor .view-line > span").first();
     await setTheme(page, "light");
     await openEditor(page);
-    await openSettings(page);
-    await (await settingControl(page, "adaptTextColor")).uncheck();
-    await (await settingControl(page, "textShadowBlur")).fill("3");
+    await (await viewSlider(page, "textShadowBlur")).fill("3");
+    await page.locator("#inspect-adapt-color").uncheck();
     await expect(line).toHaveCSS(
       "text-shadow",
       /^rgb\(246, 246, 241\) 0px 0px 1px, (rgb\(246, 246, 241\) 0px 0px 1px, ){2}/
@@ -165,28 +171,28 @@ test.describe("エディタ設定", () => {
 
   test("「既定に戻す」で見た目が戻る", async ({ page }) => {
     await openEditor(page);
-    await openSettings(page);
 
-    await (await settingControl(page, "fontSize")).fill("28");
+    await (await viewSlider(page, "fontSize")).fill("28");
     await expect(page.locator("#editor .view-line").first()).toHaveCSS(
       "font-size",
       "28px"
     );
 
+    await openSettings(page);
     await settingsDrawer(page).locator(".settings-panel-reset").click();
 
     await expect(page.locator("#editor .view-line").first()).toHaveCSS(
       "font-size",
       "14px"
     );
-    await expect(await settingControl(page, "fontSize")).toHaveValue("14");
+    await expect(page.locator('[data-param="fontSize"]')).toHaveValue("14");
   });
 
   test("Escape で閉じ、フォーカスは開いたボタンへ戻る", async ({ page }) => {
     await openEditor(page);
     await openSettings(page);
 
-    await (await settingControl(page, "fontSize")).press("Escape");
+    await (await settingControl(page, "fontWeight")).press("Escape");
 
     // スケッチの上に重なる面なので、「消して手元を見たい」がすぐ叶うようにする。
     await expect(settingsDrawer(page)).toBeHidden();
@@ -237,7 +243,7 @@ test.describe("エディタ設定", () => {
     await openEditor(page);
     await openSettings(page);
 
-    // 「カーソル」は既定で折りたたんである群 (開くのはテーマとフォントだけ)。
+    // 「カーソル」は既定で折りたたんである群 (開くのはテーマだけ)。
     const group = settingsDrawer(page).locator(
       ".settings-group:has([data-setting-key='cursorStyle'])"
     );
@@ -271,17 +277,19 @@ test.describe("エディタ設定", () => {
       sections.first().getByRole("heading", { level: 3 })
     ).toHaveText("自分の見え方");
     await expect(
-      sections.first().getByRole("heading", { level: 4, name: "フォント" })
+      sections.first().getByRole("heading", { level: 4, name: "テーマ" })
     ).toBeVisible();
 
     // 見た目の設定は 1 つ目、新しい作品の既定値は 2 つ目の節にだけある。
     const [own, defaults] = [sections.nth(0), sections.nth(1)];
-    for (const key of ["editorTheme", "fontSize", "cursorStyle"]) {
+    for (const key of ["editorTheme", "fontWeight", "cursorStyle"]) {
       await expect(own.locator(`[data-setting-key='${key}']`)).toHaveCount(1);
       await expect(defaults.locator(`[data-setting-key='${key}']`)).toHaveCount(
         0
       );
     }
+    // 画面を見ながら変えるものは、右のパネルの「表示」だけに置く。
+    await expect(own.locator("[data-setting-key='fontSize']")).toHaveCount(0);
     // ライセンスは選ばせない (すべての作品が CC BY 4.0 — ADR 0098)。
     await expect(
       page.locator("[data-setting-key='defaultLicense']")

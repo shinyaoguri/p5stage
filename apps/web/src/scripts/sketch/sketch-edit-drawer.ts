@@ -1,4 +1,9 @@
-/** インスペクタ内で作品の説明・タグ・AI の関与を編集する。 */
+/**
+ * エディタの「作品」のタブで、説明・タグ・AI の関与を編集する。
+ *
+ * 送るボタンは、直したときから出す (#1275)。送った後は「保存しました」と言って残り、次に直すと
+ * また送れる。
+ */
 import { savingMessages } from "../../lib/i18n/saving";
 import { pageLocale } from "../ui/page-locale";
 import "../../styles/button.css";
@@ -41,8 +46,6 @@ const UNSPECIFIED_VALUE = "";
 export interface SketchEditDrawerOptions extends SketchInfoPanelOptions {
   /** 作品が使っているアセットの数 (ライセンスの断り — #395)。開くたびに引く。 */
   getAssetCount(): number;
-  /** 送れた。呼ぶ側 (「情報」のパネル) が見せる値を進める。 */
-  onSaved(info: SketchInfo): void;
 }
 
 export class SketchEditDrawer {
@@ -85,6 +88,7 @@ export class SketchEditDrawer {
     this.#info = info;
     this.#fill();
     this.#setError(null);
+    this.#proceed.hidden = true;
   }
 
   /** 凍結した作品か (ADR 0026)。凍結した作品はもう Gist に書けない。 */
@@ -114,6 +118,7 @@ export class SketchEditDrawer {
 
   #buildControls(): void {
     this.#drawer.addEventListener("input", () => {
+      this.#proceed.hidden = false;
       if (!this.#busy) this.#proceed.textContent = t.saveInfo;
     });
     this.#description.addEventListener("keydown", (event) => {
@@ -177,6 +182,7 @@ export class SketchEditDrawer {
       : isAiInvolvement(value)
         ? aiInvolvementDescription(value, pageLocale())
         : t.aiUndeclaredHint;
+    this.#aiInvolvement.title = this.#aiInvolvementHint.textContent;
   }
 
   /** 選んでいる AI の関与の申告。凍結した作品では開いたときの値のまま。 */
@@ -240,7 +246,8 @@ export class SketchEditDrawer {
       this.#setError(result.message);
       return;
     }
-    this.#options.onSaved(info);
+    this.setInfo(info);
+    this.#proceed.hidden = false;
     this.#proceed.textContent = t.infoSaved;
   }
 }

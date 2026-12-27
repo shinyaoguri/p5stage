@@ -12,11 +12,6 @@
   min-width: var(--toolbar-btn-size);
 }
 
-/* 保存前は薄く出す。押すと、先に保存するよう案内する。 */
-.share-menu[data-unsaved="true"] .share-toggle:not(.is-active) {
-  opacity: 0.6;
-}
-
 /* ライブにかかわる間は印だけを出し、共有のアイコンは引っ込める。 */
 .share-menu:not([data-presence="off"]) .share-toggle > svg {
   display: none;

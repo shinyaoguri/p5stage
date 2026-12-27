@@ -18,6 +18,7 @@ import {
   previewFrame,
   settingsDrawer,
   typeIntoEditor,
+  openInspector,
 } from "./helpers";
 
 /**
@@ -113,6 +114,7 @@ test.describe("分割表示", () => {
     const viewport = await page.locator("#editor-workspace").boundingBox();
     if (viewport === null) throw new Error("viewport がありません");
 
+    await openInspector(page, "view");
     await page.locator("#view-split").click();
 
     await expectView(page, SPLIT);
@@ -143,17 +145,21 @@ test.describe("分割表示", () => {
     await expectView(page, SHOWN);
 
     // 隠す → 出す (前の並べ方 = 重ね に戻る)。
+    await openInspector(page, "view");
     await page.locator("#view-art").click();
     await expectView(page, HIDDEN);
     await page.locator("#view-overlay").click();
     await expectView(page, SHOWN);
 
     // 分ける → 隠す (並べ方は覚えたまま全面に描く) → 出すと分けた並べ方に戻る。
+    await openInspector(page, "view");
     await page.locator("#view-split").click();
     await expectView(page, SPLIT);
+    await openInspector(page, "view");
     await page.locator("#view-art").click();
     await expectView(page, { code: false, split: true });
     await expect(page.locator("#split-divider")).toBeHidden();
+    await openInspector(page, "view");
     await page.locator("#view-split").click();
     await expectView(page, SPLIT);
     await expect(page.locator("#editor")).toHaveCSS("pointer-events", "auto");

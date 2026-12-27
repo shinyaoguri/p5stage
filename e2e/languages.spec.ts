@@ -247,12 +247,14 @@ test.describe("英語を既定にした環境", () => {
     expect(await untranslated(page)).toEqual([]);
     await settingsDrawer(page).getByRole("button", { name: "Close" }).click();
 
-    await page.locator("#reference-open").click();
-    await expect(page.locator("#reference-query")).toBeEnabled();
-    expect(await untranslated(page)).toEqual([]);
+    for (const tab of ["view", "assets", "reference"] as const) {
+      await openInspector(page, tab);
+      if (tab === "reference")
+        await expect(page.locator("#reference-query")).toBeEnabled();
+      expect(await untranslated(page)).toEqual([]);
+    }
 
     // ログインしていないまま保存すると、断りと、書きかけが残ることを言う。
-    await page.locator("#reference-close").click();
     await openInspector(page);
     await page.locator("#save").click();
     await expect(page.locator(".toast, dialog[open]").first()).toBeVisible();
@@ -602,10 +604,7 @@ test.describe("英語を既定にした環境", () => {
     expect(tagged.ok()).toBe(true);
 
     await page.goto(`/ja/edit?sketch=${id}`);
-    await expect(page.locator("#sketch-info-tags a")).toHaveAttribute(
-      "href",
-      "/ja/tags/neon"
-    );
+    await expect(page.locator("#tags-input")).toHaveValue("neon");
     await expect(
       page.locator(`a[href="/ja/@${viewer}"]`).first()
     ).toBeAttached();

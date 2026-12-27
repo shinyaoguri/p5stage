@@ -6,9 +6,8 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   expectGeneration,
   openEditor,
-  openSettings,
   replaceEditorContent,
-  settingControl,
+  openInspector,
 } from "./helpers";
 
 /** 左の 3 割が黒、残りが白。 */
@@ -148,8 +147,8 @@ test("設定で切ると、元の配色に戻る。並べた表示ではコー�
   );
   await page.keyboard.press("ControlOrMeta+Shift+Backslash");
   await expect.poll(() => inks(page, "abcdefghij")).not.toEqual([]);
-  await openSettings(page);
-  await (await settingControl(page, "adaptTextColor")).uncheck();
+  await openInspector(page, "view");
+  await page.locator("#inspect-adapt-color").uncheck();
   await expect(root).not.toHaveAttribute("data-art-ink");
   expect(await inks(page, "abcdefghij")).toEqual([]);
   await expect(

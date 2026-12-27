@@ -90,15 +90,13 @@ test.describe("タグを付ける", () => {
     await openEditor(page);
     await login(page);
 
-    // ボタン自体は押せる。押せないボタンにすると、マウスだけの人に理由を
-    // 伝える場所が無くなる (操作列の `title` は名前と決めてある)。
     await openInfoPanel(page);
 
     await expect(page.locator("#sketch-info-unsaved")).toContainText(
       "まだ保存していません"
     );
     // タグの置き場は D1 の作品なので、器ができるまで書く欄への入口を出さない。
-    await expect(page.locator("#sketch-info-edit")).toBeHidden();
+    await expect(page.locator("#sketch-edit")).toBeHidden();
   });
 
   test("付けたタグが作品ページに出て、その一覧に並ぶ", async ({ page }) => {

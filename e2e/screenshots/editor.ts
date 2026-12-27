@@ -13,6 +13,7 @@ import {
   openFile,
   openSettings,
   openInfoPanel,
+  openInspector,
   replaceEditorContent,
   saveAgain,
   saveNewSketch,
@@ -64,7 +65,14 @@ const SHOTS = [
     file: "editor-output-motion.webp",
     caption: "エラー後の出力、履歴を開いて消去 #992",
   },
-  { file: "editor.png", caption: "エディタとインスペクタ (1280)" },
+  { file: "editor.png", caption: "エディタと右のパネル (1280)" },
+  { file: "inspector-work.png", caption: "右のパネルの「作品」 #1275" },
+  { file: "inspector-view.png", caption: "右のパネルの「表示」(明) #1275" },
+  { file: "inspector-assets.png", caption: "右のパネルの「アセット」 #1275" },
+  {
+    file: "inspector-reference.png",
+    caption: "右のパネルの「資料」(明) #1275",
+  },
   {
     file: "quiet-reference.png",
     caption: "編集面の道具（打鍵中も資料本文と例を残す） #991",
@@ -75,7 +83,7 @@ const SHOTS = [
   },
   {
     file: "inspector-motion.webp",
-    caption: "設定の左右移動、開閉とメニューからの復帰 #991",
+    caption: "右のパネルのタブの切り替え、開閉とメニューからの復帰 #1275",
   },
   {
     file: "editor-top.png",
@@ -212,7 +220,7 @@ function scenes(): void {
         () => document.activeElement as HTMLElement
       );
       const from = (Date.now() - startedAt) / 1000;
-      await page.locator("#reference-open").click();
+      await openInspector(page, "reference");
       await expect(page.locator("#reference-description")).toContainText(
         "Creates a canvas"
       );
@@ -225,7 +233,7 @@ function scenes(): void {
       await page.keyboard.press("ArrowUp");
       await page.waitForTimeout(900);
       await page.screenshot({ path: shotPath("editor-reference.png") });
-      await page.locator("#inspect-open").click();
+      await page.locator("#inspect-tab-work").click();
       await page.waitForTimeout(650);
       await saveMotion(page, testInfo, {
         file: "editor-reference-motion.webp",
@@ -250,7 +258,7 @@ function scenes(): void {
     await expect(page.locator(".console-line-message").last()).toHaveText(
       "frame 240"
     );
-    await page.locator("#reference-open").click();
+    await openInspector(page, "reference");
     await page.locator("#reference-query").fill("circle");
     await expect(page.locator("#reference-description")).toContainText(
       "Draws a circle"
@@ -371,6 +379,32 @@ function scenes(): void {
     await page.locator(".find-widget .button.toggle").click();
     await settle(page);
     await page.screenshot({ path: shotPath("editor-find.png") });
+  });
+
+  test("右のパネルの 4 つのタブ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openEditor(page);
+    await login(page);
+    await replaceEditorContent(
+      page,
+      `function setup(){createCanvas(windowWidth,windowHeight);noStroke();for(let y=0;y<height;y+=8)for(let x=0;x<width;x+=8){fill((x*255)/width,(y*255)/height,(x+y)%16?60:220);rect(x,y,8)}}`
+    );
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await saveNewSketch(page, "潮目の観測", "unlisted");
+    for (const [tab, scheme] of [
+      ["work", "dark"],
+      ["view", "light"],
+      ["assets", "dark"],
+      ["reference", "light"],
+    ] as const) {
+      await setTheme(page, scheme);
+      await openInspector(page, tab);
+      if (tab === "reference")
+        await expect(page.locator("#reference h2")).not.toBeEmpty();
+      await page.locator("#inspect-close").focus();
+      await settle(page);
+      await page.screenshot({ path: shotPath(`inspector-${tab}.png`) });
+    }
   });
 
   test("打鍵中の資料 @shots", async ({ page }) => {
@@ -698,6 +732,7 @@ function scenes(): void {
     await openEditor(page);
     await setProjectName(page, "tidal-glow-z2w");
     await page.locator("#inspect-close").focus();
+    await openInspector(page, "view");
     await page.locator("#view-art").click();
     await expect(page.locator("html")).toHaveAttribute("data-interact", "true");
     await settle(page);
@@ -736,9 +771,12 @@ function scenes(): void {
       await settle(page);
       const from = (Date.now() - startedAt) / 1000;
       await page.waitForTimeout(700);
+      await page.locator("#inspect-tab-view").click();
+      await page.waitForTimeout(750);
       await page.locator('[data-param="fontSize"]').press("ArrowRight");
       for (const id of [
-        "inspect-side",
+        "inspect-tab-assets",
+        "inspect-tab-work",
         "inspect-close",
         "inspect-open",
         "account-menu-toggle",

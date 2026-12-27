@@ -8,8 +8,7 @@
  * scripts/settings/definitions.ts (両者がずれても見えるのは初回描画の数フレーム)。
  *
  * コードの下に地や枠を敷かない (ADR 0076)。文字は、下に見えている作品の明るさに合わせて
- * 明るい色か暗い色で塗る (ADR 1276。scripts/ui/art-ink.ts)。ぼかし
- * (`backdrop-filter`) は使わない。
+ * 明るい色か暗い色で塗る (ADR 1276。scripts/ui/art-ink.ts)。
  *
  * 元の色はテーマ (scripts/editor/themes.ts) が持つ。ここの影は、合わせるのを設定で切ったときと
  * 並べた表示のときに、選んだ人にだけ付く。
@@ -134,11 +133,12 @@
   outline: 1px solid var(--bg);
 }
 
-/* 補完候補。作品が透けると読めないので、塗りの面にする (ぼかさない)。
+/* 補完候補。地と枠は右のパネルと同じ (editor-tools.css)。
    選んでいる行は `--rule` の地、打った文字と一致した所は主色 (選択中の印)。 */
 .monaco-editor .suggest-widget {
-  border: var(--stroke-rule) solid var(--rule) !important;
-  background: var(--surface) !important;
+  border: var(--stroke) solid var(--fg) !important;
+  background: var(--tool-ground) !important;
+  backdrop-filter: var(--tool-blur);
   box-shadow: none !important;
 }
 
@@ -147,7 +147,7 @@
 }
 
 .monaco-editor .suggest-widget .monaco-list-row {
-  color: var(--muted) !important;
+  color: var(--tool-muted) !important;
 }
 
 .monaco-editor .suggest-widget .monaco-list-row.focused {
@@ -160,8 +160,9 @@
 }
 
 .monaco-editor .suggest-widget .details {
-  border-color: var(--rule) !important;
-  background: var(--surface) !important;
+  border-color: var(--fg) !important;
+  background: var(--tool-ground) !important;
+  backdrop-filter: var(--tool-blur);
 }
 
 .monaco-editor .suggest-widget .details .body {
@@ -169,41 +170,19 @@
 }
 
 /*
- * 検索欄 (#1295)。Monaco はコードの欄の右端に出すが、そこには右のパネルが重なる。パネルを
- * 開いている間だけ、上端をそろえてパネルの左隣へ寄せる。コードの欄の幅は変えない
- * (変えると、折り返しと作品へのポインタの中継がパネルの開閉で変わる)。
+ * 検索欄 (#1295)。Monaco はコードの欄の右端に出す。パネルを開いている間はコードがパネルの手前で
+ * 折り返す (`--panel-cut`) ので、検索欄もその左隣に収まる。地と枠はパネルと同じ。
  */
-#editor-root {
-  /* 画面の右端から、コードの欄の右端まで。 */
-  --code-right: max(0.5rem, var(--editor-padding));
-  --find-right: 14px;
-}
-html[data-layout="split"] #editor-root {
-  --code-right: calc(
-    (1 - var(--split-ratio)) * 100vw + max(0.5rem, var(--editor-padding))
-  );
-}
-@media (width > 540px) {
-  #editor-root:has(.editor-tool:not([hidden], [data-left])) {
-    --find-right: max(
-      14px,
-      var(--inspector-width) + var(--inspect-inset) + 12px - var(--code-right)
-    );
-  }
-}
-/* 上下に分けたときは、パネルは作品の側に収まり、コードに重ならない。 */
-@media (width <= 600px) {
-  html[data-layout="split"] #editor-root {
-    --find-right: 14px;
-  }
-}
 #editor .find-widget {
-  right: var(--find-right) !important;
-  max-width: calc(100% - var(--find-right)) !important;
+  --muted: var(--tool-muted);
+
+  right: 14px !important;
+  max-width: calc(100% - 14px) !important;
   margin-top: 0;
-  border: var(--stroke-rule) solid var(--rule);
+  border: var(--stroke) solid var(--fg);
   border-radius: 0;
-  background: var(--bg);
+  background: var(--tool-ground);
+  backdrop-filter: var(--tool-blur);
   box-shadow: none;
   color: var(--fg);
 }
@@ -270,7 +249,7 @@ html[data-layout="split"] #editor-root {
 /* 狭いときは件数を省き、入力欄と前後・閉じるを残す。 */
 @media (540px < width <= 760px) {
   html:not([data-layout="split"])
-    #editor-root:has(.editor-tool:not([hidden], [data-left]))
+    #editor-root:has(.editor-tool:not([hidden]))
     .find-widget
     .matchesCount {
     display: none;

@@ -32,6 +32,7 @@ import {
   saveAgain,
   saveNewSketch,
   typeIntoEditor,
+  openShareMenu,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 
@@ -232,7 +233,7 @@ test.describe("時間差の公開 (編集の回の区切り)", () => {
 
     const id = await savePublicSketch(page, "e2e-ライブなら届く");
     // 「共有」のメニューからライブを始める (#691)。
-    await page.locator("#share-toggle").click();
+    await openShareMenu(page);
     await page.locator("#share-live").click();
     await expect(page.locator("#share-toggle")).toBeVisible();
     await expect

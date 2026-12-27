@@ -15,7 +15,6 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   login,
   openEditor,
-  openShareMenu,
   openInfoPanel,
   saveButton,
   typeIntoEditor,
@@ -38,10 +37,7 @@ async function expectNewSketch(page: Page): Promise<void> {
     "CC BY 4.0"
   );
   await expect(panel.locator("#sketch-delete-button")).toBeHidden();
-  await page.keyboard.press("Escape");
-  // 公開範囲の切り替えは「共有」にあり、保存前は出ない (ADR 0110 決定 2)。
-  await openShareMenu(page);
-  await expect(page.locator("#share-unsaved")).toBeVisible();
+  // 公開範囲の切り替えも、保存前は出ない (ADR 0110 決定 2)。
   await expect(page.locator("#share-visibility-public")).toBeHidden();
   await page.keyboard.press("Escape");
 }

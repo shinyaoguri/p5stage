@@ -1,6 +1,9 @@
 ---
 import { savingMessages } from "../lib/i18n/saving";
-/** 作品情報の編集欄。保存済みの作品で表示する。 */
+/**
+ * 作品情報の編集欄 (説明・タグ・AI の関与)。保存済みの作品で表示する。
+ * 送るボタンは直したときだけ出し、欄の決まりは「入力の決まり」を開いて読む (#1275)。
+ */
 import { DESCRIPTION_MAX_LENGTH } from "../lib/sketches/sketch";
 
 const t = savingMessages(Astro.locals.locale);
@@ -11,9 +14,8 @@ const t = savingMessages(Astro.locals.locale);
     <label class="sketch-drawer-field">
       {t.description}
       <textarea
-        class="field"
         id="description-input"
-        rows="3"
+        rows="2"
         maxlength={DESCRIPTION_MAX_LENGTH}
         placeholder={t.descriptionHint}
       ></textarea>
@@ -23,7 +25,6 @@ const t = savingMessages(Astro.locals.locale);
     <label class="sketch-drawer-field">
       {t.tagsField}
       <input
-        class="field"
         type="text"
         id="tags-input"
         placeholder={t.tagsHint}
@@ -33,24 +34,24 @@ const t = savingMessages(Astro.locals.locale);
     </label>
     <label class="sketch-drawer-field">
       {t.aiUse}
-      <select class="field" id="ai-involvement-select"></select>
+      <select id="ai-involvement-select"></select>
     </label>
-    <p class="app-field-hint" id="ai-involvement-hint"></p>
   </div>
 
-  <div class="sketch-drawer-foot">
-    <p class="app-dialog-error" id="sketch-info-error" role="alert"></p>
-    <button
-      type="button"
-      class="button button-primary"
-      id="sketch-info-confirm"
-    >
-      {t.saveInfo}
-    </button>
-  </div>
-  <div class="sketch-drawer-notes">
-    <p class="app-note" id="sketch-info-note"></p>
-    <p class="app-note" id="license-scope-note"></p>
-    <p class="app-note" id="ai-involvement-note"></p>
-  </div>
+  <p class="app-dialog-error" id="sketch-info-error" role="alert"></p>
+  <button
+    type="button"
+    class="button button-primary button-dense"
+    id="sketch-info-confirm"
+    hidden
+  >
+    {t.saveInfo}
+  </button>
+  <details class="inspect-help">
+    <summary>{t.fieldRules}</summary>
+    <p id="sketch-info-note"></p>
+    <p id="ai-involvement-hint"></p>
+    <p id="ai-involvement-note"></p>
+    <p id="license-scope-note"></p>
+  </details>
 </div>

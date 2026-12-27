@@ -1,8 +1,9 @@
 /**
  * 帯の「共有」(#711 / ADR 0110 決定 2)。エディタと作品ページで同じ部品。
  *
- * 公開範囲・URL をコピー・別の窓で見る・スタジオへ出す・ライブ (#691 / ADR 0108) と
- * リアクションの受け付けを 1 つの入口にまとめる。確かめるのは次のこと。
+ * 公開範囲・URL をコピー・スタジオへ出す・ライブ (#691 / ADR 0108) とリアクションの受け付けを
+ * まとめる。エディタでは右のパネルの「作品」のタブに並び、入口のボタンはライブにかかわる間だけ
+ * 出る (ADR 0123)。確かめるのは次のこと。
  *
  * - エディタ: 保存前は案内だけで、保存すると使える。ライブ中は顔がライブの印になる
  * - 作品ページ: 公開範囲と「派生を作る」は作者にだけ出る。変えたらページの札も変わる
@@ -22,6 +23,7 @@ import {
   startLive,
   switchVisibility,
   toasts,
+  openInspector,
 } from "./helpers";
 
 /** 種の作品 (e2e/seed.sql)。ログインする人の作品ではない。 */
@@ -43,24 +45,21 @@ async function settled(page: Page): Promise<void> {
 }
 
 test.describe("エディタの「共有」", () => {
-  test("保存前は案内だけを出し、そこから保存すると使えるようになる", async ({
+  test("保存前は案内だけを出し、保存すると使えるようになる", async ({
     page,
   }) => {
     await openEditor(page);
     await login(page);
-    await expect(shareToggle(page)).toHaveAttribute(
-      "aria-label",
-      "共有 (まだ保存していません)"
-    );
+    // ライブにかかわらない間は、入口のボタンを出さない。
+    await expect(shareToggle(page)).toBeHidden();
 
     await openShareMenu(page);
-    await expect(page.locator("#share-unsaved")).toContainText(
-      "まだ保存していません"
+    await expect(page.locator("#sketch-info-unsaved")).toContainText(
+      "公開範囲・URL"
     );
     for (const id of [
       "share-visibility-public",
       "share-copy-url",
-      "share-open-page",
       "share-live",
       "share-live-status",
     ]) {
@@ -69,26 +68,21 @@ test.describe("エディタの「共有」", () => {
     // スタジオへ出すのは保存前でもできる (ダイアログが保存まで受け持つ — ADR 0059)。
     await expect(shareMenu(page).locator("#studio-submit")).toBeVisible();
 
-    await page.locator("#share-save").click();
+    await page.locator("#save").click();
     await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
     await openShareMenu(page);
-    await expect(page.locator("#share-unsaved")).toBeHidden();
+    await expect(page.locator("#sketch-info-unsaved")).toBeHidden();
     await expect(page.locator("#share-copy-url")).toBeVisible();
   });
 
-  test("限定公開で保存すると鍵が付き、ライブにならない理由を言う", async ({
+  test("限定公開で保存すると、ライブを始められない理由を押したときに言う", async ({
     page,
   }) => {
     await openEditor(page);
     await login(page);
     const id = await saveNewSketch(page, "e2e-共有-限定公開", "unlisted");
-    // ライブではないので、顔は共有のアイコン (ライブの印は出ない)。
-    await expect(page.locator("#broadcast-status")).toBeHidden();
-    await expect(shareToggle(page).locator(".share-lock")).toBeVisible();
-    await expect(shareToggle(page)).toHaveAttribute(
-      "aria-label",
-      "共有 (限定公開)"
-    );
+    // ライブではないので、印は出ない。
+    await expect(shareToggle(page)).toBeHidden();
 
     await openShareMenu(page);
     await expect(page.locator("#share-visibility-unlisted")).toHaveAttribute(
@@ -105,15 +99,17 @@ test.describe("エディタの「共有」", () => {
     const live = shareMenu(page).locator("#share-live");
     await expect(live).toContainText("ライブを始める");
     await expect(live).toHaveAttribute("aria-disabled", "true");
-    // ライブの状態の 1 行は開閉ボタンの説明にもなる (色だけに頼らない)。
-    await expect(shareToggle(page)).toHaveAttribute(
-      "aria-describedby",
-      "share-live-status"
+    // 理由は普段は読み上げにだけ置き、押したときに見せる。
+    const status = page.locator("#share-live-status");
+    await expect(status).toHaveAttribute("data-quiet");
+    await live.click({ force: true });
+    await expect(status).not.toHaveAttribute("data-quiet");
+    await expect(status).toHaveCSS("position", "static");
+    // 作品ページは login を含まない恒久リンク。
+    await expect(page.locator("#sketch-page-exit")).toHaveAttribute(
+      "href",
+      `/s/${id}`
     );
-    // 作品ページは login を含まない恒久リンクを別のタブ・窓で開く。
-    const open = shareMenu(page).locator("#share-open-page");
-    await expect(open).toHaveAttribute("href", `/s/${id}`);
-    await expect(open).toHaveAttribute("target", "_blank");
     // ライブにならない作品では、リアクションの受け付けは出さない。
     await expect(shareMenu(page).locator("#reactions-toggle")).toBeHidden();
   });
@@ -180,9 +176,12 @@ test.describe("エディタの「共有」", () => {
 
     await startLive(page);
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
+    // どのタブにいても印が見え、押すと共有の操作へ戻る。
+    await openInspector(page, "view");
     await expect(page.locator("#broadcast-status")).toBeVisible();
+    await shareToggle(page).click();
+    await expect(shareMenu(page)).toBeVisible();
 
-    await openShareMenu(page);
     await expect(live).toContainText("ライブを終える");
     await expect(page.locator("#share-live-status")).toHaveText(/^ライブ中 — /);
     // ライブ中は、受け付けの切り替えが末尾に出る。押してもメニューは閉じない。
@@ -208,11 +207,11 @@ test.describe("エディタの「共有」", () => {
     await expect(shareMenu(page)).toBeVisible();
     await page.unroute("**/live/reactions");
 
-    // 別の窓で見る。開いた窓は閲覧者として繋がり、作者の印に人数が出る。
-    const [viewer] = await Promise.all([
-      page.waitForEvent("popup"),
-      shareMenu(page).locator("#share-open-page").click(),
-    ]);
+    // 作品ページを別の窓で開くと閲覧者として繋がり、作者の印に人数が出る。
+    const viewer = await page.context().newPage();
+    await viewer.goto(
+      (await page.locator("#sketch-page-exit").getAttribute("href")) ?? ""
+    );
     await expect(viewer.locator(".sketch-page")).toHaveAttribute(
       "data-live-state",
       "live"
@@ -252,9 +251,11 @@ test.describe("エディタの「共有」", () => {
     await openEditor(page);
     await login(page);
     await saveNewSketch(page, "e2e-共有-キーボード", "unlisted");
-    await shareToggle(page).focus();
+    await page.locator("#inspect-close").press("Enter");
     await page.keyboard.press("Enter");
     await expect(shareMenu(page)).toBeVisible();
+    await page.locator("#project-name").focus();
+    await page.keyboard.press("Tab");
     await expect(page.locator("#share-visibility-unlisted")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.locator("#share-visibility-public")).toBeFocused();
@@ -285,7 +286,7 @@ test.describe("エディタの「共有」", () => {
       .toBe("収まる");
     // 独立した開閉ボタンがないエディタでも、パネル内から Esc を押す。
     if (await page.locator("#inspector").count())
-      await shareToggle(page).focus();
+      await page.locator("#inspect-close").focus();
     await page
       .locator(last)
       .evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -308,7 +309,7 @@ test.describe("エディタの「共有」", () => {
     ];
     for (const size of sizes) {
       await page.setViewportSize(size);
-      await expectPanelFits(page, "#share-live-status");
+      await expectPanelFits(page, "#sketch-delete-button");
     }
     await page.goto(`/s/${id}`);
     await settled(page);

@@ -1,20 +1,35 @@
 ---
+/**
+ * エディタの右のパネル (ADR 0123)。「作品・表示・アセット・資料」を 1 枚の中のタブで切り替える
+ * (#1275)。保存と版・作品ページへの出口・全画面は、どのタブでも見える所に置く。
+ */
 import { editorMessages } from "../lib/i18n/editor";
 import { savingMessages } from "../lib/i18n/saving";
-import { assetsMessages } from "../lib/i18n/assets";
-import { PAGE_ICONS } from "../lib/ui/page-icons";
+import { sketchMessages } from "../lib/i18n/sketch";
+import EditorReference from "./EditorReference.astro";
+import MenuItemBody from "./MenuItemBody.astro";
 import SketchEditDrawer from "./SketchEditDrawer.astro";
-import SketchInfoPanel from "./SketchInfoPanel.astro";
 import { ICONS } from "../scripts/ui/toolbar-button";
 import { SETTING_DEFS } from "../scripts/settings/definitions";
 import "../styles/segmented-switch.css";
+import "../styles/toolbar-button.css";
+import "../styles/button.css";
+import "../styles/menu.css";
+import "../styles/sketch-info-panel.css";
 import "../styles/editor-inspector.css";
 import "../styles/editor-tools.css";
 
-const t = editorMessages(Astro.locals.locale);
-const { sketchInfo } = savingMessages(Astro.locals.locale);
-const { assets } = assetsMessages(Astro.locals.locale);
+const { locale } = Astro.locals;
+const t = editorMessages(locale);
+const saving = savingMessages(locale);
+const sketch = sketchMessages(locale);
 
+const tabs = [
+  ["work", t.tabWork],
+  ["view", t.tabView],
+  ["assets", t.tabAssets],
+  ["reference", t.reference],
+] as const;
 const sliders = [
   ["fontSize", t.fontSize, "px"],
   ["lineHeight", t.lineHeight, ""],
@@ -27,18 +42,14 @@ const views = [
 ] as const;
 ---
 
-<aside id="inspector" class="editor-tool" aria-label={t.inspector}>
-  <div class="inspector-head">
-    <div id="save-controls" />
-    <button
-      id="inspect-side"
-      type="button"
-      class="toolbar-btn"
-      title={t.switchSide}
-      aria-label={t.switchSide}
-    >
-      <Fragment set:html={PAGE_ICONS.switchSide} />
-    </button>
+<aside
+  id="inspector"
+  class="editor-tool"
+  aria-label={t.inspector}
+  data-tab="work"
+>
+  <div class="inspector-head" data-tool-actions>
+    <div id="save-controls"></div>
     <button
       id="inspect-close"
       type="button"
@@ -49,107 +60,75 @@ const views = [
       set:html={ICONS.panelClose}
     />
   </div>
-  <div class="inspector-sections">
-    <section
-      id="inspect-code"
-      class="inspect-fields"
-      aria-label={t.viewAndCode}
-    >
-      <div class="inspect-row">
-        {t.view}
-        <div
-          id="view-mode-controls"
-          class="segmented-switch"
-          role="group"
-          aria-label={t.viewMode}
+  <div
+    class="inspector-tabs"
+    role="tablist"
+    aria-label={t.inspectorTabs}
+    data-tool-actions
+  >
+    {tabs.map(([key, label], index) => (
+      <button
+        type="button"
+        role="tab"
+        class="file-tab"
+        id={`inspect-tab-${key}`}
+        aria-controls={key === "reference" ? key : `inspect-${key}`}
+        aria-selected={index === 0 ? "true" : "false"}
+        tabindex={index === 0 ? 0 : -1}
+      >
+        <span class="file-tab-name">{label}</span>
+        {key === "assets" && <small hidden />}
+      </button>
+    ))}
+  </div>
+
+  <section
+    id="inspect-work"
+    class="inspect-panel inspect-fields"
+    role="tabpanel"
+    aria-labelledby="inspect-tab-work"
+  >
+    <div class="inspect-identity">
+      {/* 今のサムネイル。押すと撮影モードになる (#891 / ADR 0135)。 */}
+      <div class="sketch-thumbnail" id="sketch-thumbnail">
+        <button
+          type="button"
+          class="sketch-thumbnail-button"
+          id="sketch-thumbnail-button"
+          aria-describedby="sketch-thumbnail-note"
         >
-          {views.map(([key, label]) => (
-            <button
-              type="button"
-              class="toolbar-btn segmented-switch-text"
-              id={"view-" + key}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+          <img alt="" hidden />
+        </button>
       </div>
-      <label>
-        {t.font}
-        <input
-          type="text"
-          id="inspect-font"
-          maxlength="256"
-          list="font-choices"
-          spellcheck="false"
-          autocomplete="off"
-        />
-      </label>
-      <datalist id="font-choices">
-        {["M PLUS 1 Code", "Menlo", "Monaco", "Courier New", "monospace"].map(
-          (value) => (
-            <option value={value} />
-          )
-        )}
-      </datalist>
-      <div class="inspect-rulers">
-        {sliders.map(([key, label, unit]) => {
-          const { min, max, step } = SETTING_DEFS[key];
-          return (
-            <div class="inspect-ruler">
-              {label}
-              <input
-                type="number"
-                data-number={key}
-                min={min}
-                max={max}
-                step={step}
-                aria-label={label + (unit ? " (" + unit + ")" : "")}
-              />
-              <input
-                type="range"
-                data-param={key}
-                aria-label={label}
-                min={min}
-                max={max}
-                step={step}
-              />
-              <span>
-                <output></output>
-                {unit}
-              </span>
-            </div>
-          );
-        })}
+      <input
+        type="text"
+        id="project-name"
+        spellcheck="false"
+        autocomplete="off"
+        aria-label={t.sketchNameLabel}
+      />
+      <div id="share-visibility"></div>
+    </div>
+    <p class="inspect-note" id="sketch-thumbnail-note" data-quiet></p>
+    <div id="share-menu">
+      <div class="menu-body"></div>
+    </div>
+    <SketchEditDrawer />
+    <div id="sketch-info" role="group" aria-label={saving.sketchInfo}>
+      <div id="sketch-info-unsaved" hidden>
+        <p>{sketch.unsavedInfo}</p>
+        {/* 要らない書きかけから抜ける道 (ADR 0115 決定 4)。確認と移動はページ側が持つ。 */}
+        <button
+          type="button"
+          class="button button-dense"
+          id="sketch-info-discard"
+        >
+          {sketch.discardDraft}
+        </button>
       </div>
-    </section>
-    <section
-      id="inspect-work"
-      class="inspect-fields"
-      aria-label={t.sketchAndSharing}
-    >
-      <label>
-        {t.sketchName}
-        <input
-          type="text"
-          id="project-name"
-          spellcheck="false"
-          autocomplete="off"
-          aria-label={t.sketchNameLabel}
-        />
-      </label>
-      <div id="inspect-share">
-        <div id="share-controls"></div>
-        <div id="share-menu" class="share-menu">
-          <div class="menu-body"></div>
-        </div>
-      </div>
-    </section>
-    <section class="inspect-fields" aria-label={sketchInfo}>
-      <SketchEditDrawer />
-      <div class="editor-credits"></div>
-      <div id="credit-fields" hidden>
-        <p>{t.creditsNote}</p>
+      <dl class="sketch-facts" id="sketch-info-facts"></dl>
+      {/* 投影したときに読ませる表示名 (ADR 0123 決定 4)。この画面の外には送らない。 */}
+      <div id="credit-fields" title={t.creditsNote} hidden>
         <label>
           {t.creditAuthor}
           <input
@@ -169,27 +148,131 @@ const views = [
           />
         </label>
       </div>
-      <SketchInfoPanel edit />
-    </section>
-    <section id="inspect-assets" aria-label={assets}>
-      <div class="inspect-row">
-        <div id="assets"></div>
-        <small></small>
+      <div class="inspect-links" id="sketch-info-links" hidden>
+        {/* 履歴と関連作品は作品ページにある。書きかけから離れないよう別の窓で開く */}
+        <a
+          class="menu-item"
+          id="sketch-history-link"
+          target="_blank"
+          rel="noopener"
+        >
+          <MenuItemBody icon="history" label={sketch.history} />
+        </a>
+        <a
+          class="menu-item"
+          id="sketch-related-link"
+          target="_blank"
+          rel="noopener"
+        >
+          <MenuItemBody icon="studio" label={sketch.related} />
+        </a>
+        <a
+          class="menu-item"
+          id="sketch-gist"
+          target="_blank"
+          rel="noopener noreferrer"
+          hidden
+        >
+          <MenuItemBody icon="github" label={sketch.gist} />
+        </a>
+        <div class="sketch-danger" id="sketch-danger"></div>
       </div>
-    </section>
-  </div>
+    </div>
+  </section>
+
+  <section
+    id="inspect-view"
+    class="inspect-panel inspect-fields"
+    role="tabpanel"
+    aria-labelledby="inspect-tab-view"
+    hidden
+  >
+    <div
+      id="view-mode-controls"
+      class="segmented-switch"
+      role="group"
+      aria-label={t.viewMode}
+    >
+      {views.map(([key, label]) => (
+        <button
+          type="button"
+          class="toolbar-btn segmented-switch-text"
+          id={"view-" + key}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+    <div class="inspect-rulers">
+      {sliders.map(([key, label, unit]) => {
+        const { min, max, step } = SETTING_DEFS[key];
+        return (
+          <div class="inspect-ruler">
+            {label}
+            <input
+              type="number"
+              data-number={key}
+              min={min}
+              max={max}
+              step={step}
+              aria-label={label + (unit ? " (" + unit + ")" : "")}
+            />
+            <input
+              type="range"
+              data-param={key}
+              aria-label={label}
+              min={min}
+              max={max}
+              step={step}
+            />
+            <span>
+              <output></output>
+              {unit}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+    <label class="inspect-check">
+      <input type="checkbox" id="inspect-adapt-color" />
+      {SETTING_DEFS.adaptTextColor.label[locale]}
+    </label>
+    <label>
+      {t.font}
+      <input
+        type="text"
+        id="inspect-font"
+        maxlength="256"
+        list="font-choices"
+        spellcheck="false"
+        autocomplete="off"
+      />
+    </label>
+    <datalist id="font-choices">
+      {["M PLUS 1 Code", "Menlo", "Monaco", "Courier New", "monospace"].map(
+        (value) => (
+          <option value={value} />
+        )
+      )}
+    </datalist>
+  </section>
+
+  <section
+    id="inspect-assets"
+    class="inspect-panel"
+    role="tabpanel"
+    aria-labelledby="inspect-tab-assets"
+    hidden
+  ></section>
+
+  <EditorReference />
+
   <div class="inspector-foot">
-    <a id="sketch-page-exit" hidden aria-label={t.toSketchPage}>
+    <a id="sketch-page-exit" hidden title={t.sketchPageNote}>
       {t.toSketchPage}
     </a>
+    {/* ライブの印。ライブにかかわる間だけ出て、押すと「作品」のタブのライブへ移る。 */}
+    <div id="share-controls"></div>
     <div id="fullscreen-controls"></div>
-    <button
-      type="button"
-      id="inspect-theme"
-      aria-label={t.theme}
-      title={t.theme}
-    >
-      <Fragment set:html={ICONS.theme} />
-    </button>
   </div>
 </aside>

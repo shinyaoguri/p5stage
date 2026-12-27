@@ -41,6 +41,7 @@ import {
   switchVisibility,
   toasts,
   typeIntoEditor,
+  openShareMenu,
 } from "./helpers";
 import { setTheme } from "./theme";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
@@ -389,7 +390,7 @@ test.describe("ライブ中 (作者の接続)", () => {
     await expect(tabIcon(page)).toHaveAttribute("href", "/favicon.svg");
 
     // 「ライブを始める」は押せない印が付き、押しても何も起きない。
-    await page.locator("#share-toggle").click();
+    await openShareMenu(page);
     const item = page.locator("#share-live");
     await expect(item).toContainText("ライブを始める");
     await expect(item).toHaveAttribute("aria-disabled", "true");
@@ -557,19 +558,10 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
       "aria-label",
       /^ライブ/
     );
-    // ライブの印は共有欄にある。保存の下、公開範囲の左に収まり、どちらも隠さない。
+    // ライブの印はパネルの下端にあり、どのタブでも見える。
     await expect(
-      page.locator("#inspect-share #broadcast-status")
+      page.locator(".inspector-foot #broadcast-status")
     ).toBeInViewport();
-    const save = await page.locator("#save").boundingBox();
-    const mark = await editorBroadcastMark(page).boundingBox();
-    const visibility = await page
-      .locator("#share-visibility-unlisted")
-      .boundingBox();
-    if (save === null || mark === null || visibility === null)
-      throw new Error("保存・ライブの印・公開範囲のどれかが描かれていません");
-    expect(mark.y).toBeGreaterThanOrEqual(save.y + save.height);
-    expect(mark.x + mark.width).toBeLessThanOrEqual(visibility.x);
     await expect.poll(() => liveSince(page, id)).not.toBeNull();
 
     const anonymous = await anonymousContext(browser);

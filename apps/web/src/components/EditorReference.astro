@@ -1,20 +1,27 @@
 ---
 import { editorMessages } from "../lib/i18n/editor";
 import { P5_VERSION } from "@p5stage/shared";
-import { ICONS } from "../scripts/ui/toolbar-button";
 
 const t = editorMessages(Astro.locals.locale);
 ---
 
-<aside
+<section
   id="reference"
-  class="editor-tool"
-  aria-label={t.referenceTitle}
-  data-reading
+  class="inspect-panel"
+  role="tabpanel"
+  aria-labelledby="inspect-tab-reference"
   hidden
 >
-  <div class="inspector-head" data-tool-actions>
-    <strong>{t.referenceTitle}</strong>
+  <div class="lookup" data-tool-actions>
+    <input
+      id="reference-query"
+      type="search"
+      placeholder={t.searchFunctions}
+      aria-label={t.searchFunctions}
+      autocomplete="off"
+      spellcheck="false"
+      disabled
+    />
     <button
       id="reference-pin"
       class="button button-dense"
@@ -24,34 +31,13 @@ const t = editorMessages(Astro.locals.locale);
     >
       {t.pin}
     </button>
-    <button
-      type="button"
-      class="toolbar-btn"
-      id="reference-close"
-      aria-label={t.closeReference}
-      aria-controls="reference"
-      set:html={ICONS.panelClose}
-    />
+    <select
+      id="reference-results"
+      aria-label={t.matchingFunctions}
+      hidden
+    ></select>
   </div>
   <div id="reference-body">
-    <div class="lookup" data-tool-actions>
-      <input
-        id="reference-query"
-        class="field"
-        type="search"
-        placeholder={t.searchFunctions}
-        aria-label={t.searchFunctions}
-        autocomplete="off"
-        spellcheck="false"
-        disabled
-      />
-      <select
-        id="reference-results"
-        class="field"
-        aria-label={t.matchingFunctions}
-        hidden
-      ></select>
-    </div>
     <p id="reference-status" role="status"></p>
     <article hidden>
       <h2></h2>
@@ -70,7 +56,7 @@ const t = editorMessages(Astro.locals.locale);
       </a>
     </article>
   </div>
-  <footer>
+  <footer data-tool-actions>
     <a
       href={`https://github.com/processing/p5.js/tree/v${P5_VERSION}`}
       target="_blank"
@@ -86,27 +72,45 @@ const t = editorMessages(Astro.locals.locale);
       LGPL-2.1
     </a>
   </footer>
-</aside>
+</section>
 <style>
-  strong {
-    margin-right: auto;
+  #reference:not([hidden]) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+    padding: 0;
   }
   #reference-body {
     overflow: auto;
     overscroll-behavior: contain;
-    padding: calc(2 * var(--unit));
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+    padding: var(--unit) var(--inspect-pad);
     overflow-wrap: anywhere;
     font-size: 0.8125rem;
     line-height: 1.55;
   }
   .lookup {
     display: grid;
-    gap: var(--unit);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px var(--unit);
+    padding: var(--unit) var(--inspect-pad) 0;
   }
-  .field {
-    min-width: 0;
-    width: 100%;
-    box-sizing: border-box;
+  #reference-results {
+    grid-column: 1/-1;
+  }
+  /* 高さが無いときは、検索の欄を 1 段にして欄ごと流し、本文に高さを渡す。 */
+  @media (width <= 540px) and (height <= 520px) {
+    #reference:not([hidden]) {
+      display: block;
+      overflow-y: auto;
+    }
+    .lookup {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    }
+    #reference-results {
+      grid-area: 1/2;
+    }
   }
   #reference-status {
     margin: var(--unit) 0 0;
@@ -122,7 +126,7 @@ const t = editorMessages(Astro.locals.locale);
   }
   h2 {
     font-size: 1rem;
-    margin: calc(2 * var(--unit)) 0 var(--unit);
+    margin: 0 0 var(--unit);
   }
   #reference-signatures :global(code) {
     display: block;
@@ -147,7 +151,7 @@ const t = editorMessages(Astro.locals.locale);
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: var(--unit) calc(2 * var(--unit));
+    padding: 4px var(--inspect-pad);
     font-size: var(--text-label);
     border-top: var(--stroke-rule) solid var(--rule);
   }

@@ -148,7 +148,7 @@ export const SETTING_DEFS = {
   },
   fontWeight: {
     kind: "number",
-    label: { en: "Weight", ja: "太さ" },
+    label: { en: "Font weight", ja: "文字の太さ" },
     min: 100,
     max: 900,
     step: 100,
@@ -441,6 +441,8 @@ export type EditorSettings = {
  * - `layout`: 帯の表示モードの「分ける」(#312 → #633 / ADR 0099 決定 4) で変える。
  *   コードを出したときの並べ方で、「コード」で隠している間も覚えている。
  *   パネルにも置くと、同じ切り替えの入口が 2 つに割れる
+ * - `fontFamily`・`fontSize`・`lineHeight`・`adaptTextColor`・`textShadowBlur`: 右のパネルの
+ *   「表示」のタブで、画面を見ながら変える (#1275)
  * - `splitRatio`: 分割表示の仕切りをドラッグして変える (ADR 0032)。スライダーを
  *   並べても、仕切りを動かすほうが速くて分かりやすい
  *
@@ -450,6 +452,11 @@ export type EditorSettings = {
 export const HIDDEN_SETTING_KEYS: readonly SettingKey[] = [
   "layout",
   "splitRatio",
+  "fontFamily",
+  "fontSize",
+  "lineHeight",
+  "adaptTextColor",
+  "textShadowBlur",
 ];
 
 /** 設定パネルの群 1 つ。 */
@@ -465,7 +472,7 @@ export interface SettingGroup {
    *
    * 群はアコーディオンなので、既定では折りたたんで見出しだけを並べる。8 群 30 項目を
    * 全部広げると、探している項目までスクロールで辿ることになる。**最初に触る
-   * ところだけ開けておく** — 配色と書体は「まず自分の見た目にする」設定で、
+   * ところだけ開けておく** — 配色は「まず自分の見た目にする」設定で、
    * 開いた人がほぼ必ず通る。
    */
   readonly defaultOpen?: boolean;
@@ -501,18 +508,9 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
     groups: [
       {
         title: { en: "Theme", ja: "テーマ" },
-        keys: ["editorTheme"],
+        keys: ["editorTheme", "fontWeight"],
         siteTheme: true,
         defaultOpen: true,
-      },
-      {
-        title: { en: "Font", ja: "フォント" },
-        keys: ["fontFamily", "fontSize", "fontWeight", "lineHeight"],
-        defaultOpen: true,
-      },
-      {
-        title: { en: "Text over the sketch", ja: "作品に重ねた文字" },
-        keys: ["adaptTextColor", "textShadowBlur"],
       },
       {
         title: { en: "Cursor", ja: "カーソル" },

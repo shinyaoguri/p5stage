@@ -132,7 +132,7 @@ test("エディタのファイル・操作列・メニューで標線を切り�
   page,
 }) => {
   await openEditor(page);
-  const tab = page.locator(".file-tab.is-active");
+  const tab = page.locator("#file-tabs .file-tab.is-active");
   const ink = await tab.evaluate((e) => getComputedStyle(e).color);
   await tab.hover();
   await expect(tab).toHaveCSS("background-color", ink);

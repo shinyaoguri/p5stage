@@ -12,13 +12,16 @@
 
 .save-panel {
   display: flex;
-  /* 競合時など版の表示が長くなっても、隣の閉じるボタンを押し出さない。 */
-  flex-wrap: wrap;
   min-width: 0;
   align-items: center;
 }
 
 .save-destination {
+  /* 保存先は、状態と版の残りの幅に収める。 */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: transparent;
   border: none;
   font: inherit;

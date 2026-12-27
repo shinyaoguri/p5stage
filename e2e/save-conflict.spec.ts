@@ -72,7 +72,7 @@ test.describe("2 つのタブからの保存 (#664)", () => {
       "true"
     );
     await expect(page.locator(".chrome")).toHaveCSS("opacity", "0.19");
-    await expect(page.locator("#inspector")).toHaveCSS("opacity", "1");
+    await expect(page.locator(".inspector-head")).toHaveCSS("opacity", "1");
     await expect(page.locator(".save-destination")).toBeInViewport();
     await expect(page.locator("#inspect-close")).toBeInViewport();
     await page.locator("#inspect-close").click();

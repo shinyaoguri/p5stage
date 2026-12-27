@@ -6,7 +6,6 @@ import BarMenu from "../components/BarMenu.astro";
 import { editorMessages } from "../lib/i18n/editor";
 import UpdateNotice from "../components/UpdateNotice.astro";
 import BarLogo from "../components/BarLogo.astro";
-import EditorReference from "../components/EditorReference.astro";
 import EditorInspector from "../components/EditorInspector.astro";
 import { ICONS } from "../scripts/ui/toolbar-button";
 import BaseLayout from "../layouts/BaseLayout.astro";
@@ -82,16 +81,6 @@ const presencePingMs = presenceTiming(
           <button
             type="button"
             class="toolbar-btn"
-            id="reference-open"
-            aria-controls="reference"
-            aria-label={t.openReference}
-            title={t.openReference}
-          >
-            {t.reference}
-          </button>
-          <button
-            type="button"
-            class="toolbar-btn"
             id="inspect-open"
             title={t.openInspector}
             aria-label={t.openInspector}
@@ -125,7 +114,6 @@ const presencePingMs = presenceTiming(
         </div>
       </header>
       <EditorInspector />
-      <EditorReference />
       {/* Gist が消えて凍結した作品の帯 (ADR 0026)。凍結していない間は何も出ない。 */}
       <div id="frozen-host" />
     </div>
@@ -275,7 +263,6 @@ const presencePingMs = presenceTiming(
   import { SettingsPanel } from "../scripts/settings/settings-panel";
   import { withSetting } from "../scripts/settings/settings";
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
-  import { EditorTools } from "../scripts/editor/editor-tools";
   import { Inspector } from "../scripts/editor/inspector";
   import { Credits } from "../scripts/editor/credits";
   import { formatSavedAt } from "../scripts/ui/format-saved-at";
@@ -332,7 +319,9 @@ const presencePingMs = presenceTiming(
   const saveHost = document.getElementById("save-controls");
   const infoPanelHost = document.getElementById("sketch-info");
   const editDrawerHost = document.getElementById("sketch-edit");
-  const assetsHost = document.getElementById("assets");
+  const thumbnailHost = document.getElementById("sketch-thumbnail");
+  const thumbnailNoteHost = document.getElementById("sketch-thumbnail-note");
+  const visibilityHost = document.getElementById("share-visibility");
   const projectBarHost = document.getElementById("project-bar");
   const frozenHost = document.getElementById("frozen-host");
   const workspace = document.getElementById("editor-workspace");
@@ -363,7 +352,9 @@ const presencePingMs = presenceTiming(
       !saveHost ||
       !infoPanelHost ||
       !editDrawerHost ||
-      !assetsHost ||
+      !thumbnailHost ||
+      !thumbnailNoteHost ||
+      !visibilityHost ||
       !projectBarHost ||
       !frozenHost ||
       !workspace
@@ -659,14 +650,13 @@ const presencePingMs = presenceTiming(
       return editorCodeView(settings.layout, interact.active);
     }
 
-    const tools = new EditorTools();
-    const inspector = new Inspector(
-      tools,
+    const inspector = new Inspector({
       settings,
-      currentView(),
-      updateSettings,
-      selectView
-    );
+      view: currentView(),
+      onChange: updateSettings,
+      onSelectView: selectView,
+      loadReference: (signal) => editor.loadReference(signal),
+    });
 
     // 作品に重ねた文字の色を、作品の明るさに合わせる (#1276 / ADR 1276)。
     const artInk = new ArtInk({
@@ -845,7 +835,6 @@ const presencePingMs = presenceTiming(
       onRun: run,
       onStop: stop,
       onRename: (name) => {
-        infoPanel.setTitle(name);
         // 保存前の名前は下書きにしか置き場が無い。保存済みなら正本へも書き戻す。
         saveDraft();
         // 凍結した作品の名前は変えない (ADR 0026)。手元の名前は、持ち出すときの
@@ -1035,7 +1024,10 @@ const presencePingMs = presenceTiming(
         log.height === 0 ? "0px" : `${Math.ceil(log.height) + 16}px`
       );
       // 横に並んでいて重ならないとき (パネルを開いた広い画面など) は、余白も要らない。
-      const covers = log.height > 0 && log.left < code.right;
+      // コードはパネルの手前で折り返すので (`--panel-cut`)、その分を除いて比べる。
+      const codeRight =
+        code.right - parseFloat(getComputedStyle(editorHost).paddingRight);
+      const covers = log.height > 0 && log.left < codeRight;
       editor.reserveBottom(
         covers ? Math.max(0, Math.ceil(code.bottom - log.top)) : 0
       );
@@ -1043,14 +1035,6 @@ const presencePingMs = presenceTiming(
     const consoleSpace = new ResizeObserver(syncConsoleSpace);
     consoleSpace.observe(consoleHost);
     consoleSpace.observe(editorHost);
-
-    tools.register({
-      panel: document.getElementById("reference")!,
-      opener: document.getElementById("reference-open")!,
-      close: document.getElementById("reference-close")!,
-      body: document.getElementById("reference-body")!,
-      load: (signal) => editor.loadReference(signal),
-    });
 
     // 書いている間は上端の帯を沈める (ADR 0077 決定 2)。帯はマークアップにあるので、
     // 見つからないのは壊れたときだけ (そのときは沈めないだけで、編集には響かない)。
@@ -1113,7 +1097,12 @@ const presencePingMs = presenceTiming(
      * もの — ADR 0002)。書き先は器なので、**保存するまでは書けない**。
      */
     const infoPanel = new EditorInfoPanel(
-      { panel: infoPanelHost, drawer: editDrawerHost },
+      {
+        panel: infoPanelHost,
+        drawer: editDrawerHost,
+        thumbnail: thumbnailHost,
+        thumbnailNote: thumbnailNoteHost,
+      },
       {
         onSave: async (info, previous) => {
           const current = saver.state.sketchId;
@@ -1133,7 +1122,6 @@ const presencePingMs = presenceTiming(
         // ライセンス欄のアセットの断り (#395)。開くたびに今のファイルから数える。
         revealWork: () => inspector.reveal("work"),
         getAssetCount: () => licenseAssetNames(editor.getFiles()).length,
-        onSaveSketch: () => savePanel.save(),
         onDiscardDraft: () => void discardNewDraft(),
         // 削除の入口はこのパネルだけ (ADR 0110 決定 3)。確認から送信までは下の
         // `deleteCurrentSketch`。
@@ -1153,7 +1141,6 @@ const presencePingMs = presenceTiming(
         onThumbnail: () => toggleThumbnailCapture(),
       }
     );
-    infoPanel.setTitle(initialName);
     /** 保存前の作品 (作者・更新・派生元はまだ無い)。 */
     const NO_SOURCE: SketchAboutSource = {
       ownerLogin: null,
@@ -1215,7 +1202,7 @@ const presencePingMs = presenceTiming(
         onCopyFailed: (url) => showToast(t.copyFailed(url), "error"),
         editor: {
           inspector,
-          onSave: () => savePanel.save(),
+          visibilityHost,
           onLiveChange: (live) => setLiveWanted(live),
           onStudioShareChange: (off) => setStudioShareOff(off),
         },
@@ -1862,7 +1849,6 @@ const presencePingMs = presenceTiming(
       setListingHold(null);
       shareMenu.update({ moderationHold: null });
       projectBar.setName(title);
-      infoPanel.setTitle(title);
       // 下書きの持ち主を新しい作品 (まだ ID が無い) に付け替える。付け替えないと、
       // 開き直したときに凍結した作品の下書きとして扱われる。
       saveDraft();
@@ -1884,10 +1870,8 @@ const presencePingMs = presenceTiming(
       visibility: settings.defaultVisibility,
       gistPublic: null,
     };
-    infoPanel.setVisibility(publicity.visibility);
     const setPublicity = (next: Publicity) => {
       publicity = next;
-      infoPanel.setVisibility(next.visibility);
       // 限定公開にしたらライブを終える (ライブは公開作品だけ — #691 / ADR 0108)。
       syncPresence();
     };
@@ -2124,7 +2108,7 @@ const presencePingMs = presenceTiming(
      * 書き戻し先は `assets.json` 1 つ。エディタのファイルとして書くので、下書きも
      * 保存も普段の編集と同じ道を通る (`writeFile` が `onChange` を起こす)。
      */
-    const assetsPanel = new AssetsPanel(assetsHost, {
+    const assetsPanel = new AssetsPanel({
       inspector,
       assetsOrigin,
       getFiles: () => editor.getFiles(),
@@ -2202,7 +2186,7 @@ const presencePingMs = presenceTiming(
     const settingsPanel = new SettingsPanel(settings, {
       onChange: (next) => applySettings(next),
     });
-    // インスペクタの節を見せるとき (ファイルを落とした・共有・作品) は設定を閉じる。
+    // パネルの節を見せるとき (ファイルを落とした・共有・作品) は設定を閉じる。
     // どちらも右端に出るので、開いたままだと見せた節に被さって隠す (#1005)。
     inspector.onReveal(() => settingsPanel.close());
 
@@ -2218,6 +2202,7 @@ const presencePingMs = presenceTiming(
       // 読むので、配色を当てた後にする。
       syncView();
       settingsSaver.save(next);
+      infoPanel.refresh();
     }
 
     /** パネルの外から設定を変えた。パネルの表示も揃える。 */
@@ -2610,6 +2595,9 @@ const presencePingMs = presenceTiming(
     z-index: 10;
     inset: var(--code-top) max(0.5rem, var(--editor-padding))
       calc(var(--editor-bottom) + var(--code-cut));
+    /* パネルを開いている間は、パネルの手前で折り返す。欄そのものは縮めない — 縮めると、空いた所の
+       ポインタが作品へ直に届き、書いている間の「位置だけを渡す」(ADR 0028) が崩れる。 */
+    padding-right: var(--panel-cut);
   }
 
   /* ファイルのタブ (ADR 0099 決定 4)。帯の直下、コードの先頭行の上に、エディタと同じ
@@ -2623,6 +2611,7 @@ const presencePingMs = presenceTiming(
     right: calc(var(--edge) + var(--tools-width));
     left: var(--edge);
     height: var(--file-tabs-height);
+    padding-right: var(--panel-cut);
   }
 
   .editor-bar {

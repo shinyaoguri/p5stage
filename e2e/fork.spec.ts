@@ -326,13 +326,17 @@ test.describe("派生", () => {
     const author = page.locator("#viewer-login");
     await expect(author).toBeVisible();
     await expect(author).not.toContainText(AUTHOR);
-    const credit = page.locator("#inspector .editor-credits");
-    await expect(credit).toContainText("青木 凪 @");
-    await expect(credit).toContainText("Original by 水野 遥 @" + AUTHOR);
+    // 名前を書いていない間は、ID を欄の見本として見せる。
+    const [credit, original] = [
+      page.locator("#credit-author"),
+      page.locator("#credit-original"),
+    ];
+    await expect(original).toHaveAttribute("placeholder", "@" + AUTHOR);
     await page.locator("#inspect-close").click();
     await expect(author).toBeVisible();
     await page.locator("#inspect-open").click();
-    await expect(credit).toContainText("Original by 水野 遥 @" + AUTHOR);
+    await expect(credit).toHaveValue("青木 凪");
+    await expect(original).toHaveValue("水野 遥");
     await expect(page.locator("#save-revision")).toHaveText(/^[a-f0-9]{7}$/);
 
     await page.goto(`/s/${forkedId}`);
@@ -368,9 +372,7 @@ test.describe("派生", () => {
     const forkedId = await fork(page, FOREIGN_UNLISTED_ID);
     await expectGeneration(page, 1);
     await expect(page.locator("#credit-original")).toBeHidden();
-    await expect(page.locator("#inspector .editor-credits")).not.toContainText(
-      AUTHOR
-    );
+    await expect(page.locator("#inspector")).not.toContainText(AUTHOR);
 
     await page.goto(`/s/${forkedId}`);
     /*

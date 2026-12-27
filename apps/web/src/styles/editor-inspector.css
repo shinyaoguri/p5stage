@@ -1,11 +1,16 @@
+/*
+ * エディタの右のパネル (components/EditorInspector.astro、ADR 0123)。地・枠・減光は editor-tools.css。
+ *
+ * 右端に固定し、作品の上に重ねる。開閉もタブの切り替えも、作品の大きさを変えない。高さは中身に
+ * 合わせ (資料だけは、説明の長さで揺れないよう固定する)、収まらないときだけタブの中を流す。
+ */
+
 html {
   --inspector-width: 18rem;
   --inspect-inset: 24px;
 }
 @media (width > 540px) {
-  html:has(#editor-root .editor-tool:not([hidden], [data-left])):not(
-      :has(.drawer.is-open)
-    )
+  html:has(#editor-root .editor-tool:not([hidden])):not(:has(.drawer.is-open))
     #toast-container {
     right: calc(var(--inspector-width) + 2 * var(--inspect-inset));
     max-width: calc(100% - var(--inspector-width) - 3 * var(--inspect-inset));
@@ -14,20 +19,33 @@ html {
 #editor-root {
   --tools-width: 0px;
   --edge: max(0.5rem, var(--editor-padding));
+  /* 画面の右端から、コードの欄の右端まで。 */
+  --code-right: var(--edge);
+  /* 開いているパネルが、コードの欄の右端に重なる幅。その分だけ手前で折り返す。 */
+  --panel-cut: 0px;
+  --inspect-height: calc(
+    100dvh - var(--editor-top) - 24px - var(--output-space, 0px)
+  );
 }
-#editor-root:has(#editor-tools > :not([hidden])) {
-  --tools-width: 4rem;
+html[data-layout="split"] #editor-root {
+  --code-right: calc((1 - var(--split-ratio)) * 100vw + var(--edge));
 }
 #editor-root:has(#inspect-open:not([hidden])) {
-  --tools-width: 10rem;
+  --tools-width: 6rem;
 }
-#editor-root:has(#reference:not([hidden])) {
-  --tools-width: 8rem;
+@media (width > 540px) {
+  #editor-root:has(.editor-tool:not([hidden])) {
+    --panel-cut: max(
+      0px,
+      var(--inspector-width) + 2 * var(--inspect-inset) - var(--code-right)
+    );
+  }
 }
-#editor-tools #reference-open {
-  width: auto;
-  padding-inline: var(--unit);
-  font: var(--text-meta) var(--ui-font-family);
+/* 上下に分けたときは、パネルは作品の側に収まり、コードに重ならない。 */
+@media (width <= 600px) {
+  html[data-layout="split"] #editor-root {
+    --panel-cut: 0px;
+  }
 }
 /* 作品と分割の基準は常にウィンドウ全体。操作面の位置も開閉も影響させない。 */
 #editor-workspace {
@@ -35,47 +53,45 @@ html {
   inset: 0;
 }
 #editor-root .editor-tool {
+  --inspect-pad: 16px;
+  --ui-font-family: var(--body-font-family);
+
   position: absolute;
   z-index: 19;
-  top: calc(var(--editor-top) + var(--file-tabs-height));
+  top: var(--editor-top);
   right: var(--inspect-inset);
   width: var(--inspector-width);
-  height: min(
-    552px,
-    calc(
-      100dvh - var(--editor-top) - var(--file-tabs-height) - 24px -
-        var(--output-space, 0px)
-    )
-  );
+  max-height: min(680px, var(--inspect-height));
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
   color: var(--fg);
   font: var(--text-meta)/1.5 var(--ui-font-family);
-  transition: opacity 0.2s;
 }
-#editor-root .editor-tool[data-left] {
-  left: var(--inspect-inset);
-  right: auto;
+#editor-root .editor-tool[data-tab="reference"] {
+  height: min(560px, var(--inspect-height));
 }
 #editor-root .editor-tool[hidden],
 #editor-root .editor-tool [hidden] {
   display: none;
 }
+
+/* ---- どのタブでも見える所 ---- */
+
 .inspector-head,
 .inspector-foot {
   display: flex;
   align-items: center;
   gap: var(--unit);
-  padding: 0 8px 0 16px;
-  min-height: 44px;
+  padding: 0 8px 0 12px;
+  min-height: 40px;
   font-size: 0.75rem;
-}
-.inspector-head {
-  border-bottom: var(--stroke-rule) solid var(--rule);
 }
 #save-controls {
   margin-right: auto;
+}
+#save-revision {
+  font-family: var(--editor-font-family);
 }
 #save:is(
     [data-save-status="unsaved"],
@@ -96,11 +112,30 @@ html {
   content: var(--saved-label, "保存済み ");
   color: var(--fg);
 }
+/* 反転している間は、地と同じ色にしない。 */
+#save:is(:hover, :focus-visible) #save-revision::before {
+  color: inherit;
+}
 #save-revision:lang(en)::before {
   --saved-label: "Saved ";
 }
 #save:is([data-save-status="unsaved"], [data-save-status="dirty"]) {
   color: var(--fg);
+}
+/* 見た目はファイルのタブ (file-tabs.css) と同じ。書体だけパネルに合わせる。 */
+.inspector-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 calc(var(--inspect-pad) - 10px);
+  border-bottom: var(--stroke-rule) solid var(--rule);
+}
+.inspector-tabs .file-tab {
+  padding-block: 6px;
+  font: var(--text-label) / 1.5 var(--ui-font-family);
+}
+.inspector-tabs small {
+  color: var(--muted);
+  font-size: inherit;
 }
 .inspector-foot {
   border-top: var(--stroke-rule) solid var(--rule);
@@ -110,97 +145,271 @@ html {
   height: 16px;
   display: block;
 }
-#sketch-page-exit,
-#inspect-theme {
+#sketch-page-exit {
   display: flex;
-  gap: 4px;
   align-items: center;
-  justify-content: center;
   height: var(--control-dense);
-  padding: 0;
-  border: none;
-  background: none;
   color: inherit;
-  font: inherit;
-  text-decoration: none;
-  cursor: pointer;
+  text-underline-offset: 3px;
+}
+#sketch-page-exit:hover {
+  color: var(--accent);
+}
+#share-controls {
+  margin-left: auto;
+}
+/* ライブにかかわる間だけ出す。それ以外の共有の操作は「作品」のタブにある。 */
+#share-controls[data-presence="off"] {
+  display: none;
 }
 #fullscreen-controls {
   margin-left: auto;
 }
-#inspect-theme {
-  width: var(--toolbar-btn-size);
-  color: var(--muted);
+#share-controls:not([data-presence="off"]) + #fullscreen-controls {
+  margin-left: 0;
 }
-#inspector :is(input, button, a):focus-visible {
-  outline: var(--focus-width) solid var(--accent);
-  outline-offset: 1px;
-}
-#sketch-page-exit:hover,
-#inspect-theme:hover {
-  color: var(--accent);
-}
-.inspector-sections {
+
+/* ---- タブの中身 ---- */
+
+.inspect-panel {
   overflow-y: auto;
   scroll-padding-block: 4px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--muted) transparent;
-  padding-inline: 16px;
-  margin-inline: var(--stroke);
+  padding: 10px var(--inspect-pad);
 }
-.inspector-sections > section {
+.inspect-fields:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 8px;
-  padding: 12px 0;
 }
-.inspector-sections > section + section {
-  border-top: var(--stroke-rule) solid var(--rule);
+.editor-tool :is(input, button, a, summary):focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: 1px;
 }
-.inspect-row,
+/* 入力欄は下線だけ。 */
+.editor-tool
+  :is(
+    input:is([type="text"], [type="search"], [type="number"]),
+    select,
+    textarea
+  ) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 26px;
+  margin: 0;
+  padding: 2px 0;
+  border: none;
+  border-bottom: var(--stroke-rule) solid var(--muted);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  font: var(--text-meta) / 1.5 var(--ui-font-family);
+  text-overflow: ellipsis;
+}
+.editor-tool :is(input, select, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.editor-tool
+  :is(
+    input:is([type="text"], [type="search"], [type="number"]),
+    select,
+    textarea
+  ):focus-visible {
+  outline: none;
+  border-bottom: var(--focus-width) solid var(--accent);
+}
+.editor-tool select option {
+  background: var(--bg);
+}
 .inspect-fields > label,
 #credit-fields label,
+#sketch-edit .sketch-drawer-field,
 .inspect-ruler {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
-  min-height: var(--control-dense);
+  margin: 0;
   color: var(--muted);
   font-size: var(--text-label);
 }
-.inspect-row small {
-  font-size: inherit;
-  text-align: right;
-}
-#view-mode-controls {
+.inspect-fields > .inspect-check {
+  grid-template-columns: auto minmax(0, 1fr);
   color: var(--fg);
+}
+.inspect-check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+/* 普段は読み上げとホバーだけに置き、要るときに見せる説明。 */
+.inspect-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+.editor-tool [data-quiet] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- 作品 ---- */
+
+#inspect-work {
+  position: relative;
+}
+.inspect-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: center;
+}
+.inspect-identity .sketch-thumbnail {
+  grid-row: 1/3;
+}
+.inspect-identity .sketch-thumbnail-button {
+  width: 60px;
+}
+.inspect-identity .sketch-thumbnail-button:disabled {
+  /* 押せない理由を見せられるよう、押下を器へ通す。 */
+  pointer-events: none;
+}
+.editor-tool #project-name {
+  font-size: var(--text-body);
+}
+.share-visibility {
+  padding: 0;
+}
+.share-visibility button {
+  height: 26px;
+  font-size: 0.75rem;
+}
+#share-menu .menu-body {
+  display: grid;
+  gap: 2px;
+  padding: 0;
+}
+#share-menu .share-actions,
+.inspect-links:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+  gap: 0 4px;
+}
+.editor-tool .menu-item {
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 2px;
+  font-size: 0.75rem;
+}
+.editor-tool .menu-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.editor-tool .menu-item-icon {
+  width: 14px;
+  height: 14px;
+}
+.editor-tool .share-note:not([data-quiet]) {
+  overflow: visible;
+  white-space: normal;
+  padding: 0 2px;
+  font-size: var(--text-label);
+  line-height: 16px;
+}
+.sketch-danger .menu-item {
+  width: 100%;
+}
+#sketch-edit:not([hidden]),
+#sketch-edit .sketch-drawer-section,
+#sketch-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 0;
+}
+#sketch-edit {
+  padding-block: 6px;
+}
+#sketch-edit .sketch-drawer-field textarea {
+  display: block;
+  min-height: 44px;
+  resize: vertical;
+}
+#sketch-edit .app-dialog-error {
+  margin: 0;
+}
+#sketch-edit .app-dialog-error:empty {
+  display: none;
+}
+#sketch-edit .app-field-hint {
+  margin: 0;
+  font-size: var(--text-label);
+}
+.inspect-help {
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+.inspect-help summary {
+  width: max-content;
+  cursor: pointer;
+}
+.inspect-help p {
+  margin: 4px 0 0;
+}
+#sketch-info-unsaved {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+#sketch-info-unsaved p {
+  margin: 0 0 8px;
+}
+#sketch-info .sketch-facts {
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 2px 8px;
+  margin: 0;
+  font-size: var(--text-label);
+}
+#sketch-info .sketch-facts a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+#credit-fields:not([hidden]) {
+  display: grid;
+  gap: 2px;
+}
+.inspect-links {
+  padding-top: 6px;
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+/* ---- 表示 ---- */
+
+#view-mode-controls {
   font-size: 0.75rem;
 }
 #view-mode-controls button {
   white-space: nowrap;
   padding: 0;
-  height: var(--control-dense);
+  height: 28px;
 }
 .inspect-ruler {
   grid-template-columns: 56px minmax(0, 1fr) auto;
+  min-height: 28px;
 }
-.inspect-rulers [type="number"] {
+.editor-tool .inspect-rulers [type="number"] {
   display: none;
-}
-.inspect-fields input[type="text"]:not(.field),
-.inspect-rulers [type="number"] {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  background: transparent;
-  border: var(--stroke-rule) solid var(--rule);
-  padding: 4px 8px;
-  height: var(--control-dense);
-  color: var(--fg);
-  font: var(--text-meta) var(--ui-font-family);
-  text-overflow: ellipsis;
+  font-family: var(--editor-font-family);
 }
 .inspect-fields input[type="range"] {
   appearance: none;
@@ -211,7 +420,7 @@ html {
   accent-color: var(--accent);
   background:
     linear-gradient(var(--muted), var(--muted)) center/100% 1px no-repeat,
-    repeating-linear-gradient(to right, var(--rule) 0 1px, transparent 1px 10%)
+    repeating-linear-gradient(to right, var(--muted) 0 1px, transparent 1px 10%)
       center/100% 0.46rem no-repeat;
 }
 .inspect-fields input[type="range"]::-webkit-slider-thumb {
@@ -230,116 +439,32 @@ html {
 .inspect-ruler > span {
   min-width: 3.5em;
   text-align: right;
+  font-family: var(--editor-font-family);
   font-variant-numeric: tabular-nums;
 }
 .inspect-fields output {
   color: var(--fg);
   margin-right: 0.25em;
 }
-#inspector
-  :is(.sketch-drawer-section, .assets-panel-footer, .sketch-drawer-foot) {
-  padding-inline: 0;
+
+/* ---- アセット ---- */
+
+.editor-tool .assets-panel-content {
+  padding-top: 0;
 }
-#inspector .sketch-drawer-section {
-  padding-block: 0;
+.editor-tool .assets-drop {
+  padding-block: 0.75rem;
 }
-#inspector .sketch-drawer-foot {
-  position: static;
-  border: 0;
-  padding-bottom: 0;
+.editor-tool .assets-panel-footer {
+  margin-top: 12px;
+  padding: 10px 0 0;
 }
-#inspector #share-menu .menu-item {
-  white-space: normal;
+.editor-tool .assets-name {
+  font-family: var(--editor-font-family);
 }
 
-#inspector .sketch-info,
-#inspector .sketch-info-summary {
-  position: static;
-  inset: auto;
-  width: auto;
-  max-height: none;
-  overflow: visible;
-  border: none;
-  padding: 0;
-}
-#inspect-share {
-  display: grid;
-  grid-template-columns: minmax(56px, max-content) minmax(0, 1fr);
-  column-gap: 8px;
-  align-items: start;
-}
-#inspect-share #share-controls {
-  grid-area: 1/1;
-  align-self: center;
-}
-#inspect-share #share-menu,
-#inspect-share #share-menu .menu-body {
-  display: contents;
-}
-#inspect-share #share-menu .menu-body > * {
-  grid-column: 1/-1;
-}
-#inspect-share #share-menu :is(.share-visibility, #share-unsaved) {
-  grid-area: 1/2;
-  min-width: 0;
-}
-#inspect-share #share-menu .share-visibility:has(> [hidden]) {
-  display: none;
-}
-#inspect-share #share-menu .share-visibility {
-  padding-inline: 0;
-}
-#inspect-share #share-menu .share-visibility button {
-  height: var(--control-dense);
-}
-#inspect-share #share-menu .share-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 8px;
-}
-#inspect-share #share-menu .share-actions .menu-item {
-  min-height: var(--control-dense);
-  padding-inline: 2px;
-  font-size: 0.75rem;
-  gap: 4px;
-}
-#inspector .share-note {
-  font-size: var(--text-label);
-  line-height: 16px;
-}
-#inspector #share-toggle {
-  width: auto;
-  gap: 4px;
-}
-#inspector .sketch-drawer-field {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-  font-size: var(--text-label);
-  margin: 0;
-}
-#inspector .sketch-drawer-field .field {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  min-height: var(--control-dense);
-  margin: 0;
-  font: inherit;
-  font-size: var(--text-meta);
-  padding: 4px 8px;
-}
-#inspector .sketch-drawer-section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-#inspector .sketch-drawer-field textarea {
-  min-height: 4rem;
-}
-#inspector .sketch-drawer-notes {
-  margin-top: 8px;
-}
+/* ---- 閉じている間の入口 ---- */
+
 #inspect-open {
   width: auto;
   gap: 6px;
@@ -347,73 +472,6 @@ html {
 }
 #inspect-status:empty {
   display: none;
-}
-@media (width<=540px) {
-  #editor-root {
-    --inspect-height: min(
-      380px,
-      calc(100dvh - 172px - var(--output-space, 0px))
-    );
-  }
-  /* 重ね表示では下端のコードもパネルの上までスクロールできるようにする。 */
-  html[data-layout="overlay"] #editor-root:has(.editor-tool:not([hidden])) {
-    --editor-bottom: calc(var(--inspect-height) + 24px);
-  }
-  #editor-root .editor-tool,
-  #editor-root .editor-tool[data-left] {
-    top: auto;
-    bottom: calc(12px + var(--output-space, 0px));
-    left: 12px;
-    right: 12px;
-    width: auto;
-    height: var(--inspect-height);
-  }
-  #inspect-side,
-  .inspect-rulers [type="range"],
-  .inspect-ruler > span {
-    display: none;
-  }
-  .inspect-rulers {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .inspect-ruler {
-    display: flex;
-    align-items: stretch;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .inspect-rulers [type="number"] {
-    display: block;
-  }
-  .inspector-sections {
-    padding-inline: 12px;
-  }
-  .inspector-sections > section {
-    padding-block: 8px;
-  }
-  .inspector-foot {
-    gap: 4px;
-  }
-}
-@media (width <= 540px) and (pointer: coarse) {
-  #editor-root {
-    --inspect-height: min(
-      440px,
-      calc(100dvh - 172px - var(--output-space, 0px))
-    );
-  }
-}
-@media (width < 330px) {
-  .inspector-sections {
-    padding-inline: 8px;
-  }
-  .inspector-head,
-  .inspector-foot {
-    gap: 4px;
-    padding-inline: 8px;
-  }
 }
 #editor-tools {
   display: flex;
@@ -434,35 +492,80 @@ html {
 #editor-workspace .interact-banner {
   padding-right: calc(var(--edge) + var(--tools-width));
 }
-.editor-credits > span {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+
+/* ---- 狭い画面 ---- */
+
+@media (width<=540px) {
+  #editor-root {
+    --inspect-height: min(
+      380px,
+      calc(100dvh - 172px - var(--output-space, 0px))
+    );
+  }
+  /* 重ね表示では下端のコードもパネルの上までスクロールできるようにする。 */
+  html[data-layout="overlay"] #editor-root:has(.editor-tool:not([hidden])) {
+    --editor-bottom: calc(var(--inspect-height) + 24px);
+  }
+  #editor-root .editor-tool,
+  #editor-root .editor-tool[data-tab="reference"] {
+    --inspect-pad: 12px;
+
+    top: auto;
+    bottom: calc(12px + var(--output-space, 0px));
+    left: 12px;
+    right: 12px;
+    width: auto;
+    /* 下に付くので、タブの位置が動かないよう高さをそろえる。 */
+    height: var(--inspect-height);
+  }
+  .inspect-rulers [type="range"],
+  .inspect-ruler > span {
+    display: none;
+  }
+  .inspect-rulers {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .inspect-ruler {
+    display: flex;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .editor-tool .inspect-rulers [type="number"] {
+    display: block;
+  }
 }
-.editor-credits {
-  min-width: 0;
-  font: var(--text-label)/1.45 var(--ui-font-family);
-  color: var(--fg);
+@media (width <= 540px) and (pointer: coarse) {
+  #editor-root {
+    --inspect-height: min(
+      440px,
+      calc(100dvh - 172px - var(--output-space, 0px))
+    );
+  }
 }
-.editor-credits:empty {
-  display: none;
-}
-.editor-credits > span + span,
-.editor-credits > span > span {
-  color: var(--muted);
+@media (width < 330px) {
+  #editor-root .editor-tool {
+    --inspect-pad: 8px;
+  }
+  .inspector-head,
+  .inspector-foot {
+    gap: 4px;
+    padding-inline: 8px;
+  }
 }
 /* メニューから戻ったときに寸法・フォーカス先・購読を組み直さない。 */
 #editor-root:has(#account-menu:popover-open) :is(.editor-tool, #editor-tools) {
   visibility: hidden;
 }
 
-/* 上下分割では作品側に収め、資料・設定の入口とパネルの操作列を分ける。
-   出力の有無が変わっても入力行とボタンの位置を保つ。 */
+/* 上下分割では作品側に収める。 */
 @media (width <= 600px) {
   html[data-layout="split"] #editor-root .editor-tool {
-    top: calc(var(--editor-top) + var(--file-tabs-height));
+    top: var(--editor-top);
     bottom: auto;
-    height: calc((100dvh - var(--editor-top)) * 0.45 - var(--file-tabs-height));
+    max-height: none;
+    height: calc((100dvh - var(--editor-top)) * 0.45);
   }
 }

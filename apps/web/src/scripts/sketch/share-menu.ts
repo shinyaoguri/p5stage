@@ -9,14 +9,16 @@
  * |---|---|---|
  * | 公開範囲の切り替え | 保存した作品 | 作者だけ |
  * | URL をコピー | 保存した作品 | 全員 |
- * | 別の窓で見る・ライブ・リアクション | 保存した作品 | 無い |
+ * | ライブ・リアクション | 保存した作品 | 無い |
  * | ページが足す項目 (`addItem`) | スタジオへ出す | 派生を作る (作者だけ) |
  *
  * - **顔**: ライブにかかわる状態 (ライブ中・接続中・断られた) の間はライブの印
  *   (`broadcast-indicator.ts` — 印と人数)、それ以外は共有のアイコン。限定公開の作品には
- *   鍵を添える (変えられる人にだけ。ほかの人には帯の札が言う)
- * - **保存前の作品**では薄く出し、開くと先に保存するよう案内する。スタジオへ出すだけは
- *   ダイアログが保存まで受け持つので、保存前でも押せる (ADR 0059)
+ *   鍵を添える (変えられる人にだけ。ほかの人には帯の札が言う)。エディタでは操作が右のパネルの
+ *   「作品」のタブに並んでいるので、顔はライブにかかわる間だけパネルの下端に出る (#1275)
+ * - **エディタの説明の行**は、読ませる必要があるとき (ライブ中・一覧に載らない・押せない項目を
+ *   押した) だけ見せる。それ以外は乗せたときと読み上げで読める
+ * - **保存前の作品**では、スタジオへ出すだけを見せる (ダイアログが保存まで受け持つ — ADR 0059)
  * - **作品ページの HTML は共有キャッシュに載る** (ADR 0011) ので、作者かどうかで
  *   書き分けない。作者向けの項目は、作者だと分かってから `update` で出す
  */
@@ -42,10 +44,9 @@ import {
   DropdownMenu,
   makeMenuHeading,
   makeMenuItem,
-  makeMenuLink,
   setMenuItemLabel,
 } from "../ui/menu";
-import { pageLocale, pagePath } from "../ui/page-locale";
+import { pageLocale } from "../ui/page-locale";
 import { SegmentedSwitch } from "../ui/segmented-switch";
 import type { Inspector } from "../editor/inspector";
 import {
@@ -275,8 +276,8 @@ export interface ShareMenuOptions {
   /** エディタだけの操作。作品ページでは渡さない。 */
   readonly editor?: {
     readonly inspector: Inspector;
-    /** 保存前の案内から「保存する」が押された。 */
-    onSave(): void;
+    /** 公開範囲の切り替えの置き場。 */
+    readonly visibilityHost: HTMLElement;
     /** 作者がライブを始める (true)・終える (false) を選んだ (#691)。 */
     onLiveChange(live: boolean): void;
     /** 作者が「この回はスタジオに見せない」(true)・戻す (false) を選んだ (#859)。 */
@@ -292,17 +293,16 @@ export class ShareMenu {
   readonly #options: ShareMenuOptions;
   readonly #visibility: SegmentedSwitch<Visibility>;
   readonly #visibilityNote: HTMLElement;
-  /** 保存前にだけ出す行 (案内と保存)。 */
-  readonly #beforeSave: readonly HTMLElement[];
   /** 器ができてから出す行。公開範囲は `manages` でも出し分ける。 */
   readonly #afterSave: readonly HTMLElement[];
   readonly #copyItem: HTMLButtonElement;
-  readonly #pageLink: HTMLAnchorElement | null = null;
   readonly #liveItem: HTMLButtonElement | null = null;
   readonly #liveStatus: HTMLElement | null = null;
   readonly #studioShareItem: HTMLButtonElement | null = null;
   readonly #studioShareNote: HTMLElement | null = null;
   #state: ShareState;
+  /** ライブを始められない理由を見せているか (押せない項目を押した後)。 */
+  #liveReasonShown = false;
 
   constructor(
     host: HTMLElement,
@@ -358,21 +358,7 @@ export class ShareMenu {
     };
 
     const afterSave: HTMLElement[] = [];
-    const beforeSave: HTMLElement[] = [];
     const editor = options.editor;
-    if (editor !== undefined) {
-      const unsaved = note("share-unsaved");
-      unsaved.textContent = t.shareSaveFirst;
-      const save = makeMenuItem({
-        id: "share-save",
-        icon: "cloudUpload",
-        label: t.save,
-        onClick: () => editor.onSave(),
-      });
-      beforeSave.push(unsaved, save);
-      add(beforeSave);
-    }
-
     const choice = document.createElement("div");
     choice.className = "share-visibility";
     this.#visibility = new SegmentedSwitch<Visibility>(choice, {
@@ -392,7 +378,11 @@ export class ShareMenu {
       },
     });
     this.#visibilityNote = note("share-visibility-note");
-    add([choice, this.#visibilityNote]);
+    if (editor === undefined) add([choice, this.#visibilityNote]);
+    else {
+      editor.visibilityHost.appendChild(choice);
+      add([this.#visibilityNote]);
+    }
 
     this.#copyItem = makeMenuItem({
       id: "share-copy-url",
@@ -404,14 +394,6 @@ export class ShareMenu {
     body.appendChild(this.#copyItem);
 
     if (editor !== undefined) {
-      // 見ている人と同じ画面。ライブ中なら別の窓のこちらも追従する。投影するときは
-      // この窓をプロジェクタ側へ移す。login を含まない恒久リンク (ADR 0011)。
-      this.#pageLink = makeMenuLink({
-        id: "share-open-page",
-        icon: "externalLink",
-        label: t.openPage,
-      });
-
       // ライブを始める・終える (#691 / ADR 0108)。押すとメニューは閉じる (menu.ts) — 結果は
       // 顔の印 (ライブの印と人数) に出る。
       this.#liveItem = makeMenuItem({
@@ -419,7 +401,12 @@ export class ShareMenu {
         icon: "broadcast",
         label: t.startLive,
         onClick: () => {
-          if (liveItemView(this.#state).disabled) return;
+          if (liveItemView(this.#state).disabled) {
+            // 押せない理由は、押そうとしたときに見せる。
+            this.#liveReasonShown = true;
+            this.#paint();
+            return;
+          }
           editor.onLiveChange(!this.#state.live);
         },
       });
@@ -436,8 +423,13 @@ export class ShareMenu {
         },
       });
       this.#studioShareNote = note("share-studio-share-note");
+      this.#studioShareNote.toggleAttribute("data-quiet", true);
+      this.#liveItem.setAttribute("aria-describedby", this.#liveStatus.id);
+      this.#studioShareItem.setAttribute(
+        "aria-describedby",
+        this.#studioShareNote.id
+      );
       const rows = [
-        this.#pageLink,
         this.#liveItem,
         this.#liveStatus,
         this.#studioShareItem,
@@ -449,10 +441,9 @@ export class ShareMenu {
       const actions = document.createElement("div");
       actions.className = "share-actions";
       body.insertBefore(actions, this.#copyItem);
-      actions.replaceChildren(this.#copyItem, this.#pageLink, this.#liveItem);
+      actions.replaceChildren(this.#copyItem, this.#liveItem);
     }
     this.#afterSave = afterSave;
-    this.#beforeSave = beforeSave;
 
     this.#paint();
   }
@@ -464,8 +455,10 @@ export class ShareMenu {
 
   /** 渡し方の項目を足す (スタジオへ出す・派生を作る)。ライブの群の前に並ぶ。 */
   addItem(item: HTMLElement): void {
-    const before = this.#pageLink ?? this.#copyItem;
-    before.parentElement!.insertBefore(item, before.nextSibling);
+    this.#copyItem.parentElement!.insertBefore(
+      item,
+      this.#copyItem.nextSibling
+    );
   }
 
   /** ライブの群の末尾に項目を足す (リアクションの受け付け)。 */
@@ -494,7 +487,6 @@ export class ShareMenu {
   #paint(): void {
     const state = this.#state;
     const unsaved = state.sketchId === null;
-    for (const row of this.#beforeSave) row.hidden = !unsaved;
     for (const row of this.#afterSave) row.hidden = unsaved;
 
     const managed = !unsaved && state.manages;
@@ -502,13 +494,23 @@ export class ShareMenu {
     this.#visibilityNote.hidden = !managed;
     this.#visibility.value = state.visibility;
     this.#visibilityNote.textContent = visibilityNote(state);
-
-    if (this.#pageLink !== null) {
-      if (state.sketchId === null) this.#pageLink.removeAttribute("href");
-      else this.#pageLink.href = pagePath(sketchPermalink(state.sketchId));
+    if (this.#options.editor !== undefined) {
+      this.#visibilityNote.toggleAttribute(
+        "data-quiet",
+        state.moderationHold === null &&
+          (state.visibility !== "public" || state.listingHold === null)
+      );
     }
+
     if (this.#liveStatus !== null) {
       this.#liveStatus.textContent = unsaved ? "" : liveStatusLine(state);
+      if (state.presence !== "off" || !liveItemView(state).disabled) {
+        this.#liveReasonShown = false;
+      }
+      this.#liveStatus.toggleAttribute(
+        "data-quiet",
+        state.presence === "off" && !this.#liveReasonShown
+      );
     }
     if (this.#liveItem !== null) {
       const live = liveItemView(state);
@@ -516,6 +518,7 @@ export class ShareMenu {
       // `disabled` にはしない (`reactions-toggle.ts` と同じ — フォーカスが外れてメニューが
       // 閉じる)。押せないことは `aria-disabled` で伝え、押されたら `onClick` が断る。
       this.#liveItem.setAttribute("aria-disabled", String(live.disabled));
+      this.#liveItem.title = this.#liveStatus?.textContent ?? "";
     }
 
     if (this.#studioShareItem !== null && this.#studioShareNote !== null) {
@@ -524,11 +527,11 @@ export class ShareMenu {
       this.#studioShareItem.hidden = unsaved || share.hidden;
       this.#studioShareNote.hidden = unsaved || share.hidden;
       this.#studioShareNote.textContent = share.note;
+      this.#studioShareItem.title = share.note;
     }
 
     // 顔は CSS がこの属性から決める (ライブの印・鍵・保存前の薄さ)。
     this.#host.dataset.presence = state.presence;
-    this.#host.dataset.unsaved = String(unsaved);
     if (managed) this.#host.dataset.visibility = state.visibility;
     else delete this.#host.dataset.visibility;
     if (this.#menu) this.#menu.renderLabel();

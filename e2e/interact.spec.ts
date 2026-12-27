@@ -20,6 +20,7 @@ import {
   previewFrame,
   readDraftFile,
   typeIntoEditor,
+  openInspector,
 } from "./helpers";
 
 /**
@@ -112,6 +113,7 @@ test.describe("操作モード", () => {
     // (`.view-lines`) は再描画の時点で空白が増えたり減ったりする (#369)。
     await expect.poll(() => readDraftFile(page)).toBe(INPUT_LOGGER);
 
+    await openInspector(page, "view");
     await page.locator("#view-art").click();
 
     await expectInteract(page, true);
@@ -177,6 +179,7 @@ test.describe("操作モード", () => {
     await openEditor(page);
     await runSketch(page, INPUT_LOGGER);
 
+    await openInspector(page, "view");
     await page.locator("#view-art").click();
     await clickSketchUntilPressed(page);
 
@@ -192,6 +195,7 @@ test.describe("操作モード", () => {
     await openEditor(page);
     await expectInteract(page, false);
 
+    await openInspector(page, "view");
     await page.locator("#view-art").click();
     await expectInteract(page, true);
 
@@ -209,6 +213,7 @@ test.describe("操作モード", () => {
     await openEditor(page);
     await expect(fileTab(page, "sketch.js")).toBeVisible();
 
+    await openInspector(page, "view");
     await page.locator("#view-art").click();
     await expectInteract(page, true);
     // 作品ページでコードを隠すとタブごと消えるのと同じ (ADR 0099 決定 4)。

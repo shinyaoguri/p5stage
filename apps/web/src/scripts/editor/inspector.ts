@@ -1,6 +1,5 @@
-/** 画面を覆う一枚の操作面。隠しても入力とスクロール位置を保つ。 */
-import { EditorTools } from "./editor-tools";
-import { bindThemeButton } from "../ui/theme-picker";
+/** 右の 1 枚のパネル (ADR 0123)。タブと開閉は editor-tools.ts、ここは「表示」のタブと節の案内。 */
+import { EditorTools, type ToolTab } from "./editor-tools";
 import type { CodeView } from "../../lib/sketches/view-mode";
 import { SETTING_DEFS, type EditorSettings } from "../settings/definitions";
 import { withSetting } from "../settings/settings";
@@ -11,16 +10,27 @@ function find<T extends HTMLElement = HTMLElement>(selector: string): T {
   return element;
 }
 
+/** パネルのタブ。 */
+type Tab = "work" | "view" | "assets" | "reference";
 type Section = "work" | "assets" | "share";
 
+export interface InspectorOptions {
+  readonly settings: EditorSettings;
+  readonly view: CodeView;
+  onChange(next: EditorSettings): void;
+  onSelectView(next: CodeView): void;
+  /** p5.js の資料の読み込み。「資料」のタブを見せている間だけ動く。 */
+  readonly loadReference: ToolTab<Tab>["load"];
+}
+
 export class Inspector {
-  readonly #dock = find("#inspector");
-  readonly #tool = {
-    panel: this.#dock,
-    opener: find("#inspect-open"),
-    close: find("#inspect-close"),
-    body: find(".inspector-sections"),
+  readonly #tools: EditorTools<Tab>;
+  readonly #sections = {
+    work: find<HTMLElement>("#inspect-work"),
+    share: find<HTMLElement>("#share-menu"),
+    assets: find<HTMLElement>("#inspect-assets"),
   };
+  readonly #assetsCount = find("#inspect-tab-assets small");
   readonly #font = find<HTMLInputElement>("#inspect-font");
   readonly #sliders = (
     ["fontSize", "lineHeight", "textShadowBlur"] as const
@@ -29,11 +39,7 @@ export class Inspector {
     number: find<HTMLInputElement>(`[data-number="${key}"]`),
     input: find<HTMLInputElement>(`[data-param="${key}"]`),
   }));
-  readonly #sections = {
-    work: find<HTMLElement>("#inspect-work"),
-    share: find<HTMLElement>("#inspect-share"),
-    assets: find<HTMLElement>("#inspect-assets"),
-  };
+  readonly #adapt = find<HTMLInputElement>("#inspect-adapt-color");
   readonly #views = {
     overlay: find("#view-overlay"),
     split: find("#view-split"),
@@ -43,20 +49,34 @@ export class Inspector {
   #view: CodeView;
 
   #beforeReveal: () => void = () => {};
-  constructor(
-    private readonly tools: EditorTools,
-    settings: EditorSettings,
-    view: CodeView,
-    change: (next: EditorSettings) => void,
-    select: (next: CodeView) => void
-  ) {
-    this.#settings = settings;
-    this.#view = view;
-    tools.register(this.#tool);
-    bindThemeButton(find<HTMLButtonElement>("#inspect-theme"));
-    find("#inspect-side").addEventListener("click", () =>
-      this.#dock.toggleAttribute("data-left")
-    );
+  constructor(options: InspectorOptions) {
+    const { onChange: change, onSelectView: select } = options;
+    this.#settings = options.settings;
+    this.#view = options.view;
+    const tab = (
+      key: Tab,
+      body: string,
+      rest: Partial<ToolTab<Tab>> = {}
+    ): ToolTab<Tab> => ({
+      key,
+      tab: find(`#inspect-tab-${key}`),
+      body: find(body),
+      ...rest,
+    });
+    this.#tools = new EditorTools<Tab>({
+      panel: find("#inspector"),
+      opener: find("#inspect-open"),
+      close: find("#inspect-close"),
+      tabs: [
+        tab("work", "#inspect-work"),
+        tab("view", "#inspect-view"),
+        tab("assets", "#inspect-assets"),
+        tab("reference", "#reference", {
+          reading: true,
+          load: options.loadReference,
+        }),
+      ],
+    });
     this.#views.overlay.addEventListener("click", () =>
       select({ code: true, split: false })
     );
@@ -78,6 +98,9 @@ export class Inspector {
         )
       );
     });
+    this.#adapt.addEventListener("change", () =>
+      change(withSetting(this.#settings, "adaptTextColor", this.#adapt.checked))
+    );
     for (const { input, number, key } of this.#sliders) {
       input.addEventListener("input", () =>
         change(withSetting(this.#settings, key, input.valueAsNumber))
@@ -89,7 +112,7 @@ export class Inspector {
         change(withSetting(this.#settings, key, input.valueAsNumber));
       });
     }
-    this.sync(settings, view);
+    this.sync(options.settings, options.view);
   }
 
   section(key: Section): HTMLElement {
@@ -104,21 +127,29 @@ export class Inspector {
     this.#beforeReveal = listener;
   }
 
+  /** その節のあるタブを見せ、最初に触る所へフォーカスを移す。 */
   reveal(key: Section): void {
     this.#beforeReveal();
-    this.tools.show(this.#tool);
-    const section = this.section(key);
-    section.scrollIntoView({ block: "start" });
-    section
-      .querySelector<HTMLElement>(
-        "input[type=text], .assets-drop, .menu-body button:not([hidden])"
-      )
-      ?.focus({ preventScroll: true });
+    this.#tools.select(key === "assets" ? "assets" : "work");
+    this.#tools.show();
+    const target = {
+      work: "#project-name",
+      share: "#share-live:not([hidden])",
+      assets: ".assets-drop",
+    }[key];
+    const element = document.querySelector<HTMLElement>(target);
+    element?.scrollIntoView({ block: "nearest" });
+    element?.focus({ preventScroll: true });
+  }
+
+  /** 使っているアセットの数を、タブの名前の横に出す。無ければ出さない。 */
+  setAssetsCount(text: string | null): void {
+    this.#assetsCount.hidden = text === null;
+    this.#assetsCount.textContent = text ?? "";
   }
 
   hideOnNarrowScreen(): void {
-    if (window.matchMedia("(width <= 540px)").matches)
-      this.tools.hide(this.#tool);
+    if (window.matchMedia("(width <= 540px)").matches) this.#tools.hide();
   }
 
   sync(settings: EditorSettings, view: CodeView): void {
@@ -134,6 +165,7 @@ export class Inspector {
         settings.fontFamily === SETTING_DEFS.fontFamily.default
           ? "M PLUS 1 Code"
           : settings.fontFamily;
+    this.#adapt.checked = settings.adaptTextColor;
     for (const { input, number, key } of this.#sliders) {
       input.value = String(settings[key]);
       number.value = input.value;

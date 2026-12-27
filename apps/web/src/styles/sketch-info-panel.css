@@ -1,6 +1,6 @@
 /*
  * 帯の「情報」のパネル (#712 / ADR 0110 決定 3)。マークアップは
- * components/SketchInfoPanel.astro で、作品ページとエディタが同じ部品を使う。
+ * components/SketchInfoPanel.astro。エディタの右のパネルも、行とサムネイルの見た目をここから使う。
  *
  * ネイティブの `popover` で開く。器の形 (墨の地に枠・帯のすぐ下) は右端のメニュー
  * (bar-menu.css) と、項目の形は `.menu-item` (menu.css) と同じ。
@@ -17,15 +17,6 @@
 :root:has(#sketch-info:popover-open) #sketch-info-toggle {
   background: var(--rule);
   color: var(--fg);
-}
-
-/* 保存前のエディタでは薄く出す (「共有」と同じ)。 */
-#sketch-info-toggle[data-unsaved] {
-  opacity: 0.6;
-}
-
-:root:has(#sketch-info:popover-open) #sketch-info-toggle[data-unsaved] {
-  opacity: 1;
 }
 
 .sketch-info {
@@ -241,17 +232,6 @@
 .sketch-warning,
 .sketch-own-note {
   color: var(--muted);
-}
-
-.sketch-info-unsaved p {
-  margin: 0 0 var(--unit);
-  color: var(--muted);
-}
-
-.sketch-info-unsaved-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--unit);
 }
 
 /* ---- 行ける所と、取り返しのつかない操作 ---- */
