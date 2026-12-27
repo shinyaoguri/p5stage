@@ -1,29 +1,33 @@
 /** 出力の数と種類を決め、ディスプレイの大きさと間隔から空間を作る画面 (#1449 / ADR 1449)。 */
 import { stageVenueMessages } from "../../lib/i18n/stage-venue";
+import { venueLightMessages } from "../../lib/i18n/stage-venue-light";
 import {
   inchesOf,
   nextPanel,
-  panelsOf,
   placesOf,
   roughProjectors,
-  seatFor,
   SIDES,
   sized,
-  solidsOf,
   stacked,
   type Panel,
   type Side,
 } from "../../lib/stages/display-row";
-import type { ProjectorDef, Stage, StageScene } from "../../lib/stages/model";
+import type { Stage, StageScene } from "../../lib/stages/model";
 import {
   canListScreens,
   connectedScreens,
   type ConnectedScreen,
 } from "../../lib/stages/screens";
+import { readVenue, seatOf, solidsWith } from "../../lib/stages/venue-things";
 import { apiMessage, pageLocale, pagePath } from "../../scripts/ui/page-locale";
+import { button, el, group, numberField, row } from "./venue-dom";
+import { startVenueLight, type VenueDraft } from "./venue-light";
 import { venuePicture } from "./venue-picture";
 
 const t = stageVenueMessages(pageLocale());
+const l = venueLightMessages(pageLocale());
+const STEPS = ["outputs", "place", "connect", "align", "check"] as const;
+type Step = (typeof STEPS)[number];
 const SIZES = ["1920x1080", "3840x2160", "2560x1440", "1920x1200", "1280x720"];
 /** 続けて入れている間は送らず、手が止まってから保存する (ms)。 */
 const QUIET = 800;
@@ -31,20 +35,6 @@ const QUIET = 800;
 type Pixels = Panel["pixels"];
 const sizeOf = ([w, h]: readonly [number, number]) => `${w}x${h}`;
 const shown = ([w, h]: readonly [number, number]) => `${w}×${h}`;
-const round = (n: number, step: number) => Math.round(n / step) * step;
-
-function el<T extends Node = HTMLElement>(
-  tag: string,
-  props: Partial<NoInfer<T>> & { className?: string; role?: string },
-  ...children: (Node | string)[]
-): T {
-  const node = Object.assign(document.createElement(tag), props);
-  for (const child of children)
-    node.appendChild(
-      typeof child === "string" ? document.createTextNode(child) : child
-    );
-  return node as Node as T;
-}
 
 export function startVenueSetup(root: HTMLElement) {
   const find = <T extends HTMLElement>(selector: string) =>
@@ -58,13 +48,16 @@ export function startVenueSetup(root: HTMLElement) {
   const note = find("[data-read-note]");
 
   let stage: Stage | null = JSON.parse(root.dataset.initial!);
-  const panels = stage ? panelsOf(stage.scene) : [];
-  let projectors: ProjectorDef[] = stage?.scene.projectors ?? [];
+  const venue: VenueDraft = {
+    projectors: [...(stage?.scene.projectors ?? [])],
+    ...(stage ? readVenue(stage.scene) : { panels: [], things: [] }),
+  };
+  const { panels } = venue;
   let screens: ConnectedScreen[] = [];
   /** 解像度を数字で入れると選んだディスプレイ。 */
   const typed = new Set<string>();
   let selected = 0;
-  let placing = false;
+  let step: Step = "outputs";
 
   /* ---------- 自動保存 ---------- */
   let dirty = false;
@@ -80,12 +73,12 @@ export function startVenueSetup(root: HTMLElement) {
     retry.hidden = state !== "failed";
   }
   const scene = (): StageScene => {
-    const solids = solidsOf(panels);
+    const solids = solidsWith(panels, light.ready());
     return {
       solids,
       rooms: [],
-      projectors,
-      seat: seatFor(solids),
+      projectors: venue.projectors,
+      seat: seatOf(solids),
     };
   };
   async function send(): Promise<boolean> {
@@ -141,7 +134,12 @@ export function startVenueSetup(root: HTMLElement) {
   }
   function changed() {
     // 映す面がまだ無い間は、保存できる形にならない。
-    if (!placing || !panels.length) return;
+    if (step === "outputs") return;
+    if (!panels.length && !light.ready().length) {
+      dirty = false;
+      clearTimeout(timer);
+      return say("unsaved", l.unsized);
+    }
     dirty = true;
     if (!running) say("unsaved");
     clearTimeout(timer);
@@ -155,7 +153,7 @@ export function startVenueSetup(root: HTMLElement) {
 
   /* ---------- 1. 出力を決める ---------- */
   const counts = () => ({
-    projector: projectors.length,
+    projector: venue.projectors.length,
     display: panels.length,
   });
   function renderCounts() {
@@ -186,38 +184,18 @@ export function startVenueSetup(root: HTMLElement) {
       } else panels.pop();
       selected = Math.min(selected, Math.max(0, panels.length - 1));
     } else
-      projectors = more
+      venue.projectors = more
         ? [
-            ...projectors,
+            ...venue.projectors,
             roughProjectors(max).find(
-              ({ code }) => !projectors.some((p) => p.code === code)
+              ({ code }) => !venue.projectors.some((p) => p.code === code)
             )!,
           ]
-        : projectors.slice(0, -1);
+        : venue.projectors.slice(0, -1);
     renderCounts();
   });
 
   /* ---------- 2. 大きさと並び ---------- */
-  function number(
-    key: string,
-    label: string,
-    value: number,
-    { min, max: most, step }: { min: number; max: number; step: number },
-    disabled = false
-  ) {
-    const input = el<HTMLInputElement>("input", {
-      type: "number",
-      className: "field field-dense",
-      min: String(min),
-      max: String(most),
-      step: String(step),
-      value: String(Number(round(value, step).toFixed(1))),
-      disabled,
-      autocomplete: "off",
-    });
-    input.dataset.k = key;
-    return el("label", {}, label, input);
-  }
   function choices(
     key: string,
     label: string,
@@ -237,20 +215,6 @@ export function startVenueSetup(root: HTMLElement) {
     select.ariaLabel = t.resolution;
     return select;
   }
-  function group(title: string, ...rows: Node[]) {
-    return el("fieldset", {}, el("legend", {}, title), ...rows);
-  }
-  const row = (...cells: Node[]) => el("div", { className: "row" }, ...cells);
-  function button(label: string, key: string) {
-    const node = el<HTMLButtonElement>("button", {
-      type: "button",
-      className: "button button-dense",
-      textContent: label,
-    });
-    node.dataset.do = key;
-    return node;
-  }
-
   /** 値で変わる所の印。{@link sync} が中身と出し入れを直す。 */
   function live(node: HTMLElement, show = true) {
     node.dataset.live = "";
@@ -267,8 +231,8 @@ export function startVenueSetup(root: HTMLElement) {
     const custom = typed.has(p.code) || !known.includes(size);
     const exact = live(
       row(
-        number("px", `${t.width} px`, p.pixels[0], px),
-        number("py", `${t.height} px`, p.pixels[1], px)
+        numberField("px", `${t.width} px`, p.pixels[0], px),
+        numberField("py", `${t.height} px`, p.pixels[1], px)
       ),
       custom
     );
@@ -276,13 +240,19 @@ export function startVenueSetup(root: HTMLElement) {
       group(
         t.size,
         row(
-          number("inches", t.inches, inchesOf(p), {
+          numberField("inches", t.inches, inchesOf(p), {
             min: 1,
             max: 1000,
             step: 0.1,
           }),
-          number("width", `${t.width} cm`, p.width * 100, { ...cm, min: 1 }),
-          number("height", `${t.height} cm`, p.height * 100, { ...cm, min: 1 })
+          numberField("width", `${t.width} cm`, p.width * 100, {
+            ...cm,
+            min: 1,
+          }),
+          numberField("height", `${t.height} cm`, p.height * 100, {
+            ...cm,
+            min: 1,
+          })
         )
       ),
       group(
@@ -303,7 +273,7 @@ export function startVenueSetup(root: HTMLElement) {
     ];
     if (!i)
       parts.push(
-        group(t.position, number("base", `${t.base} cm`, p.base * 100, cm))
+        group(t.position, numberField("base", `${t.base} cm`, p.base * 100, cm))
       );
     else
       parts.push(
@@ -324,8 +294,8 @@ export function startVenueSetup(root: HTMLElement) {
             )
           ),
           row(
-            number("gap", `${t.gap} cm`, p.gap * 100, cm),
-            number(
+            numberField("gap", `${t.gap} cm`, p.gap * 100, cm),
+            numberField(
               "base",
               `${t.base} cm`,
               place.y * 100,
@@ -522,58 +492,81 @@ export function startVenueSetup(root: HTMLElement) {
   });
 
   /* ---------- 手順の行き来 ---------- */
+  const light = startVenueLight(root, venue, changed);
+  /** 答えた出力に要る手順。 */
+  const plan = () =>
+    STEPS.filter(
+      (name) =>
+        name === "outputs" ||
+        (name === "place" ? panels.length : venue.projectors.length)
+    );
   function show() {
-    for (const view of root.querySelectorAll<HTMLElement>("[data-view]"))
-      view.hidden = (view.dataset.view === "place") !== placing;
-    const steps = [...root.querySelectorAll<HTMLElement>("[data-step]")];
-    steps.forEach((step, i) => {
-      const now = i === Number(placing);
-      if (now) step.setAttribute("aria-current", "step");
-      else step.removeAttribute("aria-current");
-      step.toggleAttribute("data-done", i < Number(placing));
-    });
-    steps[1]!.hidden = !panels.length && projectors.length > 0;
-    steps[2]!.hidden = !projectors.length;
-    find('[data-go="match"]').hidden = !projectors.length;
-    find("[data-go-cast]").hidden = projectors.length > 0 || !root.dataset.cast;
-    find("[data-go-editor]").hidden = projectors.length > 0;
-    renderCounts();
-    if (placing) render();
-  }
-  find("[data-next]").addEventListener("click", () => {
-    if (!panels.length) {
-      location.assign(
-        pagePath("/stages/new") + `?start=venue&projectors=${projectors.length}`
-      );
-      return;
+    const names = plan();
+    const at = names.indexOf(step);
+    root.dataset.stepNow = step;
+    const view = step === "align" || step === "check" ? "light" : step;
+    for (const node of root.querySelectorAll<HTMLElement>("[data-view]"))
+      node.hidden = node.dataset.view !== view;
+    for (const node of root.querySelectorAll<HTMLElement>("[data-only]"))
+      node.hidden = node.dataset.only !== step;
+    for (const node of root.querySelectorAll<HTMLElement>("[data-step]")) {
+      const mine = names.indexOf(node.dataset.step as Step);
+      node.hidden = mine < 0;
+      if (mine === at) node.setAttribute("aria-current", "step");
+      else node.removeAttribute("aria-current");
+      node.toggleAttribute("data-done", mine < at);
     }
-    placing = true;
+    // ディスプレイだけなら、並べたところで終わる。
+    const last = !venue.projectors.length;
+    const place = find('[data-view="place"]');
+    place.querySelector<HTMLElement>("[data-forward]")!.hidden = last;
+    place.querySelector<HTMLElement>("[data-go-editor]")!.hidden = !last;
+    for (const node of root.querySelectorAll<HTMLElement>("[data-go-cast]"))
+      node.hidden = !root.dataset.cast || (place.contains(node) && !last);
+    renderCounts();
+    if (step === "place") render();
+    light.show(step === "outputs" || step === "place" ? null : step);
+  }
+  function go(by: 1 | -1) {
+    const names = plan();
+    // 台数を変え始める前の形を送っておく。
+    if (dirty) void flush();
+    const from = step;
+    step = names[names.indexOf(step) + by]!;
     show();
-    changed();
-  });
+    // 台数を決めたところで作る。ほかの手順は、進むだけでは何も変わらない。
+    if (from === "outputs") changed();
+  }
+  find("[data-next]").addEventListener("click", () => go(1));
+  for (const node of root.querySelectorAll("[data-forward]"))
+    node.addEventListener("click", () => go(1));
+  for (const node of root.querySelectorAll("[data-back]"))
+    node.addEventListener("click", () => go(-1));
   root.addEventListener("click", (e) => {
     if ((e.target as Element).closest("[data-by]")) show();
   });
-  find("[data-back]").addEventListener("click", () => {
-    // 台数を変え始める前の形を送っておく。
-    if (dirty) void flush();
-    placing = false;
-    show();
-  });
-  for (const go of root.querySelectorAll<HTMLButtonElement>("[data-go]"))
-    go.addEventListener("click", async () => {
+  for (const node of root.querySelectorAll<HTMLButtonElement>("[data-go]"))
+    node.addEventListener("click", async () => {
+      const to = node.dataset.go;
       root.inert = true;
       const done = await flush();
       root.inert = false;
+      // まだ何も置いていなければ、台数だけを持ってエディタで始める。
+      if (!stage && to === "shapes" && !panels.length)
+        return location.assign(
+          pagePath("/stages/new") +
+            `?start=venue&projectors=${venue.projectors.length}`
+        );
       if (!done || !stage) return;
-      if (go.dataset.go === "cast") {
+      if (to === "cast") {
         const target = new URL(pagePath("/"), root.dataset.cast);
         target.searchParams.set("stage", stage.id);
         location.assign(target);
       } else location.assign(pagePath(`/stages/${stage.id}/edit`));
     });
 
-  placing = panels.length > 0;
+  // 続きから開いたときは、大きさを直せる所から始める。
+  if (stage) step = panels.length ? "place" : "align";
   show();
   if (stage) say("saved");
   root.dataset.ready = "true";

@@ -3,6 +3,7 @@
 import BarLogo from "../BarLogo.astro";
 import { castEntryOrigin } from "../../lib/cast/release";
 import { stageVenueMessages } from "../../lib/i18n/stage-venue";
+import { venueLightMessages } from "../../lib/i18n/stage-venue-light";
 import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
 import { MAX_OUTPUTS, type Stage } from "../../lib/stages/model";
 import { ICONS } from "../../lib/ui/icons";
@@ -12,6 +13,14 @@ interface Props {
 }
 const { stage } = Astro.props;
 const t = stageVenueMessages(Astro.locals.locale);
+const l = venueLightMessages(Astro.locals.locale);
+const steps = [
+  ["outputs", t.stepOutputs],
+  ["place", t.stepPlace],
+  ["connect", l.stepConnect],
+  ["align", l.stepAlign],
+  ["check", l.stepCheck],
+] as const;
 const kinds = [
   {
     kind: "projector",
@@ -57,10 +66,10 @@ const kinds = [
   </header>
   <nav class="vs-steps" aria-label={t.steps}>
     <ol data-steps>
-      {[t.stepOutputs, t.stepPlace, t.stepMatch].map((label, i) => (
-        <li data-step={i}>
+      {steps.map(([name, label]) => (
+        <li data-step={name} hidden={name !== "outputs"}>
           <b>
-            <span>{i + 1}</span>
+            <span />
             <Fragment set:html={ICONS.check} />
           </b>
           {label}
@@ -129,10 +138,9 @@ const kinds = [
       <button
         type="button"
         class="button button-dense button-primary"
-        data-go="match"
-        hidden
+        data-forward
       >
-        {t.match}
+        {t.next}
       </button>
       <div class="vs-go" data-go-cast hidden>
         <button
@@ -144,7 +152,7 @@ const kinds = [
         </button>
         <p class="vs-note">{t.castNote}</p>
       </div>
-      <div class="vs-go" data-go-editor>
+      <div class="vs-go" data-go-editor hidden>
         <button type="button" class="button button-dense" data-go="editor">
           {t.openEditor}
         </button>
@@ -152,6 +160,137 @@ const kinds = [
       </div>
       <button type="button" class="button button-dense" data-back>
         {t.back}
+      </button>
+    </aside>
+  </div>
+  <div class="vs-main" data-view="connect" hidden>
+    <section class="vs-body vs-connect" aria-label={l.stepConnect}>
+      <div class="vs-read" data-screens>
+        <button type="button" class="button button-dense">
+          {l.readScreens}
+        </button>
+        <p class="vs-note" data-screens-note role="status">
+          {l.readNote}
+        </p>
+      </div>
+      <ol data-outputs></ol>
+    </section>
+    <aside class="vs-side">
+      <h2>{l.stepConnect}</h2>
+      <p>{l.connectNote}</p>
+      <h3>{l.projectorSide}</h3>
+      <ul>
+        <li>{l.keystone}</li>
+        <li>{l.still}</li>
+        <li>{l.fullscreen}</li>
+      </ul>
+      <button
+        type="button"
+        class="button button-dense button-primary"
+        data-forward
+      >
+        {l.next}
+      </button>
+      <p class="vs-note">{l.notThere}</p>
+      <p class="vs-note">
+        {l.curved}
+        <button type="button" class="vs-link" data-go="shapes">
+          {l.curvedLink}
+        </button>
+      </p>
+      <button type="button" class="button button-dense" data-back>
+        {l.back}
+      </button>
+    </aside>
+  </div>
+  <div class="vs-main" data-view="light" hidden>
+    <section class="vs-body vs-light" aria-label={l.picture}>
+      <div
+        class="vs-tabs"
+        data-lamps
+        role="group"
+        aria-label={t.projector}
+      ></div>
+      <div class="vs-out">
+        <p data-picture-state role="status"></p>
+        <button type="button" class="button button-dense" data-project>
+          {l.project}
+        </button>
+      </div>
+      <div class="vs-picture" data-picture></div>
+      <p class="vs-note" data-only="align">
+        {l.pictureNote} {l.keys}
+      </p>
+      <div class="vs-model" data-model-box>
+        <h3>{l.model}</h3>
+        <div data-model></div>
+      </div>
+    </section>
+    <aside class="vs-side" data-only="align">
+      <h2>{l.stepAlign}</h2>
+      <p>{l.alignNote}</p>
+      <ol class="vs-panels" data-things aria-label={l.things}></ol>
+      <div class="vs-add" data-add>
+        <button type="button" class="button button-dense" data-add-kind="wall">
+          {l.addWall}
+        </button>
+        <button type="button" class="button button-dense" data-add-kind="box">
+          {l.addBox}
+        </button>
+      </div>
+      <div class="vs-result" data-result role="status"></div>
+      <details>
+        <summary>{l.lens}</summary>
+        <label>
+          {l.throwRatio}
+          <input
+            class="field field-dense"
+            data-lens
+            type="number"
+            min="0.2"
+            max="100"
+            step="0.01"
+            autocomplete="off"
+          />
+        </label>
+        <p class="vs-note">{l.lensNote}</p>
+      </details>
+      <button
+        type="button"
+        class="button button-dense button-primary"
+        data-forward
+      >
+        {l.next}
+      </button>
+      <button type="button" class="button button-dense" data-back>
+        {l.back}
+      </button>
+    </aside>
+    <aside class="vs-side" data-only="check">
+      <h2>{l.stepCheck}</h2>
+      <p>{l.checkNote}</p>
+      <p>{l.checkOff}</p>
+      <p class="vs-warn" data-check-none>
+        {l.checkNone}
+      </p>
+      <div class="vs-go" data-go-cast>
+        <button
+          type="button"
+          class="button button-dense button-primary"
+          data-go="cast"
+        >
+          {t.openCast}
+        </button>
+        <p class="vs-note">{t.castNote}</p>
+      </div>
+      <div class="vs-go">
+        <button type="button" class="button button-dense" data-go="editor">
+          {t.openEditor}
+        </button>
+        <p class="vs-note">{t.editorNote}</p>
+      </div>
+      <button type="button" class="button button-dense" data-back>
+        {l.back}
       </button>
     </aside>
   </div>
@@ -172,7 +311,7 @@ const kinds = [
     line-height: 1.55;
   }
 
-  .vs-app :global(:is(p, h1, h2, h3, ol)) {
+  .vs-app :global(:is(p, h1, h2, h3, ol, ul)) {
     margin: 0;
   }
 
@@ -248,7 +387,16 @@ const kinds = [
     list-style: none;
   }
 
+  .vs-steps ol {
+    counter-reset: step;
+  }
+
+  .vs-steps b span::before {
+    content: counter(step);
+  }
+
   .vs-steps li:not([hidden]) {
+    counter-increment: step;
     display: flex;
     align-items: center;
     gap: var(--unit);
@@ -382,7 +530,7 @@ const kinds = [
     outline-offset: var(--focus-offset);
   }
 
-  .vs-note {
+  .vs-app :global(.vs-note) {
     color: var(--muted);
     font-size: 12px;
   }
@@ -413,6 +561,299 @@ const kinds = [
   .vs-space {
     padding: 0;
     overflow: hidden;
+  }
+
+  .vs-connect {
+    display: grid;
+    align-content: center;
+    justify-self: center;
+    gap: var(--gap);
+    box-sizing: border-box;
+    width: min(100%, 52rem);
+  }
+
+  .vs-connect > div {
+    justify-items: start;
+  }
+
+  .vs-connect ol {
+    display: grid;
+    gap: var(--gap);
+    padding: 0;
+    list-style: none;
+  }
+
+  .vs-connect :global(li) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap);
+    padding: calc(var(--unit) * 1.5);
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .vs-connect :global(li[data-state="lit"]) {
+    border-color: var(--accent);
+  }
+
+  .vs-connect :global(li > div:not(.vs-monitor)) {
+    flex: 1 1 14rem;
+  }
+
+  .vs-connect :global(.vs-monitor) {
+    width: 10rem;
+  }
+
+  .vs-connect :global(.vs-state) {
+    color: var(--muted);
+  }
+
+  .vs-connect :global(li[data-state="blocked"] .vs-state) {
+    color: var(--danger);
+  }
+
+  .vs-connect :global(select) {
+    max-width: 16rem;
+  }
+
+  .vs-side ul {
+    padding-left: 1.4em;
+  }
+
+  .vs-side h3,
+  .vs-model h3 {
+    font-size: var(--text-meta);
+  }
+
+  .vs-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .vs-link:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .vs-warn {
+    color: var(--warn);
+  }
+
+  .vs-light {
+    display: flex;
+    flex-direction: column;
+    gap: var(--unit);
+    padding: var(--gap);
+  }
+
+  .vs-tabs,
+  .vs-add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+  }
+
+  .vs-tabs :global([aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--accent) 18%, var(--bg));
+  }
+
+  .vs-out {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--unit);
+    color: var(--muted);
+  }
+
+  .vs-out [data-state="lit"] {
+    color: var(--fg);
+  }
+
+  .vs-out [data-state="blocked"] {
+    color: var(--danger);
+  }
+
+  .vs-picture {
+    flex: 3 1 0;
+    min-height: 12rem;
+    touch-action: none;
+    user-select: none;
+  }
+
+  [data-step-now="align"] .vs-picture {
+    cursor: crosshair;
+  }
+
+  .vs-picture :global(svg),
+  .vs-monitor :global(svg) {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    margin: auto;
+    outline: var(--stroke-rule) solid var(--muted);
+    outline-offset: -1px;
+  }
+
+  /* 映している絵そのものなので、配色に関わらず墨の地に紙の色で描く。 */
+  .vs-app :global(:is(.vs-picture, .vs-monitor) rect) {
+    fill: var(--ink);
+  }
+
+  .vs-app :global(:is(.vs-picture, .vs-monitor) :is(line, circle)) {
+    fill: none;
+    stroke: var(--paper);
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .vs-app :global(:is(.vs-picture, .vs-monitor) .edge) {
+    stroke: color-mix(in srgb, var(--paper) 55%, var(--ink));
+  }
+
+  .vs-app :global(:is(.vs-picture, .vs-monitor) text) {
+    fill: var(--paper);
+    font-family: var(--code-font-family);
+    font-weight: 700;
+    text-anchor: middle;
+  }
+
+  .vs-app :global(.vs-picture .now :is(line, circle)) {
+    stroke-width: 3px;
+  }
+
+  .vs-model {
+    display: flex;
+    flex: 2 1 0;
+    flex-direction: column;
+    min-height: 10rem;
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .vs-model h3 {
+    padding: calc(var(--unit) / 2) var(--unit);
+  }
+
+  .vs-model > div {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .vs-model :global(svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .vs-model :global(.floor) {
+    stroke: var(--rule);
+  }
+
+  .vs-model :global(:is(.edge, .size)) {
+    stroke: var(--fg);
+    stroke-width: 1.5;
+  }
+
+  .vs-model :global(.edge.on) {
+    stroke: var(--accent);
+    stroke-width: 2.5;
+  }
+
+  .vs-model :global(.lamp) {
+    fill: var(--fg);
+  }
+
+  .vs-model :global(text) {
+    fill: var(--fg);
+    font: 12px var(--code-font-family);
+    text-anchor: middle;
+  }
+
+  .vs-model :global(text.number) {
+    fill: var(--bg);
+    font-weight: 700;
+  }
+
+  .vs-result:empty {
+    display: none;
+  }
+
+  .vs-result {
+    padding-left: var(--unit);
+    border-left: 3px solid var(--rule);
+  }
+
+  .vs-result[data-state="ok"] {
+    border-color: var(--accent);
+  }
+
+  .vs-result[data-state="bad"] {
+    border-color: var(--danger);
+  }
+
+  .vs-side summary {
+    cursor: pointer;
+  }
+
+  .vs-side details[open] summary {
+    margin-bottom: calc(var(--unit) / 2);
+  }
+
+  .vs-panels :global(.sketch) {
+    position: relative;
+    width: 11rem;
+    max-width: 100%;
+    aspect-ratio: 1;
+    margin: auto;
+  }
+
+  .vs-panels :global(.sketch line) {
+    stroke: var(--fg);
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .vs-panels :global(.sketch .back) {
+    stroke: var(--rule);
+    stroke-dasharray: 3 3;
+  }
+
+  .vs-panels :global(.sketch button) {
+    position: absolute;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: var(--stroke-rule) solid var(--fg);
+    background: var(--bg);
+    color: var(--fg);
+    font: 700 12px / 1 var(--code-font-family);
+    translate: -50% -50%;
+    cursor: pointer;
+  }
+
+  .vs-panels :global(.sketch button[data-set]) {
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  .vs-panels :global(.sketch button[aria-pressed="true"]) {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .vs-panels :global(.sketch button:focus-visible) {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .vs-panels :global([aria-invalid]) {
+    border-color: var(--danger);
   }
 
   .vs-space :global(svg) {
@@ -580,6 +1021,15 @@ const kinds = [
 
     .vs-body {
       padding: var(--gap);
+    }
+
+    .vs-picture,
+    .vs-model {
+      flex: none;
+    }
+
+    .vs-model > div {
+      height: 14rem;
     }
 
     .vs-space {

@@ -4,8 +4,9 @@
  */
 import { add } from "./distances";
 import type { Pixel } from "../../lib/stages/calibrate";
+import type { Place } from "../../lib/stages/screens";
 
-export type Pattern = "cross" | "outline" | "grid" | "black";
+export type Pattern = "cross" | "outline" | "grid" | "black" | "number";
 export interface Picture {
   title: string;
   width: number;
@@ -14,6 +15,8 @@ export interface Picture {
   cross: Pixel | null;
   label: string;
   lines: [Pixel, Pixel][];
+  /** 合わせ終えた角。今の角より小さく描く。 */
+  marks?: { px: Pixel; label: string }[];
 }
 
 const WATCH_MS = 500;
@@ -48,13 +51,24 @@ export class TestOutput {
     );
   }
 
-  /** 開く。操作 (クリック) の中で呼ぶ。塞がれたら false。 */
-  open() {
+  /** 全画面になっているか。 */
+  get full() {
+    return !!this.#window?.document.fullscreenElement;
+  }
+
+  /** 開く。操作 (クリック) の中で呼ぶ。塞がれたら false。`at` は出す画面の場所。 */
+  open(at?: Place) {
     if (this.#window) {
       this.#window.focus();
       return true;
     }
-    const w = window.open("", "_blank", "popup,width=960,height=540");
+    const { width, height } = at ?? { width: 960, height: 540 };
+    const spot = at ? `,left=${at.left},top=${at.top}` : "";
+    const w = window.open(
+      "",
+      "_blank",
+      `popup,width=${width},height=${height}${spot}`
+    );
     if (!w) return false;
     this.#window = w;
     const { document: doc } = w;
@@ -154,26 +168,45 @@ function paint(g: CanvasRenderingContext2D, picture: Picture) {
     g.strokeRect(0.5, 0.5, width - 1, height - 1);
     return;
   }
+  /** 番号の付いた十字。arm は線の長さ。 */
+  const crossAt = ([x, y]: Pixel, name: string, arm: number) => {
+    // 中心の 1 画素が見えるよう、線は 1 px で描く。
+    g.lineWidth = 1;
+    const at = (n: number) => Math.floor(n) + 0.5;
+    line([at(x) - arm, at(y)], [at(x) + arm, at(y)]);
+    line([at(x), at(y) - arm], [at(x), at(y) + arm]);
+    g.beginPath();
+    g.arc(at(x), at(y), arm / 2, 0, Math.PI * 2);
+    g.stroke();
+    g.font = `600 ${Math.round(height / 28)}px system-ui, sans-serif`;
+    const right = x < width - arm * 2;
+    const low = y < arm * 1.5;
+    g.textAlign = right ? "left" : "right";
+    g.textBaseline = low ? "top" : "bottom";
+    g.fillText(
+      name,
+      x + (right ? arm / 2 : -arm / 2),
+      y + (low ? arm / 2 : -arm / 2)
+    );
+  };
+  if (pattern === "number") {
+    // どの出力がどこに出ているかと、上下を見る。
+    g.lineWidth *= 2;
+    const w = g.lineWidth;
+    g.strokeRect(w / 2, w / 2, width - w, height - w);
+    g.font = `700 ${Math.round(height * 0.5)}px system-ui, sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(label, width / 2, height * 0.58);
+    g.beginPath();
+    g.moveTo(width / 2, height * 0.08);
+    g.lineTo(width / 2 + height * 0.07, height * 0.2);
+    g.lineTo(width / 2 - height * 0.07, height * 0.2);
+    g.fill();
+    return;
+  }
   for (const [a, b] of lines) line(a, b);
-  if (!cross) return;
-  const [x, y] = cross;
-  const arm = height / 12;
-  // 中心の 1 画素が見えるよう、線は 1 px で描く。
-  g.lineWidth = 1;
-  const at = (n: number) => Math.floor(n) + 0.5;
-  line([at(x) - arm, at(y)], [at(x) + arm, at(y)]);
-  line([at(x), at(y) - arm], [at(x), at(y) + arm]);
-  g.beginPath();
-  g.arc(at(x), at(y), arm / 2, 0, Math.PI * 2);
-  g.stroke();
-  g.font = `600 ${Math.round(height / 28)}px system-ui, sans-serif`;
-  const right = x < width - arm * 2;
-  const low = y < arm * 1.5;
-  g.textAlign = right ? "left" : "right";
-  g.textBaseline = low ? "top" : "bottom";
-  g.fillText(
-    label,
-    x + (right ? arm / 2 : -arm / 2),
-    y + (low ? arm / 2 : -arm / 2)
-  );
+  for (const { px, label: name } of picture.marks ?? [])
+    crossAt(px, name, height / 28);
+  if (cross) crossAt(cross, label, height / 12);
 }

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import { exhibition } from "../stage-example";
+import { box, hit, match, wall } from "../venue-light";
 import { project, type Optics } from "../../apps/web/src/lib/stages/calibrate";
 import type { Vec3 } from "../../apps/web/src/lib/stages/model";
 import { captureFor, settle, type ShotArea } from "./capture";
@@ -108,6 +109,18 @@ const SHOTS = [
     file: "stage-venue-place.png",
     caption:
       "ディスプレイの大きさ・床からの高さ・間隔を入れると、空間ができて自動で保存される #1449",
+  },
+  {
+    file: "stage-venue-connect.png",
+    caption: "プロジェクタごとに窓を開いて、会場に番号を映す #1449",
+  },
+  {
+    file: "stage-venue-align.png",
+    caption: "物を選び、番号を角に重ねて大きさを入れると、位置が決まる #1449",
+  },
+  {
+    file: "stage-venue-check.png",
+    caption: "作った形の輪郭を会場に映して、重なりを確かめる #1449",
   },
   {
     file: "stage-editor-venue.png",
@@ -589,6 +602,39 @@ function scenes() {
     await expect(setup.locator("[data-status]")).toHaveText("保存済み");
     await settle(page);
     await page.screenshot({ path: shotPath("stage-venue-place.png") });
+
+    await page.goto("/stages/new?start=venue");
+    await expect(setup).toHaveAttribute("data-ready", "true");
+    await setup.locator('[data-kind="projector"] [data-by="1"]').click();
+    await setup.locator("[data-next]").click();
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-connect.png") });
+    const forward = setup.locator("[data-forward]:visible");
+    await forward.click();
+    for (const [kind, piece, corners] of [
+      ["wall", wall, [0, 1, 2, 3]],
+      ["box", box, [0, 1, 4, 5]],
+    ] as const) {
+      await setup.locator(`[data-add-kind="${kind}"]`).click();
+      for (const key of ["width", "height", "depth"] as const)
+        if (key in piece)
+          await setup
+            .locator(`[data-things] [data-k="${key}"]`)
+            .fill(
+              String(((piece as Record<string, unknown>)[key] as number) * 100)
+            );
+      for (const n of corners) await match(page, n, hit(piece, n));
+    }
+    await expect(setup.locator("[data-result]")).toHaveAttribute(
+      "data-state",
+      "ok"
+    );
+    await expect(setup.locator("[data-status]")).toHaveText("保存済み");
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-align.png") });
+    await forward.click();
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-check.png") });
 
     await page.goto("/stages/new?start=venue&projectors=1");
     const app = page.locator('[data-part="app"]');
