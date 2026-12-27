@@ -3,7 +3,7 @@ import { editorMessages } from "../../lib/i18n/editor";
 import { pageLocale } from "../ui/page-locale";
 import { EditorTools, type ToolTab } from "./editor-tools";
 import type { CodeView } from "../../lib/sketches/view-mode";
-import { SETTING_DEFS, type EditorSettings } from "../settings/definitions";
+import type { EditorSettings } from "../settings/definitions";
 import { withSetting } from "../settings/settings";
 import {
   isMac,
@@ -18,6 +18,9 @@ function find<T extends HTMLElement = HTMLElement>(selector: string): T {
   if (!element) throw new Error(`インスペクタの ${selector} がありません`);
   return element;
 }
+
+/** `<select>`。`HTMLSelectElement` は Workers の型と `remove()` が食い違い、そのままでは渡せない。 */
+type Picker = HTMLElement & Pick<HTMLSelectElement, "value" | "selectedIndex">;
 
 /** パネルのタブ。 */
 type Tab = "work" | "view" | "assets" | "reference";
@@ -42,7 +45,11 @@ export class Inspector {
     assets: find<HTMLElement>("#inspect-assets"),
   };
   readonly #assetsCount = find("#inspect-tab-assets small");
-  readonly #font = find<HTMLInputElement>("#inspect-font");
+  readonly #font = find<Picker>("#inspect-font");
+  readonly #deviceFont = find<HTMLInputElement>("#inspect-device-font");
+  readonly #deviceFontRow = find("#device-font");
+  /** 欄に写してある書体。 */
+  #shownFont: string | null = null;
   readonly #sliders = (
     ["fontSize", "lineHeight", "textShadowBlur"] as const
   ).map((key) => ({
@@ -99,16 +106,20 @@ export class Inspector {
       select({ ...this.#view, code: false })
     );
     this.#font.addEventListener("change", () => {
-      const family = this.#font.value.trim();
-      change(
-        withSetting(
-          this.#settings,
-          "fontFamily",
-          family === "M PLUS 1 Code"
-            ? SETTING_DEFS.fontFamily.default
-            : family || this.#settings.fontFamily
-        )
-      );
+      if (this.#font.value !== "") {
+        this.#deviceFontRow.hidden = true;
+        change(withSetting(this.#settings, "fontFamily", this.#font.value));
+        return;
+      }
+      // 端末の書体は、名前を打つまで今の書体のままにする。
+      this.#deviceFontRow.hidden = false;
+      this.#deviceFont.value = "";
+      this.#deviceFont.focus();
+    });
+    this.#deviceFont.addEventListener("change", () => {
+      const family = this.#deviceFont.value.trim();
+      if (family !== "")
+        change(withSetting(this.#settings, "fontFamily", family));
     });
     this.#format.addEventListener("click", () => {
       if (this.#format.getAttribute("aria-disabled") !== "true")
@@ -217,11 +228,18 @@ export class Inspector {
       button.setAttribute("aria-pressed", String(key === current));
       button.classList.toggle("is-active", key === current);
     }
-    if (document.activeElement !== this.#font || this.#font.value.trim() === "")
-      this.#font.value =
-        settings.fontFamily === SETTING_DEFS.fontFamily.default
-          ? "M PLUS 1 Code"
-          : settings.fontFamily;
+    // 書体が変わったときだけ写す。端末の書体の名前を打っている間に、ほかの設定が変わっても
+    // 書きかけを消さない。
+    if (settings.fontFamily !== this.#shownFont) {
+      this.#shownFont = settings.fontFamily;
+      this.#font.value = settings.fontFamily;
+      const listed = this.#font.selectedIndex !== -1;
+      if (!listed) {
+        this.#font.value = "";
+        this.#deviceFont.value = settings.fontFamily;
+      }
+      this.#deviceFontRow.hidden = listed;
+    }
     this.#adapt.checked = settings.adaptTextColor;
     for (const { input, number, key } of this.#sliders) {
       input.value = String(settings[key]);
