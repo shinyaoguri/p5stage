@@ -273,6 +273,20 @@ export const atSurface = (
   { x, y }: Point
 ): Vec3 => center.map((n, i) => n + right[i]! * x + down[i]! * y) as Vec3;
 
+/** 面の上の座標から、`camera` の画素への変換。 */
+export function seenOn(
+  { center, right, down }: VenueSurface,
+  camera: Optics
+): Homography {
+  const [x, y, w] = projectorRows(camera).rows;
+  const line = ([a, b, c, d]: Row): Vec3 => [
+    dot([a, b, c], right),
+    dot([a, b, c], down),
+    dot([a, b, c], center) + d,
+  ];
+  return [...line(x), ...line(y), ...line(w)];
+}
+
 /** 画素の先にある、いちばん手前の表の面。無ければ null。 */
 export function pick(
   { mesh, surfaces }: Venue,

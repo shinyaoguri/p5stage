@@ -60,6 +60,14 @@ const SHOTS = [
       "Cast — 会場の絵で面を選び、作品の範囲と面の上の位置を直して配る #1398",
   },
   {
+    file: "cast-spread.png",
+    caption: "Cast — 視点を決めて、見えている面へまとめて配る #1400",
+  },
+  {
+    file: "cast-spread-done.png",
+    caption: "Cast — まとめて配った後。別の位置から見た会場 #1400",
+  },
+  {
     file: "cast-surfaces-narrow.png",
     caption: "Cast — 投影面に配る編集の、エディタと並べた幅 #1398",
   },
@@ -248,6 +256,14 @@ function scenes(): void {
       await settle(page);
       await page.waitForTimeout(500);
       await page.screenshot({ path: shotPath("cast-surfaces.png") });
+      await part("spread").click();
+      await settle(page);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: shotPath("cast-spread.png") });
+      await part("spread-apply").click();
+      await settle(page);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: shotPath("cast-spread-done.png") });
       await page.setViewportSize({ width: 640, height: 800 });
       await settle(page);
       await page.waitForTimeout(500);

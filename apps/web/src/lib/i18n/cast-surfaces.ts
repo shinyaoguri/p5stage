@@ -37,6 +37,17 @@ export const castSurfaceMessages = defineMessages(
     placeCorner: (corner: string) => `On the surface: ${corner}`,
     roam: "Venue. Drag to look around, scroll to zoom, press a surface to choose it",
     resetView: "Reset view",
+    spread: "Spread across surfaces from one viewpoint…",
+    spreadFrom: "Viewpoint",
+    seat: "Seat",
+    here: "The current view",
+    spreadSize: "Size of the sketch",
+    spreadOnto: "Surfaces to cover",
+    spreadHint:
+      "Drag the frame to aim the sketch, the venue to turn, and scroll to zoom. Press a surface to add or remove it.",
+    spreadApply: "Spread from here",
+    spreadCancel: "Cancel",
+    spreadReplaces: "Replaces what is on these surfaces. Undo restores it.",
   },
   {
     way: "合わせ方",
@@ -72,5 +83,17 @@ export const castSurfaceMessages = defineMessages(
     placeCorner: (corner) => `面の上: ${corner}`,
     roam: "会場。ドラッグで見回し、スクロールで寄り、面を押して選ぶ",
     resetView: "視点を戻す",
+    spread: "視点を決めてまとめて配る…",
+    spreadFrom: "視点",
+    seat: "客席",
+    here: "今の見え方",
+    spreadSize: "作品の大きさ",
+    spreadOnto: "配る面",
+    spreadHint:
+      "枠を引くと作品が動き、会場を引くと向きが、スクロールで広さが変わります。面を押すと足し引きできます。",
+    spreadApply: "この視点で配る",
+    spreadCancel: "やめる",
+    spreadReplaces:
+      "これらの面に置いてあるものと入れ替えます。元に戻すで戻ります。",
   }
 );

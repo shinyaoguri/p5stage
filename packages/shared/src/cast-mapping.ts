@@ -215,7 +215,11 @@ const MAX_AREA = 10_000;
 /** 面の上の四隅で認める、最も小さい曲がり (m²)。1 mm 四方。 */
 const MIN_AREA_TURN = 1e-6;
 
-function readPlacement(value: unknown, canvas: Size): CastPlacement | null {
+/** 面への配置 1 つを読む。保存できない形なら null。 */
+export function parseCastPlacement(
+  value: unknown,
+  canvas: Size
+): CastPlacement | null {
   if (!isRecord(value) || !isRecord(value.area)) return null;
   const { surface } = value;
   const source = readSource(value.source, canvas);
@@ -299,7 +303,7 @@ export function parseCastMapping(value: unknown): CastMapping | null {
     value.placements,
     0,
     MAX_CAST_PLACEMENTS,
-    (item) => readPlacement(item, canvas)
+    (item) => parseCastPlacement(item, canvas)
   );
   return placements === null
     ? null

@@ -245,6 +245,7 @@ export {
   defaultCastMapping,
   defaultCastOutput,
   parseCastMapping,
+  parseCastPlacement,
   parseOutputLayout,
 } from "./cast-mapping";
 export type {

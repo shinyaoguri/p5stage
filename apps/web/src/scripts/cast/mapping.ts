@@ -322,6 +322,21 @@ export class MappingEditor {
     this.#commit({ placements: [...placements, placement] });
   }
 
+  /** 面ごとの配置をまとめて置く。同じ面にあったものと入れ替え、1 回で戻る。 */
+  spread(placements: readonly CastPlacement[]): boolean {
+    const surfaces = new Set(placements.map(({ surface }) => surface));
+    const kept = (this.#mapping.placements ?? []).filter(
+      ({ surface }) => !surfaces.has(surface)
+    );
+    const all = [...kept, ...placements];
+    if (placements.length === 0 || all.length > MAX_CAST_PLACEMENTS)
+      return false;
+    this.#surface = placements[0]!.surface;
+    this.#placed = kept.length;
+    this.#commit({ placements: all });
+    return true;
+  }
+
   undo(): void {
     this.#travel(this.#past, this.#future);
   }
