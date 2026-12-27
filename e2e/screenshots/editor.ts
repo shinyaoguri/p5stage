@@ -44,6 +44,10 @@ const SHOTS = [
   },
   { file: "editor-output.png", caption: "右下の最新行とエラー（390px） #992" },
   {
+    file: "editor-find.png",
+    caption: "パネルを開いたままの検索欄 #1295",
+  },
+  {
     file: "editor-output-motion.webp",
     caption: "エラー後の出力、履歴を開いて消去 #992",
   },
@@ -284,6 +288,18 @@ function scenes(): void {
     await expect(page.locator(".console-latest")).toHaveText("frame 240");
     await settle(page);
     await page.screenshot({ path: shotPath("editor-output.png") });
+  });
+
+  test("パネルを開いたままの検索欄 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openEditor(page);
+    await page.locator("#editor .view-lines").click();
+    await page.keyboard.press("ControlOrMeta+f");
+    await page.keyboard.type("width");
+    await expect(page.locator(".find-widget .matchesCount")).toContainText("/");
+    await page.locator(".find-widget .button.toggle").click();
+    await settle(page);
+    await page.screenshot({ path: shotPath("editor-find.png") });
   });
 
   test("打鍵中の資料 @shots", async ({ page }) => {

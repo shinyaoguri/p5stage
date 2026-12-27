@@ -1,5 +1,6 @@
 /* 共通のホバー (ADR 0124)。位置の基準だけを置き、既存の絶対配置を優先する。
-   操作列の ::after は未保存・未実行の印に残す。 */
+   操作列の ::after は未保存・未実行の印に残す。Monaco の検索欄のボタン (`.button.codicon`) は
+   ::before がアイコンなので除く (#1295)。 */
 :where(
   .button,
   .toolbar-btn,
@@ -28,7 +29,7 @@
 
 @media (hover: hover) {
   :is(
-      .button:not(.button-danger),
+      .button:not(.button-danger, .codicon),
       .toolbar-btn,
       .menu-item:not(.sketch-danger .menu-item),
       .file-tab:not(

@@ -9,6 +9,9 @@
  * 言語を足すときは languages.ts の対応表とここの import を一緒に増やす。
  */
 
+// Monaco より先に評価させる (文言の表を置く)。並べ替えない。
+import "./monaco-messages";
+
 import * as monaco from "monaco-editor/editor";
 
 // エディタ本体の機能 (検索・補完・複数カーソルなど) は一式入れる。
