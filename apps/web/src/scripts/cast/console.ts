@@ -79,6 +79,8 @@ export function setUpConsole(root: HTMLElement): void {
   /** 主の窓・出力窓で気付いたこと。 */
   let stalled = false;
   let warning = "";
+  /** 出力を見分ける番号を映しているか。 */
+  let marked = false;
   /** 映している作品が指定して、上演では効かなかったもの。 */
   const fixed = new Set<FixedCanvasSetting>();
   /** 通信が切れると、映している作品が続けられないかもしれないもの (#835)。 */
@@ -151,6 +153,7 @@ export function setUpConsole(root: HTMLElement): void {
     });
     output.show(runOrigin);
     output.black(performance.state.black);
+    output.mark(marked ? outputs.length + 1 : null);
     return output;
   }
 
@@ -414,6 +417,11 @@ export function setUpConsole(root: HTMLElement): void {
     warning = "";
     stalled = false;
     performance.end();
+  });
+  control("mark").addEventListener("click", () => {
+    marked = !marked;
+    control("mark").setAttribute("aria-pressed", String(marked));
+    outputs.forEach((output, i) => output.mark(marked ? i + 1 : null));
   });
   control("close-surface").addEventListener("click", () => showPanel(null));
   for (const name of PANELS) {

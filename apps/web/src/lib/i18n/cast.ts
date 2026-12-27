@@ -73,6 +73,7 @@ export const castMessages = defineMessages(
     close: "Close",
     openOutput: (name: string) => `Open ${name}`,
     closeOutput: (name: string) => `Close ${name}`,
+    showNumbers: "Show output numbers",
     notOpen: "Not open",
     opened: "Open",
     outputNote:
@@ -86,7 +87,7 @@ export const castMessages = defineMessages(
     checks: "Setup check",
     warnings: (count: number) =>
       `${count} ${count === 1 ? "warning" : "warnings"}`,
-    windowSize: (size: string) => `${size}, same as the projector`,
+    windowSize: (size: string) => `${size}, same as the output`,
     screenMismatch: (screen: string, output: string) =>
       `The screen is ${screen}, but the output is ${output}. The picture is scaled to fit`,
     notFullscreen: (size: string) =>
@@ -214,6 +215,7 @@ export const castMessages = defineMessages(
     close: "閉じる",
     openOutput: (name) => `${name}を開く`,
     closeOutput: (name) => `${name}を閉じる`,
+    showNumbers: "出力の番号を映す",
     notOpen: "開いていません",
     opened: "開いています",
     outputNote:
@@ -225,7 +227,7 @@ export const castMessages = defineMessages(
     picture: "投影する映像",
     checks: "環境チェック",
     warnings: (count) => `警告 ${count} 件`,
-    windowSize: (size) => `${size} (プロジェクタと同じ)`,
+    windowSize: (size) => `${size} (出力と同じ)`,
     screenMismatch: (screen, output) =>
       `画面は ${screen} で、出力の ${output} と違います。大きさを合わせて映しています`,
     notFullscreen: (size) =>
