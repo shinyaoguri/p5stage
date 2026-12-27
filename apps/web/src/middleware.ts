@@ -289,6 +289,10 @@ async function serveWeb(
         canUseOperation(request, null, { kind: "studio.view" }) &&
         canUseOperation(request, null, { kind: "live.view" })
       );
+    // まだ出していない環境では隠すだけにする。`restricted` に混ぜると、本番の共有キャッシュが止まる。
+    locals.hideCollections = !canUseOperation(request, null, {
+      kind: "collection.view",
+    });
     if (restricted) {
       const session = await currentSession(request, Date.now());
       locals.hideStages = !canUseOperation(request, session, {
@@ -299,6 +303,9 @@ async function serveWeb(
       });
       locals.hideLive = !canUseOperation(request, session, {
         kind: "live.view",
+      });
+      locals.hideCollections = !canUseOperation(request, session, {
+        kind: "collection.view",
       });
     }
     const response = withRuntimeCsp(await next(), url, "web", locals);

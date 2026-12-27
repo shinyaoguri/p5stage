@@ -40,6 +40,7 @@ const ONE_LANGUAGE = [
   "apps/web/src/lib/assets/{asset,manifest-check,sniff}.ts",
   "apps/web/src/lib/limits/{creation,response}.ts",
   "apps/web/src/lib/sketches/{delivery,older-revisions}.ts",
+  "apps/web/src/lib/collections/collection.ts",
   "apps/web/src/lib/studios/{input,template}.ts",
 ];
 

@@ -1,0 +1,150 @@
+---
+/**
+ * その人のコレクション (#1526 / ADR 1526)。プロフィールの「コレクション」タブの中身。
+ *
+ * 公開のものは誰にでも、限定公開のものは本人にだけ並べる。本人かどうかで中身が変わるので、
+ * 共有キャッシュには載せない。
+ */
+import { env } from "cloudflare:workers";
+
+import CollectionFolderList, {
+  type CollectionFolder,
+} from "../../../components/CollectionFolderList.astro";
+import ProfileFrame from "../../../components/ProfileFrame.astro";
+import SiteLayout from "../../../layouts/SiteLayout.astro";
+import { assetsOrigin } from "../../../lib/assets/delivery-origin";
+import {
+  userCollectionPath,
+  userCollectionsPath,
+} from "../../../lib/collections/collection";
+import { listUserCollections } from "../../../lib/collections/store";
+import { userCollectionMessages } from "../../../lib/i18n/user-collection";
+import { currentSession } from "../../../lib/session/context";
+import { toSketchCards } from "../../../lib/sketches/card";
+import { isCanonicalLogin, isGitHubLogin } from "../../../lib/sketches/content";
+import { FOLDER_THUMBNAIL_LIMIT } from "../../../lib/studios/collection-page";
+import { loadHeadlineView } from "../../../lib/users/headline";
+import {
+  countPublicSketchesByOwner,
+  listTopTagsByOwner,
+} from "../../../lib/users/profile";
+import { getUserByLogin } from "../../../lib/users/store";
+
+export const prerender = false;
+
+/** サイドバーに並べるタグの数。プロフィールと同じ。 */
+const TOP_TAG_LIMIT = 8;
+
+const t = userCollectionMessages(Astro.locals.locale);
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+const notFound = () =>
+  new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+
+const login = Astro.params.login ?? "";
+if (Astro.locals.hideCollections || !isGitHubLogin(login)) return notFound();
+const user = await getUserByLogin(env.DB, login);
+if (user === null) return notFound();
+if (!isCanonicalLogin(login, user.login)) {
+  return Astro.redirect(userCollectionsPath(user.login), 302);
+}
+
+const viewerId =
+  (await currentSession(Astro.request, Date.now()))?.user.id ?? null;
+const own = viewerId === user.id;
+const showLive = !Astro.locals.hideLive;
+const [collections, sketchCount, topTags, headline] = await Promise.all([
+  listUserCollections(env.DB, user.id, viewerId, FOLDER_THUMBNAIL_LIMIT),
+  countPublicSketchesByOwner(env.DB, user.id),
+  listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
+  loadHeadlineView(env.DB, user.id, assetsOrigin(), showLive),
+]);
+
+const folders: CollectionFolder[] = collections.map(
+  ({ collection, count, first }) => ({
+    id: collection.id,
+    href: userCollectionPath(user.login, collection.id),
+    title: collection.title,
+    draft: false,
+    unlisted: collection.visibility === "unlisted",
+    hostsOnly: false,
+    chip: null,
+    deadlineAt: null,
+    opensAt: null,
+    entryCount: count,
+    thumbnails: toSketchCards(first, assetsOrigin(), showLive).map((card) => ({
+      url: card.thumbnailUrl,
+    })),
+    rest: count - first.length,
+    workingCount: null,
+  })
+);
+---
+
+<SiteLayout
+  title={t.listTitle(user.login)}
+  canonical={new URL(userCollectionsPath(user.login), Astro.url.origin).href}
+  noindex={folders.length === 0}
+>
+  <ProfileFrame
+    user={user}
+    sketchCount={sketchCount}
+    topTags={topTags}
+    current="collections"
+    collectionCount={null}
+    headline={headline}
+  >
+    <section aria-labelledby="collections-heading">
+      <div class="collections-head">
+        <h2 id="collections-heading" class="profile-section-heading">
+          {t.collections}
+        </h2>
+        {own && (
+          <button
+            class="button button-primary button-dense"
+            type="button"
+            data-new-collection={t.create}
+            disabled
+          >
+            {t.create}
+          </button>
+        )}
+      </div>
+      <p class="collections-error" role="alert" data-new-collection-error></p>
+      {folders.length === 0 ? (
+        <p class="profile-empty">{t.none}</p>
+      ) : (
+        <CollectionFolderList folders={folders} />
+      )}
+    </section>
+  </ProfileFrame>
+</SiteLayout>
+
+<script>
+  import { startNewCollection } from "../../../scripts/collections/new-collection";
+
+  startNewCollection(document);
+</script>
+
+<style>
+  .collections-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  .collections-error {
+    margin: 0 0 0.5rem;
+    color: var(--danger);
+    font-size: 0.875rem;
+  }
+
+  .collections-error:empty {
+    display: none;
+  }
+</style>

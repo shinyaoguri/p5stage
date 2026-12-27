@@ -18,6 +18,8 @@ const stages = {
   // 英語を既定にし、日本語を `/ja/` に置くこと (#971)。戻すと、共有された `/ja/` のリンクが
   // 404 になり、何も付かない URL が日本語になる。
   englishDefault: "production",
+  // 利用者が持つコレクション (#1526)。題と説明の通報を受けられるまで、本番には出さない。
+  personalCollections: "dev",
 } as const satisfies Record<string, Environment>;
 
 export type Feature = keyof typeof stages;

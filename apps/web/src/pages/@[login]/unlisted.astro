@@ -18,6 +18,7 @@ import ProfileFrame from "../../components/ProfileFrame.astro";
 import SketchGrid from "../../components/SketchGrid.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../lib/assets/delivery-origin";
+import { countPublicCollections } from "../../lib/collections/store";
 import { currentSession } from "../../lib/session/context";
 import { toSketchCards } from "../../lib/sketches/card";
 import {
@@ -76,8 +77,8 @@ const cursor = readPageCursor(Astro.url);
 if (cursor.kind === "invalid") return notFound();
 const paged = cursor.kind === "after";
 
-const [page, unlistedCount, sketchCount, topTags, headline] = await Promise.all(
-  [
+const [page, unlistedCount, sketchCount, topTags, headline, collectionCount] =
+  await Promise.all([
     listUnlistedSketchesByOwner(
       env.DB,
       user.id,
@@ -88,8 +89,10 @@ const [page, unlistedCount, sketchCount, topTags, headline] = await Promise.all(
     countPublicSketchesByOwner(env.DB, user.id),
     listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
     loadHeadlineView(env.DB, user.id, assetsOrigin(), !Astro.locals.hideLive),
-  ]
-);
+    Astro.locals.hideCollections
+      ? null
+      : countPublicCollections(env.DB, user.id),
+  ]);
 
 const cards = toSketchCards(page.items, assetsOrigin(), !Astro.locals.hideLive);
 const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
@@ -101,6 +104,7 @@ const nextHref = page.next === null ? null : nextPageHref(Astro.url, page.next);
     sketchCount={sketchCount}
     topTags={topTags}
     current="unlisted"
+    collectionCount={collectionCount}
     unlistedCount={unlistedCount}
     headline={headline}
   >

@@ -1,0 +1,527 @@
+---
+/**
+ * 利用者が持つコレクションのページ (#1526 / ADR 1526)。
+ *
+ * 作品を並べ、押すとスタジオのコレクションと同じ枠 (`CollectionFocusView` — ADR 1419) で
+ * 1 本ずつ読む。左に解説、右に作品とコード。持ち主はこのページで編集し、変えたものは自動で
+ * 保存される (ADR 1461)。
+ *
+ * 限定公開は URL を知る人に見える (作品の限定公開と同じ)。持ち主にだけ出す作品と操作があるので、
+ * 共有キャッシュには載せない。
+ */
+import { OriginConfigError, resolveOrigins } from "@p5stage/shared";
+import { env } from "cloudflare:workers";
+
+import CollectionFocusView from "../../../components/CollectionFocusView.astro";
+import MarkdownHint from "../../../components/MarkdownHint.astro";
+import SketchGrid from "../../../components/SketchGrid.astro";
+import SiteLayout from "../../../layouts/SiteLayout.astro";
+import {
+  assetsOrigin,
+  configuredAssetsOrigin,
+} from "../../../lib/assets/delivery-origin";
+import {
+  userCollectionPath,
+  userCollectionsPath,
+} from "../../../lib/collections/collection";
+import {
+  getUserCollection,
+  listCollectionSketches,
+} from "../../../lib/collections/store";
+import { localePath } from "../../../lib/i18n/locale";
+import { userCollectionMessages } from "../../../lib/i18n/user-collection";
+import { renderMarkdown } from "../../../lib/markdown/render";
+import {
+  runOriginFor,
+  sketchOriginTemplate,
+} from "../../../lib/preview/run-origin";
+import { currentSession } from "../../../lib/session/context";
+import { toSketchCards } from "../../../lib/sketches/card";
+import { isCanonicalLogin, userPath } from "../../../lib/sketches/content";
+import {
+  LIVE_HIDDEN,
+  withoutLive,
+} from "../../../lib/sketches/edit-visibility";
+import { listSketchesByOwner } from "../../../lib/sketches/store";
+import {
+  focusRevision,
+  type FocusItem,
+} from "../../../lib/studios/collection-focus";
+import { isStudioId } from "../../../lib/studios/id";
+import {
+  STUDIO_DESCRIPTION_MAX_LENGTH,
+  STUDIO_TITLE_MAX_LENGTH,
+} from "../../../lib/studios/input";
+import "../../../styles/dialog.css";
+import "../../../styles/markdown.css";
+import "../../../styles/studio-forms.css";
+
+export const prerender = false;
+
+/** 「作品を足す」に並べる自分の作品の数。これより古いものは URL で足す。 */
+const CHOICES_LIMIT = 100;
+
+const t = userCollectionMessages(Astro.locals.locale);
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+const notFound = () =>
+  new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+
+const cid = Astro.params.cid ?? "";
+if (Astro.locals.hideCollections || !isStudioId(cid)) return notFound();
+const collection = await getUserCollection(env.DB, cid);
+const login = Astro.params.login ?? "";
+if (
+  collection === null ||
+  login.toLowerCase() !== collection.ownerLogin.toLowerCase()
+) {
+  return notFound();
+}
+const path = userCollectionPath(collection.ownerLogin, collection.id);
+if (!isCanonicalLogin(login, collection.ownerLogin)) {
+  return Astro.redirect(path, 302);
+}
+
+const viewerId =
+  (await currentSession(Astro.request, Date.now()))?.user.id ?? null;
+const own = viewerId === collection.ownerId;
+const showLive = !Astro.locals.hideLive;
+const origin = assetsOrigin();
+const sketches = (
+  await listCollectionSketches(env.DB, collection.id, viewerId)
+).map((sketch) => (showLive ? sketch : withoutLive(sketch, LIVE_HIDDEN)));
+// タイルは静止画だけで、動かすのは大きく見る 1 本だけ (ADR 0019・0140)。
+const cards = toSketchCards(sketches, origin, showLive).map((card) => ({
+  ...card,
+  playback: null,
+}));
+
+/** 公開のコレクションに置いた限定公開の作品は、持ち主にしか出していない。 */
+const onlyOwner = (id: string): boolean =>
+  collection.visibility === "public" &&
+  sketches.find((sketch) => sketch.id === id)?.visibility === "unlisted";
+
+const held = new Set(sketches.map(({ id }) => id));
+const choices = own
+  ? toSketchCards(
+      (await listSketchesByOwner(env.DB, collection.ownerId, CHOICES_LIMIT))
+        .filter(
+          ({ id, currentRevision }) => currentRevision !== null && !held.has(id)
+        )
+        .map((sketch) => ({
+          ...sketch,
+          ownerLogin: collection.ownerLogin,
+          ownerAvatarUrl: null,
+        })),
+      origin,
+      showLive
+    )
+  : [];
+
+/** 大きく見る枠の値。実行のオリジンが本体と分かれていなければ出さない (要件 5.1)。 */
+let focusItems: FocusItem[] | null = null;
+let runAssetsOrigin: string | null = null;
+try {
+  const origins = resolveOrigins({
+    web: Astro.url.origin,
+    preview: env.PUBLIC_PREVIEW_ORIGIN,
+    assets: configuredAssetsOrigin() || null,
+  });
+  const template = sketchOriginTemplate(origins);
+  runAssetsOrigin = origins.assets;
+  focusItems = await Promise.all(
+    sketches.map(async (sketch, index): Promise<FocusItem> => ({
+      sketchId: sketch.id,
+      title: sketch.title,
+      author: `@${sketch.ownerLogin}`,
+      href: localePath(Astro.locals.localeBase, cards[index]?.href ?? ""),
+      revision: focusRevision(sketch, false),
+      runOrigin: await runOriginFor(origins, template, sketch.id),
+      edit: null,
+      working: false,
+      codeHidden: false,
+      playSeconds: null,
+    }))
+  );
+} catch (error) {
+  if (!(error instanceof OriginConfigError)) throw error;
+}
+---
+
+<SiteLayout
+  title={`${collection.title} | ${collection.ownerLogin} | p5stage`}
+  canonical={new URL(path, Astro.url.origin).href}
+  noindex={collection.visibility === "unlisted"}
+>
+  <main data-user-collection={collection.id}>
+    <p class="breadcrumb">
+      <a href={userPath(collection.ownerLogin)}>@{collection.ownerLogin}</a>
+      <span aria-hidden="true">/</span>
+      <a href={userCollectionsPath(collection.ownerLogin)}>{t.collections}</a>
+    </p>
+    <header class="collection-header">
+      <div class="collection-heading">
+        <h1>{collection.title}</h1>
+        {collection.visibility === "unlisted" && (
+          <span class="chip chip-scope" data-unlisted-mark>
+            {t.unlisted}
+          </span>
+        )}
+      </div>
+      {own && (
+        <div class="collection-actions">
+          <button
+            class="button button-dense"
+            type="button"
+            data-edit-open
+            disabled
+          >
+            {t.edit}
+          </button>
+          <button
+            class="button button-primary button-dense"
+            type="button"
+            data-add-open
+            disabled
+          >
+            {t.addSketches}
+          </button>
+        </div>
+      )}
+    </header>
+    {collection.description !== "" && (
+      <div
+        class="collection-description markdown"
+        set:html={renderMarkdown(collection.description, { headingBase: 2 })}
+      />
+    )}
+
+    <section data-collection>
+      {cards.length === 0 ? (
+        <p class="empty" data-no-entries>
+          {t.empty}
+        </p>
+      ) : (
+        <div class="entries" data-entries>
+          <SketchGrid cards={cards} working={() => false}>
+            {(card: { readonly id: string }) =>
+              onlyOwner(card.id) && (
+                <span class="chip chip-scope chip-small" data-only-you>
+                  {t.onlyYou}
+                </span>
+              )
+            }
+          </SketchGrid>
+          {focusItems !== null && (
+            <CollectionFocusView
+              items={focusItems}
+              assetsOrigin={runAssetsOrigin}
+            />
+          )}
+        </div>
+      )}
+    </section>
+
+    {own && (
+      <dialog
+        class="app-dialog collection-dialog"
+        aria-labelledby="collection-edit-title"
+        data-edit-dialog
+      >
+        <div class="save-head">
+          <h2 id="collection-edit-title">{t.edit}</h2>
+          <span data-save-state-root></span>
+        </div>
+        <form class="studio-form" data-edit-form>
+          <label>
+            <span>{t.title}</span>
+            <input
+              class="field"
+              name="title"
+              required
+              maxlength={STUDIO_TITLE_MAX_LENGTH}
+              value={collection.title}
+            />
+          </label>
+          <label>
+            <span>{t.description}</span>
+            <textarea
+              class="field"
+              name="description"
+              rows="3"
+              maxlength={STUDIO_DESCRIPTION_MAX_LENGTH}
+              set:text={collection.description}
+            />
+          </label>
+          <MarkdownHint />
+          <label class="studio-checkbox">
+            <input
+              name="public"
+              type="checkbox"
+              checked={collection.visibility === "public"}
+            />
+            {t.onProfile}
+          </label>
+          {sketches.length > 0 && (
+            <fieldset class="collection-order">
+              <legend>{t.order}</legend>
+              <ol class="order-list" data-order-list>
+                {sketches.map((sketch) => (
+                  <li
+                    class="order-item"
+                    data-order-item
+                    data-order-id={sketch.id}
+                  >
+                    <span class="order-title">{sketch.title}</span>
+                    <span class="order-buttons">
+                      <button
+                        class="button button-dense"
+                        type="button"
+                        data-move="up"
+                        aria-label={t.upName(sketch.title)}
+                      >
+                        {t.up}
+                      </button>
+                      <button
+                        class="button button-dense"
+                        type="button"
+                        data-move="down"
+                        aria-label={t.downName(sketch.title)}
+                      >
+                        {t.down}
+                      </button>
+                      <button
+                        class="button button-dense"
+                        type="button"
+                        data-remove
+                        aria-label={t.removeName(sketch.title)}
+                      >
+                        {t.remove}
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </fieldset>
+          )}
+          <div class="studio-actions">
+            <button class="button" type="button" data-dialog-close>
+              {t.close}
+            </button>
+            <button
+              class="button collection-delete"
+              type="button"
+              data-delete={localePath(
+                Astro.locals.localeBase,
+                userCollectionsPath(collection.ownerLogin)
+              )}
+            >
+              {t.delete}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    )}
+
+    {own && (
+      <dialog
+        class="app-dialog collection-dialog"
+        aria-labelledby="collection-add-title"
+        data-add-dialog
+      >
+        <h2 id="collection-add-title">{t.addSketches}</h2>
+        <form class="studio-form" data-add-form>
+          {choices.length > 0 && (
+            <fieldset class="choices">
+              <legend>{t.ownSketches}</legend>
+              <ul>
+                {choices.map((card) => (
+                  <li>
+                    <label class="choice">
+                      <input type="checkbox" name="sketch" value={card.id} />
+                      {card.thumbnailUrl === null ? (
+                        <span class="choice-picture" />
+                      ) : (
+                        <img
+                          class="choice-picture"
+                          src={card.thumbnailUrl}
+                          alt=""
+                          loading="lazy"
+                        />
+                      )}
+                      <span class="choice-title">{card.title}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+          )}
+          <label>
+            <span>{t.byUrl}</span>
+            <input
+              class="field"
+              name="reference"
+              inputmode="url"
+              autocomplete="off"
+              placeholder={`${Astro.url.origin}/@login/…`}
+            />
+          </label>
+          <p class="studio-status" role="alert" data-add-error></p>
+          <div class="studio-actions">
+            <button class="button" type="button" data-dialog-cancel>
+              {t.cancel}
+            </button>
+            <button class="button button-primary" type="submit" data-add-submit>
+              {t.add}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    )}
+  </main>
+</SiteLayout>
+
+<script>
+  import { startAddSketches } from "../../../scripts/collections/add-sketches";
+  import { startEditCollection } from "../../../scripts/collections/edit-collection";
+  import { startCollectionTiles } from "../../../scripts/studios/collection-tiles";
+  import { startCardMotion } from "../../../scripts/ui/card-motion";
+  import { startCopyCode } from "../../../scripts/ui/copy-code";
+
+  const main = document.querySelector<HTMLElement>("[data-user-collection]");
+  const section = document.querySelector<HTMLElement>("[data-collection]");
+  if (section) startCollectionTiles(section);
+  if (main) {
+    startAddSketches(main);
+    startEditCollection(main);
+  }
+  startCardMotion(document, "video[data-md-video]");
+  startCopyCode(document);
+</script>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    margin: 0 0 0.5rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .breadcrumb a {
+    color: var(--muted);
+  }
+
+  .collection-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+  }
+
+  .collection-heading {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+    min-width: 0;
+  }
+
+  .collection-heading h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  .collection-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  .collection-description {
+    max-width: 48rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .empty {
+    color: var(--muted);
+  }
+
+  .collection-dialog {
+    width: min(36rem, calc(100vw - 2rem));
+    max-width: min(36rem, calc(100vw - 2rem));
+  }
+
+  .collection-order,
+  .choices {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .collection-order legend,
+  .choices legend {
+    margin-bottom: 0.5rem;
+    padding: 0;
+    font-weight: 600;
+  }
+
+  .collection-delete {
+    margin-left: auto;
+    color: var(--danger);
+  }
+
+  .choices ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+    gap: 0.75rem;
+    max-height: min(24rem, 45vh);
+    margin: 0;
+    padding: 0.25rem;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .studio-form .choice {
+    position: relative;
+    font-weight: 400;
+    cursor: pointer;
+  }
+
+  .choice input {
+    position: absolute;
+    top: 0.375rem;
+    left: 0.375rem;
+  }
+
+  .choice-picture {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    background: var(--surface);
+    object-fit: cover;
+  }
+
+  .choice:has(input:checked) .choice-picture {
+    outline: var(--focus-width) solid var(--accent);
+  }
+
+  .choice-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
