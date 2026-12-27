@@ -42,6 +42,10 @@ import {
   type Venue,
 } from "../../lib/stages/venue-view";
 
+/** 選んだ面だけか、それのある立体の投影面すべてか。 */
+export const SOLOS = ["surface", "solid"] as const;
+export type Solo = (typeof SOLOS)[number];
+
 /** 映す先。`code` はステージの機器の識別子で、ステージを選んでいなければ無い。 */
 export interface OutputTarget extends Size {
   readonly code?: string;
@@ -101,6 +105,8 @@ export class MappingEditor {
   #ownFit: CastFitMode | null = null;
   /** 確認のために映しているもの (#1453)。保存する設定には入れない。 */
   #test: CastTest = {};
+  /** 選んだ面か立体だけを映しているか (#1457)。保存する設定には入れない。 */
+  #solo: Solo | null = null;
   #venue: Venue | null = null;
   #selection: MappingSelection = { output: 0, ...FIRST_FACE };
   /** 選んでいる投影面と、その上の配置。配置は、置いていない面を選んだときと、選んでいないときは無い。 */
@@ -137,6 +143,39 @@ export class MappingEditor {
   setTest(test: CastTest): void {
     this.#test = test;
     this.#onChange();
+  }
+
+  /** 選んだものだけを映す範囲。面を選んでいないときと、面に配る形でないときは null。 */
+  get solo(): Solo | null {
+    return this.onSurfaces && this.#surface !== null ? this.#solo : null;
+  }
+
+  /** 面を選んでいなくても覚えておき、選んだときから効く。 */
+  get soloWish(): Solo | null {
+    return this.#solo;
+  }
+
+  setSolo(solo: Solo | null): void {
+    this.#solo = solo;
+    this.#onChange();
+  }
+
+  /** 出力に映す設定。選んだものだけを映す間は、ほかの面の配置を抜く。 */
+  get #shown(): CastMapping {
+    const { solo } = this;
+    if (solo === null) return this.#mapping;
+    const solidOf = (code: string) =>
+      this.#venue?.surfaces.get(code)?.solid.code;
+    const chosen = this.#surface!;
+    const solid = solo === "solid" ? solidOf(chosen) : undefined;
+    return {
+      ...this.#mapping,
+      placements: this.#mapping.placements!.filter(
+        ({ surface }) =>
+          surface === chosen ||
+          (solid !== undefined && solidOf(surface) === solid)
+      ),
+    };
   }
 
   overrideFit(fit: CastFitMode | null): void {
@@ -219,7 +258,7 @@ export class MappingEditor {
       ...this.#test,
     };
     if (this.#mapping.placements === undefined) return layout;
-    const view = this.#venue && outputView(this.#venue, this.#mapping, output);
+    const view = this.#venue && outputView(this.#venue, this.#shown, output);
     return { ...layout, view: view ?? DARK };
   }
 

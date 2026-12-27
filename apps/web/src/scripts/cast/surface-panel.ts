@@ -37,7 +37,7 @@ import {
 } from "../../lib/stages/venue-view";
 import { pageLocale } from "../ui/page-locale";
 import { splitDetail } from "./detail-split";
-import type { MappingEditor } from "./mapping";
+import { SOLOS, type MappingEditor } from "./mapping";
 import type { MappingPanel } from "./mapping-panel";
 import { showNumber, watchTyping } from "./number-field";
 import { Panes } from "./panes";
@@ -221,6 +221,7 @@ export class SurfacePanel {
     start.hidden = spreading;
     start.disabled = editor.venue === null;
     this.#part("loading").hidden = editor.venue !== null;
+    this.#part<HTMLSelectElement>("solo").value = editor.soloWish ?? "";
     this.#list.render();
     this.#renderSpread();
     this.#renderVenue();
@@ -891,6 +892,10 @@ export class SurfacePanel {
 
   #connectSpread(): void {
     this.#part("spread").addEventListener("click", () => this.#startSpread());
+    const solo = this.#part<HTMLSelectElement>("solo");
+    solo.addEventListener("change", () =>
+      this.#editor.setSolo(SOLOS.find((name) => name === solo.value) ?? null)
+    );
     this.#part("spread-apply").addEventListener("click", () =>
       this.#endSpread(true)
     );

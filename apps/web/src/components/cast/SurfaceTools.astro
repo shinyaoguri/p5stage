@@ -85,6 +85,14 @@ const MARKS = [
     {t.spread}
   </button>
   <div class="surface-single" data-surface="single">
+    <label class="surface-pair surface-solo">
+      {t.solo}
+      <select class="field field-dense" data-surface="solo" autocomplete="off">
+        <option value="">{t.soloOff}</option>
+        <option value="surface">{t.soloSurface}</option>
+        <option value="solid">{t.soloSolid}</option>
+      </select>
+    </label>
     <ul
       class="cast-rows surface-list"
       aria-label={t.list}
@@ -370,6 +378,10 @@ const MARKS = [
     justify-content: space-between;
     align-items: center;
     white-space: nowrap;
+  }
+
+  .surface-solo {
+    padding: 0 calc(var(--unit) * 1.5) var(--unit);
   }
 
   .surface-pair select {

@@ -1757,3 +1757,60 @@ test("面に配った形でも、枠線と十字と柄が、面の置いた所�
     [BLACK, YELLOW]
   );
 });
+
+test("選んだ面だけを映し、やめると元の表示に戻る (#1457)", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/edit");
+  await login(page);
+  const id = await createWork(page, "赤", "public", paint("rgb(255,0,0)"));
+  // 照らす範囲 (4 m × 2.25 m) の左右に、1 枚ずつ。
+  const panel = (code: string, name: string, x: number) => ({
+    code,
+    name,
+    kind: "plane" as const,
+    params: { w: 1.6, h: 0.9 },
+    pos: [x, 1.2, 0] as [number, number, number],
+  });
+  const stage = await createStage(page, "2 枚の板", {
+    seat: [0, 0, 4],
+    solids: [panel("L", "左の板", -1), panel("R", "右の板", 1)],
+    projectors: [
+      {
+        pos: [0, 1.2, 4],
+        target: [0, 1.2, 0],
+        width: 1920,
+        height: 1080,
+        throwRatio: 1,
+        mount: "正面",
+        code: "P1",
+      },
+    ],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await expect(page.locator("#cast-stage")).toContainText("2 枚の板");
+  await selectWork(page, id);
+  const output = await startInNewOutput(page);
+  await openPanel(page, "mapping");
+  await mapBy(page, "surface");
+  await expect(page.locator('[data-surface="loading"]')).toBeHidden();
+  for (const name of ["左の板", "右の板"]) {
+    await pickSurface(page, name);
+    await page.locator('[data-surface="place"]').click();
+  }
+  const sides: Spot[] = [
+    [0.25, 0.5],
+    [0.75, 0.5],
+  ];
+  await expectColors(output, sides, [RED, RED]);
+  const testing = page.locator('[data-part="testing"]');
+  await page.getByLabel("映す面").selectOption({ label: "選んだ面だけ" });
+  await expectColors(output, sides, [BLACK, RED]);
+  await expect(testing).toHaveText("右の板だけを表示中");
+  await pickSurface(page, "左の板");
+  await expectColors(output, sides, [RED, BLACK]);
+  await expect(testing).toHaveText("左の板だけを表示中");
+  await page.getByLabel("映す面").selectOption({ label: "すべて" });
+  await expectColors(output, sides, [RED, RED]);
+  await expect(testing).toBeHidden();
+});

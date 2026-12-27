@@ -45,6 +45,7 @@ import { OutputWindow } from "./output-window";
 import { Performance } from "./performance";
 import { Playlist } from "./playlist";
 import { latestRehearsal, rehearsalDetail, rehearsalMark } from "./rehearsal";
+import { soloLabel } from "./surface-list";
 import { SurfacePanel } from "./surface-panel";
 import { castShortcut, mappingHistory, mappingNudge } from "./shortcut";
 
@@ -176,6 +177,7 @@ export function setUpConsole(root: HTMLElement): void {
     mapping.render();
     saves.render();
     renderOutputs();
+    renderTesting();
   });
   const mapping = new SurfacePanel(
     root,
@@ -416,6 +418,27 @@ export function setUpConsole(root: HTMLElement): void {
     return simulating ? t.simulating : t.needsWindow;
   }
 
+  /** 確認のために、保存されない映し方をしている間の知らせ。 */
+  function renderTesting(): void {
+    const { pattern, marks } = editor.test;
+    patterns.value = pattern ?? "";
+    lines.checked = marks === true;
+    setText(
+      part("testing"),
+      [
+        pattern === undefined ? "" : t.showingPattern(optionText(patterns)),
+        marks ? t.showingLines : "",
+        editor.solo === null
+          ? ""
+          : t.showingSolo(
+              soloLabel(editor.venue, editor.surface!, editor.solo)
+            ),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    );
+  }
+
   function render(): void {
     const { playing, starting, black, refusal, from } = performance.state;
 
@@ -483,18 +506,7 @@ export function setUpConsole(root: HTMLElement): void {
       '[data-control="simulate"]'
     );
     if (simulation !== null) simulation.checked = simulating;
-    const { pattern, marks } = editor.test;
-    patterns.value = pattern ?? "";
-    lines.checked = marks === true;
-    setText(
-      part("testing"),
-      [
-        pattern === undefined ? "" : t.showingPattern(optionText(patterns)),
-        marks ? t.showingLines : "",
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    );
+    renderTesting();
     const warnings = renderOutputs();
     part("output-warnings").textContent = `!${warnings}`;
     part("output-warnings").hidden = warnings === 0;

@@ -135,6 +135,7 @@ export const castMessages = defineMessages(
     showLines: "Show surface outlines and centers",
     showingPattern: (name: string) => `Test pattern: ${name}`,
     showingLines: "Outlines on",
+    showingSolo: (name: string) => `Only ${name}`,
     showNumbers: "Show output numbers",
     simulate: "Simulated projection",
     simulateNote:
@@ -359,6 +360,7 @@ export const castMessages = defineMessages(
     showLines: "面の枠線と十字を映す",
     showingPattern: (name) => `テストパターン: ${name}`,
     showingLines: "枠線を表示中",
+    showingSolo: (name) => `${name}だけを表示中`,
     showNumbers: "出力の番号を映す",
     simulate: "模擬投影",
     simulateNote: "出力窓を開かずに、会場の模型に映した様子を見る",
