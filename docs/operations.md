@@ -833,6 +833,40 @@ npx wrangler d1 execute p5stage --remote --cwd apps/web --command "SELECT 'sketc
   - 保存は「R2 → 台帳 → 配信の版 (`sketches.current_revision`)」の順で書いている (ADR 0145) ので、
     DB が分かれても順を守れば、台帳に無い版を配ることは起きない
 
+## 授業の規模を測る (#801)
+
+一斉に作品を開く・保存が届く・切れて繋ぎ直す場面を、50・100・500 人の順に試す。使うのは合成の作品 30 点と
+計測専用の Worker だけで、本番・Beta・Dev と本物の GitHub には触らない。
+
+```sh
+npm run measure:class                              # 手元の wrangler dev。2 分ほど
+npm run measure:class -- --people 50 --skip-build  # 直しながら試すとき
+```
+
+**手元の数字は、1 台のマシンで受ける側と送る側の両方を動かした値。** 変更の前後の比較と、取り残し・失敗が
+0 件であることの確認に使う。応答の速さの見込みは Cloudflare で測る。
+
+### Cloudflare で測る
+
+**持ち主が決めたときだけ行う。** 本番と同じアカウントに、測る間だけ専用の Worker・D1・R2 (名前は
+`p5stage-load-test` で始まる) と `load-test.p5stage.org` の経路を作り、終わったら消す。
+
+1. 授業・上演・配信の作業と重ならない時間にする。`npx wrangler login` を済ませた手元の端末を使う。
+2. `npm run measure:class -- --cloudflare --json class.json` を実行する。作る・測る・消すまで続けて進み、
+   最後に表と Worker の CPU 時間が出る。
+3. Cloudflare の画面で、同じ名前の Worker・D1・R2 と経路が残っていないことを見る。途中で落ちて残ったら
+   `npm run measure:class -- --clean` で消す。R2 に中身が残って消せないときは画面から空にする。
+4. 結果を #801 に、手元の値と分けて書く。
+
+止まる条件は `scripts/class-load.ts` の `DEFAULT_LIMITS` が持つ。要求と接続の合計 20,000 件、15 分、1 つの場面の
+失敗 2 % のどれかで、その先へ進まない。1 回の実測は手元で 13,848 件で、
+[Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) の月の込みの量 (Workers 1,000 万件・
+Durable Objects 100 万件・D1 の読み取り 250 億行) の 1 % に届かない。込みの量を使い切った月でも 1 回 0.1 ドル未満。
+
+- 要求には 1 回ごとに作る合言葉が要る。持たない相手には、どのページも 404 を返す。
+- 保存は「コピーを R2 に置き、D1 の指す版を進め、開いている人へ知らせる」まで。Gist への書き込みは含まない。
+- 送る側は 1 台なので、500 台の端末の描画・学校の回線の混み具合は分からない。
+
 ## リリース (版のタグ)
 
 版はタグ (`v0.x.y`) と GitHub Release だけで表し、リポジトリのファイルは変えない (ADR 0049)。

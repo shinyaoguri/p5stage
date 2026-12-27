@@ -36,6 +36,7 @@
     "measure:bundle": "node scripts/measure-bundle.mjs",
     "measure:entry": "node scripts/measure-entry.mjs",
     "measure:d1": "node scripts/measure-d1.ts",
+    "measure:class": "node scripts/measure-class.ts",
     "review": "node scripts/review.ts",
     "seed:samples": "node scripts/seed-samples.ts",
     "stats:export": "node scripts/stats-export.ts",
