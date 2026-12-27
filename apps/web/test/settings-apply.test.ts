@@ -114,14 +114,17 @@ describe("cssVariablesFor", () => {
   it("CSS が読む変数をすべて埋める", () => {
     // 変数が欠けると、その項目だけ前の設定が残り続ける。
     expect(Object.keys(cssVariablesFor(DEFAULT_SETTINGS)).sort()).toEqual([
+      "--editor-code-opacity",
       "--editor-current-line-bg",
       "--editor-current-line-dark",
       "--editor-current-line-light",
       "--editor-cursor-bg",
       "--editor-cursor-dark",
       "--editor-cursor-light",
+      "--editor-edge-padding",
       // 書体だけはエディタの外にも効く (タブ・作品の名前・コンソール・トースト)。
       "--editor-font-family",
+      "--editor-line-number-opacity",
       "--editor-selection-bg",
       "--editor-selection-dark",
       "--editor-selection-light",
@@ -188,6 +191,60 @@ describe("editorOptionsFor", () => {
   });
 });
 
+describe("足した項目 (#1376)", () => {
+  it("既定は、項目を足す前に固定で渡していた値と Monaco の既定に等しい", () => {
+    expect(editorOptionsFor(DEFAULT_SETTINGS)).toMatchObject({
+      lineNumbers: "on",
+      scrollBeyondLastLine: false,
+      occurrencesHighlight: "off",
+      selectionHighlight: false,
+      folding: false,
+      scrollbar: { vertical: "hidden", horizontal: "hidden" },
+      letterSpacing: 0,
+      fontLigatures: false,
+      wordWrap: "on",
+      wordWrapColumn: 80,
+      wrappingIndent: "same",
+      cursorSmoothCaretAnimation: "off",
+      cursorSurroundingLines: 0,
+      quickSuggestions: { other: true, comments: false, strings: false },
+      suggestOnTriggerCharacters: true,
+      acceptSuggestionOnEnter: "on",
+      parameterHints: { enabled: true },
+      hover: { enabled: "on" },
+      colorDecorators: true,
+      autoClosingBrackets: "languageDefined",
+      autoClosingQuotes: "languageDefined",
+      formatOnPaste: false,
+    });
+    expect(cssVariablesFor(DEFAULT_SETTINGS)).toMatchObject({
+      "--editor-code-opacity": "1",
+      "--editor-line-number-opacity": "1",
+      "--editor-edge-padding": "32px",
+    });
+  });
+
+  it("候補を切ると、打っている間も記号の後も出さない", () => {
+    expect(
+      editorOptionsFor(sanitizeSettings({ quickSuggestions: false }))
+    ).toMatchObject({
+      quickSuggestions: false,
+      suggestOnTriggerCharacters: false,
+    });
+  });
+
+  it("選んだ選択範囲の色は、文字の明暗によらずそのまま使う", () => {
+    const variables = cssVariablesFor(
+      sanitizeSettings({ selectionColor: "#ff8800", selectionOpacity: 0.5 })
+    );
+    for (const side of ["bg", "light", "dark"]) {
+      expect(variables[`--editor-selection-${side}`]).toBe(
+        "rgb(255 136 0 / 0.5)"
+      );
+    }
+  });
+});
+
 describe("modelOptionsFor", () => {
   it("タブ幅と括弧の色分けはモデル側のオプションになる", () => {
     // 括弧の色分けはエディタのオプション (`bracketPairColorization`) では切れない。
@@ -200,6 +257,14 @@ describe("modelOptionsFor", () => {
         enabled: false,
         independentColorPoolPerBracketType: false,
       },
+    });
+    expect(
+      modelOptionsFor(
+        sanitizeSettings({ tabIndent: true, bracketColors: true })
+      )
+    ).toMatchObject({
+      insertSpaces: false,
+      bracketColorizationOptions: { enabled: true },
     });
   });
 });

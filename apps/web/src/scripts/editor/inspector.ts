@@ -144,6 +144,12 @@ export class Inspector {
     this.#beforeReveal = listener;
   }
 
+  /** 「表示」の末尾の「細かい設定」を押したとき。渡すのは、閉じたらフォーカスを返す所。 */
+  onOpenSettings(listener: (opener: HTMLElement) => void): void {
+    const opener = find("#more-settings");
+    opener.addEventListener("click", () => listener(opener));
+  }
+
   /** その節のあるタブを見せ、最初に触る所へフォーカスを移す。 */
   reveal(key: Section): void {
     this.#beforeReveal();

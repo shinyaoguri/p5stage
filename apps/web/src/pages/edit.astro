@@ -673,7 +673,7 @@ const presencePingMs = presenceTiming(
       },
       *parts() {
         yield* document.querySelectorAll<HTMLElement>(
-          ".editor-bar-start > a, .editor-bar-start button, #project-details, #viewer-login, #account-menu-toggle, #editor-tools > button, #file-tabs > *, #console .console-panel-head, #console .console-line, #console .console-pinned, #editor .cursor, #editor .selected-text, #editor .current-line"
+          ".editor-bar-start > a, .editor-bar-start button, #project-details, #viewer-login, #account-menu-toggle, #editor-tools > button, #file-tabs > *, #console .console-panel-head, #console .console-line, #console .console-pinned, #editor .cursor, #editor .selected-text, #editor .current-line, #editor :is(.wordHighlight, .wordHighlightStrong, .wordHighlightText, .selectionHighlight)"
         );
       },
     });
@@ -2194,6 +2194,7 @@ const presencePingMs = presenceTiming(
     // パネルの節を見せるとき (ファイルを落とした・共有・作品) は設定を閉じる。
     // どちらも右端に出るので、開いたままだと見せた節に被さって隠す (#1005)。
     inspector.onReveal(() => settingsPanel.close());
+    inspector.onOpenSettings((opener) => settingsPanel.openFrom(opener));
 
     /**
      * 設定を画面に反映して残す。パネルからの変更も、パネルの外の操作 (分割表示の
