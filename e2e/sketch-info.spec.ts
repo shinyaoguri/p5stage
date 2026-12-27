@@ -200,7 +200,7 @@ test.describe("右のパネルの作品情報 (ADR 0123)", () => {
     await openEditDrawer(page);
     const confirm = page.locator("#sketch-info-confirm");
     await expect(confirm).toBeHidden();
-    // 決まりは畳んであり、要るときに開いて読む。
+    // 決まりは折りたたんであり、要るときに開いて読む。
     const rules = page.locator("#sketch-edit .inspect-help");
     await expect(rules.locator("p").first()).toBeHidden();
     await rules.locator("summary").click();
