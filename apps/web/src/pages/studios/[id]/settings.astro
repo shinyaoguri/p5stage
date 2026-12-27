@@ -332,10 +332,14 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
 
     {hosting && (
       <section class="studio-panel" id="studio-access">
-        <h2>{t.access}</h2>
+        <div class="panel-head">
+          <h2>{t.access}</h2>
+          <span data-save-state-root></span>
+        </div>
         <form
           id="studio-access-form"
           class="studio-form"
+          autocomplete="off"
           data-current-visibility={studio.visibility}
         >
           <fieldset class="studio-choices">
@@ -377,11 +381,13 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               </span>
             </label>
           </fieldset>
-          {studio.visibility === "members" && (
-            <p class="note" data-widening-note>
-              {t.wideningNote}
-            </p>
-          )}
+          <p
+            class="note"
+            data-widening-note
+            hidden={studio.visibility !== "members"}
+          >
+            {t.wideningNote}
+          </p>
           <fieldset class="studio-choices">
             <legend>{t.joinPolicy}</legend>
             <label class="studio-choice">
@@ -410,12 +416,6 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
               </span>
             </label>
           </fieldset>
-          <div class="studio-actions">
-            <button class="button button-primary" type="submit">
-              {t.save}
-            </button>
-            <p class="studio-status" data-form-status role="status"></p>
-          </div>
         </form>
       </section>
     )}
@@ -424,13 +424,11 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       <section class="studio-panel" id="studio-access">
         <h2>{t.visibility}</h2>
         <form
-          id="studio-access-form"
+          id="studio-narrow-form"
           class="studio-form"
           data-current-visibility={studio.visibility}
         >
           <p class="note">{t.narrowNote}</p>
-          <input type="hidden" name="visibility" value="members" />
-          <input type="hidden" name="joinPolicy" value="invite" />
           <div class="studio-actions">
             <button class="button" type="submit">
               {t.narrow}
@@ -485,8 +483,11 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
     )}
     {hosting && (
       <section class="studio-panel" id="studio-edit">
-        <h2>{t.editInfo}</h2>
-        <form id="studio-edit-form" class="studio-form">
+        <div class="panel-head">
+          <h2>{t.editInfo}</h2>
+          <span data-save-state-root></span>
+        </div>
+        <form id="studio-edit-form" class="studio-form" autocomplete="off">
           <label>
             <span>{t.title}</span>
             <input
@@ -524,19 +525,16 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
             />
           </label>
           <p class="note">{t.nameHintNote}</p>
-          <div class="studio-actions">
-            <button class="button button-primary" type="submit">
-              {t.save}
-            </button>
-            <p class="studio-status" data-form-status role="status"></p>
-          </div>
         </form>
       </section>
     )}
 
     {hosting && (
       <section class="studio-panel" id="studio-order" data-collection-order>
-        <h2>{t.order}</h2>
+        <div class="panel-head">
+          <h2>{t.order}</h2>
+          {page.collections.length >= 2 && <span data-save-state-root />}
+        </div>
         {page.collections.length < 2 ? (
           <p class="note" data-order-empty>
             {t.orderEmpty}
@@ -573,17 +571,6 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
                 </li>
               ))}
             </ol>
-            <div class="studio-actions">
-              <button
-                class="button button-primary"
-                type="button"
-                data-order-save
-                disabled
-              >
-                {t.saveOrder}
-              </button>
-              <p class="studio-status" data-form-status role="status"></p>
-            </div>
           </Fragment>
         )}
       </section>
@@ -681,30 +668,35 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
 
 <script>
   import {
-    collectionsUrl,
-    startAccessForm,
     startArchiveToggle,
     startDeleteStudio,
     startDuplicateForm,
-    startEditStudioForm,
-    startOrderList,
     startGistCloneToggle,
     startInvitePanel,
     startHostButtons,
     startMemberRemoval,
+    startNarrowForm,
   } from "../../../scripts/studios/studio-forms";
-  import { STUDIOS_PATH } from "../../../lib/studios/paths";
   import {
-    STUDIO_VISIBILITIES,
-    type StudioVisibility,
-  } from "../../../lib/studios/studio";
-
-  /** 描いた範囲を読む。知らない値は所属者だけと読む (広げる確かめを出す側に倒す)。 */
-  function readVisibility(value: string | undefined): StudioVisibility {
-    return (
-      STUDIO_VISIBILITIES.find((visibility) => visibility === value) ??
-      "members"
+    startAccessPanel,
+    startCollectionOrder,
+    startStudioInfo,
+  } from "../../../scripts/studios/settings-autosave";
+  import { STUDIOS_PATH } from "../../../lib/studios/paths";
+  /** 保存したタイトルを、このページのほかの所にも映す。 */
+  function showTitle(before: string, title: string): void {
+    const back = document.querySelector("#studio-back");
+    if (back) back.textContent = title;
+    document.title = document.title.replace(before, () => title);
+    const deletion = document.querySelector<HTMLElement>(
+      "[data-studio-delete-panel]"
     );
+    if (deletion) deletion.dataset.studioTitle = title;
+    // 複製の名前は、まだ書き換えていないときだけ揃える。
+    const copy = document.querySelector<HTMLInputElement>(
+      "#studio-duplicate-form input[name='title']"
+    );
+    if (copy && copy.value === copy.defaultValue) copy.defaultValue = title;
   }
 
   const studioId =
@@ -715,13 +707,19 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
     const invite = document.querySelector<HTMLElement>("[data-invite]");
     if (invite) startInvitePanel(invite, studioId);
 
-    const edit = document.querySelector<HTMLFormElement>("#studio-edit-form");
-    if (edit) startEditStudioForm(edit, studioId);
+    const edit = document.querySelector<HTMLElement>("#studio-edit");
+    if (edit) {
+      let shown = document.querySelector("#studio-back")?.textContent.trim();
+      startStudioInfo(edit, studioId, (title) => {
+        showTitle(shown ?? "", title);
+        shown = title;
+      });
+    }
 
     const order = document.querySelector<HTMLElement>(
       "[data-collection-order]"
     );
-    if (order) startOrderList(order, collectionsUrl(studioId));
+    if (order) startCollectionOrder(order, studioId);
 
     const reception = document.querySelector<HTMLElement>("[data-reception]");
     if (reception) startArchiveToggle(reception, studioId);
@@ -746,12 +744,7 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
       "[data-studio-delete-panel]"
     );
     if (deletion) {
-      startDeleteStudio(
-        deletion,
-        studioId,
-        deletion.dataset.studioTitle ?? "",
-        STUDIOS_PATH
-      );
+      startDeleteStudio(deletion, studioId, STUDIOS_PATH);
     }
 
     const duplicate = document.querySelector<HTMLFormElement>(
@@ -759,19 +752,16 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
     );
     if (duplicate) startDuplicateForm(duplicate, studioId);
 
-    const access = document.querySelector<HTMLFormElement>(
-      "#studio-access-form"
+    const access = document.querySelector<HTMLElement>("#studio-access");
+    if (access) startAccessPanel(access, studioId);
+
+    const narrow = document.querySelector<HTMLFormElement>(
+      "#studio-narrow-form"
     );
-    if (access) {
-      startAccessForm(
-        access,
-        studioId,
-        readVisibility(access.dataset.currentVisibility)
-      );
-    }
+    if (narrow) startNarrowForm(narrow, studioId);
   }
 
-  // どのフォームも送ると描き直す。E2E はこの目印を待ってから触る (#285)。
+  // 操作を受け取れるようになった印。E2E はこの目印を待ってから触る (#285)。
   document
     .querySelector<HTMLElement>("main[data-studio-id]")
     ?.setAttribute("data-forms-ready", "");
@@ -806,6 +796,18 @@ const duplicateWeeks = duplicateOffset(studio.createdAt, now) / WEEK_MS;
   h2 {
     margin: 0 0 0.75rem;
     font-size: 1rem;
+  }
+
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: center;
+    margin-bottom: 0.75rem;
+  }
+
+  .panel-head h2 {
+    margin: 0;
   }
 
   .settings-header {

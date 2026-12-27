@@ -22,6 +22,7 @@ import { createStage } from "../cast-stage";
 import { WEB_ORIGIN } from "../origins";
 import { exhibition } from "../stage-example";
 import {
+  autoSaved,
   addCollection,
   addOwn,
   callApi,
@@ -148,7 +149,12 @@ const SHOTS = [
   {
     file: "studio-order.png",
     caption:
-      "スタジオの設定の「コレクションの並び」(上へ / 下へで入れ替えてから「並びを保存」で 1 回で送る #397)",
+      "スタジオの設定の「コレクションの並び」(上へ / 下へで入れ替えると自動で保存し、見出しの隣に状態を出す #397 / #1463)",
+  },
+  {
+    file: "studio-autosave.png",
+    caption:
+      "スタジオの設定の自動保存 (サーバーの不調で保存できない間。理由と「今すぐやり直す」を見出しの隣に残す #1463)",
   },
   {
     file: "studio-join-name.png",
@@ -418,16 +424,14 @@ function scenes(): void {
     });
     await page.keyboard.press("Escape");
 
-    // 並べ替えは設定ページで、入れ替えてから 1 回で保存する (#397)。
+    // 並べ替えは設定ページで、動かすと自動で保存する (#397・#1463)。
     await page.goto(`${studioUrl}/settings`);
     await formsReady(page);
     const order = page.locator("#studio-order");
     await order
       .getByRole("button", { name: "「第 1 回 円を描く」を下へ" })
       .click();
-    await expect(
-      order.getByRole("button", { name: "並びを保存" })
-    ).toBeEnabled();
+    await autoSaved(order);
     await settle(page);
     await order.screenshot({ path: shotPath("studio-order.png") });
     await page.goto(studioUrl);
@@ -464,8 +468,11 @@ function scenes(): void {
     await page.goto(`${studioUrl}/settings`);
     await expect(page.locator("main[data-forms-ready]")).toHaveCount(1);
     const access = page.locator("#studio-access");
+    // 選ぶとすぐ保存する。広げるときだけ確かめを挟む。
     await access.locator("input[name='visibility'][value='unlisted']").check();
+    await answerConfirm(page, "広げる");
     await access.locator("input[name='joinPolicy'][value='open']").check();
+    await autoSaved(access);
     // 端へ寄せると固定のヘッダーが欄の上に写り込むので、画面の中ほどへ動かす。
     await access.evaluate((element) =>
       element.scrollIntoView({ block: "center" })
@@ -473,10 +480,8 @@ function scenes(): void {
     await settle(page);
     await access.screenshot({ path: shotPath("studio-access.png") });
 
-    // 広げて保存し、未ログインの人の見え方を撮る。メンバーの作品は限定公開のまま
+    // 広げた後の、未ログインの人の見え方を撮る。メンバーの作品は限定公開のまま
     // members の間に出したので、外からは見えない。
-    await access.getByRole("button", { name: "保存" }).click();
-    await answerConfirm(page, "広げる");
     await expect(page.locator("#studio-access-form")).toHaveAttribute(
       "data-current-visibility",
       "unlisted"
@@ -706,7 +711,6 @@ function scenes(): void {
     await formsReady(page);
     const access = page.locator("#studio-access");
     await access.locator("input[name='visibility'][value='public']").check();
-    await access.getByRole("button", { name: "保存" }).click();
     await expect(confirmDialog(page)).toBeVisible();
     await settle(page);
     await confirmDialog(page).screenshot({
@@ -776,10 +780,17 @@ function scenes(): void {
     await page.goto(`/studios/${id}/settings`);
     await formsReady(page);
     const edit = page.locator("#studio-edit");
+    const api = `**/api/studios/${id}`;
+    await page.route(api, (route) =>
+      route.fulfill({ status: 503, json: { error: "unavailable" } })
+    );
     await edit.getByLabel("名前の入力例 (任意)").fill("学籍番号 氏名");
-    const saved = page.waitForEvent("load");
-    await edit.getByRole("button", { name: "保存" }).click();
-    await saved;
+    await expect(edit.locator("[data-save-state='failed']")).toBeVisible();
+    await settle(page);
+    await edit.screenshot({ path: shotPath("studio-autosave.png") });
+    await page.unroute(api);
+    await edit.getByRole("button", { name: "今すぐやり直す" }).click();
+    await autoSaved(edit);
 
     const context = await memberContext(browser);
     try {

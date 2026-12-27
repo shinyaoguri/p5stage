@@ -164,9 +164,6 @@ test.describe("誰でも参加できるスタジオ", () => {
     const panel = page.locator("#studio-access");
     const open = panel.locator("input[name='joinPolicy'][value='open']");
     await expect(open).toBeDisabled();
-    await panel.locator("input[name='visibility'][value='unlisted']").check();
-    await expect(open).toBeEnabled();
-    await page.reload();
 
     await setAccess(page, "unlisted", "open");
 

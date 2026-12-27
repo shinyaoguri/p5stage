@@ -34,6 +34,7 @@ import {
   typeIntoEditor,
 } from "./helpers";
 import {
+  autoSaved,
   addCollection,
   addOwn,
   callApi,
@@ -111,8 +112,6 @@ test.describe("コレクション", () => {
     await expect(titles).toHaveText(["第 1 回", "第 2 回"]);
     await openSettings(page, id);
     const order = page.locator("#studio-order");
-    const save = order.getByRole("button", { name: "並びを保存" });
-    await expect(save).toBeDisabled();
     await expect(
       order.getByRole("button", { name: "「第 1 回」を上へ" })
     ).toBeDisabled();
@@ -121,14 +120,8 @@ test.describe("コレクション", () => {
       /第 2 回/,
       /第 1 回/,
     ]);
-    // 元の並びに戻せば、保存するものは無い。
-    await order.getByRole("button", { name: "「第 1 回」を上へ" }).click();
-    await expect(save).toBeDisabled();
-    await order.getByRole("button", { name: "「第 1 回」を下へ" }).click();
-    // 保存できると設定ページが自分で描き直す。その完了まで待ってから移る (#464)。
-    const reloaded = page.waitForEvent("load");
-    await save.click();
-    await reloaded;
+    await autoSaved(order);
+    await openSettings(page, id);
     await expect(order.locator("[data-order-item]")).toHaveText([
       /第 2 回/,
       /第 1 回/,

@@ -42,6 +42,11 @@ textarea.field {
   outline-offset: var(--focus-offset);
 }
 
+/* 受け取れない値。理由は欄の下に文でも出す (#1463)。 */
+.field[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
 .field:disabled {
   opacity: 0.6;
   cursor: default;

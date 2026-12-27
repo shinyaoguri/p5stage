@@ -1,0 +1,117 @@
+/*
+ * 保存の状態の表示 (#1463 / ADR 1461)。`scripts/autosave/save-state.ts` が組み立てる。
+ *
+ * 印は形でも見分けられるようにする。保存済みはチェック、未保存は四角、保存中は明滅する
+ * 四角、保存できないときは三角。
+ */
+
+.save-state {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.375rem;
+  align-items: center;
+  min-width: 0;
+  min-height: 1.25rem;
+  color: var(--fg);
+  font-size: var(--text-meta);
+  font-weight: 400;
+}
+
+.save-state-mark {
+  display: inline-grid;
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  place-items: center;
+}
+
+.save-state-mark svg {
+  width: 100%;
+  height: 100%;
+}
+
+.save-state[data-save-state="dirty"] .save-state-mark::before,
+.save-state[data-save-state="saving"] .save-state-mark::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--warn);
+}
+
+.save-state[data-save-state="saving"] {
+  color: var(--muted);
+}
+
+.save-state[data-save-state="saving"] .save-state-mark::before {
+  background: currentcolor;
+  animation: save-state-pulse 1s ease-in-out infinite;
+}
+
+@keyframes save-state-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* ふだんはチェックだけ。言葉は乗せると出る (読み上げにはいつも渡る)。 */
+.save-state[data-save-state="saved"] {
+  color: var(--muted);
+}
+
+.save-state[data-save-state="saved"] .save-state-text {
+  opacity: 0;
+  transition: opacity 400ms ease-out;
+}
+
+.save-state[data-save-state="saved"]:is([data-fresh], :hover) .save-state-text {
+  opacity: 1;
+  transition: none;
+}
+
+.save-state[data-fresh] .save-state-mark {
+  color: var(--ok);
+}
+
+.save-state[data-save-state="failed"] {
+  color: var(--danger);
+}
+
+.save-state-action:empty {
+  display: none;
+}
+
+.save-state-action :is(a, button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.save-state-action :is(a, button):focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
+.save-state-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .save-state[data-save-state="saving"] .save-state-mark::before {
+    animation: none;
+  }
+
+  .save-state[data-save-state="saved"] .save-state-text {
+    transition: none;
+  }
+}
