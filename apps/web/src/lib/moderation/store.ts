@@ -18,14 +18,15 @@ import {
   type ReportTarget,
 } from "./report";
 
-/** 処分の列を持つ表。種類から引く (SQL に値を埋めず、決まった 2 つから選ぶ)。 */
+/** 処分の列を持つ表。種類から引く (SQL に値を埋めず、決まったものから選ぶ)。 */
 const TARGET_TABLES: Record<
   ReportTarget,
-  "sketches" | "studios" | "studio_feedback"
+  "sketches" | "studios" | "studio_feedback" | "user_collections"
 > = {
   sketch: "sketches",
   studio: "studios",
   feedback: "studio_feedback",
+  collection: "user_collections",
 };
 
 /**
@@ -128,6 +129,26 @@ export async function submitFeedbackReport(
   );
 }
 
+/** 個人のコレクションの通報を書く (#1540)。仮の処分が効くのは、プロフィールの一覧から外すことだけ。 */
+export async function submitCollectionReport(
+  db: D1Database,
+  collectionId: string,
+  reporterId: number,
+  input: ReportInput,
+  threshold: number,
+  now: number
+): Promise<void> {
+  await submitReport(
+    db,
+    "collection",
+    collectionId,
+    reporterId,
+    input,
+    threshold,
+    now
+  );
+}
+
 /**
  * 運営の判断を書く (決定 4)。処分を `hold` にし、その対象の未処理の通報を片付ける。
  *
@@ -209,8 +230,8 @@ export interface ReportedTarget {
   /** 作品は `public` / `unlisted`、スタジオと感想はスタジオの `members` / `unlisted` / `public`。 */
   readonly visibility: string;
   /**
-   * 感想の本文 (感想のときだけ。ほかは null)。運営はスタジオの所属者ではなくページで
-   * 読めないので、判断に要る全文を管理画面に出す (ADR 0120 決定 6)。
+   * 感想の本文か、コレクションの説明 (ほかは null)。運営はページで読めないことがあるので、
+   * 判断に要る全文を管理画面に出す (ADR 0120 決定 6)。
    */
   readonly body: string | null;
   /** 感想が付いたスタジオ (感想のときだけ。ほかは null)。 */
@@ -283,6 +304,18 @@ export async function listReportedTargets(
            JOIN users reporter ON reporter.id = r.reporter_id
           WHERE r.target_type = 'feedback'
             AND r.resolved_at IS NULL
+         UNION ALL
+         SELECT r.target_type, r.target_id, r.reason, r.note, r.created_at,
+                reporter.login AS reporter_login,
+                c.title, owner.login AS owner_login, c.visibility,
+                NULL AS deleted_at, c.moderation_hold,
+                NULLIF(c.description, '') AS body, NULL AS studio_id
+           FROM reports r
+           JOIN user_collections c ON c.id = r.target_id
+           JOIN users owner ON owner.id = c.owner_id
+           JOIN users reporter ON reporter.id = r.reporter_id
+          WHERE r.target_type = 'collection'
+            AND r.resolved_at IS NULL
        )
         ORDER BY created_at DESC
         LIMIT ?`
@@ -347,7 +380,7 @@ export interface HiddenTarget {
   /** 作品とスタジオは題。感想は付いたスタジオの題。 */
   readonly title: string;
   readonly ownerLogin: string;
-  /** 感想の本文 (感想のときだけ。ほかは null)。 */
+  /** 感想の本文か、コレクションの説明 (ほかは null)。 */
   readonly body: string | null;
 }
 
@@ -362,8 +395,13 @@ export const HIDDEN_TARGETS_LIMIT = 100;
 export async function listHiddenTargets(
   db: D1Database
 ): Promise<readonly HiddenTarget[]> {
-  type Row = { id: string; title: string; login: string; body?: string };
-  const [sketches, studios, feedback] = await Promise.all([
+  type Row = {
+    id: string;
+    title: string;
+    login: string;
+    body?: string | null;
+  };
+  const [sketches, studios, feedback, collections] = await Promise.all([
     db
       .prepare(
         `SELECT s.id, s.title, u.login
@@ -401,6 +439,17 @@ export async function listHiddenTargets(
       )
       .bind(HIDDEN_TARGETS_LIMIT)
       .all<Row>(),
+    db
+      .prepare(
+        `SELECT c.id, c.title, u.login, NULLIF(c.description, '') AS body
+           FROM user_collections c
+           JOIN users u ON u.id = c.owner_id
+          WHERE c.moderation_hold = 'hidden'
+          ORDER BY c.updated_at DESC
+          LIMIT ?`
+      )
+      .bind(HIDDEN_TARGETS_LIMIT)
+      .all<Row>(),
   ]);
   const rows = (target: ReportTarget, found: readonly Row[]): HiddenTarget[] =>
     found.map((row) => ({
@@ -414,5 +463,6 @@ export async function listHiddenTargets(
     ...rows("sketch", sketches.results),
     ...rows("studio", studios.results),
     ...rows("feedback", feedback.results),
+    ...rows("collection", collections.results),
   ];
 }

@@ -48,6 +48,11 @@ export function feedbackReportSender(
   );
 }
 
+/** `/api/collections/:id/report` に送る (#1540)。 */
+export function collectionReportSender(collectionId: string): ReportSender {
+  return sendTo(`/api/collections/${encodeURIComponent(collectionId)}/report`);
+}
+
 function sendTo(path: string): ReportSender {
   return async (reason, note) => {
     let response: Response;
@@ -88,6 +93,12 @@ export const STUDIO_REPORT_WORDING: ReportWording = {
 export const FEEDBACK_REPORT_WORDING: ReportWording = {
   heading: t.reportFeedback,
   lead: t.reportFeedbackLead,
+};
+
+/** 個人のコレクションの通報の言葉 (#1540)。 */
+export const COLLECTION_REPORT_WORDING: ReportWording = {
+  heading: t.reportCollection,
+  lead: t.reportCollectionLead,
 };
 
 export class ReportDialog {

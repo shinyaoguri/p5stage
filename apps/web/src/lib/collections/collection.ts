@@ -7,6 +7,7 @@
 
 import { isSketchId } from "../sketches/id";
 import { userPath } from "../sketches/content";
+import type { ModerationHold } from "../moderation/report";
 import type { Visibility } from "../sketches/sketch";
 import {
   asObject,
@@ -27,6 +28,8 @@ export interface UserCollection {
   readonly title: string;
   readonly description: string;
   readonly visibility: Visibility;
+  /** 運営の処分 (#1540)。`hidden` は持ち主にしか返らない。 */
+  readonly moderationHold: ModerationHold | null;
   readonly createdAt: number;
   readonly updatedAt: number;
 }

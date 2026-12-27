@@ -11,6 +11,11 @@ export const userCollectionMessages = defineMessages(
     unlisted: "Unlisted",
     onlyYou: "Only you",
     empty: "No sketches yet.",
+    report: "Report this collection",
+    hiddenNote:
+      "Only you can see this collection: p5stage has hidden it. If this seems wrong, contact us via the Terms page.",
+    unlistedNote:
+      "Removed from your profile while p5stage reviews it. If this seems wrong, contact us via the Terms page.",
     // 持ち主の操作
     addSketches: "Add sketches",
     edit: "Edit",
@@ -42,6 +47,11 @@ export const userCollectionMessages = defineMessages(
     unlisted: "限定公開",
     onlyYou: "自分だけに表示",
     empty: "作品はまだありません。",
+    report: "このコレクションを通報",
+    hiddenNote:
+      "運営が非表示にしていて、自分だけに見えています。心当たりが無いときは、利用規約の窓口からお知らせください。",
+    unlistedNote:
+      "運営の確認のため、プロフィールから外しています。心当たりが無いときは、利用規約の窓口からお知らせください。",
     addSketches: "作品を足す",
     edit: "編集",
     title: "タイトル",

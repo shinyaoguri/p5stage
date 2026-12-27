@@ -25,7 +25,11 @@ import {
 } from "./collection";
 
 const COLUMNS = `c.id, c.owner_id AS ownerId, u.login AS ownerLogin, c.title, c.description,
-        c.visibility, c.created_at AS createdAt, c.updated_at AS updatedAt`;
+        c.visibility, c.moderation_hold AS moderationHold, c.created_at AS createdAt,
+        c.updated_at AS updatedAt`;
+
+/** プロフィールの一覧で誰にでも出すもの。仮に外している間も、ページは URL から開ける (#1540)。 */
+const LISTED = "c.visibility = 'public' AND c.moderation_hold IS NULL";
 
 /**
  * コレクション `c` の中で、見る人に出してよい作品 `s`。`?` は見る人の ID (未ログインは null)。
@@ -60,16 +64,18 @@ export async function createUserCollection(
   return id;
 }
 
+/** 見る人が開けるコレクション。運営が非表示にしたものは、持ち主のほかには「無い」。 */
 export function getUserCollection(
   db: D1Database,
-  id: string
+  id: string,
+  viewerId: number | null
 ): Promise<UserCollection | null> {
   return db
     .prepare(
       `SELECT ${COLUMNS} FROM user_collections c JOIN users u ON u.id = c.owner_id
-        WHERE c.id = ?`
+        WHERE c.id = ? AND (c.moderation_hold IS NOT 'hidden' OR c.owner_id = ?)`
     )
-    .bind(id)
+    .bind(id, viewerId)
     .first<UserCollection>();
 }
 
@@ -101,7 +107,7 @@ export interface UserCollectionSummary {
   readonly first: readonly SketchWithOwner[];
 }
 
-/** その人のコレクション。限定公開は本人にだけ返す。 */
+/** その人のコレクション。限定公開と、運営が外しているものは、本人にだけ返す。 */
 export async function listUserCollections(
   db: D1Database,
   ownerId: number,
@@ -111,7 +117,7 @@ export async function listUserCollections(
   const { results: collections } = await db
     .prepare(
       `SELECT ${COLUMNS} FROM user_collections c JOIN users u ON u.id = c.owner_id
-        WHERE c.owner_id = ? AND (c.visibility = 'public' OR c.owner_id = ?)
+        WHERE c.owner_id = ? AND ((${LISTED}) OR c.owner_id = ?)
         ORDER BY c.updated_at DESC, c.id LIMIT ?`
     )
     .bind(ownerId, viewerId, CREATION_LIMITS.userCollection)
@@ -129,7 +135,7 @@ export async function listUserCollections(
            JOIN user_collection_items i ON i.collection_id = c.id
            JOIN sketches s ON s.id = i.sketch_id
            JOIN users ou ON ou.id = s.owner_id
-          WHERE c.owner_id = ? AND (c.visibility = 'public' OR c.owner_id = ?)
+          WHERE c.owner_id = ? AND ((${LISTED}) OR c.owner_id = ?)
             AND ${VISIBLE_ITEM})
         WHERE rank <= ? ORDER BY collection_id, rank`
     )
@@ -158,7 +164,7 @@ export async function countPublicCollections(
 ): Promise<number> {
   const row = await db
     .prepare(
-      "SELECT COUNT(*) AS n FROM user_collections WHERE owner_id = ? AND visibility = 'public'"
+      `SELECT COUNT(*) AS n FROM user_collections c WHERE c.owner_id = ? AND ${LISTED}`
     )
     .bind(ownerId)
     .first<{ readonly n: number }>();
@@ -217,16 +223,26 @@ export async function updateUserCollection(
   return (results[0]?.meta.changes ?? 0) > 0;
 }
 
+/** 消す。未処理の通報は同時に片付ける。持ち主でなければ false。 */
 export async function deleteUserCollection(
   db: D1Database,
   id: string,
-  ownerId: number
+  ownerId: number,
+  now: number
 ): Promise<boolean> {
-  const { meta } = await db
-    .prepare("DELETE FROM user_collections WHERE id = ? AND owner_id = ?")
-    .bind(id, ownerId)
-    .run();
-  return meta.changes > 0;
+  const [deleted] = await db.batch([
+    db
+      .prepare("DELETE FROM user_collections WHERE id = ? AND owner_id = ?")
+      .bind(id, ownerId),
+    db
+      .prepare(
+        `UPDATE reports SET resolved_at = ?
+          WHERE target_type = 'collection' AND target_id = ? AND resolved_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM user_collections WHERE id = ?)`
+      )
+      .bind(now, id, id),
+  ]);
+  return (deleted?.meta.changes ?? 0) > 0;
 }
 
 export type AddResult =

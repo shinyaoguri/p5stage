@@ -37,7 +37,7 @@ export const DELETE: APIRoute = async ({ request, url, params }) => {
   if ("response" in writer) return writer.response;
   const id = collectionIdOf(params.id);
   return id !== null &&
-    (await deleteUserCollection(env.DB, id, writer.session.user.id))
+    (await deleteUserCollection(env.DB, id, writer.session.user.id, Date.now()))
     ? done()
     : jsonError(404, "not_found");
 };

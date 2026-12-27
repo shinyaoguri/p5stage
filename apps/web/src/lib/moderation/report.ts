@@ -9,11 +9,16 @@ import type { Locale } from "../i18n/locale";
 import { studioMessages } from "../i18n/studio";
 import { sketchMessages } from "../i18n/sketch";
 
-/** 通報の対象の種類 (`reports.target_type`)。感想は #535 / ADR 0120 で足した。 */
-export type ReportTarget = "sketch" | "studio" | "feedback";
+/** 通報の対象の種類 (`reports.target_type`)。`collection` は個人のコレクション (#1540)。 */
+export type ReportTarget = "sketch" | "studio" | "feedback" | "collection";
 
 export function isReportTarget(value: unknown): value is ReportTarget {
-  return value === "sketch" || value === "studio" || value === "feedback";
+  return (
+    value === "sketch" ||
+    value === "studio" ||
+    value === "feedback" ||
+    value === "collection"
+  );
 }
 
 /* eslint-disable p5stage/both-languages -- 管理画面だけに出す */
@@ -21,6 +26,7 @@ const TARGET_LABELS: Record<ReportTarget, string> = {
   sketch: "作品",
   studio: "スタジオ",
   feedback: "感想",
+  collection: "コレクション",
 };
 /* eslint-enable p5stage/both-languages */
 
@@ -236,6 +242,32 @@ export function planFeedbackReport(
 }
 
 /**
+ * 個人のコレクションの通報を受けるか (#1540)。見られないコレクションは `null` で渡す。
+ */
+export function planCollectionReport(
+  collection: ReportSubject | null,
+  reporterId: number
+): ReportPlan {
+  if (collection === null) {
+    return {
+      kind: "reject",
+      status: 404,
+      code: "not_found",
+      message: "コレクションが見つかりません",
+    };
+  }
+  if (collection.ownerId === reporterId) {
+    return {
+      kind: "reject",
+      status: 422,
+      code: "own_collection",
+      message: "自分のコレクションは通報できません",
+    };
+  }
+  return { kind: "accept" };
+}
+
+/**
  * スタジオの所属者と主催に見せる帯 (#529)。運営が制限した (`hidden`) 間だけ出す。
  * 理由・通報の数・通報者は出さない (決定 5 と同じく通報者を守るため)。
  */
@@ -288,6 +320,9 @@ export function moderationHoldLabel(
     return hold === "hidden" ? "非表示にしている" : "表示している";
   }
   if (hold === "pending") return "仮に外している (判断待ち)";
+  if (target === "collection") {
+    return hold === "hidden" ? "非表示にしている" : "表示している";
+  }
   if (target === "studio") {
     return hold === "hidden" ? "制限している" : "制限していない";
   }
@@ -316,6 +351,7 @@ export function moderationActionLabels(
         restore: "制限を解く",
       };
     case "feedback":
+    case "collection":
       return {
         hide: "非表示にする",
         dismiss: "問題なしとして戻す",
