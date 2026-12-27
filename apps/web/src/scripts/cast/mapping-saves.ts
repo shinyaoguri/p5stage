@@ -10,6 +10,7 @@ import type { CastMapping } from "@p5stage/shared";
 
 import {
   MAPPING_NAME_MAX_LENGTH,
+  type KeptMapping,
   type MappingInput,
   type MappingSummary,
   type StoredMapping,
@@ -17,6 +18,7 @@ import {
 import { autosaveMessages } from "../../lib/i18n/autosave";
 import { castMessages } from "../../lib/i18n/cast";
 import type { Stage } from "../../lib/stages/model";
+import { formatDateTime } from "../../lib/time/date-time";
 import type { AutoSaver, Collected } from "../autosave/auto-saver";
 import { setFieldError } from "../autosave/field-error";
 import type { SaveFailure, SaveResult } from "../autosave/save-request";
@@ -71,6 +73,13 @@ export class MappingSaves {
   #conflicted = false;
   /** 一覧に出している中身。 */
   #listed = "";
+  /** 前の状態に戻すための控えと、それを持つマッピングの ID。設定を開いたときに読む。 */
+  #kept: { readonly of: string; readonly versions: readonly KeptMapping[] } = {
+    of: "",
+    versions: [],
+  };
+  /** 前の状態に戻した。戻す前の形が控えに残るまで、控えるよう頼む。 */
+  #restoring = false;
   /** 開いたときに気付いたこと・断られた理由。 */
   #notice = QUIET;
 
@@ -118,10 +127,61 @@ export class MappingSaves {
       "click",
       () => void this.#duplicate()
     );
+    this.#keptList.addEventListener(
+      "change",
+      () =>
+        void this.#restore(
+          this.#kept.versions[Number(this.#keptList.value || -1)]
+        )
+    );
     this.#list.addEventListener(
       "change",
       () => void this.#choose(this.#list.value)
     );
+  }
+
+  /** 控えを読み直す。読めなければ欄を出さない。 */
+  async #loadKept(): Promise<void> {
+    const opened = this.#opened;
+    if (opened?.own !== true) return;
+    const answer = await this.#api.keptMappings(opened.id);
+    if (this.#opened?.id !== opened.id) return;
+    this.#kept = { of: opened.id, versions: answer.ok ? answer.value : [] };
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    this.#keptList.replaceChildren(
+      new Option(t.pickKept, ""),
+      ...this.#kept.versions.map(
+        ({ savedAt }, index) =>
+          new Option(
+            formatDateTime(savedAt, timeZone, pageLocale()),
+            String(index)
+          )
+      )
+    );
+    this.render();
+  }
+
+  /** 控えの形に戻す。戻す前の形は、先に送り切って控えに残す。 */
+  async #restore(kept: KeptMapping | undefined): Promise<void> {
+    const stage = this.#stage;
+    this.#keptList.value = "";
+    if (stage === null || kept === undefined || this.#busy) return;
+    const { of } = this.#kept;
+    await this.#saver.flush();
+    if (this.#opened?.id !== of) return;
+    if (this.dirty) {
+      this.#notice = { text: t.mappingKept };
+      this.render();
+      return;
+    }
+    const resized = this.#editor.open(kept.mapping);
+    this.#seen = this.#editor.mapping;
+    this.#restoring = true;
+    this.#saver.commit();
+    await this.#saver.flush();
+    const text = this.#movedText(stage, kept, resized);
+    if (text !== "" && !this.dirty) this.#notice = { text };
+    await this.#loadKept();
   }
 
   /** 保存していない変更があるか。ステージを開いていなければ保存できないので、無いとみなす。 */
@@ -251,6 +311,7 @@ export class MappingSaves {
     this.#notice = QUIET;
     this.#conflicted = false;
     this.#confirming = false;
+    this.#restoring = false;
     this.#seen = this.#editor.mapping;
     setFieldError(this.#name, null);
     this.#sender.forget();
@@ -264,6 +325,10 @@ export class MappingSaves {
     this.#part("name-row").hidden = !staged;
     if (staged) this.#setText("save-title", this.#name.value.trim() || "–");
     this.#part("list-row").hidden = this.#own.length === 0;
+    this.#part("kept-row").hidden =
+      !own ||
+      this.#kept.of !== this.#opened!.id ||
+      this.#kept.versions.length === 0;
     const options = this.#own.map(({ id, name }) => new Option(name, id));
     if (!own) {
       const { owner, name } = this.#opened ?? {};
@@ -303,6 +368,7 @@ export class MappingSaves {
   #showSettings(open: boolean): void {
     this.#part("settings-body").hidden = !open;
     this.#part("settings").setAttribute("aria-expanded", String(open));
+    if (open) void this.#loadKept();
   }
 
   /** 一覧から選んだものに替える。残りは先に送り、送れないものがあれば替えない。 */
@@ -340,6 +406,7 @@ export class MappingSaves {
       this.#notice = { text: t.otherStage };
     // 答えを待つ間に動かした形を、読み込んだ形で消さない。
     else if (this.#editor.mapping === before) this.#show(stage, answer.value);
+    if (!this.#part("settings-body").hidden) void this.#loadKept();
     this.#resume();
   }
 
@@ -348,22 +415,12 @@ export class MappingSaves {
     const resized = this.#editor.open(stored.mapping);
     this.#name.value = stored.name;
     this.#remember(stored);
-    // 出力の上の位置で持つ面・マスク・補正は、プロジェクタが動いただけでも合わなくなる。投影面への配置は、
-    // 投影面の形が変わったときだけ確かめればよい (ADR 0151 決定 7・ADR 1393)。
-    const { placements, outputs } = stored.mapping;
-    const onSurfaces =
-      placements !== undefined &&
-      outputs.every(({ masks, correction }) => !masks.length && !correction);
-    const moved = onSurfaces
-      ? stored.stageShapeVersion !== stage.shapeVersion
-      : stored.stageVersion !== stage.version;
     this.#settle();
-    const text =
-      resized > 0
-        ? t.outputsReset(resized)
-        : moved
-          ? t.stageMoved(stored.stageVersion, stage.version)
-          : "";
+    const text = this.#movedText(
+      stage,
+      { ...stored, mapping: stored.mapping },
+      resized
+    );
     if (text === "") return;
     // 見ただけでは書き換えない。このまま使うと決めたか、触ったときに、今のステージの版で残す。
     const confirm = actionButton(t.useAsIs, () => {
@@ -371,6 +428,25 @@ export class MappingSaves {
       this.#saver.commit();
     });
     this.#notice = { text, actions: this.#opened?.own ? [confirm] : [] };
+  }
+
+  /** 合わせた後にステージが変わっていれば、確かめる所を言う。変わっていなければ空。 */
+  #movedText(
+    stage: OpenedStage,
+    fitted: Pick<KeptMapping, "mapping" | "stageVersion" | "stageShapeVersion">,
+    resized: number
+  ): string {
+    if (resized > 0) return t.outputsReset(resized);
+    // 出力の上の位置で持つ面・マスク・補正は、プロジェクタが動いただけでも合わなくなる。投影面への配置は、
+    // 投影面の形が変わったときだけ確かめればよい (ADR 0151 決定 7・ADR 1393)。
+    const { placements, outputs } = fitted.mapping;
+    const onSurfaces =
+      placements !== undefined &&
+      outputs.every(({ masks, correction }) => !masks.length && !correction);
+    const moved = onSurfaces
+      ? fitted.stageShapeVersion !== stage.shapeVersion
+      : fitted.stageVersion !== stage.version;
+    return moved ? t.stageMoved(fitted.stageVersion, stage.version) : "";
   }
 
   /** 読み書きの間に変えた分を、送る予約に戻す。 */
@@ -385,6 +461,7 @@ export class MappingSaves {
       stageVersion: stage.version,
       stageShapeVersion: stage.shapeVersion,
       mapping: this.#editor.mapping,
+      ...(this.#restoring && { keep: true }),
     };
   }
 
@@ -430,6 +507,7 @@ export class MappingSaves {
     this.#own = [stored, ...this.#own.filter(({ id }) => id !== stored.id)];
     this.#remember(stored, input.mapping);
     this.#confirming = false;
+    this.#restoring = false;
     if (onBase) this.#rebase();
   }
 
@@ -504,6 +582,10 @@ export class MappingSaves {
 
   get #list(): HTMLSelectElement {
     return this.#part<HTMLSelectElement>("save-list");
+  }
+
+  get #keptList(): HTMLSelectElement {
+    return this.#part<HTMLSelectElement>("kept-list");
   }
 
   /** 読み上げる欄なので、変わったときだけ書く。 */

@@ -15,6 +15,10 @@ import {
 import type { Stage } from "../stages/model";
 
 export const MAPPING_NAME_MAX_LENGTH = 100;
+/** 控えを写す間隔。自動保存のたびには写さない (ADR 1535)。 */
+export const KEEP_INTERVAL_MS = 10 * 60_000;
+/** 1 つのマッピングが持つ控えの数。古いものから消える。 */
+export const MAX_KEPT = 20;
 
 /** 合わせたときのステージの版。 */
 interface FittedStage {
@@ -25,6 +29,14 @@ interface FittedStage {
 
 export interface MappingInput extends FittedStage {
   readonly name: string;
+  readonly mapping: CastMapping;
+  /** 前の控えからの間によらず、上書きする前の形を控える。 */
+  readonly keep?: boolean;
+}
+
+/** 前の状態に戻すための控え。 */
+export interface KeptMapping extends FittedStage {
+  readonly savedAt: number;
   readonly mapping: CastMapping;
 }
 
@@ -72,7 +84,13 @@ export function parseMappingInput(
   const mapping = parseCastMapping(input.mapping);
   return mapping === null
     ? null
-    : { name, stageVersion, stageShapeVersion, mapping };
+    : {
+        name,
+        stageVersion,
+        stageShapeVersion,
+        mapping,
+        keep: input.keep === true,
+      };
 }
 
 /** そのステージに自分が保存したもの。新しい順。 */
@@ -152,7 +170,12 @@ export async function createMapping(
   return (await getMapping(db, id))!;
 }
 
-/** 持ち主が、読んだときの番号のまま書き換える。先に別の保存があれば null。 */
+/**
+ * 持ち主が、読んだときの番号のまま書き換える。先に別の保存があれば null。
+ *
+ * 上書きで消える形は、前に控えてから間が空いていれば控える。手を止めた後の最初の保存では必ず空いて
+ * いるので、その前に合わせ終えた形が残る。同じ形の控えがあれば、重ねて持たない。
+ */
 export async function updateMapping(
   db: D1Database,
   userId: number,
@@ -160,7 +183,27 @@ export async function updateMapping(
   revision: number,
   input: MappingInput
 ): Promise<StoredMapping | null> {
-  const updated = await db
+  const now = Date.now();
+  const keep = db
+    .prepare(
+      `INSERT INTO cast_mapping_versions
+ (mapping_id, revision, mapping, stage_version, stage_shape_version, saved_at, kept_at)
+ SELECT id, revision, mapping, stage_version, stage_shape_version, updated_at, ?1
+ FROM cast_mappings m WHERE id = ?2 AND owner_id = ?3 AND revision = ?4
+ AND NOT EXISTS (SELECT 1 FROM cast_mapping_versions
+ WHERE mapping_id = m.id AND mapping = m.mapping)
+ AND (?5 OR NOT EXISTS (SELECT 1 FROM cast_mapping_versions
+ WHERE mapping_id = m.id AND kept_at > ?6))`
+    )
+    .bind(
+      now,
+      id,
+      userId,
+      revision,
+      input.keep === true ? 1 : 0,
+      now - KEEP_INTERVAL_MS
+    );
+  const update = db
     .prepare(
       `UPDATE cast_mappings SET name = ?, mapping = ?, stage_version = ?, stage_shape_version = ?,
  revision = revision + 1, updated_at = ?
@@ -171,11 +214,36 @@ export async function updateMapping(
       JSON.stringify(input.mapping),
       input.stageVersion,
       input.stageShapeVersion,
-      Date.now(),
+      now,
       id,
       userId,
       revision
+    );
+  const prune = db
+    .prepare(
+      `DELETE FROM cast_mapping_versions WHERE mapping_id = ?1 AND revision <=
+ (SELECT revision FROM cast_mapping_versions WHERE mapping_id = ?1
+ ORDER BY revision DESC LIMIT 1 OFFSET ?2)`
     )
-    .run();
-  return updated.meta.changes ? getMapping(db, id) : null;
+    .bind(id, MAX_KEPT);
+  const [, updated] = await db.batch([keep, update, prune]);
+  return updated!.meta.changes ? getMapping(db, id) : null;
+}
+
+/** 控え。新しい順。この版が読めない形のものは除く。 */
+export async function listKept(
+  db: D1Database,
+  id: string
+): Promise<KeptMapping[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT mapping, stage_version AS stageVersion, stage_shape_version AS stageShapeVersion,
+ saved_at AS savedAt FROM cast_mapping_versions WHERE mapping_id = ? ORDER BY revision DESC`
+    )
+    .bind(id)
+    .all<Omit<KeptMapping, "mapping"> & { mapping: string }>();
+  return results.flatMap(({ mapping, ...row }) => {
+    const parsed = parseCastMapping(JSON.parse(mapping));
+    return parsed === null ? [] : [{ ...row, mapping: parsed }];
+  });
 }

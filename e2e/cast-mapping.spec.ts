@@ -782,6 +782,55 @@ test("別の画面で変わった形は上書きせず、読み直すか複製�
   await expect(tool(page, "point-x")).toHaveValue("700");
 });
 
+test("開き直した後でも前の状態に戻せて、戻したこともやり直せる (#1535)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const stage = await createStage(page, "展示室", {
+    ...exhibition,
+    projectors: [exhibition.projectors[0]!],
+  });
+  await relayCastApi(page);
+  const open = async () => {
+    await openConsole(page, stage);
+    await page.locator('[data-panel-toggle="mapping"]').click();
+  };
+  const left = async (): Promise<string> => {
+    await point(page, "左上").focus();
+    return tool(page, "point-x").inputValue();
+  };
+  await open();
+  await movePoint(page, "左上", 100, 0);
+  await expectKept(page);
+  const kept = tool(page, "kept-list");
+  const versions = kept.locator("option:not([value=''])");
+  await openMappingSettings(page);
+  // 上書きしたことが無ければ、戻す先も無い。
+  await expect(kept).toBeHidden();
+
+  // 次の日に開いて崩す。合わせ終えた 100 が残っている。
+  await open();
+  await movePoint(page, "左上", 700, 0);
+  await expectKept(page);
+  await open();
+  expect(await left()).toBe("700");
+  await openMappingSettings(page);
+  await expect(versions).toHaveCount(1);
+  await kept.selectOption({ index: 1 });
+  await expect.poll(left).toBe("100");
+  await expectKept(page);
+
+  // 戻す前の 700 も控えに入るので、やり直せる。
+  await expect(versions).toHaveCount(2);
+  await open();
+  expect(await left()).toBe("100");
+  await openMappingSettings(page);
+  await kept.selectOption({ index: 1 });
+  await expect.poll(left).toBe("700");
+  await expectKept(page);
+});
+
 test("作品を映さなくても、出力の番号と上向きの矢印を映して画面を見分けられる (#1373)", async ({
   page,
 }) => {

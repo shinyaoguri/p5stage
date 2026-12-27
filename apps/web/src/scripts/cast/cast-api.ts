@@ -3,6 +3,7 @@
 import type { AssetUrls, SketchFiles } from "@p5stage/shared";
 
 import type {
+  KeptMapping,
   MappingInput,
   MappingSummary,
   StoredMapping,
@@ -206,6 +207,14 @@ export class CastApi {
     return this.#call(`/api/cast/mappings/${encodeURIComponent(id)}`, {
       signal,
     });
+  }
+
+  /** 前の状態に戻すための控え。新しい順。 */
+  async keptMappings(id: string): Promise<Answer<readonly KeptMapping[]>> {
+    const answer = await this.#call<{ versions: KeptMapping[] }>(
+      `/api/cast/mappings/${encodeURIComponent(id)}/versions`
+    );
+    return answer.ok ? { ok: true, value: answer.value.versions } : answer;
   }
 
   createMapping(
