@@ -598,8 +598,8 @@ export function setUpConsole(root: HTMLElement): void {
       editor.setOutputs(
         targets.map(({ width, height, code }) => ({ width, height, code }))
       );
-      mapping.openStage(stage.scene.seat);
       outputNames = targets.map(({ name }) => names.name(name));
+      mapping.openStage(stage.scene.seat, outputNames);
       render();
       status.textContent = t.stage(stage.name, stage.version, targets.length);
       void saves.start(stage);

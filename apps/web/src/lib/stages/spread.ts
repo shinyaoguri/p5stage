@@ -89,14 +89,14 @@ function placed(
     bottomRight: { x: x + width, y: y + height },
     bottomLeft: { x, y: y + height },
   };
-  const area: Partial<Quad> = {};
-  for (const corner of QUAD_CORNERS) {
+  const points = QUAD_CORNERS.map((corner) => {
     const [px, py, w] = apply(toSurface, corners[corner]);
-    const at = { x: px / w, y: py / w };
-    if (!(apply(toArt, at)[2] >= NEAR)) return null;
-    area[corner] = at;
-  }
-  return area as Quad;
+    return { x: px / w, y: py / w };
+  });
+  if (!points.every((at) => apply(toArt, at)[2] >= NEAR)) return null;
+  return Object.fromEntries(
+    QUAD_CORNERS.map((corner, i) => [corner, points[i]])
+  ) as unknown as Quad;
 }
 
 /** 面の表が、視点を向いているか。 */
@@ -124,10 +124,18 @@ export function spread(
     if (face === undefined || !faces(face, camera.pos)) continue;
     const seen = seenOn(face, camera);
     const [sx, sy] = [canvas.width / frame.width, canvas.height / frame.height];
-    const toArt = seen.map((n, i) => {
-      if (i < 3) return (n - frame.x * seen[i + 6]!) * sx;
-      return i < 6 ? (n - frame.y * seen[i + 3]!) * sy : n;
-    }) as Homography;
+    const [a, b, c, d, e, f, g, h, k] = seen;
+    const toArt: Homography = [
+      (a - frame.x * g) * sx,
+      (b - frame.x * h) * sx,
+      (c - frame.x * k) * sx,
+      (d - frame.y * g) * sy,
+      (e - frame.y * h) * sy,
+      (f - frame.y * k) * sy,
+      g,
+      h,
+      k,
+    ];
     const toSurface = invertHomography(toArt);
     if (toSurface === null) continue;
 

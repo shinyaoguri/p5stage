@@ -32,79 +32,118 @@ const NUMBERS = [
   <p class="surface-note" data-surface="loading" role="status">
     {t.loading}
   </p>
-  <label class="surface-row">
-    {t.surface}
-    <select class="field field-dense" data-surface="surface"></select>
-  </label>
-  <button
-    type="button"
-    class="button button-primary button-dense"
-    data-surface="place"
-  >
-    {t.place}
-  </button>
-  <div
-    class="surface-items"
-    role="group"
-    aria-label={t.placements}
-    data-surface="items"
-  ></div>
-
-  <div class="surface-chosen" data-surface="chosen" hidden>
-    {(["art", "front"] as const).map((name) => (
-      <figure>
-        <figcaption>{t[name]}</figcaption>
-        <div class="surface-frame">
-          <div class="surface-map" data-surface={name}>
-            <div class="surface-picture" data-surface={`${name}-picture`} />
-            <svg preserveAspectRatio="none" data-surface={`${name}-lines`} />
-            <div data-surface={`${name}-handles`} />
-          </div>
-        </div>
-      </figure>
-    ))}
-    <label class="surface-check">
-      <input type="checkbox" data-surface="free" />
-      {t.freeCorners}
+  <div class="surface-chosen" data-surface="spread-tools" hidden>
+    <label class="surface-row">
+      {t.spreadFrom}
+      <select class="field field-dense" data-surface="spread-from"></select>
     </label>
-    {NUMBERS.map(({ kind, title, step, fields }) => (
-      <fieldset class="surface-fields">
-        <legend>{title}</legend>
-        {Object.entries(fields).map(([key, label]) => (
-          <label>
-            {label}
-            <input
-              type="number"
-              class="field field-dense"
-              step={key === "angle" ? 1 : step}
-              data-number={kind}
-              data-key={key}
-            />
-          </label>
-        ))}
-      </fieldset>
-    ))}
+    <p class="surface-note">{t.spreadHint}</p>
+    <label class="surface-row">
+      {t.spreadSize}
+      <input type="range" min="5" max="150" data-surface="spread-size" />
+    </label>
+    <div
+      class="surface-items surface-targets"
+      role="group"
+      aria-label={t.spreadOnto}
+      data-surface="spread-onto"
+    ></div>
+    <p class="surface-note">{t.spreadReplaces}</p>
     <div class="surface-buttons">
-      <button type="button" class="button button-dense" data-surface="fill">
-        {t.fill}
-      </button>
-      <button type="button" class="button button-dense" data-surface="ratio">
-        {t.ratio}
+      <button
+        type="button"
+        class="button button-primary button-dense"
+        data-surface="spread-apply"
+      >
+        {t.spreadApply}
       </button>
       <button
         type="button"
         class="button button-dense"
-        data-surface="duplicate"
+        data-surface="spread-cancel"
       >
-        {t.duplicate}
+        {t.spreadCancel}
       </button>
-      <button
-        type="button"
-        class="button button-dense button-danger"
-        data-surface="remove"
-      >
-        {t.remove}
-      </button>
+    </div>
+  </div>
+  <button type="button" class="button button-dense" data-surface="spread">
+    {t.spread}
+  </button>
+  <div class="surface-chosen" data-surface="single">
+    <label class="surface-row">
+      {t.surface}
+      <select class="field field-dense" data-surface="surface"></select>
+    </label>
+    <button
+      type="button"
+      class="button button-primary button-dense"
+      data-surface="place"
+    >
+      {t.place}
+    </button>
+    <div
+      class="surface-items"
+      role="group"
+      aria-label={t.placements}
+      data-surface="items"
+    ></div>
+
+    <div class="surface-chosen" data-surface="chosen" hidden>
+      {(["art", "front"] as const).map((name) => (
+        <figure>
+          <figcaption>{t[name]}</figcaption>
+          <div class="surface-frame">
+            <div class="surface-map" data-surface={name}>
+              <div class="surface-picture" data-surface={`${name}-picture`} />
+              <svg preserveAspectRatio="none" data-surface={`${name}-lines`} />
+              <div data-surface={`${name}-handles`} />
+            </div>
+          </div>
+        </figure>
+      ))}
+      <label class="surface-check">
+        <input type="checkbox" data-surface="free" />
+        {t.freeCorners}
+      </label>
+      {NUMBERS.map(({ kind, title, step, fields }) => (
+        <fieldset class="surface-fields">
+          <legend>{title}</legend>
+          {Object.entries(fields).map(([key, label]) => (
+            <label>
+              {label}
+              <input
+                type="number"
+                class="field field-dense"
+                step={key === "angle" ? 1 : step}
+                data-number={kind}
+                data-key={key}
+              />
+            </label>
+          ))}
+        </fieldset>
+      ))}
+      <div class="surface-buttons">
+        <button type="button" class="button button-dense" data-surface="fill">
+          {t.fill}
+        </button>
+        <button type="button" class="button button-dense" data-surface="ratio">
+          {t.ratio}
+        </button>
+        <button
+          type="button"
+          class="button button-dense"
+          data-surface="duplicate"
+        >
+          {t.duplicate}
+        </button>
+        <button
+          type="button"
+          class="button button-dense button-danger"
+          data-surface="remove"
+        >
+          {t.remove}
+        </button>
+      </div>
     </div>
   </div>
 </div>
@@ -146,6 +185,12 @@ const NUMBERS = [
     display: flex;
     flex-wrap: wrap;
     gap: calc(var(--unit) / 2);
+  }
+
+  /* 面の多い会場でも、配るボタンを画面の外へ押し出さない */
+  .surface-targets {
+    max-height: 12rem;
+    overflow-y: auto;
   }
 
   .surface-items :global(button[aria-pressed="true"]) {

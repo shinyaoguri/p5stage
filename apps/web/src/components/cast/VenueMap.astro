@@ -77,6 +77,20 @@ const t = castSurfaceMessages(Astro.locals.locale);
     stroke-dasharray: 2 4;
   }
 
+  .venue-map :global([data-kind="frame"]) {
+    stroke: var(--paper);
+    stroke-width: 2;
+    pointer-events: all;
+    cursor: move;
+  }
+
+  .venue-map :global([data-kind="corner"]) {
+    fill: var(--ink);
+    stroke: var(--paper);
+    pointer-events: all;
+    cursor: nwse-resize;
+  }
+
   .venue-reset {
     position: absolute;
     right: var(--unit);

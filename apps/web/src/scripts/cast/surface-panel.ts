@@ -23,7 +23,7 @@ import {
 import { castMessages } from "../../lib/i18n/cast";
 import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
 import { stageNames } from "../../lib/i18n/stage-names";
-import { project } from "../../lib/stages/calibrate";
+import { project, type Optics } from "../../lib/stages/calibrate";
 import type { Vec3 } from "../../lib/stages/model";
 import {
   atSurface,
@@ -41,6 +41,7 @@ import type { MappingPanel } from "./mapping-panel";
 import { showNumber, watchTyping } from "./number-field";
 import { poseOf, posed, scaled, shifted, type Pose } from "./placement";
 import { ReceiverFrame } from "./receiver-frame";
+import { SpreadView } from "./spread-view";
 
 const t = castSurfaceMessages(pageLocale());
 const cast = castMessages(pageLocale());
@@ -51,6 +52,8 @@ const SVG = "http://www.w3.org/2000/svg";
 const LINES = ["none", "8 4", "2 4", "10 3 2 3"];
 /** 押したのか、見回したのかを分ける動き (CSS の画素)。 */
 const CLICK_SLOP = 4;
+/** 視点に客席を選んだときの、目の高さ (m)。ステージエディタと同じ。 */
+const EYE = 1.45;
 /** 矢印キーで動かす長さ (m)。 */
 const NUDGE = 0.01;
 
@@ -73,6 +76,9 @@ export class SurfacePanel {
   /** ステージを開いているか。開いていなければ、投影面には配れない。 */
   #seat: Vec3 | null = null;
   #orbit: Orbit | null = null;
+  #outputNames: readonly string[] = [];
+  /** まとめて配る視点を決めている間だけある。 */
+  #spread: SpreadView | null = null;
   /** `#orbit` を決めたときの模型。 */
   #seen: Venue | null = null;
 
@@ -85,8 +91,10 @@ export class SurfacePanel {
   }
 
   /** ステージを開いた。`seat` から会場を見始める。 */
-  openStage(seat: Vec3): void {
+  openStage(seat: Vec3, outputNames: readonly string[]): void {
     this.#seat = seat;
+    this.#outputNames = outputNames;
+    this.#spread = null;
     this.render();
   }
 
@@ -106,7 +114,11 @@ export class SurfacePanel {
   nudge(by: Point): void {
     const { placement } = this.#editor;
     if (!this.#onVenue) this.#editor.nudge(by);
-    else if (placement !== null)
+    else if (this.#spread !== null) {
+      this.#spread.move({ x: by.x * 4, y: by.y * 4 });
+      this.#spread.settle();
+      this.render();
+    } else if (placement !== null)
       this.#editor.changePlacement({
         area: shifted(placement.area, { x: by.x * NUDGE, y: by.y * NUDGE }),
       });
@@ -140,6 +152,7 @@ export class SurfacePanel {
     this.#head<HTMLButtonElement>("undo").disabled = !editor.canUndo;
     this.#head<HTMLButtonElement>("redo").disabled = !editor.canRedo;
     if (!venue) {
+      this.#spread = null;
       this.#clearPictures();
       return;
     }
@@ -148,7 +161,15 @@ export class SurfacePanel {
       this.#seen = editor.venue;
       this.#orbit = orbitFrom(editor.venue, this.#seat ?? [0, 0, 5]);
     }
+    const spreading = this.#spread !== null;
+    this.#part("spread-tools").hidden = !spreading;
+    this.#part("single").hidden = spreading;
+    this.#part("reset-view").hidden = spreading;
+    const start = this.#part<HTMLButtonElement>("spread");
+    start.hidden = spreading;
+    start.disabled = editor.venue === null;
     this.#renderList();
+    this.#renderSpread();
     this.#renderVenue();
     this.#renderChosen();
   }
@@ -236,9 +257,18 @@ export class SurfacePanel {
   #renderVenue(): void {
     const { venue, mapping, placed, surface } = this.#editor;
     if (venue === null || this.#orbit === null) return;
-    const { placements = [] } = mapping;
     const size = this.#venueSize();
-    const camera = orbitOptics(this.#orbit, size);
+    const spread = this.#spread;
+    spread?.fit(size);
+    const camera = spread?.camera ?? orbitOptics(this.#orbit, size);
+    const drafts = spread?.placements;
+    const covered = new Set(drafts?.map((draft) => draft.surface));
+    const placements = (mapping.placements ?? [])
+      .filter((placement) => !covered.has(placement.surface))
+      .concat(drafts ?? []);
+    if (drafts)
+      this.#part<HTMLButtonElement>("spread-apply").disabled =
+        drafts.length === 0 || placements.length > MAX_CAST_PLACEMENTS;
     this.#draw("venue", size, roamView(venue, placements, camera));
 
     const lines = this.#part<SVGSVGElement>("venue-lines");
@@ -253,18 +283,81 @@ export class SurfacePanel {
         ? points.map(([x, y]) => ({ x, y }))
         : null;
     };
-    const polygons = placements.map(({ surface: code, area }, index) =>
-      this.#polygon(outline(code, area), index, index === placed)
-    );
-    const face = surface === null ? undefined : venue.surfaces.get(surface);
-    if (surface !== null && face !== undefined) {
+    const kind = (polygon: SVGPolygonElement, name: string) => {
+      polygon.dataset.kind = name;
+      return polygon;
+    };
+    const whole = (code: string) => {
+      const face = venue.surfaces.get(code);
+      if (face === undefined) return [];
       const { width, height } = face;
-      const whole = rectQuad({ x: -width / 2, y: -height / 2, width, height });
-      const polygon = this.#polygon(outline(surface, whole), 0, false);
-      polygon.dataset.kind = "surface";
-      polygons.push(polygon);
+      const quad = rectQuad({ x: -width / 2, y: -height / 2, width, height });
+      return [kind(this.#polygon(outline(code, quad), 0, false), "surface")];
+    };
+    if (spread) {
+      const { x, y, width, height } = spread.frame;
+      const box = cornersOf(rectQuad({ x, y, width, height }));
+      lines.replaceChildren(
+        ...[...covered].flatMap(whole),
+        kind(this.#polygon(box, 0, false), "frame"),
+        ...box.map((corner) =>
+          kind(
+            this.#polygon(
+              cornersOf(
+                rectQuad({
+                  x: corner.x - 7,
+                  y: corner.y - 7,
+                  width: 14,
+                  height: 14,
+                })
+              ),
+              0,
+              false
+            ),
+            "corner"
+          )
+        )
+      );
+      return;
     }
-    lines.replaceChildren(...polygons);
+    lines.replaceChildren(
+      ...placements.map(({ surface: code, area }, index) =>
+        this.#polygon(outline(code, area), index, index === placed)
+      ),
+      ...(surface === null ? [] : whole(surface))
+    );
+  }
+
+  #renderSpread(): void {
+    const { venue } = this.#editor;
+    const spread = this.#spread;
+    if (spread === null || venue === null) return;
+    this.#part<HTMLInputElement>("spread-size").valueAsNumber = spread.percent;
+    const onto = this.#part("spread-onto");
+    const codes = [...venue.surfaces.keys()];
+    const listed = codes.join("\n");
+    if (onto.dataset.listed !== listed) {
+      onto.dataset.listed = listed;
+      onto.replaceChildren(
+        ...codes.map((code) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button button-dense";
+          button.textContent = this.#label(code);
+          button.addEventListener("click", () => {
+            this.#spread?.toggle(code);
+            this.render();
+          });
+          return button;
+        })
+      );
+    }
+    codes.forEach((code, index) =>
+      onto.children[index]!.setAttribute(
+        "aria-pressed",
+        String(spread.has(code))
+      )
+    );
   }
 
   #polygon(
@@ -283,7 +376,7 @@ export class SurfacePanel {
   #renderChosen(): void {
     const { venue, placement, placed, mapping } = this.#editor;
     this.#part("chosen").hidden = placement === null;
-    if (placement === null) {
+    if (placement === null || this.#spread !== null) {
       this.#drop("art");
       this.#drop("front");
       return;
@@ -599,6 +692,7 @@ export class SurfacePanel {
       });
     }
     this.#connectVenue();
+    this.#connectSpread();
   }
 
   #fill(): void {
@@ -620,12 +714,96 @@ export class SurfacePanel {
     this.#editor.changePlacement({ area: posed(area, { height }) });
   }
 
+  /** 視点の候補から、目を決める。 */
+  #eyeAt(from: string): Optics | null {
+    const { venue } = this.#editor;
+    if (venue === null || this.#orbit === null) return null;
+    const here = orbitOptics(this.#orbit, this.#venueSize());
+    const output = venue.outputs[Number(from)];
+    if (from !== "" && output?.kind === "projector") return output.optics;
+    if (from !== "seat" || this.#seat === null) return here;
+    const pos: Vec3 = [this.#seat[0], EYE, this.#seat[2]];
+    const [x, y, z] = this.#orbit.center.map((n, i) => n - pos[i]!) as Vec3;
+    const away = Math.hypot(x, z);
+    return {
+      ...here,
+      pos,
+      // 会場の真ん中に座っていたら、正面の奥を見る。
+      rot:
+        away < 0.5 ? [0, 0, 0] : [Math.atan2(y, away), Math.atan2(-x, -z), 0],
+      throwRatio: 0.7,
+    };
+  }
+
+  #startSpread(): void {
+    const { venue, mapping } = this.#editor;
+    const eye = this.#eyeAt("seat");
+    if (venue === null || eye === null) return;
+    const from = this.#part<HTMLSelectElement>("spread-from");
+    from.replaceChildren(
+      new Option(t.seat, "seat"),
+      ...venue.outputs.flatMap(({ kind }, index) =>
+        kind === "projector"
+          ? [new Option(this.#outputNames[index] ?? "", String(index))]
+          : []
+      ),
+      new Option(t.here, "")
+    );
+    this.#spread = new SpreadView(
+      venue,
+      mapping.canvas,
+      eye,
+      this.#venueSize()
+    );
+    this.render();
+    from.focus();
+  }
+
+  #endSpread(apply: boolean): void {
+    const placements = this.#spread?.placements ?? [];
+    this.#spread = null;
+    if (!apply || !this.#editor.spread(placements)) this.render();
+    this.#part("spread").focus();
+  }
+
+  #connectSpread(): void {
+    this.#part("spread").addEventListener("click", () => this.#startSpread());
+    this.#part("spread-apply").addEventListener("click", () =>
+      this.#endSpread(true)
+    );
+    this.#part("spread-cancel").addEventListener("click", () =>
+      this.#endSpread(false)
+    );
+    const from = this.#part<HTMLSelectElement>("spread-from");
+    from.addEventListener("change", () => {
+      const eye = this.#eyeAt(from.value);
+      // プロジェクタから見るときは、映る範囲の全体に作品を当てる。
+      const whole = /^\d+$/.test(from.value);
+      if (eye !== null) this.#spread?.look(eye, whole);
+      this.render();
+    });
+    const size = this.#part<HTMLInputElement>("spread-size");
+    size.addEventListener("input", () => {
+      if (this.#spread === null) return;
+      this.#spread.percent = size.valueAsNumber;
+      this.#spread.settle();
+      this.render();
+    });
+  }
+
   #connectVenue(): void {
     const stage = this.#part<SVGSVGElement>("venue-lines");
     let last: { x: number; y: number; far: number } | null = null;
+    /** 引いているもの。まとめて配る枠か、その隅か、会場。 */
+    let held = "";
+    const locate = (event: PointerEvent): Point => {
+      const { left, top } = stage.getBoundingClientRect();
+      return { x: event.clientX - left, y: event.clientY - top };
+    };
     stage.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
       last = { x: event.clientX, y: event.clientY, far: 0 };
+      held = (event.target as SVGElement).dataset.kind ?? "";
       stage.setPointerCapture(event.pointerId);
     });
     stage.addEventListener("pointermove", (event) => {
@@ -634,6 +812,14 @@ export class SurfacePanel {
       const far = last.far + Math.hypot(dx, dy);
       last = { x: event.clientX, y: event.clientY, far };
       if (far <= CLICK_SLOP) return;
+      const spread = this.#spread;
+      if (spread !== null) {
+        if (held === "corner") spread.resize(locate(event));
+        else if (held === "frame") spread.move({ x: dx, y: dy });
+        else spread.turn({ x: dx, y: dy });
+        this.#renderVenue();
+        return;
+      }
       const { yaw, pitch } = this.#orbit;
       this.#orbit = {
         ...this.#orbit,
@@ -645,12 +831,14 @@ export class SurfacePanel {
     stage.addEventListener("pointerup", (event) => {
       const { venue } = this.#editor;
       if (last !== null && last.far <= CLICK_SLOP && venue && this.#orbit) {
-        const { left, top } = stage.getBoundingClientRect();
-        const camera = orbitOptics(this.#orbit, this.#venueSize());
-        this.#editor.selectSurface(
-          pick(venue, camera, [event.clientX - left, event.clientY - top])
-        );
-      }
+        const { x, y } = locate(event);
+        const camera =
+          this.#spread?.camera ?? orbitOptics(this.#orbit, this.#venueSize());
+        const code = pick(venue, camera, [x, y]);
+        if (this.#spread === null) this.#editor.selectSurface(code);
+        else if (code !== null) this.#spread.toggle(code);
+      } else this.#spread?.settle();
+      if (this.#spread !== null) this.render();
       last = null;
     });
     stage.addEventListener("pointercancel", () => (last = null));
@@ -659,6 +847,12 @@ export class SurfacePanel {
       (event) => {
         if (this.#orbit === null) return;
         event.preventDefault();
+        if (this.#spread !== null) {
+          this.#spread.zoom(Math.exp(-event.deltaY * 0.0015));
+          this.#spread.settle();
+          this.render();
+          return;
+        }
         const far = this.#orbit.far * Math.exp(event.deltaY * 0.0015);
         this.#orbit = {
           ...this.#orbit,

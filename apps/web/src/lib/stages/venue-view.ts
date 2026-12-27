@@ -278,10 +278,13 @@ export function seenOn(
   { center, right, down }: VenueSurface,
   camera: Optics
 ): Homography {
-  return projectorRows(camera).rows.flatMap((row) => {
-    const axis = row.slice(0, 3) as Vec3;
-    return [dot(axis, right), dot(axis, down), dot(axis, center) + row[3]];
-  }) as Homography;
+  const [x, y, w] = projectorRows(camera).rows;
+  const line = ([a, b, c, d]: Row): Vec3 => [
+    dot([a, b, c], right),
+    dot([a, b, c], down),
+    dot([a, b, c], center) + d,
+  ];
+  return [...line(x), ...line(y), ...line(w)];
 }
 
 /** 画素の先にある、いちばん手前の表の面。無ければ null。 */

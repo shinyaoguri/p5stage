@@ -983,3 +983,110 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
   await tool(page, "way").selectOption({ label: "四隅を手で置く" });
   await expectColors(again, CORNERS, WHOLE);
 });
+
+test("視点を決めて壁と箱へまとめて配ると、視点から見て絵がつながり、1 回で戻る (#1400)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(page, "四色", "public", quarters());
+  const stage = await createStage(page, "壁と箱", {
+    seat: [0, 0, 4],
+    solids: [
+      {
+        code: "W",
+        name: "壁",
+        kind: "plane",
+        params: { w: 6, h: 4 },
+        pos: [0, 1.2, 0],
+      },
+      {
+        code: "B",
+        name: "箱",
+        kind: "box",
+        params: { w: 1, h: 1, d: 1 },
+        pos: [0, 1.2, 0.8],
+      },
+    ],
+    projectors: [
+      {
+        pos: [0, 1.2, 4],
+        target: [0, 1.2, 0],
+        width: 1920,
+        height: 1080,
+        throwRatio: 1,
+        mount: "正面",
+        code: "P1",
+      },
+    ],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await expect(page.locator("#cast-stage")).toContainText("壁と箱");
+  await selectWork(page, work);
+  const output = await startInNewOutput(page);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await tool(page, "way").selectOption({ label: "投影面に配る" });
+  const part = (name: string) => page.locator(`[data-surface="${name}"]`);
+  await expectColors(output, CORNERS, Array(4).fill(BLACK));
+
+  await part("spread").click();
+  await part("spread-from").selectOption({ label: "正面" });
+  const onto = part("spread-onto");
+  await expect(onto.locator('[aria-pressed="true"]')).toHaveCount(2);
+  // 決めている間は、出力を変えない。
+  await expectColors(output, CORNERS, Array(4).fill(BLACK));
+  await part("spread-apply").click();
+  // 箱の上と壁の上で、プロジェクタから見た絵がつながる。
+  const onBox = [
+    [0.45, 0.42],
+    [0.55, 0.42],
+    [0.45, 0.58],
+    [0.55, 0.58],
+  ] as [number, number][];
+  await expectColors(
+    output,
+    [...CORNERS, ...onBox],
+    [...WHOLE, RED, GREEN, BLUE, YELLOW]
+  );
+  // 配った後に見回しても、出力は変わらない。
+  const venue = (await part("venue").boundingBox())!;
+  await page.mouse.move(venue.x + 60, venue.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(venue.x + 200, venue.y + 90, { steps: 4 });
+  await page.mouse.up();
+  await expectColors(output, onBox, [RED, GREEN, BLUE, YELLOW]);
+
+  await tool(page, "undo").click();
+  await expectColors(output, CORNERS, Array(4).fill(BLACK));
+
+  // 箱の面を外すと、箱には映らず、壁の絵は変わらない。
+  await part("spread").click();
+  await part("spread-from").selectOption({ label: "正面" });
+  await part("venue-lines").click();
+  await expect(onto.locator('[aria-pressed="true"]')).toHaveText(["壁"]);
+  // 枠を半分の大きさにして、右へ動かす。
+  const size = part("spread-size");
+  await size.fill(String(Math.round(Number(await size.inputValue()) / 2)));
+  const frame = (await part("venue-lines")
+    .locator('[data-kind="frame"]')
+    .boundingBox())!;
+  const from = [frame.x + 20, frame.y + 20] as const;
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(from[0] + frame.width / 2, from[1], { steps: 5 });
+  await page.mouse.up();
+  await part("spread-apply").click();
+  await expectColors(
+    output,
+    [
+      [0.25, 0.4],
+      [0.45, 0.42],
+      [0.7, 0.35],
+      [0.9, 0.35],
+      [0.7, 0.65],
+      [0.9, 0.65],
+    ],
+    [BLACK, BLACK, RED, GREEN, BLUE, YELLOW]
+  );
+});
