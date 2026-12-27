@@ -34,6 +34,8 @@ export interface NativeAccess {
   size(canvas: unknown): SourceSize;
   /** 描かれる箱を持つか (`createGraphics` の canvas は `display: none`)。 */
   visible(element: unknown): boolean;
+  /** 見せている iframe か。ランナーは次の実行を、`visibility: hidden` の iframe で用意する。 */
+  shown(frame: unknown): boolean;
   connected(element: unknown): boolean;
 }
 
@@ -63,6 +65,8 @@ export function nativeAccess(): NativeAccess {
     },
     size: (canvas) => ({ width: width(canvas), height: height(canvas) }),
     visible: (element) => checkVisibility.call(element as Element),
+    shown: (frame) =>
+      checkVisibility.call(frame as Element, { visibilityProperty: true }),
   };
 }
 
@@ -93,6 +97,7 @@ export function findSourceCanvas(
       continue;
     }
     for (const frame of access.select(runner, "iframe")) {
+      if (!access.shown(frame)) continue;
       const doc = access.frameDocument(frame);
       if (doc === null) continue;
       for (const canvas of access.select(doc, "canvas")) {

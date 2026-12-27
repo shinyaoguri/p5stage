@@ -208,7 +208,8 @@ function castCspSources() {
       previewOrigin: null,
       sketchOriginSource: origins.runSource,
       assetsOrigin: assetsOrigin(),
-      connectSources: [origins.web],
+      // 手元の同期 (#1422) の WebSocket。`https:` のオリジンの指定は `wss:` を含まない。
+      connectSources: [origins.web, origins.web.replace(/^http/, "ws")],
       nonce,
     };
   } catch (error) {
@@ -309,7 +310,10 @@ async function serveWeb(
   if (url.pathname.startsWith("/api/")) {
     const response =
       betaWriteRefused(request, routePattern) ?? (await render());
-    return cast === null ? response : withCastCors(response, cast);
+    // WebSocket の応答 (101) は作り直せない。CORS も要らない。
+    return cast === null || response.status === 101
+      ? response
+      : withCastCors(response, cast);
   }
   if (url.pathname === "/llms.txt") return render();
   return (

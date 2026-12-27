@@ -90,6 +90,31 @@ export async function relayCastApi(
   before: (request: Request) => Promise<Record<string, string> | void> = () =>
     Promise.resolve()
 ): Promise<void> {
+  // 手元の同期 (#1422) の WebSocket も、同じ理由で cookie を載せて中継する。
+  await page.routeWebSocket(
+    /\/api\/cast\/works\/[^/]+\/follow$/,
+    async (socket) => {
+      const cookies = await page.context().cookies(WEB_ORIGIN);
+      const upstream = new WebSocket(socket.url(), {
+        headers: {
+          Cookie: cookies
+            .map(({ name, value }) => `${name}=${value}`)
+            .join("; "),
+          Origin: CAST_ORIGIN,
+          "Sec-Fetch-Site": "same-site",
+        },
+      } as unknown as string[]);
+      upstream.addEventListener("message", ({ data }) =>
+        socket.send(String(data))
+      );
+      upstream.addEventListener("close", () => void socket.close());
+      socket.onMessage((message) => {
+        if (upstream.readyState === WebSocket.OPEN)
+          upstream.send(String(message));
+      });
+      socket.onClose(() => upstream.close());
+    }
+  );
   await page.route(`${WEB_ORIGIN}/api/**`, async (route) => {
     const request = route.request();
     try {

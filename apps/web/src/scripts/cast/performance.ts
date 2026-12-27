@@ -14,6 +14,8 @@ import type { Answer, CastWork, Program, Refusal } from "./cast-api";
 export interface PerformanceState {
   /** 映している作品。 */
   readonly playing: CastWork | null;
+  /** 映している版。 */
+  readonly revision: string | null;
   /** 開始の直前の確認をしている作品の ID。 */
   readonly starting: string | null;
   readonly black: boolean;
@@ -26,6 +28,11 @@ export interface PerformanceStage {
   /** 次の作品を動かす所を用意する。用意できなければ、その理由。 */
   prepare(program: Program, signal: AbortSignal): Promise<Refusal | null>;
   show(program: Program): void;
+  /**
+   * 映している作品の中身だけを入れ替える (#1422)。黒を挟まない。作品が応えなくて入れ替えられ
+   * なければ false。
+   */
+  update(program: Program): boolean;
   black(on: boolean): void;
   end(): void;
 }
@@ -39,10 +46,13 @@ export class Performance {
   readonly #onChange: (state: PerformanceState) => void;
   #state: PerformanceState = {
     playing: null,
+    revision: null,
     starting: null,
     black: false,
     refusal: null,
   };
+  /** 保存した変更を取りに行っている。開始の確認とは別に走り、上演が替われば捨てる。 */
+  #refreshing: AbortController | null = null;
   #pending: AbortController | null = null;
 
   constructor(
@@ -78,8 +88,39 @@ export class Performance {
       this.#update({ starting: null, refusal });
       return;
     }
+    this.#refreshing?.abort();
     this.#stage.show(answer.value);
-    this.#update({ starting: null, playing: answer.value.work });
+    this.#update({
+      starting: null,
+      playing: answer.value.work,
+      revision: answer.value.revision,
+    });
+  }
+
+  /**
+   * 映している作品を最新の版にする (#1422 / ADR 0119 決定 7)。同じ版なら何もしない。黒にしている
+   * 間も入れ替える。断られたら今の映像を続け、投げる (呼ぶ側が次の機会にやり直す)。
+   */
+  async refresh(): Promise<void> {
+    const { playing } = this.#state;
+    if (playing === null) return;
+    this.#refreshing?.abort();
+    const refreshing = new AbortController();
+    this.#refreshing = refreshing;
+
+    const answer = await this.#request(playing.id, refreshing.signal);
+    if (refreshing.signal.aborted) return;
+    if (!answer.ok) {
+      this.#update({ refusal: answer.refusal });
+      throw new Error(answer.refusal.message);
+    }
+    const { work, revision } = answer.value;
+    if (revision === this.#state.revision) return;
+    if (this.#stage.update(answer.value)) {
+      this.#update({ playing: work, revision, refusal: null });
+    } else if (this.#state.starting === null) {
+      await this.start(playing.id);
+    }
   }
 
   setBlack(black: boolean): void {
@@ -91,9 +132,11 @@ export class Performance {
   end(): void {
     this.#pending?.abort();
     this.#pending = null;
+    this.#refreshing?.abort();
     this.#stage.end();
     this.#update({
       playing: null,
+      revision: null,
       starting: null,
       black: false,
       refusal: null,

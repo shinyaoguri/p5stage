@@ -77,6 +77,11 @@
  * - **反映されただけでは切らない。** 続いている回は、作者の次の操作 (保存・メッセージ) で終わる
  * - まだ始まっていない回は、時間で起きた突き合わせからも始めさせない
  * - 作者の在席は段階によらず続ける。編集の回の区切りがこれに頼っている
+ *
+ * ## 手元の同期 (#1422 / ADR 0119 決定 7)
+ *
+ * 作者本人の Cast の窓の接続は、閲覧者にも作者にも数えない (`own-window.ts`)。届くのは版の
+ * 知らせだけで、保存のたびに必ず届く。
  */
 
 import { DurableObject } from "cloudflare:workers";
@@ -100,6 +105,11 @@ import {
   releaseNotice,
   revisionNotice,
 } from "./message";
+import {
+  MAX_OWN_WINDOWS,
+  OWN_WINDOW_TAG,
+  isOwnWindowRequest,
+} from "./own-window";
 import { judgedHere, liveAccessOf } from "./release";
 import { wakeGistSync } from "../sketches/gist-sync-queue";
 import { sealEdit, sealEditIfIdle } from "../sketches/seal";
@@ -130,7 +140,7 @@ import {
   type AuthorRelease,
   type PresenceTiming,
 } from "./presence";
-import { syncLiveSince } from "./presence-store";
+import { currentRevisionOf, syncLiveSince } from "./presence-store";
 import { seesStudioLive } from "../studios/live-tie";
 import {
   REACTION_INTERVAL_MS,
@@ -228,6 +238,11 @@ export class SketchChannel extends DurableObject<Env> {
     return "pong";
   }
 
+  /** 作者本人の Cast の窓を受けられるか (`knowsOwnWindows`)。 */
+  acceptsOwnWindows(): boolean {
+    return true;
+  }
+
   /**
    * 購読をつなぐ。上限を超えていたら、つないだ直後に理由を付けて閉じる。
    *
@@ -255,6 +270,11 @@ export class SketchChannel extends DurableObject<Env> {
         readLiveFrameOffFrom(request.url),
         readAuthorReleaseFrom(request.url)
       );
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (isOwnWindowRequest(request.url)) {
+      await this.#acceptOwnWindow(server);
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -331,6 +351,25 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
+   * 作者本人の Cast の窓をつなぐ (#1422)。今の版を最初に 1 回渡すので、切れていた間の保存にも
+   * これで追いつく。つないでから読むので、読んでいる間の保存も取りこぼさない。
+   */
+  async #acceptOwnWindow(server: WebSocket): Promise<void> {
+    this.ctx.acceptWebSocket(server, [OWN_WINDOW_TAG]);
+    const open = this.ctx
+      .getWebSockets(OWN_WINDOW_TAG)
+      .filter((socket) => this.#isOpen(socket));
+    if (open.length > MAX_OWN_WINDOWS) {
+      server.close(LIVE_BUSY_CODE, "busy");
+      return;
+    }
+    const sketchId = this.ctx.id.name;
+    if (sketchId === undefined) return;
+    const revision = await currentRevisionOf(this.env.DB, sketchId);
+    if (revision !== null) this.#sendQuietly(server, revisionNotice(revision));
+  }
+
+  /**
    * 版が進んだことを配る。
    *
    * 送信 (outgoing) メッセージに課金は無いので、購読者が何人いても費用は
@@ -347,6 +386,8 @@ export class SketchChannel extends DurableObject<Env> {
    * 選んだ状態。ライブでなければ作者の接続にだけ流し、閲覧者には区切りが付いたときに
    * 顔の版を流す (`#sealAndAnnounce`)。
    *
+   * 作者本人の Cast の窓には、どの場合も流す (#1422)。
+   *
    * 保存は作者の操作なので、**配る相手を決める前に**公開の段階を判定し直す (#1182)。戻っていれば
    * この版は作者にだけ届き、続いていた回は終わる。
    */
@@ -357,9 +398,11 @@ export class SketchChannel extends DurableObject<Env> {
     const sockets =
       sealed || this.#onAir()
         ? this.ctx.getWebSockets()
-        : this.#studioOnAir()
-          ? [...this.#openAuthors(), ...this.#openMembers()]
-          : this.#openAuthors();
+        : [
+            ...this.#openAuthors(),
+            ...(this.#studioOnAir() ? this.#openMembers() : []),
+            ...this.ctx.getWebSockets(OWN_WINDOW_TAG),
+          ];
     for (const socket of sockets) {
       try {
         socket.send(notice);
@@ -749,8 +792,11 @@ export class SketchChannel extends DurableObject<Env> {
 
   async #left(socket: WebSocket): Promise<void> {
     let author = false;
+    let ownWindow = false;
     try {
-      author = this.ctx.getTags(socket).includes(AUTHOR_TAG);
+      const tags = this.ctx.getTags(socket);
+      author = tags.includes(AUTHOR_TAG);
+      ownWindow = tags.includes(OWN_WINDOW_TAG);
     } catch {
       // この DO の接続ではない。数えようが無い。
     }
@@ -762,6 +808,7 @@ export class SketchChannel extends DurableObject<Env> {
       await this.#reconcile();
       return;
     }
+    if (ownWindow) return;
     // 閲覧者が去った。ライブ中なら減った数を配る (#205 第 4 段)。この呼び出しで DO は
     // 既に起きている (ADR 0037 の「閲覧者が閉じたときにも DO を起こしうる」) ので、
     // 増えるのは課金されない送信だけ。ライブでない作品では何もしない。
@@ -775,14 +822,20 @@ export class SketchChannel extends DurableObject<Env> {
   }
 
   /**
-   * 数えてよい閲覧者の接続 (#205 第 4 段)。作者の接続・閉じかけ・閉じる処理の最中の
+   * 数えてよい閲覧者の接続 (#205 第 4 段)。作者の接続・作者本人の Cast の窓・閉じかけ・閉じる処理の最中の
    * ものは除く。混雑で断った接続は断った時点で閉じかけになるので入らない。
    */
   #openViewers(): WebSocket[] {
-    const authors = new Set(this.ctx.getWebSockets(AUTHOR_TAG));
-    return this.ctx
-      .getWebSockets()
-      .filter((s) => !authors.has(s) && this.#isOpen(s));
+    return this.#viewers().filter((s) => this.#isOpen(s));
+  }
+
+  /** 閲覧者の接続。閉じかけも含む。 */
+  #viewers(): WebSocket[] {
+    const others = new Set([
+      ...this.ctx.getWebSockets(AUTHOR_TAG),
+      ...this.ctx.getWebSockets(OWN_WINDOW_TAG),
+    ]);
+    return this.ctx.getWebSockets().filter((s) => !others.has(s));
   }
 
   /**
@@ -1077,15 +1130,15 @@ export class SketchChannel extends DurableObject<Env> {
 
   /** 閲覧者だけに送る。 */
   #notifyViewers(message: string): void {
-    const authors = new Set(this.ctx.getWebSockets(AUTHOR_TAG));
-    for (const socket of this.ctx.getWebSockets()) {
-      if (!authors.has(socket)) this.#sendQuietly(socket, message);
-    }
+    for (const socket of this.#viewers()) this.#sendQuietly(socket, message);
   }
 
   /** 開いている全員 (作者・閲覧者) へ送る。 */
   #notifyAll(message: string): void {
-    for (const socket of this.ctx.getWebSockets()) {
+    for (const socket of [
+      ...this.ctx.getWebSockets(AUTHOR_TAG),
+      ...this.#viewers(),
+    ]) {
       this.#sendQuietly(socket, message);
     }
   }

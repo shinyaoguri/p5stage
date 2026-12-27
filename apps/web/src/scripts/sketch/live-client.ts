@@ -86,6 +86,11 @@ export function revisionUrl(sketchId: string, revision: string): string {
 
 export interface LiveClientOptions {
   readonly sketchId: string;
+  /**
+   * つなぐ先。省けば作品ページの受け口。ここを指定した先は、つないだ直後に今の版を送ってくる
+   * ものとして、`/head` には尋ねない (手元の同期 — #1422)。
+   */
+  readonly url?: string;
   /** 今画面に出ている版。ここから進んだ通知だけが意味を持つ。 */
   readonly revision: string | null;
   /**
@@ -159,7 +164,8 @@ export class LiveClient {
     this.#emit("connecting");
 
     const socket = new WebSocket(
-      liveUrl(window.location.origin, this.#options.sketchId)
+      this.#options.url ??
+        liveUrl(window.location.origin, this.#options.sketchId)
     );
     this.#socket = socket;
 
@@ -168,7 +174,7 @@ export class LiveClient {
       this.#emit("live");
       this.#startPing();
       // 繋がっていない間に進んだ版を取る。**知らせは取りこぼしても、ここで回復する**。
-      void this.#catchUp();
+      if (this.#options.url === undefined) void this.#catchUp();
     });
 
     socket.addEventListener("message", (event: MessageEvent) => {

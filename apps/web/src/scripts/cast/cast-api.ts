@@ -123,6 +123,16 @@ export class CastApi {
     });
   }
 
+  /** 自分の作品の保存を受け取る WebSocket の URL (#1422)。 */
+  followUrl(id: string): string {
+    const url = new URL(
+      `/api/cast/works/${encodeURIComponent(id)}/follow`,
+      this.#web
+    );
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    return url.href;
+  }
+
   /** そのステージに自分が保存したマッピング。新しい順。 */
   async ownMappings(stage: string): Promise<Answer<readonly MappingSummary[]>> {
     const answer = await this.#call<{ mappings: MappingSummary[] }>(
