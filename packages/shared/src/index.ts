@@ -274,7 +274,15 @@ export {
   parseResearchLogEvents,
 } from "./research-log";
 export type {
+  AppendResult,
+  OwnLogCursor,
+  OwnLogPage,
+  OwnLogRow,
+  ResearchLogService,
   ResearchLogEvent,
   ResearchLogKind,
   ResearchLogValues,
 } from "./research-log";
+
+export { isResearchRegion } from "./research-region";
+export type { RegionSignals } from "./research-region";

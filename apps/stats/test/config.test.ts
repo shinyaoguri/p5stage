@@ -12,8 +12,8 @@ import { parseConfigFileTextToJson } from "typescript";
 import { describe, expect, it } from "vitest";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function config(app: string): any {
-  const path = join(import.meta.dirname, "..", "..", app, "wrangler.jsonc");
+function config(app: string, file = "wrangler.jsonc"): any {
+  const path = join(import.meta.dirname, "..", "..", app, file);
   const { config, error } = parseConfigFileTextToJson(
     path,
     readFileSync(path, "utf8")
@@ -61,6 +61,21 @@ describe("p5stage-stats の wrangler.jsonc", () => {
       (entry: { database_id: string }) => entry.database_id
     );
     expect(webIds).not.toContain(d1.database_id);
+  });
+
+  it("本体は記録の entrypoint だけに結び付け、Beta と Dev は結び付けない (ADR 0815)", () => {
+    expect(web.services).toEqual([
+      {
+        binding: "RESEARCH_LOG",
+        service: stats.name,
+        entrypoint: "ResearchLog",
+      },
+    ]);
+    for (const target of ["beta", "dev"]) {
+      expect(
+        config("web", `wrangler.${target}.jsonc`).services
+      ).toBeUndefined();
+    }
   });
 
   it("保持の期限を過ぎた記録を消す Cron を毎日動かす (ADR 0815)", () => {

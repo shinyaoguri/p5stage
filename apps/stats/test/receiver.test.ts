@@ -8,9 +8,9 @@
 import { STATS_SPEC_VERSION } from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
 
-import type { StatsBucket } from "../src/classify";
+import type { StatsBucket, StatsGeo } from "../src/classify";
 import {
-  handleStatsRequest,
+  handleStatsRequest as receive,
   readAccepting,
   type ReceiverDeps,
   type StatsRateLimiter,
@@ -21,6 +21,13 @@ const URL_ = "https://stats.p5stage.org/v1/events";
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15";
 const VIEW = JSON.stringify({ v: STATS_SPEC_VERSION, m: "view" });
+
+/** 国を書かないテストは、日本からの送信として通す。 */
+const handleStatsRequest = (
+  request: Request,
+  deps: ReceiverDeps,
+  geo: StatsGeo = { country: "JP" }
+) => receive(request, deps, geo);
 
 function setup(overrides: Partial<ReceiverDeps> = {}) {
   const calls: { month: string; buckets: StatsBucket[] }[] = [];
@@ -147,6 +154,16 @@ describe("handleStatsRequest", () => {
     expect((await handleStatsRequest(post(), broken.deps)).status).toBe(204);
     expect(broken.calls).toHaveLength(1);
   });
+
+  it.each([{ country: "DE" }, { country: "NO" }, { country: "XX" }, {}])(
+    "EU・EEA と国の分からない接続 (%j) は数えない (ADR 0815 決定 1)",
+    async (geo) => {
+      const { deps, calls } = setup();
+      const response = await handleStatsRequest(post(), deps, geo);
+      expect(response.status).toBe(204);
+      expect(calls).toEqual([]);
+    }
+  );
 
   it("数え損ねたら中身を出さずに 503", async () => {
     const { deps } = setup({

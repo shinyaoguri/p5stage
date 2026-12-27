@@ -583,6 +583,8 @@ Beta は本番と同じ作品を保存するので、**作品を壊す不具合�
 - 利用者の ID を持つのは `log_owners` だけ。**研究のために読むときは、`log_owners` と `owner_id` を使わない。**
   同じ人の別の訪問を結び付けてよいのは、本人の取り出しと削除だけ
 - `STATS_ACCEPTING` が `"true"` でない間は、訪問も操作も入らない。止める・取り出す・消すは、その間も効く
+- 本体は service binding `RESEARCH_LOG` で研究用の Worker を呼ぶ (本番だけ。#1341)。本番への反映は研究用の Worker が先なので、手順は変わらない
+- EU・EEA と国の分からない接続からは、件数も操作も入れない (`packages/shared/src/research-region.ts`)
 
 ## 運営用の Web Analytics (#828 / ADR 0126 決定 1・2・8)
 

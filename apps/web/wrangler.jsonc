@@ -90,6 +90,15 @@
   // 期間 (`period`) は 10 か 60 しか選べず、`Retry-After` に出す秒数
   // (`LIKE_RATE_LIMIT_PERIOD_SECONDS`) と揃える — ずれていないことは
   // `test/like-rate-limit.test.ts` が見る。ローカル (`wrangler dev`) でも数える。
+  // ログイン中の人の操作の記録を、研究用の Worker に渡す口 (ADR 0815 決定 3)。研究用の D1 の
+  // binding は持たない。Beta と Dev には置かない (記録を集めない)。
+  "services": [
+    {
+      "binding": "RESEARCH_LOG",
+      "service": "p5stage-stats",
+      "entrypoint": "ResearchLog",
+    },
+  ],
   "ratelimits": [
     // 拠点ごとに、公開作品の Markdown で D1 を引く回数を全員合わせて数える (#786)。
     // キャッシュにある概要と静的な案内は数えない。
