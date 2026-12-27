@@ -356,8 +356,7 @@ export function orbitOptics(
     rot: [-pitch, yaw, 0],
     width,
     height,
-    // 縦長の枠でも、横と同じだけ収まる画角にする。
-    throwRatio: Math.max(1, height / width),
+    throwRatio: 1,
     shiftV: 0,
   };
 }

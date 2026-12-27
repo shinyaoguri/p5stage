@@ -54,6 +54,15 @@ const SHOTS = [
     file: "cast-mapping-drag.webp",
     caption: "Cast — 四隅とマスクの頂点を引いて合わせる #1225",
   },
+  {
+    file: "cast-surfaces.png",
+    caption:
+      "Cast — 会場の絵で面を選び、作品の範囲と面の上の位置を直して配る #1398",
+  },
+  {
+    file: "cast-surfaces-narrow.png",
+    caption: "Cast — 投影面に配る編集の、エディタと並べた幅 #1398",
+  },
 ] as const;
 
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
@@ -225,6 +234,24 @@ function scenes(): void {
         from,
         clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
       });
+
+      await tool("way").selectOption("surface");
+      const part = (name: string) => page.locator(`[data-surface="${name}"]`);
+      const surface = part("surface");
+      await expect(part("loading")).toBeHidden();
+      for (const index of [1, 2]) {
+        await surface.selectOption({ index });
+        await part("place").click();
+      }
+      await part("ratio").click();
+      await part("tools").scrollIntoViewIfNeeded();
+      await settle(page);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: shotPath("cast-surfaces.png") });
+      await page.setViewportSize({ width: 640, height: 800 });
+      await settle(page);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: shotPath("cast-surfaces-narrow.png") });
     } finally {
       await context.close();
     }

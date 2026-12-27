@@ -42,7 +42,7 @@ export const castSurfaceMessages = defineMessages(
     way: "合わせ方",
     bySurface: "投影面に配る",
     byHand: "四隅を手で置く",
-    needsStage: "ステージから Cast を開くと、投影面に配れます。",
+    needsStage: "ステージから Cast を開くと、投影面に配れます",
     look: "見る絵",
     venue: "会場",
     output: "出力の補正",

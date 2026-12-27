@@ -153,7 +153,7 @@ export const castMessages = defineMessages(
     outputsReset: (count: number) =>
       `The stage's outputs changed, so ${outputs(count)} went back to the default. Adjust, then save`,
     stageMoved: (from: number, to: number) =>
-      `The stage changed from revision ${from} to ${to}. Check the corners, then save`,
+      `The stage changed from revision ${from} to ${to}. Check the picture, then save`,
     map: "Position on the output",
   },
   {
@@ -293,7 +293,7 @@ export const castMessages = defineMessages(
     outputsReset: (count) =>
       `ステージの出力が変わったため、${count} 台の出力を元の形に戻しました。合わせてから保存してください`,
     stageMoved: (from, to) =>
-      `合わせた後に、ステージが版 ${from} から ${to} に変わっています。四隅を確かめて保存してください`,
+      `合わせた後に、ステージが版 ${from} から ${to} に変わっています。映り方を確かめて保存してください`,
     map: "出力の上の位置",
   }
 );
