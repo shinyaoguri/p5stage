@@ -2547,6 +2547,8 @@ test.describe("会場で合わせる (#1122)", () => {
   test("足りない・平らに偏る・取り違えたときは、直し方を示して設定を変えない", async ({
     page,
   }) => {
+    // 8 点を 1 つずつ合わせるので、手元で 11 秒、混んだ runner では 30 秒を越える。
+    test.slow();
     const app = await start(page);
     const wall: Vec3[] = [
       [-1.8, 1.4, -3],
