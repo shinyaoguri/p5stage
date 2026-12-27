@@ -101,6 +101,15 @@ const SHOTS = [
     caption: "一覧に並べた「自由に作る」と「実際の会場から作る」 #1144",
   },
   {
+    file: "stage-venue-outputs.png",
+    caption: "会場で使う出力の数と種類を、最初に聞く #1449",
+  },
+  {
+    file: "stage-venue-place.png",
+    caption:
+      "ディスプレイの大きさ・床からの高さ・間隔を入れると、空間ができて自動で保存される #1449",
+  },
+  {
     file: "stage-editor-venue.png",
     caption:
       "実際の会場から作る手順の案内。基準点から壁を作り、仮のプロジェクタをこれから合わせる #1144",
@@ -565,9 +574,25 @@ function scenes() {
     await settle(page);
     await page.screenshot({ path: shotPath("stage-venue-list.png") });
     await page.getByRole("link", { name: "実際の会場から作る" }).click();
+    const setup = page.locator("[data-venue-setup]");
+    await expect(setup).toHaveAttribute("data-ready", "true");
+    const display = setup.locator('[data-kind="display"] [data-by="1"]');
+    for (let i = 0; i < 3; i++) await display.click();
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-outputs.png") });
+    await setup.locator("[data-next]").click();
+    await setup.locator('[data-open="1"]').click();
+    await setup.locator('[data-k="gap"]').fill("40");
+    await setup.locator('[data-open="2"]').click();
+    await setup.locator('[data-k="to"]').selectOption("0");
+    await setup.locator('[data-k="side"]').selectOption("above");
+    await expect(setup.locator("[data-status]")).toHaveText("保存済み");
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-place.png") });
+
+    await page.goto("/stages/new?start=venue&projectors=1");
     const app = page.locator('[data-part="app"]');
     await expect(app).toHaveAttribute("data-ready", "true");
-    await app.locator('[data-step="outputs"]').click();
     for (const x of ["-1.8", "1.5"]) {
       await app.locator('[data-step="points"]').click();
       await app.locator('input[data-k="px"]').fill(x);

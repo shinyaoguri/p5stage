@@ -61,7 +61,9 @@ export async function startEditor(root: HTMLElement) {
       await Promise.all([import("./stage-editor-scene"), import("./mesh")]);
     const scene =
       source?.scene ??
-      (root.dataset.venue === undefined ? newScene() : emptyScene());
+      (root.dataset.venue === undefined
+        ? newScene()
+        : emptyScene(Number(root.dataset.venue)));
     for (const s of scene.solids) {
       if (!s.hash || models.has(s.hash)) continue;
       const res = await fetch("/api/stages/" + source!.id + "/" + s.hash, {

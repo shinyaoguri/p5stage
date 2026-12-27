@@ -39,6 +39,11 @@ import { mountAlign } from "./align";
 import { mountBuild } from "./build-form";
 import { mountCalibrate, type Target } from "./calibrate-form";
 import { mountGuide, type Step } from "./guide";
+import {
+  INCH,
+  roughProjector,
+  roughProjectors,
+} from "../../lib/stages/display-row";
 import { stageGuideMessages } from "../../lib/i18n/stage-guide";
 import { mountMeasure, spotsOf, type Subject } from "./measure";
 import { stageEditorMessages } from "../../lib/i18n/stage-editor";
@@ -170,14 +175,17 @@ type Selection =
 const OUTPUT_COLOR_VARS = ["--accent", "--info", "--warn", "--ok"];
 const outputColor = (n: number) =>
   OUTPUT_COLOR_VARS[(n - 1) % OUTPUT_COLOR_VARS.length]!;
-/** 画面の対角 1 インチ (m)。 */
-const INCH = 0.0254;
 /** 実寸と解像度の縦横比が、この割合を超えて違えば知らせる。 */
 const ASPECT_GAP = 0.02;
 
 /** 実際の会場から作るときの始まり。測っていない物は置かない (ADR 1144)。 */
-export function emptyScene(): StageScene {
-  return { seat: [0.3, 0, 2.2], solids: [], rooms: [], projectors: [] };
+export function emptyScene(projectors: number): StageScene {
+  return {
+    seat: [0.3, 0, 2.2],
+    solids: [],
+    rooms: [],
+    projectors: roughProjectors(projectors),
+  };
 }
 
 export function newScene(): StageScene {
@@ -3179,14 +3187,7 @@ export function mountStageEditor(
         return;
       }
       const p = addProjector({
-        code: nextOutputCode("PJ"),
-        pos: [0.8, 2.85, 2.6],
-        target: [0, 1.2, -3],
-        width: 1920,
-        height: 1080,
-        throwRatio: 1.4,
-        // eslint-disable-next-line p5stage/both-languages -- 保存する識別子と既定の名前。見せるときに stage-names.ts で訳す
-        mount: "新しい置き場所",
+        ...roughProjector(nextOutputCode("PJ")),
         rough: !guideEl.hidden,
       });
       markDirty("projection");

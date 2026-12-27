@@ -1,8 +1,15 @@
 ---
 import EditorPage from "../../components/stages/EditorPage.astro";
 import { editorPage } from "../../lib/stages/editor-page";
+import { MAX_OUTPUTS } from "../../lib/stages/model";
 export const prerender = false;
-const from = Astro.url.searchParams.get("from");
+const query = Astro.url.searchParams;
+const from = query.get("from");
+const venue = !from && query.get("start") === "venue";
+// 台数を決めた後の、プロジェクタだけの会場。映す面はエディタで足す。
+const projectors = Number(query.get("projectors") ?? 0);
+const known =
+  Number.isInteger(projectors) && projectors >= 1 && projectors <= MAX_OUTPUTS;
 const props = await editorPage(Astro.request, from, !!from);
 Astro.response.headers.set("Cache-Control", "private, no-store");
 Astro.response.status = props.status;
@@ -10,5 +17,6 @@ Astro.response.status = props.status;
 
 <EditorPage
   {...props}
-  venue={!from && Astro.url.searchParams.get("start") === "venue"}
+  setup={venue && !known}
+  venue={venue && known ? projectors : undefined}
 />
