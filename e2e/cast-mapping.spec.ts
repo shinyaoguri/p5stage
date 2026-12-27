@@ -1524,3 +1524,76 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   await part("surface").selectOption({ label: "壁" });
   await expect(lit.first()).toHaveAttribute("aria-pressed", "false");
 });
+
+test("出力の補正には機器から見た面の形が下絵に出て、出力窓には出ない (#1415)", async ({
+  page,
+}) => {
+  // GPU の無い runner では、描画に追われて操作 1 つに 0.5 秒かかる。
+  test.setTimeout(60_000);
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(page, "四色", "public", quarters());
+  const lens = {
+    target: [0, 1.2, 0] as [number, number, number],
+    width: 1920,
+    height: 1080,
+    throwRatio: 1,
+  };
+  const stage = await createStage(page, "小さい壁", {
+    seat: [0, 0, 4],
+    // 照らす範囲の 4 m × 2.25 m のうち、中央の 2 m × 1.2 m だけに壁がある。
+    solids: [
+      {
+        code: "W",
+        name: "壁",
+        kind: "plane",
+        params: { w: 2, h: 1.2 },
+        pos: [0, 1.2, 0],
+      },
+    ],
+    projectors: [
+      { ...lens, pos: [0, 1.2, 4], mount: "正面", code: "P1" },
+      { ...lens, pos: [1, 1.2, 4], mount: "右", code: "P2" },
+    ],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await selectWork(page, work);
+  const output = await startInNewOutput(page);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await tool(page, "way").selectOption({ label: "投影面に配る" });
+  await expect(page.locator('[data-surface="loading"]')).toBeHidden();
+  await tool(page, "look").selectOption({ label: "出力の補正" });
+  await expect(tool(page, "output").locator("option")).toHaveText([
+    "1 (正面 · 1920×1080)",
+    "2 (右 · 1920×1080)",
+  ]);
+
+  /** 補正の絵の、出力の中の位置の明るさ。灰色なら true。 */
+  const shaded = async (spots: readonly Spot[]) => {
+    const box = (await tool(page, "box").boundingBox())!;
+    const { width, height } = page.viewportSize()!;
+    const colors = await shownColors(
+      page,
+      spots.map(([x, y]): Spot => [
+        (box.x + box.width * x) / width,
+        (box.y + box.height * y) / height,
+      ])
+    );
+    return colors.map((color) => Number(color.split(",")[0]) > 15);
+  };
+  const spots: Spot[] = [
+    [0.45, 0.45],
+    [0.7, 0.45],
+    [0.9, 0.45],
+  ];
+  await expect.poll(() => shaded(spots)).toEqual([true, true, false]);
+  await expectColors(output, spots, [BLACK, BLACK, BLACK]);
+
+  // 補正で絵の右端を縮めると、下絵も付いて動く。
+  await movePoint(page, "右上", 960, 0);
+  await movePoint(page, "右下", 960, 1080);
+  await expect
+    .poll(() => shaded([[0.2, 0.45], ...spots]))
+    .toEqual([true, false, false, false]);
+});

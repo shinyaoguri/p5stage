@@ -12,6 +12,7 @@ import {
   MAX_CAST_MASK_POINTS,
   MIN_CAST_MASK_POINTS,
   QUAD_CORNERS,
+  type OutputLayout,
   type Point,
 } from "@p5stage/shared";
 
@@ -46,11 +47,24 @@ export class MappingPanel {
   #open = false;
   #runOrigin: string | null = null;
   #preview: ReceiverFrame | null = null;
+  #outputNames: readonly string[] = [];
 
   constructor(root: HTMLElement, editor: MappingEditor) {
     this.#root = root;
     this.#editor = editor;
     this.#connect();
+  }
+
+  /** ステージで付けた機器の名前。出力と同じ並び。 */
+  nameOutputs(names: readonly string[]): void {
+    this.#outputNames = names;
+  }
+
+  /** 選んでいる出力の絵。計算した絵には、機器から見た面の形を下絵に付ける (#1415)。 */
+  get #layout(): OutputLayout {
+    const layout = this.#editor.layout(this.#editor.selection.output);
+    const { view } = layout;
+    return view ? { ...layout, view: { ...view, shade: true } } : layout;
   }
 
   /** 開け閉めする。閉じている間は、枠の中の絵を動かさない。 */
@@ -82,7 +96,7 @@ export class MappingPanel {
     mapping.outputs.forEach(({ size }, index) => {
       options[index]!.value = String(index);
       options[index]!.textContent =
-        `${index + 1} (${size.width}×${size.height})`;
+        `${index + 1} (${[this.#outputNames[index], `${size.width}×${size.height}`].filter(Boolean).join(" · ")})`;
     });
     select("output").value = String(selection.output);
 
@@ -185,10 +199,7 @@ export class MappingPanel {
       handle.setAttribute("aria-pressed", String(index === selection.point));
     });
 
-    this.#preview?.arrange(
-      editor.layout(selection.output),
-      editor.venue?.mesh ?? null
-    );
+    this.#preview?.arrange(this.#layout, editor.venue?.mesh ?? null);
   }
 
   #part<T = HTMLElement>(name: string): T {
@@ -206,7 +217,7 @@ export class MappingPanel {
             container: this.#part("picture"),
             place: "console",
             runOrigin: this.#runOrigin,
-            layout: this.#editor.layout(this.#editor.selection.output),
+            layout: this.#layout,
             mesh: this.#editor.venue?.mesh ?? null,
           })
         : null;
