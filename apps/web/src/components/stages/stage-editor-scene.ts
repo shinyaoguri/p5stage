@@ -9,6 +9,7 @@ import {
   type PointDef,
   type StageScene,
   type SolidDef,
+  single,
   type SolidKind,
   type ProjectorDef,
   type RoomDef,
@@ -29,7 +30,7 @@ import {
   type RoomSide,
   type RoomSize,
 } from "../../lib/stages/room";
-import { polygons } from "./shapes";
+import { polygons, triangles } from "./shapes";
 import { groupFaces, type Surface, type ModelMesh } from "./mesh";
 import { blockers, shadowSide } from "./occlusion";
 import { disposeTag, makeTag } from "./markers";
@@ -91,6 +92,7 @@ interface Solid {
   name: string;
   hash?: string;
   groups?: number[][];
+  outline?: SolidDef["outline"];
   kind: SolidKind;
   room: boolean;
   /** この面を束ねる部屋。独立した立体には無い。 */
@@ -498,12 +500,7 @@ export function mountStageEditor(
         ])
       : polygons(s);
     parts.forEach(([key, pts, surface], idx) => {
-      const tris: THREE.Vector3[] = [];
-      if (!surface) {
-        for (let i = 1; i < pts.length - 1; i++)
-          tris.push(pts[0]!, pts[i]!, pts[i + 1]!);
-      }
-      const vertices = surface ? pts : tris;
+      const vertices = surface ? pts : triangles(pts);
       const geo = new THREE.BufferGeometry().setFromPoints(vertices);
       if (surface?.uv.length)
         geo.setAttribute("uv", new THREE.Float32BufferAttribute(surface.uv, 2));
@@ -545,15 +542,15 @@ export function mountStageEditor(
       );
       const face: Face = {
         id: `${s.id}:${idx}`,
-        code: s.kind === "plane" ? s.code : s.code + key,
-        shown:
-          s.kind === "plane" ? names.code(s.code) : names.faceCode(s.code, key),
-        label:
-          s.kind === "plane"
-            ? ""
-            : s.kind === "glb"
-              ? key
-              : names.faceName(key),
+        code: single(s.kind) ? s.code : s.code + key,
+        shown: single(s.kind)
+          ? names.code(s.code)
+          : names.faceCode(s.code, key),
+        label: single(s.kind)
+          ? ""
+          : s.kind === "glb"
+            ? key
+            : names.faceName(key),
         solid: s,
         pts,
         indices: surface?.indices,
@@ -608,6 +605,7 @@ export function mountStageEditor(
       kind: def.kind,
       hash: def.hash,
       groups: def.groups,
+      outline: def.outline,
       room: !!def.room,
       floorTone: !!def.floorTone,
       params: { ...def.params },
@@ -1733,6 +1731,7 @@ export function mountStageEditor(
         name: s.name,
         kind: s.kind,
         params: { ...s.params },
+        outline: s.outline,
         pos: s.group.position.toArray(),
         rot: rot(s.group),
         floorTone: s.floorTone,
@@ -1815,7 +1814,7 @@ export function mountStageEditor(
       if (s.owner) continue;
       const code = esc(s.code);
       const open = expanded.has(s.code);
-      const plane = s.kind === "plane";
+      const plane = single(s.kind);
       const selected =
         (sel?.type === "solid" && sel.solid === s) ||
         (plane && sel?.type === "face" && sel.face.solid === s);
@@ -2027,14 +2026,18 @@ export function mountStageEditor(
             ? `<div class="se-grp"><span>${t.size}<small>m</small></span><div class="se-r3">${num("r", t.radius, P("r"))}</div></div>`
             : s.kind === "plane"
               ? `<div class="se-grp"><span>${t.size}<small>m</small></span><div class="se-r3">${num("w", t.width, P("w"))}${num("h", t.height, P("h"))}</div></div>`
-              : `<div class="se-grp"><span>${t.size}<small>m</small></span><div class="se-r3">${num("w", t.width, P("w"))}${num("h", t.height, P("h"))}${num("d", t.depth, P("d"))}</div></div>`;
+              : s.kind === "outline"
+                ? ""
+                : s.kind === "column"
+                  ? `<div class="se-grp"><span>${t.size}<small>m</small></span><div class="se-r3">${num("h", t.height, P("h"))}</div></div>`
+                  : `<div class="se-grp"><span>${t.size}<small>m</small></span><div class="se-r3">${num("w", t.width, P("w"))}${num("h", t.height, P("h"))}${num("d", t.depth, P("d"))}</div></div>`;
       const dark = s.faces.filter((f) => !f.hits.some(lit));
       title.innerHTML = `<code>${esc(s.code)}</code>${esc(names.name(s.name))}`;
       insEl.innerHTML = `<div class="se-ins">
         ${position(g)}
         ${size}
         <div class="se-grp"><span>${t.rotation}<small>°</small></span><div class="se-r3">${tilted(g) ? num("rx", "X", angle(g.rotation.x), 5) : ""}${num("ry", "Y", angle(g.rotation.y), 5)}${tilted(g) ? num("rz", "Z", angle(g.rotation.z), 5) : ""}</div></div>
-        <p class="se-muted">${t.lit(s.faces.length - dark.length, s.faces.length)}${s.kind === "plane" ? "" : ` ${t.pressAgain}`}</p>
+        <p class="se-muted">${t.lit(s.faces.length - dark.length, s.faces.length)}${single(s.kind) ? "" : ` ${t.pressAgain}`}</p>
         ${dark.length ? `<p class="se-callout se-callout-bad">${t.darkFaces(dark.map((f) => esc(f.shown)).join(t.separator))}</p>` : ""}
       </div>`;
       return;
@@ -2063,13 +2066,12 @@ export function mountStageEditor(
       else if (first.h.frac < 0.97)
         note = `<p class="se-callout">${t.partLight(pct(first.h.frac))}</p>`;
       else note = `<p class="se-muted">${t.fullLight(first.i + 1)}</p>`;
-      const name =
-        f.solid.kind === "plane"
-          ? esc(names.name(f.solid.name))
-          : `${esc(names.name(f.solid.name))} · ${esc(f.label)}`;
+      const name = single(f.solid.kind)
+        ? esc(names.name(f.solid.name))
+        : `${esc(names.name(f.solid.name))} · ${esc(f.label)}`;
       title.innerHTML = name;
       insEl.innerHTML = `<div class="se-ins">
-        <p class="se-muted">${t.area(fmt(f.area), f.solid.kind === "glb" ? "GLB" : f.pts.length === 3 ? t.triangle : t.quad)}${f.solid.owner ? "" : t.ofObject}<button type="button" class="se-link" data-up>${esc(owner ? names.code(owner.code) : titleOf(f.solid))}</button></p>
+        <p class="se-muted">${t.area(fmt(f.area), f.solid.kind === "glb" ? "GLB" : f.pts.length === 3 ? t.triangle : f.solid.outline && f.pts.length > 4 ? t.polygon(f.pts.length) : t.quad)}${f.solid.owner ? "" : t.ofObject}<button type="button" class="se-link" data-up>${esc(owner ? names.code(owner.code) : titleOf(f.solid))}</button></p>
         <div class="se-grp"><span>${t.lightShare}</span><ul class="se-hits" data-part="hits">${lis}</ul></div>
         <p class="se-muted">${t.total(pct(total))}</p>
         ${note}

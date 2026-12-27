@@ -1816,7 +1816,7 @@ test.describe("採寸から作る (#1364)", () => {
     await corner(app, 1, [-1, 1, 0]);
     await corner(app, 2, [1, 1, 0]);
     await corner(app, 3, [3, 1, 0]);
-    await expect(outcome(app)).toContainText("点3を測り直してください");
+    await expect(outcome(app)).toContainText("一直線に並んでいる");
     await corner(app, 3, [1, 1.6, -0.8]);
     await create(app).click();
     const settings = part(app, "settings");
@@ -1824,6 +1824,84 @@ test.describe("採寸から作る (#1364)", () => {
     await expect(settings.locator('[data-k="h"]')).toHaveValue("1.00");
     await expect(settings.locator('[data-k="rx"]')).toHaveValue("-53.13");
     await expect(settings).toContainText("面 1 のうち 1 に光が届きます");
+  });
+
+  test("L字の台と床の面を輪郭から作り、面ごとの光を確かめて、保存と複製の後も形が残る", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const settings = part(app, "settings");
+    const ring = [
+      [-1, 0, 1.5],
+      [1, 0, 1.5],
+      [1, 0, 1],
+      [-0.5, 0, 1],
+      [-0.5, 0, 0],
+      [-1, 0, 0],
+    ];
+    const enter = async (form: string, corners: number[][]) => {
+      await addItem(app, "build");
+      await value(app, "build-form").selectOption(form);
+      for (const [i, at] of corners.entries()) {
+        if (i > 2) await panel(app).locator("[data-corner-add]").click();
+        await corner(app, i + 1, at);
+      }
+    };
+    await enter("column", ring.with(1, [-0.8, 0, -0.5]));
+    await expect(outcome(app)).toContainText("始まる辺が交わっています");
+    await expect(create(app)).toBeDisabled();
+    await corner(app, 2, ring[1]!);
+    await expect(outcome(app)).toContainText("高さを入れてください");
+    await size(app, "height").fill("0.6");
+    await create(app).click();
+    await expect(part(app, "selection-title")).toContainText("台");
+    await expect(settings).toContainText("面 7 のうち");
+    await expect(settings.locator('[data-k="h"]')).toHaveValue("0.60");
+    await settings.locator('[data-k="h"]').fill("0.5");
+    await settings.locator('[data-k="h"]').press("Tab");
+    // 測る場所には、輪郭の角を番号で出す。
+    await addItem(app, "point");
+    await app.locator('button[data-code="G"]').click();
+    await openMeasure(app);
+    await expect(
+      part(app, "measure").locator('[data-k="spot"] option')
+    ).toHaveCount(13);
+
+    await enter("outline", [
+      [1, 1.7, 0.4],
+      [1.8, 1.7, 0.4],
+      [1.8, 1.7, -0.2],
+      [1.4, 1.7, -0.5],
+      [1, 1.7, -0.2],
+    ]);
+    await create(app).click();
+    await expect(settings).toContainText("面 1 のうち 1 に光が届きます");
+    await app.locator('[data-control="save"]').click();
+    await expect(part(app, "status")).toHaveText("保存済み · 版 2");
+    const { scene } = await savedStage(page);
+    expect(
+      scene.solids
+        .slice(-2)
+        .map((s: { kind: string; params: object; outline: unknown[] }) => [
+          s.kind,
+          s.params,
+          s.outline.length,
+        ])
+    ).toEqual([
+      ["column", { h: 0.5 }, 6],
+      ["outline", {}, 5],
+    ]);
+    const id = new URL(page.url()).pathname.split("/")[2];
+    await page.goto("/stages/" + id);
+    await expect(page.locator("[data-stage-diagram]").first()).toHaveAttribute(
+      "data-ready",
+      "true"
+    );
+    await page.goto("/stages/new?from=" + id);
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await app.locator('[data-control="save"]').click();
+    await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+    expect((await savedStage(page)).scene).toEqual(scene);
   });
 });
 

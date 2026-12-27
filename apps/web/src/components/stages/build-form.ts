@@ -67,6 +67,8 @@ const FORMS: Record<Form, [label: string, note: string, name: string]> = {
   wall: [t.formWall, t.wallNote, "壁"],
   box: [t.formBox, t.boxNote, "箱"],
   plate: [t.formPlate, t.plateNote, "板"],
+  outline: [t.formOutline, t.outlineNote, "面"],
+  column: [t.formColumn, t.columnNote, "台"],
   /* eslint-enable p5stage/both-languages */
 };
 const mm = (n: number) => `${Math.round(n * 1000)} mm`;
@@ -129,7 +131,8 @@ export function mountBuild(
   const loop = (d: Draft) =>
     d.form === "wall" && d.closed && d.corners.length > 2;
   function lengthsOf(d: Draft): Length[] {
-    if (d.form === "plate") return [];
+    if (d.form === "plate" || d.form === "outline") return [];
+    if (d.form === "column") return ["height"];
     if (d.form === "box")
       return used(d).length > 2 ? ["height"] : ["height", "depth"];
     return loop(d)
@@ -242,8 +245,10 @@ export function mountBuild(
       );
     if (d.form === "wall" && corners.length > 2)
       add(body, check(t.closeLoop, "closed", d.closed));
-    if (d.form !== "box") add(body, check(t.flipFace, "flip", d.flip));
-    else if (corners.length < 3) add(body, check(t.flipSide, "flip", d.flip));
+    if (d.form === "wall" || d.form === "plate" || d.form === "outline")
+      add(body, check(t.flipFace, "flip", d.flip));
+    if (d.form === "box" && corners.length < 3)
+      add(body, check(t.flipSide, "flip", d.flip));
 
     const result = text("div", "", "se-measured");
     result.dataset.part = "build-result";
@@ -334,9 +339,11 @@ export function mountBuild(
         const moved = misses.flatMap((m, i) => (m >= 0.0005 ? [i + 1] : []));
         lines.push(
           callout(
-            moved.length === 1
-              ? t.squared(moved[0]!, mm(worst))
-              : t.levelled(mm(worst))
+            shape === "outline" || shape === "column"
+              ? t.flattened(mm(worst))
+              : moved.length === 1
+                ? t.squared(moved[0]!, mm(worst))
+                : t.levelled(mm(worst))
           )
         );
       }
@@ -354,7 +361,9 @@ export function mountBuild(
         const [a, b] = result.ends.map((n) => n + 1) as [number, number];
         return [
           callout(
-            shape === "plate" ? t.samePlace(a, b) : t.sameAbove(a, b),
+            shape === "plate" || shape === "outline"
+              ? t.samePlace(a, b)
+              : t.sameAbove(a, b),
             true
           ),
         ];
@@ -363,7 +372,13 @@ export function mountBuild(
         return [callout(t.cornersInLine, true)];
       case "cross":
         return [
-          callout(t.crossing(result.edges[0] + 1, result.edges[1] + 1), true),
+          callout(
+            (shape === "wall" ? t.crossing : t.outlineCrossing)(
+              result.edges[0] + 1,
+              result.edges[1] + 1
+            ),
+            true
+          ),
         ];
     }
   }
@@ -416,12 +431,11 @@ export function mountBuild(
       line(outline, "--accent");
       const arrows: THREE.Vector3[] = [];
       built.fronts.forEach(([at, way], i) => {
-        const { w, h } = built!.solids[i]!.params as { w: number; h: number };
         const from = new THREE.Vector3(...at);
         const to = new THREE.Vector3(...way);
-        const size = Math.min(0.6, Math.max(w, h) / 2);
-        const tip = from.clone().addScaledVector(to, size);
         const [a, b] = built!.edges[i]!;
+        const size = Math.min(0.6, gap(a, b) / 2);
+        const tip = from.clone().addScaledVector(to, size);
         const wing = new THREE.Vector3(...b)
           .sub(new THREE.Vector3(...a))
           .setLength(size / 5);

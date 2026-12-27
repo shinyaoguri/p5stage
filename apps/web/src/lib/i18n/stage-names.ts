@@ -39,6 +39,8 @@ const NAMES: Record<string, string> = {
   斜面: "Slope",
   多面体: "Polyhedron",
   板: "Panel",
+  面: "Surface",
+  台: "Platform",
   基準点: "Reference point",
   "天井・正面": "Ceiling, front",
   新しい置き場所: "New position",
