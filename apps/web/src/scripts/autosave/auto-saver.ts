@@ -152,13 +152,11 @@ export class AutoSaver {
   }
 
   /**
-   * 中身を直しても通らない失敗の最中か。その間は、送るたびに「保存中」へ切り替えない
-   * (理由と「保存中」が交互に出て読めない)。
+   * 失敗を知らせている間か。その間は、送るたびに「保存中」へ切り替えない。理由と「保存中」が
+   * 交互に出て読めず、欄から直接「複製する」などを押したときは、押す間にボタンが消える。
    */
   #waiting(): boolean {
-    return (
-      this.#state.status === "failed" && this.#state.failure.kind !== "rejected"
-    );
+    return this.#state.status === "failed";
   }
 
   #run(visible: boolean): Promise<void> {

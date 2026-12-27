@@ -69,7 +69,7 @@ export const stagePageMessages = defineMessages(
     login: "Log in to create and edit stages.",
     ownerOnly: "Only the owner can edit this stage.",
     copyToMine: "Copy it to my stages",
-    // 手元に保存
+    // ダウンロード
     download: "Download",
     downloadOnly: "You can't edit here, but you can download the saved model.",
     settingsFile: "Model settings (JSON)",
@@ -121,7 +121,7 @@ export const stagePageMessages = defineMessages(
     login: "ログインするとステージを作成・編集できます。",
     ownerOnly: "持ち主だけが編集できます。",
     copyToMine: "自分のステージに複製する",
-    download: "手元に保存",
+    download: "ダウンロード",
     downloadOnly:
       "この環境では編集できません。保存済みの模型をダウンロードできます。",
     settingsFile: "模型の設定（JSON）",

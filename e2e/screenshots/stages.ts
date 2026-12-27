@@ -14,7 +14,7 @@ const SHOTS = [
   },
   {
     file: "stage-rejected.png",
-    caption: "保存を断った後も入力を残し、手元に保存できる #1137",
+    caption: "保存を断った後も入力を残し、ダウンロードできる #1137",
   },
   {
     file: "stage-shelf.png",
@@ -186,12 +186,11 @@ function scenes() {
     await page.goto(path + "/edit");
     const app = page.locator("[data-stage-editor]");
     await expect(app).toHaveAttribute("data-ready", "true");
-    await app.locator('[data-control="name"]').fill("展示室 · 配置を調整中");
     await page.context().setExtraHTTPHeaders({
       "X-Test-Environment": "production",
       "X-Test-Editing": "beta",
     });
-    await app.locator('[data-control="save"]').click();
+    await app.locator('[data-control="name"]').fill("展示室 · 配置を調整中");
     await expect(app.locator('[data-control="export"]')).toBeVisible();
     await settle(page);
     await app.screenshot({ path: shotPath("stage-rejected.png") });
@@ -445,8 +444,11 @@ function scenes() {
       await editor.locator('[data-part="frame-selection"]').click();
       await settle(next);
       await editor.screenshot({ path: shotPath("stage-editor-room.png") });
-      await editor.locator('[data-control="save"]').click();
       await expect(next).toHaveURL(/\/stages\/[^/]+\/edit$/);
+      await expect(editor.locator('[data-part="save-state"]')).toHaveAttribute(
+        "data-save-state",
+        "saved"
+      );
       await next.goto(next.url().replace(/\/edit$/, ""));
       await expect(next.locator("[data-stage-diagram]")).toHaveAttribute(
         "data-ready",
