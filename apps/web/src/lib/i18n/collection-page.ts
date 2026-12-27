@@ -58,6 +58,12 @@ export const collectionPageMessages = defineMessages(
     editOf: (title: string) => `Edit “${title}”`,
     // 主催の「…」メニュー
     reorder: "Order and timing",
+    chooseProgram: "Choose which sketches to project",
+    programNote:
+      "Only hosts can see this choice. New submissions are not added to it.",
+    allIn: "Select all",
+    allOut: "Clear all",
+    inProgram: (title: string) => `Project “${title}”`,
     orderNote:
       "New submissions are added at the end. Leave seconds empty to use the collection's.",
     seconds: "sec",
@@ -178,6 +184,12 @@ export const collectionPageMessages = defineMessages(
     edit: "コレクションを編集",
     editOf: (title) => `「${title}」を編集`,
     reorder: "作品の並びと長さ",
+    chooseProgram: "Cast で映す作品を選ぶ",
+    programNote:
+      "選び方は主催だけに見えます。これから出された作品は加わりません。",
+    allIn: "すべて選ぶ",
+    allOut: "すべて外す",
+    inProgram: (title) => `「${title}」を映す`,
     orderNote:
       "これから出された作品は、最後に付きます。秒数が空なら、コレクションの間隔に従います。",
     seconds: "秒",

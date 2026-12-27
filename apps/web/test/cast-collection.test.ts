@@ -210,6 +210,60 @@ describe("コレクションから映す", () => {
   });
 });
 
+describe("今回映す作品 (#1112)", () => {
+  const choose = (...ids: string[]) =>
+    sql.exec(
+      `UPDATE studio_collections SET program_chosen=1 WHERE id='${OPEN}';
+       UPDATE studio_entries SET in_program =
+         sketch_id IN (${ids.map((id) => `'${id}'`).join(",") || "NULL"}) IS TRUE`
+    );
+  const listed = async () => {
+    const { works, chosenFrom } = (await (
+      await open()
+    ).json()) as CastCollection;
+    return [chosenFrom, works.map(({ id }) => id)];
+  };
+
+  it("主催には選んだ作品だけを並べ、外した作品は映す直前にも断る", async () => {
+    expect(await listed()).toEqual([null, [CONCEALED, PUBLIC, UNLISTED]]);
+    choose(PUBLIC);
+    expect(await listed()).toEqual([3, [PUBLIC]]);
+    expect((await play(PUBLIC)).status).toBe(200);
+    expect(await errorOf(await play(CONCEALED))).toEqual([
+      404,
+      "work_unavailable",
+    ]);
+    choose();
+    expect(await listed()).toEqual([3, []]);
+  });
+
+  it("選んでも、他人の限定公開の作品は映せない。公開すれば映せる", async () => {
+    choose(UNLISTED);
+    expect((await play(UNLISTED)).status).toBe(404);
+    sql.exec(`UPDATE sketches SET visibility='public'`);
+    expect(await (await play(UNLISTED)).json()).toMatchObject({
+      revision: FIRST,
+    });
+  });
+
+  it("主催でない人には、選んだことも選んだ作品も分からない", async () => {
+    viewer = STUDENT;
+    const before = await (await open()).text();
+    choose(PUBLIC);
+    expect(await (await open()).text()).toBe(before);
+    expect((await play(UNLISTED)).status).toBe(200);
+  });
+
+  it("発表するまで、受賞の順には並べない", async () => {
+    sql.exec(
+      `UPDATE studio_entries SET award='最優秀賞', award_rank=1 WHERE sketch_id='${UNLISTED}'`
+    );
+    expect(await listed()).toEqual([null, [CONCEALED, PUBLIC, UNLISTED]]);
+    sql.exec("UPDATE studio_collections SET results_published_at=1");
+    expect(await listed()).toEqual([null, [UNLISTED, CONCEALED, PUBLIC]]);
+  });
+});
+
 describe("作品ごとの映し方 (#1439)", () => {
   beforeEach(() => {
     for (const [stage, mapping] of [

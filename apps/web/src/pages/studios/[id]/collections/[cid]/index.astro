@@ -906,9 +906,42 @@ const awarded = entry.entries.some((item) => item.award !== null);
         >
           <h2 id="entry-order-title">{t.reorder}</h2>
           <p class="note">{t.orderNote}</p>
+          {/* 今回映す作品 (#1112)。Cast で開けるコレクションにだけ出す。 */}
+          {castHref !== null && (
+            <div class="order-program">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={entry.programChosen}
+                  data-program-choose
+                />
+                {t.chooseProgram}
+              </label>
+              <div class="order-program-tools" data-program-tools>
+                <output data-program-count />
+                <button
+                  class="button button-dense"
+                  type="button"
+                  data-program-all={t.allIn}
+                  data-program-none={t.allOut}
+                />
+              </div>
+              <p class="note" data-program-tools>
+                {t.programNote}
+              </p>
+            </div>
+          )}
           <ol class="order-list" data-order-list>
-            {entry.entries.map(({ sketch, playSeconds }) => (
+            {entry.entries.map(({ sketch, playSeconds, inProgram }) => (
               <li class="order-item" data-order-item data-order-id={sketch.id}>
+                {castHref !== null && (
+                  <input
+                    type="checkbox"
+                    checked={inProgram}
+                    aria-label={t.inProgram(sketch.title)}
+                    data-in-program={sketch.id}
+                  />
+                )}
                 <span class="order-title">
                   {sketch.title}
                   <span class="order-owner">@{sketch.ownerLogin}</span>
@@ -1131,6 +1164,31 @@ const awarded = entry.entries.some((item) => item.award !== null);
     max-width: var(--page-max-width);
     margin: 0 auto;
     padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .order-program {
+    display: grid;
+    gap: 0.375rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .order-program label,
+  .order-program-tools {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .order-program-tools[hidden] {
+    display: none;
+  }
+
+  .order-program .note {
+    margin: 0;
+  }
+
+  .order-item .order-title {
+    flex: 1;
   }
 
   .order-seconds {

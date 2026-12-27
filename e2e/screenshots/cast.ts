@@ -11,7 +11,13 @@ import {
   selectWork,
   startInNewOutput,
 } from "../cast-stage";
-import { addCollection, callApi, createStudioAsHost } from "../studio-helpers";
+import {
+  addCollection,
+  callApi,
+  collection,
+  collectionMenu,
+  createStudioAsHost,
+} from "../studio-helpers";
 import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import { exhibition } from "../stage-example";
@@ -51,6 +57,10 @@ const SHOTS = [
   {
     file: "cast-collection-simulate.png",
     caption: "Cast — 会場の模型に映した様子を見る #1441",
+  },
+  {
+    file: "cast-collection-program.png",
+    caption: "コレクションのページ — Cast で映す作品を選ぶダイアログ #1112",
   },
   {
     file: "cast-collection-narrow.png",
@@ -350,6 +360,13 @@ function scenes(): void {
     await page.reload();
     await settle(page);
     await page.screenshot({ path: shotPath("cast-collection-link.png") });
+    await collectionMenu(collection(page, "第 3 回 波"), "作品の並びと長さ");
+    const order = page.locator("dialog[data-entry-order]");
+    await order.getByLabel("Cast で映す作品を選ぶ").check();
+    await order.getByLabel("「small-harbor」を映す").uncheck();
+    await settle(page);
+    await order.screenshot({ path: shotPath("cast-collection-program.png") });
+    await order.getByRole("button", { name: "やめる" }).click();
     await relayCastApi(page);
     await page.getByRole("link", { name: "Cast で開く" }).click();
     const popup = page.waitForEvent("popup");
