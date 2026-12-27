@@ -46,7 +46,7 @@
 .markdown code {
   padding: 0.05em 0.3em;
   border-radius: 0;
-  background: color-mix(in srgb, var(--muted) 12%, var(--bg));
+  background: color-mix(in srgb, var(--muted) 8%, var(--bg));
   font-family: var(--code-font-family);
   font-size: 0.875em;
 }
@@ -55,7 +55,7 @@
   overflow-x: auto;
   padding: 0.75rem 1rem;
   border-radius: 0;
-  background: color-mix(in srgb, var(--muted) 12%, var(--bg));
+  background: color-mix(in srgb, var(--muted) 8%, var(--bg));
   overflow-wrap: normal;
 }
 
@@ -66,7 +66,7 @@
 }
 
 /* コード例の色 (#1406)。エディタの中では選んでいる配色 (`--syntax-*`) に従い、ほかのページでは
-   意味の色を借りる。どれも地に対して読める色にそろえてある (tokens.css)。 */
+   意味の色を借りる。コードの地を濃くすると、明るいテーマの色が 4.5:1 を割る (今は 4.7 以上)。 */
 .markdown [data-token="comment"] {
   color: var(--syntax-comment, var(--muted));
 }
@@ -89,7 +89,7 @@
   display: flex;
   align-items: flex-start;
   margin: 0.75rem 0;
-  background: color-mix(in srgb, var(--muted) 12%, var(--bg));
+  background: color-mix(in srgb, var(--muted) 8%, var(--bg));
 }
 
 .markdown .md-code pre {
