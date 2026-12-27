@@ -49,6 +49,15 @@
   outline: none !important;
 }
 
+/* エラーの起きた行 (#1294)。文はログの側だけに出し、ここは薄い帯と左端の線だけにする。 */
+.monaco-editor .sketch-error-line,
+.monaco-editor .sketch-error-margin {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+.monaco-editor .sketch-error-margin {
+  box-shadow: inset 2px 0 var(--danger);
+}
+
 /* 行番号。色はテーマ (`editorLineNumber.foreground`) が持ち、ここは本文と同じ影だけを
    付ける。`.monaco-editor .line-numbers` と同一セレクタにすると CSS のミニファイアに
    元の規則とマージされて消えるため、間に一段挟む。 */
@@ -262,7 +271,7 @@ html[data-layout="split"] #editor-root {
   margin-left: 20px;
   align-items: center;
 }
-/* 狭いときは件数を畳み、入力欄と前後・閉じるを残す。 */
+/* 狭いときは件数を省き、入力欄と前後・閉じるを残す。 */
 @media (540px < width <= 760px) {
   html:not([data-layout="split"])
     #editor-root:has(.editor-tool:not([hidden], [data-left]))

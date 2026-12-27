@@ -1,7 +1,18 @@
-/** スケッチの出力 (ADR 0007)。受信時に集約し、描画直前に差分を反映する。 */
+/**
+ * スケッチの出力 (ADR 0007)。受信時に集約し、描画直前に差分を反映する。
+ *
+ * 枠も地も無い文字だけを作品に重ねる (#1293)。新しい行が下に来て、前の行は中をスクロールして
+ * 読む。最後のエラーだけは行の並びから抜いて下端に固定するので、通常のログが流れ続けても見える。
+ * 作品のエラーは原因の 1 文と場所だけを出し、全文は「詳細」で開く (#1294)。
+ * 件数と消去は、ログに触れているかフォーカスがある間だけ CSS が見せる。
+ */
 import { editorMessages } from "../../lib/i18n/editor";
 import { pageLocale } from "../ui/page-locale";
-import type { ConsoleLevel } from "@p5stage/shared";
+import type {
+  ConsoleErrorInfo,
+  ConsoleErrorLocation,
+  ConsoleLevel,
+} from "@p5stage/shared";
 
 import "../../styles/console-panel.css";
 import { ConsoleLog, type ConsoleEntry } from "./console-log";
@@ -14,73 +25,73 @@ const STICK_THRESHOLD_PX = 8;
 export class ConsolePanel {
   readonly #log = new ConsoleLog();
   readonly #container: HTMLElement;
-  readonly #countEl: HTMLElement;
-  readonly #toggle: HTMLButtonElement;
-  readonly #lines: HTMLOListElement;
+  readonly #countEl = document.createElement("span");
   readonly #history = document.createElement("div");
-  readonly #archive = document.createElement("div");
+  readonly #lines = document.createElement("ol");
+  readonly #pinned = document.createElement("div");
+  readonly #pinnedCount = document.createElement("span");
   readonly #error = document.createElement("div");
-  readonly #latest = document.createElement("div");
+  readonly #errorActions = document.createElement("div");
+  readonly #onLocate: (location: ConsoleErrorLocation) => void;
+  /** 文を出している要素 → その行。同じ文なら書き直さず、開いた「詳細」を保つ。 */
+  readonly #shown = new WeakMap<HTMLElement, string>();
   #frame: number | undefined;
   #appended = 0;
   #renderedLast: ConsoleEntry | undefined;
+  /** 下端に固定したので、並びでは隠している行。 */
+  #lifted: HTMLElement | undefined;
 
-  constructor(container: HTMLElement) {
+  constructor(
+    container: HTMLElement,
+    onLocate: (location: ConsoleErrorLocation) => void
+  ) {
+    this.#onLocate = onLocate;
     this.#container = container;
     this.#container.classList.add("console-panel");
 
-    this.#toggle = document.createElement("button");
-    this.#toggle.type = "button";
-    this.#toggle.className = "console-panel-toggle";
-    const label = document.createElement("span");
-    label.textContent = t.console;
-    this.#countEl = document.createElement("span");
     this.#countEl.className = "console-panel-count";
-    this.#toggle.appendChild(label);
-    this.#toggle.appendChild(this.#countEl);
-    this.#toggle.addEventListener("click", () => {
-      this.#expand(Boolean(this.#history.hidden));
-    });
-
     const clear = document.createElement("button");
     clear.type = "button";
-    clear.className = "console-panel-clear";
+    clear.className = "console-action console-panel-clear";
     clear.textContent = t.clearConsole;
     clear.title = t.clearConsoleNote;
     clear.addEventListener("click", () => this.clear());
-
     const head = document.createElement("div");
     head.className = "console-panel-head";
-    head.appendChild(this.#toggle);
-    head.appendChild(clear);
+    head.replaceChildren(this.#countEl, clear);
 
-    this.#lines = document.createElement("ol");
     this.#lines.className = "console-panel-lines";
     this.#lines.setAttribute("aria-label", t.consoleLines);
-    this.#archive.className = "console-archived";
-    this.#archive.hidden = true;
     this.#history.className = "console-history";
-    this.#history.id = "console-history";
+    // キーボードでスクロールでき、触れただけでも件数と消去が出るように、フォーカスを受ける。
     this.#history.tabIndex = 0;
-    this.#history.replaceChildren(this.#archive, this.#lines);
-    this.#toggle.setAttribute("aria-controls", this.#history.id);
+    this.#history.setAttribute("role", "group");
+    this.#history.setAttribute("aria-label", t.console);
+    this.#history.replaceChildren(this.#lines);
 
     // 読み上げるのは変化したエラー本文だけ。通常行と繰り返し回数は通知しない。
+    this.#pinnedCount.className = "console-line-count";
     this.#error.className = "console-summary-error";
     this.#error.setAttribute("role", "status");
-    this.#latest.className = "console-latest";
-    this.#container.replaceChildren(
-      head,
-      this.#error,
-      this.#latest,
-      this.#history
-    );
+    this.#pinned.className = "console-pinned";
+    this.#pinned.tabIndex = -1;
+    this.#errorActions.className = "console-error-actions";
+    const body = document.createElement("div");
+    body.className = "console-error-body";
+    body.replaceChildren(this.#error, this.#errorActions);
+    this.#pinned.replaceChildren(this.#pinnedCount, body);
+
+    this.#container.replaceChildren(head, this.#history, this.#pinned);
     this.#container.hidden = true;
-    this.#expand(false);
   }
 
-  add(level: ConsoleLevel, message: string, timestamp: number): void {
-    const update = this.#log.add(level, message, timestamp);
+  add(
+    level: ConsoleLevel,
+    message: string,
+    timestamp: number,
+    error?: ConsoleErrorInfo
+  ): void {
+    const update = this.#log.add(level, message, timestamp, error);
     // 背景タブで描画が止まっても、未描画の行は ConsoleLog にある分しか持たない。
     if (update.kind === "appended")
       this.#appended = Math.min(this.#appended + 1, this.#log.entries.length);
@@ -93,11 +104,13 @@ export class ConsolePanel {
     this.#log.clear();
     this.#appended = 0;
     this.#renderedLast = undefined;
+    this.#lifted = undefined;
     this.#container.hidden = true;
     this.#lines.replaceChildren();
-    for (const el of [this.#error, this.#latest, this.#archive, this.#countEl])
+    this.#shown.delete(this.#error);
+    this.#errorActions.replaceChildren();
+    for (const el of [this.#error, this.#pinnedCount, this.#countEl])
       el.textContent = "";
-    this.#archive.hidden = true;
   }
 
   dispose(): void {
@@ -105,19 +118,11 @@ export class ConsolePanel {
     this.#container.replaceChildren();
   }
 
-  #expand(open: boolean): void {
-    this.#history.hidden = !open;
-    this.#toggle.setAttribute("aria-expanded", String(open));
-    this.#toggle.title = open ? t.closeConsole : t.openConsole;
-    this.#toggle.setAttribute("aria-label", this.#toggle.title);
-    if (open) this.#history.scrollTop = this.#history.scrollHeight;
-  }
-
   #render(): void {
     this.#frame = undefined;
     const history = this.#history;
     const stick =
-      !history.hidden &&
+      this.#container.hidden ||
       history.scrollHeight - history.scrollTop - history.clientHeight <
         STICK_THRESHOLD_PX;
 
@@ -144,28 +149,28 @@ export class ConsolePanel {
     this.#appended = 0;
     this.#renderedLast = entries.at(-1);
 
-    const error = this.#log.latestError;
-    const latest = this.#renderedLast;
     if (this.#container.hidden) this.#container.hidden = false;
     const errors = this.#log.countOf("error");
     const total = this.#log.total;
     this.#countEl.textContent =
       errors > 0 ? t.consoleErrors(total, errors) : t.consoleCount(total);
-    this.#countEl.classList.toggle("has-error", errors > 0);
-    if (error) {
-      const message = error.message || t.consoleError;
-      if (this.#error.textContent !== message)
-        this.#error.textContent = message;
-      const archived = !entries.includes(error);
-      const detail = archived ? t.consoleLastError(message) : "";
-      if (this.#archive.textContent !== detail) {
-        this.#archive.hidden = !archived;
-        this.#archive.textContent = detail;
-      }
-    }
-    const line = latest && latest !== error ? latest.message : "";
-    if (this.#latest.textContent !== line) this.#latest.textContent = line;
+    this.#pin(this.#log.latestError);
     if (stick) history.scrollTop = history.scrollHeight;
+  }
+
+  /** 最後のエラーを下端に固定し、並びの同じ行は隠す (同じ文を 2 か所に出さない)。 */
+  #pin(error: ConsoleEntry | undefined): void {
+    if (error === undefined) return;
+    this.#fillMessage(this.#error, this.#errorActions, error);
+    this.#pinnedCount.textContent = repeatText(error);
+
+    const index = this.#log.entries.indexOf(error);
+    const line = index < 0 ? undefined : this.#lines.children[index];
+    const lifted = line instanceof HTMLElement ? line : undefined;
+    if (lifted === this.#lifted) return;
+    if (this.#lifted !== undefined) this.#lifted.hidden = false;
+    if (lifted !== undefined) lifted.hidden = true;
+    this.#lifted = lifted;
   }
 
   #createLine(entry: ConsoleEntry): HTMLElement {
@@ -176,6 +181,11 @@ export class ConsolePanel {
     message.className = "console-line-message";
     line.appendChild(count);
     line.appendChild(message);
+    if (entry.error !== undefined) {
+      const actions = document.createElement("span");
+      actions.className = "console-error-actions";
+      line.appendChild(actions);
+    }
     this.#fillLine(line, entry);
     return line;
   }
@@ -183,10 +193,60 @@ export class ConsolePanel {
   #fillLine(line: HTMLElement, entry: ConsoleEntry): void {
     line.className = `console-line console-${entry.level}`;
     const count = line.querySelector(".console-line-count");
-    const message = line.querySelector(".console-line-message");
-    if (count !== null) {
-      count.textContent = entry.count > 1 ? `${entry.count}` : "";
-    }
-    if (message !== null) message.textContent = entry.message;
+    const message = line.querySelector<HTMLElement>(".console-line-message");
+    const actions = line.querySelector<HTMLElement>(".console-error-actions");
+    if (count !== null) count.textContent = repeatText(entry);
+    if (message !== null) this.#fillMessage(message, actions, entry);
   }
+
+  /** 文と、エラーなら場所と「詳細」を入れる。 */
+  #fillMessage(
+    text: HTMLElement,
+    actions: HTMLElement | null,
+    { level, message, error }: ConsoleEntry
+  ): void {
+    if (this.#shown.get(text) === message) return;
+    this.#shown.set(text, message);
+    const fallback = level === "error" ? t.consoleError : "";
+    const short = error?.summary || message || fallback;
+    text.textContent = short;
+    if (actions === null) return;
+
+    const buttons: HTMLButtonElement[] = [];
+    const location = error?.location;
+    if (location) {
+      const go = actionButton(
+        t.errorLocation(location.file, location.line),
+        t.errorLocationNote
+      );
+      go.classList.add("console-error-location");
+      go.addEventListener("click", () => this.#onLocate(location));
+      buttons.push(go);
+    }
+    if (error !== undefined && message !== short) {
+      const detail = actionButton(t.errorDetail, t.errorDetailNote);
+      detail.setAttribute("aria-expanded", "false");
+      detail.addEventListener("click", () => {
+        const open = detail.getAttribute("aria-expanded") !== "true";
+        detail.setAttribute("aria-expanded", String(open));
+        text.textContent = open ? message : short;
+      });
+      buttons.push(detail);
+    }
+    actions.replaceChildren(...buttons);
+  }
+}
+
+function actionButton(label: string, note: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "console-action";
+  button.textContent = label;
+  button.title = note;
+  return button;
+}
+
+/** まとめた回数。1 回だけの行では空。 */
+function repeatText(entry: ConsoleEntry): string {
+  return entry.count > 1 ? `${entry.count}` : "";
 }

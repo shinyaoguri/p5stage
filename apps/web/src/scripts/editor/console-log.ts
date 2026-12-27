@@ -9,7 +9,7 @@
  * 直前と同じ行はまとめ、パネル側は末尾 1 件を差し替えるだけで済むようにする。
  */
 
-import type { ConsoleLevel } from "@p5stage/shared";
+import type { ConsoleErrorInfo, ConsoleLevel } from "@p5stage/shared";
 
 /** 画面に残す行数の上限。 */
 export const MAX_CONSOLE_ENTRIES = 200;
@@ -24,6 +24,8 @@ export interface ConsoleEntry {
   readonly timestamp: number;
   /** 連続して届いた回数。1 なら 1 回だけ。 */
   readonly count: number;
+  /** 作品のエラーなら、その要点 (#1294)。`message` は全文。 */
+  readonly error?: ConsoleErrorInfo | undefined;
 }
 
 /**
@@ -65,7 +67,12 @@ export class ConsoleLog {
     return this.#counts.get(level) ?? 0;
   }
 
-  add(level: ConsoleLevel, message: string, timestamp: number): ConsoleUpdate {
+  add(
+    level: ConsoleLevel,
+    message: string,
+    timestamp: number,
+    error?: ConsoleErrorInfo
+  ): ConsoleUpdate {
     this.#counts.set(level, this.countOf(level) + 1);
 
     const last = this.#entries[this.#entries.length - 1];
@@ -75,8 +82,7 @@ export class ConsoleLog {
       last.message === message
     ) {
       const entry: ConsoleEntry = {
-        level,
-        message,
+        ...last,
         timestamp,
         count: Math.min(last.count + 1, MAX_CONSOLE_REPEAT),
       };
@@ -85,7 +91,13 @@ export class ConsoleLog {
       return { kind: "repeated", entry };
     }
 
-    const entry: ConsoleEntry = { level, message, timestamp, count: 1 };
+    const entry: ConsoleEntry = {
+      level,
+      message,
+      timestamp,
+      count: 1,
+      error,
+    };
     if (level === "error") this.#latestError = entry;
     this.#entries.push(entry);
     const dropped = Math.max(0, this.#entries.length - MAX_CONSOLE_ENTRIES);

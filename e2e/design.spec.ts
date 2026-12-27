@@ -285,6 +285,40 @@ test.describe("Cast の出力窓の合図 (#1079)", () => {
     expect(await frames()).toEqual(stills);
   });
 
+  test("画面の出入りがまとめて届いても、星群と等高線を描く", async ({
+    page,
+  }) => {
+    // 重い端末では「外」「内」の 2 件が 1 度に届く。どの知らせにも、前に古い「外」を足して再現する。
+    await page.addInitScript(() => {
+      const Original = window.IntersectionObserver;
+      window.IntersectionObserver = class extends Original {
+        constructor(
+          callback: IntersectionObserverCallback,
+          options?: IntersectionObserverInit
+        ) {
+          super((entries, observer) => {
+            const batch = entries.flatMap((entry) => [
+              { target: entry.target, isIntersecting: false },
+              entry,
+            ]);
+            callback(batch as IntersectionObserverEntry[], observer);
+          }, options);
+        }
+      };
+    });
+    await page.goto("/design" + trial);
+    for (const canvas of await page
+      .locator(trial + " [data-option] canvas")
+      .all()) {
+      await canvas.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() =>
+          canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL().length)
+        )
+        .toBeGreaterThan(3000);
+    }
+  });
+
   test("各案から全画面に入り、操作部を映さずに案と状態を切り替える", async ({
     page,
   }) => {

@@ -582,7 +582,11 @@ const presencePingMs = presenceTiming(
       );
     }
 
-    const consolePanel = new ConsolePanel(consoleHost);
+    const consolePanel = new ConsolePanel(consoleHost, (location) => {
+      // コードを隠していたら出す。並べ方は変えない。
+      if (!currentView().code) selectView(toggleCode(currentView()));
+      editor.revealError(location);
+    });
 
     /** 開き直した後、ランナーがつながるのを待つ期限 (#586)。 */
     let reopenedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -600,8 +604,16 @@ const presencePingMs = presenceTiming(
       // 実行環境と噛み合っていない = 直すまで動かない。次の実行で消える知らせに
       // すると、動かない理由が分からないまま書き続けることになる。
       onError: (message) => warnings.set("runtime", message),
-      onConsole: (level, message, timestamp) =>
-        consolePanel.add(level, message, timestamp),
+      // 場所は作品の側から来る。実行した中身に実在する行でなければ、文だけを出す (#1294)。
+      onConsole: (level, message, timestamp, error) =>
+        consolePanel.add(
+          level,
+          message,
+          timestamp,
+          error?.location && !editor.markError(error.location)
+            ? { ...error, location: null }
+            : error
+        ),
       onStalled: (stalled) => {
         if (stalled) stalledBanner.show();
         else stalledBanner.hide();
@@ -741,6 +753,7 @@ const presencePingMs = presenceTiming(
     const run = () => {
       consolePanel.clear();
       const files = editor.getFiles();
+      editor.noteRun(files);
       // 名前 → 配信 URL の解決は本体の役目 (ADR 0014)。壊れたマニフェストは
       // 空の表になる — その知らせは開いた時点で既に出している。
       host.run(
@@ -973,6 +986,24 @@ const presencePingMs = presenceTiming(
         refreshAssets();
       },
     });
+
+    // 出力の高さを、撮影の結果・道具のパネル・リアクションの位置と、コードの欄の下の余白へ渡す。
+    const syncConsoleSpace = () => {
+      const log = consoleHost.getBoundingClientRect();
+      const code = editorHost.getBoundingClientRect();
+      root.style.setProperty(
+        "--console-space",
+        log.height === 0 ? "0px" : `${Math.ceil(log.height) + 16}px`
+      );
+      // 横に並んでいて重ならないとき (パネルを開いた広い画面など) は、余白も要らない。
+      const covers = log.height > 0 && log.left < code.right;
+      editor.reserveBottom(
+        covers ? Math.max(0, Math.ceil(code.bottom - log.top)) : 0
+      );
+    };
+    const consoleSpace = new ResizeObserver(syncConsoleSpace);
+    consoleSpace.observe(consoleHost);
+    consoleSpace.observe(editorHost);
 
     tools.register({
       panel: document.getElementById("reference")!,
@@ -2536,7 +2567,7 @@ const presencePingMs = presenceTiming(
     position: absolute;
     z-index: 10;
     inset: var(--code-top) max(0.5rem, var(--editor-padding))
-      calc(var(--editor-bottom) + var(--output-space));
+      calc(var(--editor-bottom) + var(--code-cut));
   }
 
   /* ファイルのタブ (ADR 0099 決定 4)。帯の直下、コードの先頭行の上に、エディタと同じ
@@ -2628,27 +2659,22 @@ const presencePingMs = presenceTiming(
     display: none;
   }
 
-  /* 出力だけが下端を使う。実行面の寸法は動かさない。 */
+  /* 出力は右下の文字だけなので、コードの欄は縮めず下に重ねる。長いコードの最終行は、欄の中を
+     出力の高さだけ余分にスクロールして読む (`reserveBottom`)。撮影の結果と、狭い画面で開いた
+     道具は面なので、その間だけコードの欄を縮める。実行面の寸法は動かさない。 */
   #editor-root {
     --output-space: calc(var(--console-space) + var(--capture-space));
+    /* 出力の高さと上下の余白。スクリプトが実際の高さを入れる。 */
     --console-space: 0px;
     --capture-space: 0px;
-    --history-height: min(30dvh, 16rem);
-    --history-space: 0px;
-    --summary-height: 52px;
-  }
-  #editor-root:has(:global(.console-summary-error:not(:empty))) {
-    --summary-height: 88px;
-  }
-  #editor-root:has(:global(.console-history:not([hidden]))) {
-    --history-space: var(--history-height);
-  }
-  #editor-root:has(#console:not([hidden])) {
-    --console-space: calc(var(--summary-height) + var(--history-space));
+    --code-cut: 0px;
+    --console-lines-height: min(144px, 20dvh);
+    --console-inset: var(--inspect-inset);
   }
   :global(html[data-layout="overlay"])
     #editor-root:has(:global(.thumbnail-capture-done:not([hidden]))) {
     --capture-space: 76px;
+    --code-cut: var(--output-space);
   }
   #reaction-feed-host {
     position: absolute;
@@ -2657,23 +2683,33 @@ const presencePingMs = presenceTiming(
     bottom: max(3.5rem, calc(var(--output-space) + 1rem));
     pointer-events: none;
   }
+  /* パネルと右端と幅をそろえる。 */
   #console {
     position: absolute;
     z-index: 20;
-    right: 0.5rem;
+    right: var(--console-inset);
     bottom: 0.5rem;
-    max-width: calc(100% - 1rem);
+    width: var(--inspector-width);
+    max-width: calc(100% - 2 * var(--console-inset));
+  }
+  /* パネルを開いている間は、パネルが縮みすぎないよう、背の低い画面で出力の行を減らす。 */
+  #editor-root:has(:global(.editor-tool:not([hidden]))) {
+    --console-lines-height: clamp(48px, 100dvh - 760px, 144px);
+  }
+  @media (width <= 540px) {
+    #editor-root {
+      --console-inset: 12px;
+    }
+    #editor-root:has(:global(.editor-tool:not([hidden]))) {
+      --console-lines-height: 48px;
+    }
+    :global(html[data-layout="overlay"])
+      #editor-root:has(:global(.editor-tool:not([hidden]))) {
+      --code-cut: var(--output-space);
+    }
   }
   @media (height < 540px) {
-    #editor-root {
-      --history-height: min(16dvh, 5rem);
-      --summary-height: 32px;
-    }
-    #editor-root:has(:global(.console-summary-error:not(:empty))) {
-      --summary-height: 68px;
-    }
-    #reaction-feed-host,
-    #console :global(.console-latest) {
+    #reaction-feed-host {
       display: none;
     }
   }

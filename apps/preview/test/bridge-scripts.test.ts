@@ -89,15 +89,17 @@ describe("consoleBridgeScript (実行)", () => {
     const listeners: { type: string; listener: Listener; capture: boolean }[] =
       [];
     const posted: { level: unknown; message: unknown; target: string }[] = [];
+    const errors: unknown[] = [];
     const win = {
       addEventListener(type: string, listener: Listener, capture?: boolean) {
         listeners.push({ type, listener, capture: capture === true });
       },
       parent: {
         postMessage(
-          message: { level: unknown; message: unknown },
+          message: { level: unknown; message: unknown; error?: unknown },
           target: string
         ) {
+          errors.push(message.error);
           posted.push({
             level: message.level,
             message: message.message,
@@ -107,20 +109,26 @@ describe("consoleBridgeScript (実行)", () => {
       },
     };
     const quiet = () => undefined;
-    new Function("window", "console", bridgeBody(language))(win, {
-      log: quiet,
+    const console = {
+      log: quiet as (...args: unknown[]) => void,
       info: quiet,
       warn: quiet,
-      error: quiet,
+      error: quiet as (...args: unknown[]) => void,
       debug: quiet,
-    });
+    };
+    new Function("window", "console", bridgeBody(language))(win, console);
+    const dispatch = (type: string, event: unknown) => {
+      for (const entry of listeners) {
+        if (entry.type === type && !entry.capture) entry.listener(event);
+      }
+    };
     // 要素の読み込み失敗の error は泡立たず、window には捕捉段でしか届かない。
     const failToLoad = (target: unknown) => {
       for (const { type, listener, capture } of listeners) {
         if (type === "error" && capture) listener({ target });
       }
     };
-    return { posted, failToLoad };
+    return { posted, errors, console, dispatch, failToLoad };
   }
 
   /** 読み込みに失敗した要素の代わり。属性はプロパティからも読める。 */
@@ -171,6 +179,47 @@ describe("consoleBridgeScript (実行)", () => {
       error(
         "module を読み込めませんでした (import しているファイルが見つかりません)"
       ),
+    ]);
+  });
+
+  it("エラーの要点を、全文とは別に添える (#1294)", () => {
+    const { posted, errors, console, dispatch } = runBridge();
+    const reason = new ReferenceError("radiuss is not defined");
+    reason.stack =
+      "ReferenceError: radiuss is not defined\n    at draw (u:7:11)";
+    const summary = "ReferenceError: radiuss is not defined";
+    const nowhere = { url: "", line: 0, column: 0 };
+
+    dispatch("unhandledrejection", { reason });
+    dispatch("error", {
+      message: `Uncaught ${summary}`,
+      error: reason,
+      filename: "u",
+      lineno: 7,
+      colno: 11,
+    });
+    console.error(reason);
+    // Error 以外を投げたもの。
+    dispatch("unhandledrejection", { reason: "nope" });
+    dispatch("error", { message: "Uncaught nope", error: "nope", lineno: 2 });
+    // 作者が文を添えたものは、書いたとおりに出す。
+    console.error("failed", reason);
+
+    expect(posted.map(({ message }) => message)).toEqual([
+      `Unhandled promise rejection: ${reason.stack}`,
+      reason.stack,
+      reason.stack,
+      "Unhandled promise rejection: nope",
+      "Uncaught nope (line 2)",
+      `failed ${reason.stack}`,
+    ]);
+    expect(errors).toEqual([
+      { summary, stack: reason.stack, ...nowhere },
+      { summary, stack: reason.stack, url: "u", line: 7, column: 11 },
+      { summary, stack: reason.stack, ...nowhere },
+      { summary: "nope", stack: "", ...nowhere },
+      { summary: "nope", stack: "", ...nowhere, line: 2 },
+      undefined,
     ]);
   });
 

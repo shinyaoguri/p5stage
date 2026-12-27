@@ -1,0 +1,303 @@
+---
+/**
+ * #1343 / ADR 0815。操作の記録を止める・取り出す・消す画面を、どこに・どの形で置くか。
+ * 押すと見本の中だけで状態が変わり、何も送らず、何も消さない。
+ */
+import DesignTrial from "../DesignTrial.astro";
+import DesignTrialOption from "../DesignTrialOption.astro";
+import "../../styles/button.css";
+import "../../styles/dialog.css";
+---
+
+<DesignTrial id="research-log" surface="研究用の記録の設定" issue={1343}>
+  <DesignTrialOption
+    label="A"
+    title="プライバシーポリシーの節に、説明と操作をまとめる"
+    note="今の停止の操作と同じ場所。説明を読んだその場で操作できるが、長い文書の途中まで探しに行く。"
+  >
+    <div class="trial-log" data-trial-log>
+      <p class="trial-log-place">/privacy#research-stats</p>
+      <h4>4. 研究用の記録</h4>
+      <p>
+        作品ページで何を見て、何を操作したかを、鑑賞の研究のために記録します。作品やコードの内容、IP
+        アドレスは残しません。操作の記録は 5 年で消えます。
+      </p>
+      <div class="trial-log-box">
+        <p>
+          <strong class="trial-log-scope">このアカウント</strong>
+          <span data-when="on">記録しています。</span>
+          <span data-when="off" hidden>
+            止めています。
+          </span>
+          <span data-when="erased" hidden>
+            これまでの記録を消しました。
+          </span>
+        </p>
+        <p class="trial-log-actions">
+          <button type="button" class="button" data-act="off" data-when="on">
+            記録を止める
+          </button>
+          <button
+            type="button"
+            class="button"
+            data-act="on"
+            data-when="off"
+            hidden
+          >
+            再開する
+          </button>
+          <button type="button" class="button">
+            ダウンロード
+          </button>
+          <button type="button" class="button button-danger" data-act="erase">
+            記録をすべて消す
+          </button>
+        </p>
+      </div>
+      <div class="trial-log-box">
+        <p>
+          <strong>このブラウザ</strong>{" "}
+          ログインしていない間の件数も送っています。
+        </p>
+        <p class="trial-log-actions">
+          <button type="button" class="button">
+            このブラウザから送らない
+          </button>
+        </p>
+      </div>
+    </div>
+  </DesignTrialOption>
+
+  <DesignTrialOption
+    label="B"
+    title="専用のページに分け、行ごとに操作を置く"
+    note="おすすめ。短い説明と操作だけなので読みやすく、アカウントのメニュー・作品情報・フッターから同じ URL に来られる。詳しい説明はポリシーに残す。"
+  >
+    <div class="trial-log" data-trial-log>
+      <p class="trial-log-place">/research</p>
+      <h4>研究への協力</h4>
+      <p>
+        作品ページで何を見て、何を操作したかを、鑑賞の研究に使います。作品やコードの内容は残しません。
+        <a href="/privacy#research-stats">集めるものと残す期間</a>
+      </p>
+      <ul class="trial-log-rows">
+        <li>
+          <div>
+            <strong>操作の記録</strong>
+            <span data-when="on">記録しています。どの端末にも効きます。</span>
+            <span data-when="off" hidden>
+              止めています。どの端末にも効きます。
+            </span>
+          </div>
+          <button type="button" class="button" data-act="off" data-when="on">
+            止める
+          </button>
+          <button
+            type="button"
+            class="button"
+            data-act="on"
+            data-when="off"
+            hidden
+          >
+            再開する
+          </button>
+        </li>
+        <li>
+          <div>
+            <strong>自分の記録</strong>
+            <span>全部を 1 つのファイルで受け取れます。</span>
+          </div>
+          <button type="button" class="button">
+            ダウンロード
+          </button>
+        </li>
+        <li>
+          <div>
+            <strong>記録を消す</strong>
+            <span data-when="kept">
+              今までの分をすべて消します。記録は止まりません。
+            </span>
+            <span data-when="erased" hidden>
+              これまでの記録を消しました。
+            </span>
+          </div>
+          <button type="button" class="button button-danger" data-act="erase">
+            すべて消す
+          </button>
+        </li>
+        <li>
+          <div>
+            <strong>このブラウザ</strong>
+            <span>ログインしていない間の件数も送っています。</span>
+          </div>
+          <button type="button" class="button">
+            送らない
+          </button>
+        </li>
+      </ul>
+    </div>
+  </DesignTrialOption>
+
+  <DesignTrialOption
+    label="C"
+    title="アカウントのメニューから、ダイアログで開く"
+    note="どの画面からでも 2 回押せば届く。ログインしていない人の停止は、今の場所に別に残る。"
+  >
+    <div class="trial-log" data-trial-log>
+      <p class="trial-log-place">アカウント → 研究用の記録…</p>
+      <div class="trial-log-dialog">
+        <h4>研究用の記録</h4>
+        <label class="trial-log-check">
+          <input type="checkbox" checked />
+          作品ページでの操作を記録する
+        </label>
+        <p>
+          止めると、どの端末からも記録しません。
+          <a href="/privacy#research-stats">集めるものと残す期間</a>
+        </p>
+        <p data-when="erased" hidden>
+          これまでの記録を消しました。
+        </p>
+        <p class="trial-log-actions">
+          <button type="button" class="button button-dense">
+            自分の記録をダウンロード
+          </button>
+          <button
+            type="button"
+            class="button button-dense button-danger"
+            data-act="erase"
+          >
+            記録をすべて消す
+          </button>
+        </p>
+      </div>
+    </div>
+  </DesignTrialOption>
+</DesignTrial>
+
+<script>
+  import { askConfirm } from "../../scripts/ui/confirm-dialog";
+
+  for (const trial of document.querySelectorAll<HTMLElement>(
+    "[data-trial-log]"
+  )) {
+    const show = (name: string, shown: boolean) => {
+      for (const el of trial.querySelectorAll<HTMLElement>(
+        `[data-when="${name}"]`
+      )) {
+        el.hidden = !shown;
+      }
+    };
+    trial.addEventListener("click", (event) => {
+      const act = (event.target as Element).closest<HTMLElement>("[data-act]")
+        ?.dataset.act;
+      if (act === "on" || act === "off") {
+        show("on", act === "on");
+        show("off", act === "off");
+        // 押したボタンは隠れるので、代わりに出たボタンへ移す。
+        trial
+          .querySelector<HTMLElement>("button[data-act]:not([hidden])")
+          ?.focus();
+      }
+      if (act !== "erase") return;
+      void askConfirm({
+        title: "操作の記録をすべて消しますか?",
+        body: "消した記録は元に戻せません。これからの記録は続きます。",
+        confirmLabel: "すべて消す",
+        danger: true,
+      }).then((erase) => {
+        if (!erase) return;
+        show("kept", false);
+        show("erased", true);
+      });
+    });
+  }
+</script>
+
+<style>
+  .trial-log {
+    max-width: 44rem;
+    line-height: 1.7;
+  }
+
+  .trial-log :is(h4, p, ul) {
+    margin: 0 0 calc(var(--unit) * 1.5);
+  }
+
+  .trial-log h4 {
+    font-size: 1.125rem;
+  }
+
+  .trial-log a {
+    color: var(--accent);
+  }
+
+  .trial-log .trial-log-place {
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
+  }
+
+  .trial-log-box {
+    margin-bottom: calc(var(--unit) * 1.5);
+    padding: calc(var(--unit) * 1.5);
+    border: var(--stroke-rule) solid var(--rule);
+    background: var(--surface);
+  }
+
+  .trial-log-scope {
+    margin-right: var(--unit);
+  }
+
+  .trial-log .trial-log-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+    margin-bottom: 0;
+  }
+
+  .trial-log-rows {
+    padding: 0;
+    border-top: var(--stroke-rule) solid var(--rule);
+    list-style: none;
+  }
+
+  .trial-log-rows li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit) calc(var(--unit) * 2);
+    justify-content: space-between;
+    align-items: center;
+    padding: calc(var(--unit) * 1.5) 0;
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  .trial-log-rows li > div {
+    flex: 1 1 8rem;
+  }
+
+  .trial-log-rows span {
+    display: block;
+    color: var(--muted);
+    font-size: var(--text-meta);
+  }
+
+  .trial-log-rows span[hidden] {
+    display: none;
+  }
+
+  .trial-log-dialog {
+    max-width: 28rem;
+    padding: calc(var(--unit) * 2);
+    border: var(--stroke) solid var(--fg);
+    background: var(--bg);
+  }
+
+  .trial-log-check {
+    display: flex;
+    gap: var(--unit);
+    align-items: center;
+    margin-bottom: var(--unit);
+    font-weight: 600;
+  }
+</style>

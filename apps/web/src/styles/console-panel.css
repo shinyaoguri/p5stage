@@ -1,139 +1,151 @@
 /*
- * コンソールパネルの見た目。
+ * コンソールの見た目 (#1293)。
  *
  * パネルは console-panel.ts が組み立てるので、Astro のスコープ付き CSS は届かない
- * (file-tabs.css と同じ事情)。位置はページ側が決め、ここは中身だけを持つ。
+ * (file-tabs.css と同じ事情)。位置と幅はページ側が決め、ここは中身だけを持つ。
  *
- * 作品の上に重なるため、枠自体はクリックを透過させ、読むところ・押すところだけ
- * 操作を受ける。出力が無い間はパネルごと消える (hidden)。
- *
- * 読ませるところは `--surface` の塗りの面にする (ADR 0069 決定 5)。半透明の黒に
- * ぼかしをかけ、見出しには影を付けて作品の上で読ませていたが、影もぼかしも使わない
- * (ADR 0067 決定 3)。見出しも同じ面に載せる。色はトークンから引き、エラーは `--danger`。
+ * 読むだけのものなので、枠も地も敷かずに文字だけを作品へ重ねる (#794 の決定。ADR 0069 決定 5 を
+ * コンソールについて改めた)。文字の無い所はクリックを作品とコードへ通し、操作を受けるのは
+ * 文字と、出ている間の見出しだけにする。ふだんの行は薄くし、エラーは薄めない。
  */
 
 .console-panel {
+  display: flex;
   box-sizing: border-box;
-  width: min(26rem, 100%);
-  container-type: inline-size;
-  border: var(--stroke-rule) solid var(--rule);
-  background: var(--surface);
+  flex-direction: column;
   color: var(--fg);
-  font: 12px/16px var(--editor-font-family);
+  font: 11px/16px var(--editor-font-family);
+  /* 影はコードと同じ。#1276 で文字の色を作品の明るさに合わせたら、コードと一緒に無くなる。 */
+  text-shadow: var(--editor-text-shadow);
   pointer-events: none;
 }
-
-.console-panel-head {
-  display: flex;
-  height: 28px;
-  padding-inline: var(--unit);
-  align-items: center;
-  gap: var(--unit);
-  pointer-events: auto;
-}
-.console-panel-toggle {
-  flex: 1;
-  min-width: 0;
-}
-.console-panel-count {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-@container (width < 16rem) {
-  .console-panel-toggle span:first-child {
-    display: none;
-  }
-  .console-panel-head {
-    padding-inline: 4px;
-    gap: 4px;
-  }
-}
-.console-panel-toggle::before {
-  content: "▸";
-}
-.console-panel-toggle[aria-expanded="true"]::before {
-  content: "▾";
-}
-.console-panel-head button {
-  display: flex;
-  gap: 0.375rem;
-  align-items: center;
-  height: 100%;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.console-panel-head button:hover,
-.console-panel-head button:focus-visible {
-  color: var(--fg);
-}
-
-.console-panel-count.has-error {
-  color: var(--danger);
-}
-
-.console-summary-error,
-.console-latest {
-  padding-inline: var(--unit);
-  padding-bottom: 4px;
-}
-.console-summary-error,
-.console-archived {
-  color: var(--danger);
-  overflow-wrap: anywhere;
-}
-.console-summary-error {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.console-latest {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.console-summary-error:empty,
-.console-latest:empty {
+.console-panel[hidden] {
   display: none;
 }
-.console-history {
-  box-sizing: border-box;
-  height: var(--history-height);
-  overflow: auto;
-  padding: var(--unit);
-  border-top: var(--stroke-rule) solid var(--rule);
-  pointer-events: auto;
+
+/* 件数と消去。ログに触れている間か、フォーカスがある間だけ出す。行から見出しへ移る途中で
+   消えないよう、消えるほうだけ遅らせる。場所は常に取っておき、出し入れで行を動かさない。 */
+.console-panel-head {
+  display: flex;
+  height: 24px;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--unit);
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.15s 0.6s;
 }
-.console-archived {
-  white-space: pre-wrap;
-  padding-bottom: var(--unit);
+.console-panel:is(:hover, :focus-within) .console-panel-head {
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+.console-action {
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-shadow: inherit;
+  cursor: pointer;
+}
+.console-action:is(:hover, :focus-visible) {
+  color: var(--fg);
+}
+.console-action:focus-visible {
+  outline: var(--stroke-rule) solid var(--accent);
+}
+
+.console-history {
+  max-height: var(--console-lines-height, 144px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.console-history:focus-visible {
+  outline: var(--stroke-rule) solid var(--accent);
 }
 .console-panel-lines {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.console-line {
+.console-line,
+.console-pinned {
   display: flex;
   gap: 0.375rem;
   align-items: baseline;
+}
+.console-line[hidden],
+.console-pinned:has(.console-summary-error:empty) {
+  display: none;
+}
+.console-line-message,
+.console-summary-error {
+  min-width: 0;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
-  word-break: break-word;
+  pointer-events: auto;
+}
+.console-line {
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+}
+
+/* 最後のエラー。長い文は中をスクロールして読む。 */
+.console-pinned {
+  color: var(--danger);
+}
+.console-pinned:focus {
+  outline: none;
+}
+.console-summary-error {
+  max-height: 64px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+/* 直す手がかりなので、細かい模様の作品の上でも読めるように、ここだけ薄い地を敷く。 */
+.console-error-body {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0 var(--unit);
+  padding-inline: 4px;
+  margin-inline-start: -4px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+
+/* エラーの場所と「詳細」。文と同じ行に入らなければ下の行へ送る。 */
+.console-error-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0 4px;
+  /* ボタンの内側の余白の分だけ戻し、下の行へ送ったときに文と左端をそろえる。 */
+  margin-inline-start: -4px;
+  pointer-events: auto;
+}
+.console-error-actions:empty {
+  display: none;
+}
+.console-line:has(.console-error-actions) {
+  flex-wrap: wrap;
+}
+.console-error-actions .console-action {
+  color: var(--muted);
+}
+.console-error-actions .console-error-location {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* まとめた回数。1 回だけの行では空になるので、幅も取らせない。 */
 .console-line-count:not(:empty) {
   flex: 0 0 auto;
-  padding: 0 0.25rem;
-  background: var(--rule);
-  color: var(--fg);
-  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+.console-line-count:not(:empty)::after {
+  content: "×";
 }
 
 /* 色を持つのはエラー (`--danger`) だけ。警告に琥珀を使うと「いま起きていること」の
@@ -144,11 +156,9 @@
   font-weight: 700;
   content: "!";
 }
-
-.console-error {
+.console-line.console-error {
   color: var(--danger);
 }
-
-.console-debug {
-  color: var(--muted);
+.console-line.console-debug {
+  color: color-mix(in srgb, var(--fg) 45%, transparent);
 }

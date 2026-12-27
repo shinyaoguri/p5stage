@@ -16,6 +16,7 @@ import {
   parseRunnerMessage,
   type AssetUrls,
   type CaptureMedia,
+  type ConsoleErrorInfo,
   type ConsoleLevel,
   type FixedCanvasSetting,
   type GatedFeature,
@@ -66,7 +67,12 @@ export interface PreviewHostOptions {
    */
   readonly allow?: string;
   /** スケッチのコンソール出力。 */
-  onConsole?(level: ConsoleLevel, message: string, timestamp: number): void;
+  onConsole?(
+    level: ConsoleLevel,
+    message: string,
+    timestamp: number,
+    error?: ConsoleErrorInfo
+  ): void;
   /** 実行した世代が画面に出た。 */
   onRendered?(gen: number): void;
   /** ランナーとつながった。 */
@@ -569,7 +575,8 @@ export class PreviewHost {
         this.#options.onConsole?.(
           message.level,
           message.message,
-          message.timestamp
+          message.timestamp,
+          message.error
         );
         return;
       case "thumbnail":

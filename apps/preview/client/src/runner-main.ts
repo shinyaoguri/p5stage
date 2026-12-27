@@ -31,6 +31,7 @@ import {
 
 import { buildSketchHtml, MissingEntryFileError } from "./build-html";
 import { captureSketch } from "./capture";
+import { locateError, parseRawError } from "./error-origin";
 import { runnerLanguage } from "./language";
 import {
   activityBridgeScript,
@@ -190,6 +191,9 @@ function main(): void {
   const storedAssets = new Map<number, StoredAssets>();
   /** 上演の作品が通信した外部のホスト。ホストごとに 1 回だけ、上限まで知らせる (#835)。 */
   const externalHosts = new Set<string>();
+  /** 配り先の URL → ファイル名。エラーの起きた場所を作者のファイル名で知らせる (#1294)。 */
+  const fileNames = new Map<string, string>();
+  const servedUrlsOf = new Map<number, readonly string[]>();
 
   /**
    * 世代の配り先を片付ける。
@@ -201,6 +205,8 @@ function main(): void {
   const releaseFileUrls = (generation: number): void => {
     storedAssets.get(generation)?.release();
     storedAssets.delete(generation);
+    for (const url of servedUrlsOf.get(generation) ?? []) fileNames.delete(url);
+    servedUrlsOf.delete(generation);
     void fileServer.then((server) => server.release(generation));
   };
 
@@ -251,6 +257,8 @@ function main(): void {
       toHost({ type: "assets-missing", count: stored.missing });
     }
     const assetUrls = stored?.urls ?? assets;
+    for (const [name, url] of prepared.servedUrls) fileNames.set(url, name);
+    servedUrlsOf.set(generation, [...prepared.servedUrls.values()]);
     // 解放するのは配り方が用意した分だけ。アセットの URL は配信先を指しているので
     // 実行の終わりに手放すものが無い。
     const rewriteUrls = buildRuntimeUrls(prepared.rewriteUrls, assetUrls);
@@ -338,6 +346,7 @@ function main(): void {
         level?: unknown;
         message?: unknown;
         timestamp?: unknown;
+        error?: unknown;
         features?: unknown;
         setting?: unknown;
         host?: unknown;
@@ -393,12 +402,14 @@ function main(): void {
         }
         return;
       }
+      const error = parseRawError(data.error);
       toHost({
         type: "console",
         level: toConsoleLevel(data.level),
         message: String(data.message),
         timestamp:
           typeof data.timestamp === "number" ? data.timestamp : Date.now(),
+        ...(error === null ? {} : { error: locateError(error, fileNames) }),
       });
       return;
     }

@@ -336,6 +336,47 @@ describe("parseRunnerMessage", () => {
     ).toBeNull();
   });
 
+  it("console のエラーの要点を読み、場所だけが壊れていれば場所を外す (#1294)", () => {
+    const parse = (error: unknown) =>
+      parseRunnerMessage(
+        envelope({
+          type: "console",
+          level: "error",
+          message: "full",
+          timestamp: 1,
+          error,
+        } as never)
+      );
+    const base = {
+      type: "console",
+      level: "error",
+      message: "full",
+      timestamp: 1,
+    };
+    const location = { file: "sketch.js", line: 7, column: 11 };
+    expect(parse({ summary: "x", location })).toEqual({
+      ...base,
+      error: { summary: "x", location },
+    });
+    for (const broken of [
+      null,
+      "sketch.js:7",
+      { ...location, file: "../x" },
+      { ...location, line: 0 },
+      { ...location, line: "7" },
+      { ...location, column: -1 },
+    ]) {
+      expect(parse({ summary: "x", location: broken })).toEqual({
+        ...base,
+        error: { summary: "x", location: null },
+      });
+    }
+    // 要点が読めなければ、ふだんの行として通す。
+    for (const broken of [null, "x", {}, { summary: "", location }]) {
+      expect(parse(broken)).toEqual(base);
+    }
+  });
+
   it("console の欠けた項目を無視する", () => {
     expect(
       parseRunnerMessage(
