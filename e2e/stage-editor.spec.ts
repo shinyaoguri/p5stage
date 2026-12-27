@@ -1690,6 +1690,8 @@ test.describe("採寸から作る (#1364)", () => {
   test("5点から続きの壁を作り、共有する角を直してから確定し、保存と複製の後も同じ所に立つ", async ({
     page,
   }) => {
+    // 角を 1 つずつ入れるので、手元で 16 秒、混んだ runner では 30 秒を越えうる。
+    test.slow();
     const app = await openEditor(page, false, measuredHall);
     const before = await objects(app).count();
     await addItem(app, "build");
@@ -1842,6 +1844,8 @@ test.describe("採寸から作る (#1364)", () => {
   test("L字の台と床の面を輪郭から作り、面ごとの光を確かめて、保存と複製の後も形が残る", async ({
     page,
   }) => {
+    // 角を 1 つずつ入れるので、手元で 13 秒、混んだ runner では 30 秒を越える。
+    test.slow();
     const app = await openEditor(page);
     const settings = part(app, "settings");
     const ring = [
