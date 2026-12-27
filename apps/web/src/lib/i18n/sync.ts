@@ -49,6 +49,15 @@ export const syncMessages = defineMessages(
     resume: "Resume with these files",
     resuming: "Resuming…",
     chooseAgain: "Load the latest and choose again",
+    // GitHub の側を別の作品として保存する (#1230)
+    copyTitle: "Keep both",
+    copyNote:
+      "Save GitHub's version as a new unlisted sketch. Then you can resume this one with p5stage's version.",
+    copySave: "Save GitHub's version as a new sketch",
+    copySaving: "Saving…",
+    copySaved:
+      "GitHub's version is saved as a new sketch. p5stage's version is selected for every file above, so you can resume.",
+    copyOpen: "Open the new sketch",
     // 届いていない版
     unsent: (count: number) => `Revisions not in the Gist (${count})`,
     unsentNote: "The ZIP has every unsent revision, without images or sounds.",
@@ -106,6 +115,14 @@ export const syncMessages = defineMessages(
     resume: "この内容で再開する",
     resuming: "再開しています…",
     chooseAgain: "最新の状態で選び直す",
+    copyTitle: "両方を残す",
+    copyNote:
+      "GitHub の内容を、限定公開の新しい作品として保存します。その後、この作品は p5stage の内容で再開できます。",
+    copySave: "GitHub の内容を別の作品として保存",
+    copySaving: "保存しています…",
+    copySaved:
+      "GitHub の内容を新しい作品として保存しました。上のファイルは、すべて p5stage の内容を選んであります。そのまま再開できます。",
+    copyOpen: "新しい作品を開く",
     unsent: (count) => `届いていない版 (${count})`,
     unsentNote: "途中の版もすべて ZIP に入ります。画像や音声は入りません。",
     downloadZip: "ZIP でダウンロード",

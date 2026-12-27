@@ -95,6 +95,9 @@ const API_ERRORS: Readonly<Record<string, string>> = {
   studio_archived: "This studio is closed to new comments",
   studio_unavailable: "Studios aren't available here",
   sync_blocked: "This Gist can't be resolved now",
+  sync_copy_invalid: "GitHub's version can't be saved as a sketch as it is",
+  sync_copy_unreadable:
+    "GitHub's version has files too large or not text, so it can't be saved as a new sketch",
   sync_invalid: "This combination can't be saved as a sketch",
   sync_moved:
     "The Gist or the saved revision changed. Nothing was overwritten. Choose again",
