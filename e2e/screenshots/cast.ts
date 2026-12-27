@@ -247,8 +247,30 @@ function scenes(): void {
         from,
         clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
       });
+    } finally {
+      await context.close();
+    }
+  });
 
-      await tool("way").selectOption("surface");
+  // 上の試験に足さない。`saveMotion` は録画を書き終えるためにページを閉じる。
+  test("Cast の面ごとの配置 @shots", async ({ browser }) => {
+    test.setTimeout(60_000);
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto("/edit");
+      await login(page);
+      const work = await createWork(page, "tidal-orbit", "public", orbit(190));
+      const stage = await createStage(page, "展示室", exhibition);
+      await relayCastApi(page);
+      await openConsole(page, stage);
+      await selectWork(page, work);
+      await startInNewOutput(page);
+      await page.locator('[data-panel-toggle="mapping"]').click();
+      await page.locator('[data-map="way"]').selectOption("surface");
       const part = (name: string) => page.locator(`[data-surface="${name}"]`);
       const surface = part("surface");
       await expect(part("loading")).toBeHidden();
