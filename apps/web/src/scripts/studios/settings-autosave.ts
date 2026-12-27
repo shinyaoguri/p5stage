@@ -1,6 +1,6 @@
 /**
- * スタジオの設定のうち、変えたら自動で保存する欄 (#1463 / ADR 1461)。スタジオの情報・見える
- * 範囲と参加の仕方・コレクションの並び。
+ * スタジオの画面のうち、変えたら自動で保存する欄 (#1463 / ADR 1461)。スタジオの情報・見える
+ * 範囲と参加の仕方・コレクションの並び・自分の名前。
  *
  * ページは読み直さない。ほかの欄に書きかけがあるかもしれないので、保存した値に合わせて
  * 変わる所だけを直す。
@@ -13,6 +13,7 @@ import {
   type JoinPolicy,
   type StudioVisibility,
 } from "../../lib/studios/studio";
+import { memberLabel } from "../../lib/studios/access";
 import type { Collected } from "../autosave/auto-saver";
 import { setFieldError } from "../autosave/field-error";
 import { saveRequest } from "../autosave/save-request";
@@ -203,4 +204,56 @@ export function startCollectionOrder(
   // 何段も動かすときは続けて押すので、手が止まってからまとめて送る。
   startRowMoves(list, () => saver.touch());
   refreshMoveButtons(list);
+}
+
+/**
+ * スタジオの中だけの名前 (#538 / ADR 0082)。空にすると名乗らない。
+ *
+ * 保存できたら、名簿の自分の行にもその場で映す。
+ */
+export function startMemberName(
+  panel: HTMLElement,
+  studioId: string,
+  login: string
+): void {
+  const root = stateRoot(panel);
+  const form = panel.querySelector("form");
+  const field = panel.querySelector<HTMLInputElement>("[name='memberName']");
+  if (!root || !form || !field) return;
+
+  let saved = field.value;
+  const saver = startAutoSave(root, () => {
+    const name = field.value;
+    if (name === saved) return { kind: "clean" };
+    return {
+      kind: "ready",
+      send: () => saveRequest(`${studioUrl(studioId)}/name`, "PUT", { name }),
+      settled: () => {
+        saved = name;
+        showMemberName(login, name.trim());
+      },
+    };
+  });
+  field.addEventListener("input", () => saver.touch());
+  field.addEventListener("change", () => saver.commit());
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saver.commit();
+  });
+}
+
+/** 名簿 (`StudioRosterList.astro`) の `login` の行に、名前を映す。 */
+function showMemberName(login: string, name: string): void {
+  for (const row of document.querySelectorAll<HTMLElement>(
+    "[data-roster-row]"
+  )) {
+    if (row.dataset.rosterRow !== login) continue;
+    const label = row.querySelector<HTMLElement>("[data-roster-name]");
+    if (label !== null) {
+      label.textContent = name;
+      label.hidden = name === "";
+    }
+    const link = row.querySelector("a");
+    if (link !== null) link.title = memberLabel(login, name || null);
+  }
 }

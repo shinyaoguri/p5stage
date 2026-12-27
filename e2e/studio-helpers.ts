@@ -319,6 +319,13 @@ export async function openCollectionEdit(target: Locator): Promise<Locator> {
   return dialog;
 }
 
+/** 変えたら自動で保存するダイアログを閉じる。残りを送り、変わったページを読み直すまで待つ。 */
+export async function closeSaved(dialog: Locator): Promise<void> {
+  const loaded = dialog.page().waitForEvent("load");
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await loaded;
+}
+
 /** 主催だけのページ (進み具合・系譜) へのリンクの行き先。「…」メニューの中にある。 */
 export async function collectionMenuHref(
   target: Locator,

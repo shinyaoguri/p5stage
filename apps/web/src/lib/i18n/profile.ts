@@ -49,12 +49,9 @@ export const profileMessages = defineMessages(
     headlineKept: "A sketch that isn't public (current choice)",
     headlineUnavailable: "Hidden until the sketch is public again.",
     headlineNoCandidates: "Make a sketch public to choose it here.",
-    headlineGone: "You can't choose this sketch anymore. Reload and try again.",
-    headlineSaved: "Featured sketch saved",
-    headlineRemoved: "Featured sketch removed",
+    headlineGone: "This sketch can't be chosen anymore",
     failed: "Something went wrong. Try again later.",
-    cancel: "Cancel",
-    save: "Save",
+    close: "Close",
   },
   {
     description: (login) => `${login} の p5.js スケッチ`,
@@ -92,12 +89,8 @@ export const profileMessages = defineMessages(
     headlineKept: "いま公開されていない作品 (選んだまま)",
     headlineUnavailable: "公開に戻るまで、見出しには出ません。",
     headlineNoCandidates: "作品を公開すると選べます。",
-    headlineGone:
-      "この作品は選べなくなりました。読み直してから選び直してください。",
-    headlineSaved: "見出しの作品を保存しました",
-    headlineRemoved: "見出しの作品を外しました",
+    headlineGone: "この作品は選べなくなりました",
     failed: "うまくいきませんでした。時間をおいてもう一度試してください。",
-    cancel: "やめる",
-    save: "保存",
+    close: "閉じる",
   }
 );

@@ -16,6 +16,7 @@ import { login } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 import { exhibition } from "./stage-example";
 import {
+  closeSaved,
   addCollection,
   callApi,
   collection,
@@ -78,12 +79,12 @@ test("コレクションにステージを指定し、限定公開なら外の�
   const field = edit.getByLabel(/^映すステージ/);
   await expect(field).toHaveValue(`${WEB_ORIGIN}/stages/${stage}`);
   await field.fill(`${WEB_ORIGIN}/stages/00000000-0000-4000-8000-000000000000`);
-  await edit.getByRole("button", { name: "保存" }).click();
-  await expect(edit.locator("[data-form-status]")).toHaveText(
+  await field.blur();
+  await expect(edit.locator(".save-state-text")).toHaveText(
     "ステージが見つかりません"
   );
   await field.fill("");
-  await edit.getByRole("button", { name: "保存" }).click();
+  await closeSaved(edit);
   await expect(line).toHaveCount(0);
 });
 
@@ -177,14 +178,14 @@ test("上演の案内を書き、終わった後に映した作品を残す (#14
   const open = () => collectionMenu(collection(page, "城の夜"), "上演の案内");
   await open();
   await expect(dialog).toContainText("今は所属者しか開けません");
-  await dialog.getByRole("button", { name: "保存" }).click();
+  await dialog.getByRole("button", { name: "載せる" }).click();
   await expect(dialog.locator("[data-form-status]")).toContainText(
     "始まりを入れて"
   );
   await dialog.getByLabel(/^会場/).fill("城の広場");
   await dialog.getByLabel("始まり").fill("2026-02-01T18:00");
   await expect(dialog.getByLabel(/灯り/)).toBeHidden();
-  await dialog.getByRole("button", { name: "保存" }).click();
+  await dialog.getByRole("button", { name: "載せる" }).click();
   await expect(page.locator("[data-show]")).toContainText("城の広場");
   await callApi(page, "PATCH", `/api/studios/${studio}`, {
     visibility: "unlisted",
@@ -209,7 +210,7 @@ test("上演の案内を書き、終わった後に映した作品を残す (#14
     await expect(dialog.getByLabel("始まり")).toHaveValue("2026-02-01T18:00");
     await dialog.getByLabel("上演した").check();
     await dialog.getByLabel(/波/).uncheck();
-    await dialog.getByRole("button", { name: "保存" }).click();
+    await dialog.getByRole("button", { name: "載せる" }).click();
     await expect(page.locator("[data-show='held']")).toBeVisible();
 
     await visitor.reload();

@@ -91,9 +91,7 @@ test("メンバーは参加するときに名乗れ、名前は所属者にだ�
     );
     const myName = page.locator("#studio-my-name");
     await myName.getByLabel(/このスタジオの中だけで使う名前/).fill("小栗 先生");
-    const named = page.waitForEvent("load");
-    await myName.getByRole("button", { name: "保存" }).click();
-    await named;
+    // 名簿の行は、読み直さずにその場で変わる。
     await expect(page.locator("#studio-hosts")).toContainText(
       `小栗 先生 @${FAKE_VIEWER.login}`
     );
@@ -132,9 +130,6 @@ test("メンバーは参加するときに名乗れ、名前は所属者にだ�
     await formsReady(member);
     const mine = member.locator("#studio-my-name");
     await mine.getByLabel(/このスタジオの中だけで使う名前/).fill("");
-    const cleared = member.waitForEvent("load");
-    await mine.getByRole("button", { name: "保存" }).click();
-    await cleared;
     await expect(member.locator("#studio-members")).not.toContainText(
       "山田 太郎"
     );

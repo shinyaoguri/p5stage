@@ -441,7 +441,6 @@ const memberGroups = [
             >
               <h2 id="collection-create-heading">{t.addCollection}</h2>
               <CollectionForm
-                cancelable={true}
                 stageUrl={
                   recruitStage === null
                     ? undefined
@@ -489,9 +488,12 @@ const memberGroups = [
           </section>
         ))}
         {ownMember !== null && (
-          <section id="studio-my-name">
-            <h2>{t.yourName}</h2>
-            <form class="studio-form" data-member-name-form>
+          <section id="studio-my-name" data-login={ownMember.login}>
+            <div class="save-head">
+              <h2>{t.yourName}</h2>
+              <span data-save-state-root></span>
+            </div>
+            <form class="studio-form" autocomplete="off">
               <label>
                 <span>{t.memberName}</span>
                 <input
@@ -504,12 +506,6 @@ const memberGroups = [
                 />
               </label>
               <p class="note">{t.memberNameNote(ownMember.login)}</p>
-              <div class="studio-actions">
-                <button class="button button-dense" type="submit">
-                  {t.save}
-                </button>
-                <p class="studio-status" data-form-status role="status" />
-              </div>
             </form>
           </section>
         )}
@@ -538,8 +534,8 @@ const memberGroups = [
     startCollectionForm,
     startInvitePanel,
     startJoinButton,
-    startMemberNameForm,
   } from "../../../scripts/studios/studio-forms";
+  import { startMemberName } from "../../../scripts/studios/settings-autosave";
   import {
     ReportDialog,
     STUDIO_REPORT_WORDING,
@@ -614,10 +610,11 @@ const memberGroups = [
       if (create.dataset.open !== undefined) create.showModal();
     }
 
-    const nameForm = document.querySelector<HTMLFormElement>(
-      "form[data-member-name-form]"
-    );
-    if (nameForm) startMemberNameForm(nameForm, studioId);
+    const myName = document.querySelector<HTMLElement>("#studio-my-name");
+    const login = myName?.dataset.login;
+    if (myName && login !== undefined) {
+      startMemberName(myName, studioId, login);
+    }
   }
 
   /*

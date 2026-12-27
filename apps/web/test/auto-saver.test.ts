@@ -244,6 +244,28 @@ describe("AutoSaver の区切り", () => {
     expect(e.saver.state).toEqual({ status: "saved", at: null });
   });
 
+  it("送っている間にもう一度区切っても、保存した時刻を失わない", async () => {
+    const { saver, sent, choose, reply } = editor({ hold: true });
+    await choose("b");
+    saver.commit();
+    const flushed = saver.flush();
+    await reply({ ok: true });
+    await flushed;
+    expect(sent).toEqual(["b"]);
+    expect(saver.state).toEqual({ status: "saved", at: 1_000_000 });
+  });
+
+  it("止めたら、残りを捨てて何も送らない (捨てて閉じた後に画面が隠れても)", async () => {
+    const { saver, sent, type } = editor();
+    type("b");
+    saver.stop();
+    expect(saver.state.status).toBe("saved");
+    expect(saver.leave()).toBe(false);
+    saver.commit();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent).toEqual([]);
+  });
+
   it("待つ長さは欄ごとに変えられる", async () => {
     const e = editor();
     e.type("b", 5_000);

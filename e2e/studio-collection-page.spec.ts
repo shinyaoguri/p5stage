@@ -31,6 +31,8 @@ import {
   typeIntoEditor,
 } from "./helpers";
 import {
+  closeSaved,
+  autoSaved,
   addCollection,
   addOwn,
   callApi,
@@ -158,23 +160,15 @@ test.describe("フォルダの一覧とコレクションのページ", () => {
       dialog.getByRole("button", { name: "元の並びに戻す" })
     ).toHaveCount(0);
 
-    // 保存せずに閉じると、動かした並びは残らない。
+    // キーボードだけで先頭まで動かす (フォーカスは押したボタンに残る)。動かすだけで残る。
     const up = dialog.getByRole("button", { name: "「はじめに」を上へ" });
-    await up.click();
-    await expect(rows).toHaveText([/格子/, /はじめに/, /波/]);
-    await dialog.getByRole("button", { name: "やめる" }).click();
-    await collectionMenu(collection(page, "教材"), "作品の並びと長さ");
-    await expect(rows).toHaveText([/格子/, /波/, /はじめに/]);
-
-    // キーボードだけで先頭まで動かして保存する (フォーカスは押したボタンに残る)。
     await up.focus();
     await page.keyboard.press("Enter");
     await expect(up).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(rows).toHaveText([/はじめに/, /格子/, /波/]);
-    const saved = page.waitForEvent("load");
-    await dialog.getByRole("button", { name: "保存" }).click();
-    await saved;
+    await autoSaved(dialog);
+    await closeSaved(dialog);
     expect(await shown()).toEqual([ids[2], ids[0], ids[1]]);
 
     await collectionMenu(collection(page, "教材"), "作品の並びと長さ");
