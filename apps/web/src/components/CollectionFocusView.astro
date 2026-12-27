@@ -382,7 +382,8 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
   }
 
   /* 重ねたコードは、左上の「追従しています」の下から始める。 */
-  .focus-view:has(.focus-follow:not([hidden])) .focus-work {
+  .focus-view:has(.focus-follow:not([hidden]))
+    .focus-work[data-view="overlay"] {
     --sketch-states-height: calc(var(--text-label) * 1.5 + var(--unit));
   }
 

@@ -1000,16 +1000,12 @@ function scenes(): void {
       await typeIntoEditor(
         page,
         [
-          "function setup() {",
-          "createCanvas(windowWidth, windowHeight);",
-          "noStroke();",
-          "for (let y = 0; y < height; y += 8) {",
-          "for (let x = 0; x < width; x += 8) {",
-          "fill((x * 255) / width, (y * 255) / height, 60);",
-          "rect(x, y, 8);",
-          "}",
-          "}",
-          "}",
+          "const C = 8;",
+          "function setup() { createCanvas(windowWidth, windowHeight); noStroke(); }",
+          "function draw() { for (let i = 0; i < height; i += C) row(i); }",
+          "function row(y) { for (let x = 0; x < width; x += C) tile(x, y); }",
+          "function tile(x, y) { shade(x, y); rect(x, y, C); }",
+          "function shade(x, y) { fill((x * 255) / width, (y * 255) / height, 60); }",
         ].join("\n")
       );
       await openInspector(page, "readme");
