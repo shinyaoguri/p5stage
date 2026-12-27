@@ -32,6 +32,7 @@ import { saveRequest } from "../../scripts/autosave/save-request";
 import { startAutoSave } from "../../scripts/autosave/save-state";
 import { pageLocale, pagePath } from "../../scripts/ui/page-locale";
 import { button, el, group, numberField, row } from "./venue-dom";
+import { TARGET_ICONS } from "./venue-icons";
 import { startVenueLight, type VenueDraft } from "./venue-light";
 import { venuePicture } from "./venue-picture";
 
@@ -174,6 +175,11 @@ export function startVenueSetup(root: HTMLElement) {
     if (target) lamp.n = lampNumber(lamp.code);
   }
   const targets = find("[data-targets]");
+  const icon = (target: keyof typeof TARGET_ICONS) => {
+    const box = el("template", {}) as HTMLTemplateElement;
+    box.innerHTML = TARGET_ICONS[target];
+    return box.content.firstElementChild!;
+  };
   /** 台数が変わった分だけを足し引きする。 */
   function renderTargets() {
     while (targets.children.length > lamps.length) targets.lastChild!.remove();
@@ -191,6 +197,7 @@ export function startVenueSetup(root: HTMLElement) {
               autocomplete: "off",
               checked: lamps[i]!.target === target,
             }),
+            icon(target),
             t[target]
           )
         )

@@ -7,12 +7,11 @@ export const venueLightMessages = defineMessages(
     stepConnect: "Connect and project",
     stepAlign: "Match the corners",
     stepCheck: "Check the outlines",
-    connectNote:
-      "Open a window for each projector and send it there. Its number appears at the venue.",
+    connectNote: "Open a window for each projector and send it there.",
     projectorSide: "On the projector",
-    keystone: "Turn off automatic keystone correction",
-    still: "Set the zoom and position, then don't move it",
-    fullscreen: "Double-click the window to fill the screen",
+    keystone: "Turn off auto keystone",
+    still: "Fix the zoom and position",
+    fullscreen: "Double-click the window for full screen",
     sizesFirst: "Enter sizes first",
     readScreens: "Choose from connected screens",
     readNote: "Your browser will ask to see your screens.",
@@ -30,8 +29,7 @@ export const venueLightMessages = defineMessages(
     lit: (size: string) => `Projecting (${size})`,
     blocked: "The browser blocked the window. Allow pop-ups for this site.",
     windowTitle: (n: number) => `Projector ${n}`,
-    curved: "Projecting onto curved or irregular shapes?",
-    curvedLink: "Build them in the stage editor",
+    curvedLink: "Build curved or irregular shapes in the stage editor",
     alignNote: "Move each number onto the same corner as in the drawing.",
     picture: "Picture being projected",
     model: "Positions so far",
@@ -79,8 +77,7 @@ export const venueLightMessages = defineMessages(
     displayNote:
       "Match its corners too if you want the displays and projectors in the same space.",
     lens: "If you know the throw ratio",
-    lensNote:
-      "Enter the value from the manual. With a zoom lens, leave it empty unless the zoom is at one end.",
+    lensNote: "Leave it empty if the lens has a zoom.",
     throwRatio: "Throw ratio",
     addFirst: "Add the wall or box you light.",
     matchFirst: "Move the numbers onto the corners.",
@@ -98,12 +95,10 @@ export const venueLightMessages = defineMessages(
     vague: (n: number) =>
       `The picture lines up, but the distance to projector ${n} is a guess. Enter the throw ratio, or match something at another depth.`,
     waiting: (names: string) => `Not matched yet: ${names}`,
-    checkNote:
-      "Project the outlines onto the real objects, and see whether they also line up at the corners you didn't match.",
-    checkOff:
-      "If they're off, match the corners again or check the measured sizes.",
-    checkNone:
-      "Nothing to show yet. Match the light to the corners to see the outlines.",
+    checkNote: "See whether the outlines line up with the real edges.",
+    matchAgain: "Match the corners again",
+    matchNow: "Match the corners",
+    checkNone: "No outlines yet.",
     next: "Next",
     back: "Back",
     unsized: "Enter the size of a wall or box to save",
@@ -112,12 +107,11 @@ export const venueLightMessages = defineMessages(
     stepConnect: "つないで映す",
     stepAlign: "物の角に合わせる",
     stepCheck: "輪郭で確かめる",
-    connectNote:
-      "プロジェクタごとに窓を開いて、そのプロジェクタへ出します。会場に番号が映ります。",
+    connectNote: "プロジェクタごとに窓を開いて、そこへ出します。",
     projectorSide: "プロジェクタの側で",
     keystone: "自動台形補正を切る",
-    still: "ズームと置き場所を決めて、動かさない",
-    fullscreen: "窓をダブルクリックして、画面いっぱいにする",
+    still: "ズームと置き場所を決める",
+    fullscreen: "窓をダブルクリックで全画面に",
     sizesFirst: "大きさだけ先に入れる",
     readScreens: "つないだ画面から選ぶ",
     readNote: "ブラウザが、画面の一覧を見てよいか尋ねます。",
@@ -136,8 +130,7 @@ export const venueLightMessages = defineMessages(
     blocked:
       "ブラウザが窓を開くのを止めました。このサイトのポップアップを許可してください。",
     windowTitle: (n) => `プロジェクタ ${n}`,
-    curved: "曲面や平らでない物に映すときは、",
-    curvedLink: "ステージエディタで作る",
+    curvedLink: "曲面や平らでない物は、ステージエディタで作る",
     alignNote: "番号を、図と同じ角に重ねます。",
     picture: "映している絵",
     model: "今の配置",
@@ -184,8 +177,7 @@ export const venueLightMessages = defineMessages(
     displayNote:
       "ディスプレイとプロジェクタの位置の関係も要るときは、画面の角にも合わせます。",
     lens: "投射比が分かっているとき",
-    lensNote:
-      "説明書の値を入れます。ズームの付いたものは、端まで回していなければ空のままにします。",
+    lensNote: "ズームの付いたレンズなら、空のままにします。",
     throwRatio: "投射比",
     addFirst: "光を当てる壁や箱を足してください。",
     matchFirst: "番号を、本物の角へ動かしてください。",
@@ -200,11 +192,10 @@ export const venueLightMessages = defineMessages(
     vague: (n) =>
       `映る所は合っています。プロジェクタ ${n} までの距離は仮の値です。投射比を入れるか、奥行きの違う物も合わせると決まります。`,
     waiting: (names) => `まだ合わせていない物: ${names}`,
-    checkNote:
-      "作った形の輪郭を会場に映し、合わせていない角や辺にも重なっているかを見ます。",
-    checkOff:
-      "ずれていたら、角を合わせ直すか、測った大きさを確かめてください。",
-    checkNone: "まだ輪郭がありません。先に、光を物の角に合わせてください。",
+    checkNote: "輪郭が、実物の辺に重なっているかを見ます。",
+    matchAgain: "角を合わせ直す",
+    matchNow: "角に合わせる",
+    checkNone: "まだ輪郭がありません。",
     next: "次へ",
     back: "前へ戻る",
     unsized: "壁や箱の大きさを入れると保存します",

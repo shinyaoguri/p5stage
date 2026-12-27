@@ -25,7 +25,6 @@ import {
   litLine,
   litOutline,
   marksFor,
-  outlineOf,
   placedIn,
   solvedProjector,
   type Marks,
@@ -37,7 +36,7 @@ import { TestOutput, type Picture } from "./test-output";
 import { button, el, group, numberField, numberOf, row } from "./venue-dom";
 import { VenueHistory } from "./venue-history";
 import { VenueSolver } from "./venue-solver";
-import { thingsPicture } from "./venue-picture";
+import { FIRST_LOOK, thingsPicture } from "./venue-picture";
 
 const t = venueLightMessages(pageLocale());
 /** 続けて動かしている間は求めず、手が止まってから求める (ms)。 */
@@ -121,6 +120,7 @@ export function startVenueLight(
   const readNote = find("[data-screens-note]");
 
   let step: LightStep | null = null;
+  const look = { ...FIRST_LOOK };
   let screens: ConnectedScreen[] = [];
   const outputs = new Map<string, TestOutput>();
   const chosen = new Map<string, number>();
@@ -800,7 +800,9 @@ export function startVenueLight(
       '[data-only="align"] [data-forward]',
       !dark && !open && result.dataset.state === "ok"
     );
-    strong('[data-only="check"] [data-back]', none);
+    const back = '[data-only="check"] [data-back]';
+    strong(back, none);
+    find(back).textContent = none ? t.matchNow : t.matchAgain;
     strong('[data-only="check"] [data-go="cast"]', !none && !dark);
   }
   /** 絵と図だけを描き直す。 */
@@ -829,7 +831,7 @@ export function startVenueLight(
       model.innerHTML = thingsPicture(
         placed.map((x) => ({
           name: nameOf(x),
-          lines: outlineOf(x),
+          thing: x,
           on: x.code === selected,
         })),
         venue.projectors.flatMap((x) =>
@@ -837,7 +839,8 @@ export function startVenueLight(
             ? []
             : [{ label: String(venue.numberOf(x.code!)), optics: opticsOf(x) }]
         ),
-        { width: Math.round(width) || 480, height: Math.round(height) || 220 }
+        { width: Math.round(width) || 480, height: Math.round(height) || 220 },
+        look
       );
   }
   function form(thing: Thing) {
@@ -1161,6 +1164,31 @@ export function startVenueLight(
   find("[data-undo]").addEventListener("click", undo);
   find("[data-redo]").addEventListener("click", redo);
   new ResizeObserver(() => draw()).observe(model);
+  /** 略図を見回す (#1520)。 */
+  function turn(yaw: number, pitch: number) {
+    look.yaw += yaw;
+    look.pitch = Math.min(Math.max(look.pitch + pitch, 0.05), 1.5);
+    draw();
+  }
+  model.addEventListener("pointerdown", (e) => {
+    model.setPointerCapture(e.pointerId);
+  });
+  model.addEventListener("pointermove", (e) => {
+    if (e.buttons & 1) turn(-e.movementX / 150, e.movementY / 150);
+  });
+  model.addEventListener("keydown", (e) => {
+    const by = {
+      ArrowLeft: [-0.1, 0],
+      ArrowRight: [0.1, 0],
+      ArrowUp: [0, 0.1],
+      ArrowDown: [0, -0.1],
+    }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    // 同じ矢印で、角の番号まで動かさない。
+    e.stopPropagation();
+    turn(by[0]!, by[1]!);
+  });
   window.addEventListener("pagehide", () => {
     for (const output of outputs.values()) output.close();
   });
