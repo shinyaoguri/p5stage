@@ -48,7 +48,7 @@ export function parseReference(text: string): ReferenceDoc {
 
 /**
  * 複数行のバッククォートはコード例、単一行は文中の語。閉じ忘れがある説明では、その先の文章が
- * まるごとコードに化けるので、単一行だけを拾う。
+ * まるごとコードに化けるので、単一行だけを文中の語として読む。
  */
 function parseBlocks(text: string): Block[] {
   const unbalanced = text.split("`").length % 2 === 0;
