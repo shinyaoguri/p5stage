@@ -6,6 +6,11 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import {
+  quadHomography,
+  transformPoint,
+} from "../packages/shared/src/cast-geometry";
+
 import type { StageScene } from "../apps/web/src/lib/stages/model";
 
 import {
@@ -1165,4 +1170,136 @@ test("作品・面・会場のパネルは大きさを変えて最小化でき�
   await page.setViewportSize({ width: 640, height: 800 });
   await expect(part("panes")).toHaveAttribute("data-stacked", "");
   await expect.poll(() => width("art")).toBe(await width("venue"));
+});
+
+test("模擬投影では、光の届く所にだけ、補正とマスクを掛けた出力の絵が映る (#1404)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(page, "四色", "public", quarters());
+  const stage = await createStage(page, "壁と箱", {
+    seat: [0, 0, 4],
+    solids: [
+      {
+        code: "W",
+        name: "壁",
+        kind: "plane",
+        params: { w: 6, h: 4 },
+        pos: [0, 1.2, 0],
+      },
+      {
+        code: "B",
+        name: "箱",
+        kind: "box",
+        params: { w: 1, h: 1, d: 1 },
+        pos: [0, 1.2, 0.8],
+      },
+    ],
+    // 壁の中央の 4 m × 2.25 m を照らす。
+    projectors: [
+      {
+        pos: [0, 1.2, 4],
+        target: [0, 1.2, 0],
+        width: 1920,
+        height: 1080,
+        throwRatio: 1,
+        mount: "正面",
+        code: "P1",
+      },
+    ],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await expect(page.locator("#cast-stage")).toContainText("壁と箱");
+  await selectWork(page, work);
+  const output = await startInNewOutput(page);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await tool(page, "way").selectOption({ label: "投影面に配る" });
+  const part = (name: string) => page.locator(`[data-surface="${name}"]`);
+  await expect(part("loading")).toBeHidden();
+  await part("surface").selectOption({ label: "壁" });
+  await part("place").click();
+  await part("fill").click();
+
+  /** 壁の上の点 (中央から右と下へ m) が、操作画面で何色に見えるか。 */
+  const onWall = async (points: readonly [number, number][]) => {
+    const box = (await part("venue-lines").boundingBox())!;
+    const { width, height } = page.viewportSize()!;
+    const outline = await part("venue-lines")
+      .locator('[data-kind="surface"]')
+      .getAttribute("points");
+    const [topLeft, topRight, bottomRight, bottomLeft] = outline!
+      .split(" ")
+      .map((pair) => pair.split(",").map(Number))
+      .map(([x, y]) => ({ x: x!, y: y! }));
+    const place = quadHomography({
+      topLeft: topLeft!,
+      topRight: topRight!,
+      bottomRight: bottomRight!,
+      bottomLeft: bottomLeft!,
+    })!;
+    const colors = await shownColors(
+      page,
+      points.map(([x, y]) => {
+        const at = transformPoint(place, { x: x / 6 + 0.5, y: y / 4 + 0.5 })!;
+        return [(box.x + at.x) / width, (box.y + at.y) / height] as const;
+      })
+    );
+    return colors.map((color) => {
+      const [r, g, b] = color.split(",").map((n) => Number(n) > 128);
+      if (r && g) return "黄";
+      if (r) return "赤";
+      if (g) return "緑";
+      return b ? "青" : "なし";
+    });
+  };
+  const lit: [number, number][] = [
+    [-1.6, -0.8],
+    [1.6, -0.8],
+    [-1.6, 0.8],
+    [1.6, 0.8],
+  ];
+  // 光の外。左右と上。
+  const outside: [number, number][] = [
+    [-2.6, -0.8],
+    [2.6, 0.8],
+    [-1.6, -1.6],
+  ];
+  // 箱の右の影。目は遠くにあるので、壁の影の端は見える。
+  const shadow: [number, number][] = [[0.67, 0.2]];
+  await expect
+    .poll(() => onWall([...lit, ...outside, ...shadow]))
+    .toEqual(["赤", "緑", "青", "黄", "赤", "黄", "赤", "黄"]);
+
+  await part("simulate").click();
+  await expect
+    .poll(() => onWall([...lit, ...outside, ...shadow]))
+    .toEqual(["赤", "緑", "青", "黄", "なし", "なし", "なし", "なし"]);
+  await page.screenshot({});
+
+  // 出力の左上を覆うマスクは、出力にも模擬投影にも同じ所に出る。
+  await tool(page, "look").selectOption({ label: "出力の補正" });
+  await tool(page, "add-mask").click();
+  for (const [name, x, y] of [
+    ["頂点 1", 0, 0],
+    ["頂点 2", 960, 0],
+    ["頂点 3", 960, 540],
+    ["頂点 4", 0, 540],
+  ] as const)
+    await movePoint(page, name, x, y);
+  await expectColors(output, CORNERS, [BLACK, GREEN, BLUE, YELLOW]);
+  await tool(page, "look").selectOption({ label: "面ごとの配置" });
+  await expect.poll(() => onWall(lit)).toEqual(["なし", "緑", "青", "黄"]);
+
+  // 見回しても、当たる所と出力の絵は変わらない。
+  const venue = (await part("venue").boundingBox())!;
+  await page.mouse.move(venue.x + 60, venue.y + 120);
+  await page.mouse.down();
+  await page.mouse.move(venue.x + 100, venue.y + 140, { steps: 4 });
+  await page.mouse.up();
+  await expect
+    .poll(() => onWall([...lit, ...outside]))
+    .toEqual(["なし", "緑", "青", "黄", "なし", "なし", "なし"]);
+  await expectColors(output, CORNERS, [BLACK, GREEN, BLUE, YELLOW]);
 });

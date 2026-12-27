@@ -249,6 +249,7 @@ export {
   parseOutputLayout,
 } from "./cast-mapping";
 export type {
+  CastBeam,
   CastFace,
   CastMapping,
   CastMask,
@@ -259,6 +260,7 @@ export type {
 
 export { MAX_CAST_PLACEMENTS } from "./cast-view";
 export type {
+  CastThrow,
   Matrix34,
   OutputView,
   VenueMesh,

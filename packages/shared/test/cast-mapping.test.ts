@@ -258,4 +258,28 @@ describe("投影面への配置 (版 3)", () => {
         parseOutputLayout({ ...layout, view: { ...view, ...change } })
       ).toBeNull();
   });
+
+  it("模擬投影で当てる絵は、レンズか画面のどちらかを持ち、入れ子にしない (#1404)", () => {
+    const matrix = Array<number>(12).fill(0);
+    const view = { matrix, depth: [0, 0, 0, 1], alone: null, draws: [] };
+    const layout = { canvas, fit: "contain", output };
+    const beam = {
+      layout: { ...layout, view },
+      throw: { matrix, depth: [0, 0, 0, 1], from: [0, 1, 2], part: null },
+    };
+    const read = (beams: unknown) =>
+      parseOutputLayout({ ...layout, view, beams });
+    const screen = { ...beam.throw, from: null, part: 3 };
+    const good = [beam, { layout, throw: screen }];
+    expect(read(good)).toEqual({ ...layout, view, beams: good });
+    for (const bad of [
+      { ...beam, throw: { ...beam.throw, part: 3 } },
+      { ...beam, throw: { ...screen, part: null } },
+      { ...beam, throw: { ...beam.throw, from: [0, NaN, 2] } },
+      { ...beam, layout: { ...beam.layout, beams: [] } },
+      { throw: beam.throw },
+    ])
+      expect(read([bad])).toBeNull();
+    expect(read(Array(MAX_CAST_OUTPUTS + 1).fill(beam))).toBeNull();
+  });
 });

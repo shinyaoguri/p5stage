@@ -18,6 +18,15 @@ const t = castSurfaceMessages(Astro.locals.locale);
   ></svg>
   <button
     type="button"
+    class="button button-dense venue-simulate"
+    aria-pressed="false"
+    title={t.simulateNote}
+    data-surface="simulate"
+  >
+    {t.simulate}
+  </button>
+  <button
+    type="button"
     class="button button-dense venue-reset"
     data-surface="reset-view"
   >
@@ -87,9 +96,22 @@ const t = castSurfaceMessages(Astro.locals.locale);
     cursor: nwse-resize;
   }
 
-  .venue-reset {
+  .venue-reset,
+  .venue-simulate {
     position: absolute;
-    right: var(--unit);
     bottom: var(--unit);
+  }
+
+  .venue-reset {
+    right: var(--unit);
+  }
+
+  .venue-simulate {
+    left: var(--unit);
+  }
+
+  .venue-simulate[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
   }
 </style>

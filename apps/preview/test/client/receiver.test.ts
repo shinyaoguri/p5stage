@@ -280,6 +280,59 @@ describe("合わせた並び", () => {
   });
 });
 
+describe("模擬投影 (#1404)", () => {
+  const square = { width: 500, height: 500 };
+  const matrix = Array.from({ length: 12 }, (_, i) => i + 1);
+  const mesh = { points: new Float32Array(9), parts: [] };
+  const thrown = { matrix, depth: [0, 0, 0, 1], from: [0, 0, 1], part: null };
+  const view = {
+    matrix,
+    depth: [0, 0, 0, 1],
+    alone: null,
+    draws: [
+      {
+        part: 0,
+        place: matrix,
+        source: { x: 0, y: 0, width: 960, height: 540 },
+      },
+    ],
+  };
+
+  it("当てる絵は、同じ並びを受け取った出力窓の絵と同じになる", () => {
+    const mask = [
+      { x: 0, y: 0 },
+      { x: 960, y: 0 },
+      { x: 960, y: 540 },
+    ];
+    const plain = layoutOf();
+    const layout = {
+      ...plain,
+      output: { ...plain.output, masks: [mask] },
+      view,
+    };
+    const roam = layoutOf({
+      view: { ...view, draws: [], shade: true },
+      beams: [{ layout, throw: thrown }],
+    });
+    const window = { width: 300, height: 500 };
+    const [beam] = mappedPicture(roam, square, window, mesh).beams!;
+    expect(beam!.size).toEqual(HD);
+    expect(beam!.picture).toEqual(mappedPicture(layout, square, HD, mesh));
+    expect(beam!.picture.masks).toEqual([mask]);
+    expect(beam!.throw).toBe(thrown);
+  });
+
+  it("4K の出力は縮めて描き、当てる位置は元の画素のまま求める", () => {
+    const size = { width: 3840, height: 2160 };
+    const plain = layoutOf();
+    const layout = { ...plain, output: { ...plain.output, size } };
+    const roam = layoutOf({ view, beams: [{ layout, throw: thrown }] });
+    const [beam] = mappedPicture(roam, HD, HD, mesh).beams!;
+    expect(beam!.size).toEqual(HD);
+    expect(beam!.native).toEqual(size);
+  });
+});
+
 describe("並びの受け口", () => {
   const cast = "https://cast.example";
   const sender = {} as Window;

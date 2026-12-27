@@ -12,6 +12,7 @@ import {
   QUAD_CORNERS,
   defaultCastOutput,
   rectQuad,
+  type CastBeam,
   type OutputLayout,
   type OutputView,
   type Point,
@@ -79,6 +80,8 @@ export class SurfacePanel {
   #seat: Vec3 | null = null;
   #orbit: Orbit | null = null;
   #outputNames: readonly string[] = [];
+  /** 会場の絵で、出力の絵を模型に当てて見せるか (#1404)。 */
+  #simulate = false;
   /** まとめて配る視点を決めている間だけある。 */
   #spread: SpreadView | null = null;
   /** `#orbit` を決めたときの模型。 */
@@ -168,6 +171,8 @@ export class SurfacePanel {
     this.#part("spread-tools").hidden = !spreading;
     this.#part("single").hidden = spreading;
     this.#part("reset-view").hidden = spreading;
+    this.#part("simulate").hidden = spreading;
+    this.#part("simulate").setAttribute("aria-pressed", String(this.#simulate));
     const start = this.#part<HTMLButtonElement>("spread");
     start.hidden = spreading;
     start.disabled = editor.venue === null;
@@ -276,7 +281,15 @@ export class SurfacePanel {
     if (drafts)
       this.#part<HTMLButtonElement>("spread-apply").disabled =
         drafts.length === 0 || placements.length > MAX_CAST_PLACEMENTS;
-    this.#draw("venue", size, roamView(venue, placements, camera));
+    const simulate = this.#simulate && spread === null;
+    if (simulate)
+      this.#draw(
+        "venue",
+        size,
+        roamView(venue, [], camera),
+        this.#editor.beams()
+      );
+    else this.#draw("venue", size, roamView(venue, placements, camera));
 
     const lines = this.#part<SVGSVGElement>("venue-lines");
     lines.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
@@ -328,7 +341,8 @@ export class SurfacePanel {
       return;
     }
     lines.replaceChildren(
-      ...placements.map(({ surface: code, area }, index) =>
+      // 模擬投影では、配置の枠で影や境目を隠さない。
+      ...(simulate ? [] : placements).map(({ surface: code, area }, index) =>
         this.#polygon(outline(code, area), index, index === placed)
       ),
       ...(surface === null ? [] : whole(surface))
@@ -587,7 +601,12 @@ export class SurfacePanel {
   }
 
   /** 受け側の絵を、`size` の大きさで映す。`view` が無ければ作品の全体。 */
-  #draw(name: Picture, size: Size, view?: OutputView): void {
+  #draw(
+    name: Picture,
+    size: Size,
+    view?: OutputView,
+    beams?: readonly CastBeam[]
+  ): void {
     // 最小化している間は、作品の取り込みも止める。
     if (!this.#panes.isOpen(name)) this.#drop(name);
     if (this.#runOrigin === null || !this.#panes.isOpen(name)) return;
@@ -597,6 +616,7 @@ export class SurfacePanel {
       fit,
       output: defaultCastOutput(size, canvas),
       ...(view && { view }),
+      ...(beams && { beams }),
     };
     const mesh = view ? (this.#editor.venue?.mesh ?? null) : null;
     const picture = this.#pictures.get(name);
@@ -669,6 +689,13 @@ export class SurfacePanel {
       ["remove", () => editor.removePlacement()],
       ["fill", () => this.#fill()],
       ["ratio", () => this.#match()],
+      [
+        "simulate",
+        () => {
+          this.#simulate = !this.#simulate;
+          this.render();
+        },
+      ],
       [
         "reset-view",
         () => {

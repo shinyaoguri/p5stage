@@ -48,6 +48,20 @@ export interface OutputView {
   readonly shade?: true;
 }
 
+/**
+ * 模擬投影で、出力の絵を模型に当てる機器 (#1404)。`OutputView` の行列と違い、現場の補正を含まない
+ * (補正は絵のほうに入っていて、機器の光の向きは変わらない)。
+ */
+export interface CastThrow {
+  /** ステージの点から、出力の画素 (同次座標) への行列。 */
+  readonly matrix: Matrix34;
+  /** ステージの点の、レンズからの奥行き (m) を出す 4 つの係数。 */
+  readonly depth: readonly number[];
+  /** レンズの位置。ディスプレイは null で、`part` の画面に絵がそのまま出る。 */
+  readonly from: readonly number[] | null;
+  readonly part: number | null;
+}
+
 /** 頂点の数の上限。GLB の大きさの上限 (ADR 0118) から出うる数より大きく取る。 */
 export const MAX_VENUE_POINTS = 6_000_000;
 export const MAX_VENUE_PARTS = 100_000;
@@ -96,6 +110,19 @@ export function parseVenueMesh(value: unknown): VenueMesh | null {
     read.push({ start, count, oneSided });
   }
   return { points, parts: read };
+}
+
+export function parseCastThrow(value: unknown): CastThrow | null {
+  if (!isRecord(value)) return null;
+  const matrix = readNumbers(value.matrix, 12);
+  const depth = readNumbers(value.depth, 4);
+  const from = value.from === null ? null : readNumbers(value.from, 3);
+  const { part } = value;
+  // レンズか画面の、どちらか一方だけを持つ。
+  if (matrix === null || depth === null || (from === null) === (part === null))
+    return null;
+  if (part !== null && !isIndex(part, MAX_VENUE_PARTS)) return null;
+  return { matrix, depth, from, part };
 }
 
 export function parseOutputView(value: unknown): OutputView | null {

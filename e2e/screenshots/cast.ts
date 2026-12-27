@@ -71,6 +71,10 @@ const SHOTS = [
     caption: "Cast — 会場のパネルを最小化し、作品のパネルを広げた画面 #1402",
   },
   {
+    file: "cast-simulate.png",
+    caption: "Cast — 模擬投影。届かない所と影には映らない #1404",
+  },
+  {
     file: "cast-surfaces-narrow.png",
     caption: "Cast — 投影面に配る編集の、エディタと並べた幅 #1398",
   },
@@ -276,6 +280,13 @@ function scenes(): void {
       await settle(page);
       await page.waitForTimeout(500);
       await page.screenshot({ path: shotPath("cast-spread-done.png") });
+      await part("simulate").click();
+      for (let i = 0; i < 6; i += 1) await gap.press("ArrowLeft");
+      const second = page.getByRole("separator").nth(1);
+      for (let i = 0; i < 8; i += 1) await second.press("ArrowLeft");
+      await settle(page);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: shotPath("cast-simulate.png") });
       await page.setViewportSize({ width: 640, height: 800 });
       await settle(page);
       await page.waitForTimeout(500);

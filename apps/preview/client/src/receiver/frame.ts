@@ -33,6 +33,17 @@ export function wholePicture(content: Size, window: Size): Picture {
   };
 }
 
+/** 模擬投影の絵の、長いほうの画素の上限。機器の台数だけ持つので、4K のままにはしない。 */
+const MAX_BEAM_EDGE = 1920;
+
+function beamSize({ width, height }: Size): Size {
+  const scale = Math.min(1, MAX_BEAM_EDGE / Math.max(width, height));
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
 const rows = (m: Matrix34) =>
   [m.slice(0, 4), m.slice(4, 8), m.slice(8, 12)] as const;
 
@@ -43,7 +54,7 @@ const rows = (m: Matrix34) =>
  * - 出力 → 窓: 縦横比を保って中央に収める。窓がプロジェクタの解像度と同じ形なら、ぴったり重なる
  */
 export function mappedPicture(
-  { canvas, fit, output, view }: OutputLayout,
+  { canvas, fit, output, view, beams }: OutputLayout,
   content: Size,
   window: Size,
   mesh: VenueMesh | null = null
@@ -69,6 +80,18 @@ export function mappedPicture(
     return {
       faces: [],
       masks,
+      ...(beams && {
+        // 出力窓と同じ関数で、機器の画素の絵を作る。
+        beams: beams.map(({ layout, throw: thrown }) => {
+          const size = beamSize(layout.output.size);
+          return {
+            size,
+            picture: mappedPicture(layout, content, size, mesh),
+            native: layout.output.size,
+            throw: thrown,
+          };
+        }),
+      }),
       venue: {
         mesh,
         // 窓の余りへはみ出させない。
