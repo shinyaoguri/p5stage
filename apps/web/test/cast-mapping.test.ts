@@ -3,6 +3,7 @@
 import {
   MAX_CAST_FACES,
   MAX_CAST_MASK_POINTS,
+  PLAIN_CAST_COLOR,
   isConvexQuad,
   parseCastMapping,
 } from "@p5stage/shared";
@@ -271,5 +272,51 @@ describe("マスクを隠す・ロックする (#1456)", () => {
     expect(
       parseCastMapping({ ...editor.mapping, outputs: [output] })
     ).toBeNull();
+  });
+});
+
+describe("出力ごとの明るさと色 (#1454)", () => {
+  it("選んだ出力だけが変わり、元の色に戻すと前の版と同じ形に戻る", () => {
+    const { editor } = setUp();
+    const { mapping } = editor;
+    editor.startGesture();
+    editor.setColor({ brightness: 0.9 });
+    editor.setColor({ brightness: 0.85 });
+    editor.endGesture();
+    editor.setColor({ red: 1.1 });
+    expect(editor.layout(0).output.color).toEqual({
+      brightness: 0.85,
+      contrast: 1,
+      red: 1.1,
+      green: 1,
+      blue: 1,
+    });
+    const saved: unknown = JSON.parse(JSON.stringify(editor.mapping));
+    expect(parseCastMapping(saved)).toEqual(editor.mapping);
+    editor.undo();
+    expect(editor.color).toMatchObject({ brightness: 0.85, red: 1 });
+    // 引いている間の変更は、1 回で戻る。
+    editor.undo();
+    expect(editor.mapping).toEqual(mapping);
+    editor.redo();
+    editor.setColor(PLAIN_CAST_COLOR);
+    expect(editor.mapping).toEqual(mapping);
+  });
+
+  it("範囲の外の値と、欠けた値は読まない", () => {
+    const { editor } = setUp();
+    for (const color of [
+      null,
+      {},
+      { ...PLAIN_CAST_COLOR, red: -0.1 },
+      { ...PLAIN_CAST_COLOR, contrast: 2.1 },
+      { ...PLAIN_CAST_COLOR, blue: "1" },
+    ])
+      expect(
+        parseCastMapping({
+          ...editor.mapping,
+          outputs: [{ ...editor.output, color }],
+        })
+      ).toBeNull();
   });
 });

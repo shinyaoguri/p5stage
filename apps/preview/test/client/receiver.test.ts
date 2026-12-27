@@ -1,4 +1,5 @@
 import {
+  PLAIN_CAST_COLOR,
   defaultCastOutput,
   envelope,
   parseLayoutMessage,
@@ -28,6 +29,7 @@ import {
   wholePicture,
 } from "../../client/src/receiver/frame";
 import { LayoutInbox } from "../../client/src/receiver/layout-inbox";
+import { tintOf } from "../../client/src/receiver/program";
 import { drawPattern } from "../../client/src/receiver/test-pattern";
 
 /** 偽の文書の要素。canvas は大きさ、iframe は中の文書を持つ。 */
@@ -432,6 +434,24 @@ describe("テストパターン (#1453)", () => {
     const layout = layoutOf({ marks: true });
     expect(mappedPicture(layout, HD, HD).marks).toBe(true);
     expect(mappedPicture(layoutOf(), HD, HD).marks).toBeUndefined();
+  });
+
+  it("出力の明るさと色は、1 倍なら何も変えない (#1454)", () => {
+    expect(mappedPicture(layoutOf(), HD, HD).tint).toBeUndefined();
+    const { output } = layoutOf();
+    const colored = layoutOf({
+      output: {
+        ...output,
+        color: { ...PLAIN_CAST_COLOR, brightness: 0.5, red: 2 },
+      },
+    });
+    expect(mappedPicture(colored, HD, HD).tint).toEqual({
+      gain: [1, 0.5, 0.5],
+      lift: 0,
+    });
+    // コントラストは、中間の灰色を動かさない。
+    const { gain, lift } = tintOf({ ...PLAIN_CAST_COLOR, contrast: 0.4 });
+    expect(0.5 * gain[0] + lift).toBeCloseTo(0.5);
   });
 
   it("柄は絵の端まで描き、動く柄は時刻だけで位置が決まる", () => {

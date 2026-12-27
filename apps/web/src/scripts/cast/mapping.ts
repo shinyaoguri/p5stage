@@ -7,6 +7,7 @@
 
 import {
   CAST_MAPPING_VERSION,
+  PLAIN_CAST_COLOR,
   CAST_OUTPUT_OVERSHOOT,
   CAST_PLACED_VERSION,
   MAX_CAST_OFF,
@@ -20,6 +21,7 @@ import {
   rectQuad,
   type CastBeam,
   type CastBlend,
+  type CastColor,
   type CastFace,
   type CastFitMode,
   type CastMapping,
@@ -346,6 +348,7 @@ export class MappingEditor {
           : {
               ...defaultCastOutput({ width, height }, mapping.canvas),
               off: current?.off,
+              color: current?.color,
             }),
         code,
       };
@@ -380,6 +383,15 @@ export class MappingEditor {
   /** 重なりの分け方。null なら、どの機器もそのまま映す。 */
   setBlend(blend: CastBlend | null): void {
     if (this.onSurfaces) this.#commit({ blend: blend ?? undefined });
+  }
+
+  /** 選んでいる出力の、明るさと色 (#1454)。 */
+  get color(): CastColor {
+    return this.output.color ?? PLAIN_CAST_COLOR;
+  }
+
+  setColor(change: Partial<CastColor>): void {
+    this.#change({ color: { ...this.color, ...change } });
   }
 
   /** 選んでいる投影面に、`index` 番目の出力から映すかを切り替える。 */
