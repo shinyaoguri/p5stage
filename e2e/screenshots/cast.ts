@@ -462,7 +462,16 @@ function scenes(): void {
       await page.goto("/edit");
       await login(page);
       const work = await createWork(page, "tidal-orbit", "public", orbit(190));
-      const stage = await createStage(page, "展示室", exhibition);
+      // 模擬投影は全台の絵を毎フレーム描く。GPU の無い runner では、実機の解像度だと 1 枚撮るのに
+      // 15 秒を越えるので、同じ形のまま画素を減らす (#1462)。
+      const stage = await createStage(page, "展示室", {
+        ...exhibition,
+        projectors: exhibition.projectors.map((projector) => ({
+          ...projector,
+          width: 640,
+          height: (projector.height * 640) / projector.width,
+        })),
+      });
       await relayCastApi(page);
       await openConsole(page, stage);
       await selectWork(page, work);
