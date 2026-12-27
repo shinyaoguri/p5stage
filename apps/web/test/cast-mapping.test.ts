@@ -141,6 +141,26 @@ describe("出力", () => {
     expect(editor.face!.quad.topLeft).toEqual({ x: 0, y: 75 });
   });
 
+  it("保存した設定を開くと、大きさの変わった出力だけ合わせる前の形になる", () => {
+    const small = { width: 1280, height: 800 };
+    const before = setUp([HD, small, small]).editor;
+    before.movePoint({ x: 100, y: 100 });
+    before.selectOutput(1);
+    before.movePoint({ x: 50, y: 60 });
+    before.setFit("cover");
+
+    const same = setUp([HD, small, small]).editor;
+    expect(same.open(before.mapping)).toBe(0);
+    expect(same.mapping).toEqual(before.mapping);
+
+    // 2 台目の解像度が変わり、3 台目が無くなった。
+    const { editor } = setUp([HD, HD]);
+    expect(editor.open(before.mapping)).toBe(1);
+    expect(editor.mapping.outputs[0]).toEqual(before.mapping.outputs[0]);
+    expect(editor.mapping.outputs[1]).toEqual(setUp([HD]).editor.output);
+    expect(editor.mapping.fit).toBe("cover");
+  });
+
   it("合わせ方は全体で 1 つ", () => {
     const { editor } = setUp([HD, HD]);
     editor.setFit("cover");

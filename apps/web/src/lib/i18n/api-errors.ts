@@ -64,6 +64,7 @@ const API_ERRORS: Readonly<Record<string, string>> = {
     "You've reached this collection's limit. Withdraw a sketch first",
   live_unavailable:
     "Going live isn't available here. You can still edit and save",
+  mapping_unreadable: "This mapping needs a newer version of p5stage",
   misconfigured: `The server isn't set up correctly. ${TRY_LATER}`,
   needs_beta: "This uses features that are only in Beta",
   not_found: "Not found. It may have been deleted",

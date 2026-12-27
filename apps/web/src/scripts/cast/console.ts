@@ -20,6 +20,7 @@ import {
 import { MainWindow, VIRTUAL_CANVAS } from "./main-window";
 import { MappingEditor } from "./mapping";
 import { MappingPanel } from "./mapping-panel";
+import { MappingSaves } from "./mapping-saves";
 import { OutputWindow } from "./output-window";
 import { Performance } from "./performance";
 import { castShortcut, mappingNudge } from "./shortcut";
@@ -96,8 +97,10 @@ export function setUpConsole(root: HTMLElement): void {
   const editor = new MappingEditor(VIRTUAL_CANVAS, [VIRTUAL_CANVAS], () => {
     syncOutputs();
     mapping.render();
+    saves.render();
   });
   const mapping = new MappingPanel(root, editor);
+  const saves = new MappingSaves(root, api, editor);
   /** 出力窓。設定の出力 (ステージのプロジェクタ) と同じ並び。 */
   const outputs: OutputWindow[] = [];
   const openOutputs = () => outputs.filter((output) => output.isOpen);
@@ -388,7 +391,8 @@ export function setUpConsole(root: HTMLElement): void {
     for (const output of outputs) output.close();
   });
   window.addEventListener("beforeunload", (event) => {
-    if (performance.state.playing !== null) event.preventDefault();
+    if (performance.state.playing !== null || saves.dirty)
+      event.preventDefault();
   });
 
   syncOutputs();
@@ -481,6 +485,7 @@ export function setUpConsole(root: HTMLElement): void {
         stage.version,
         stage.scene.projectors.length
       );
+      void saves.start(stage);
     } catch {
       status.textContent = missing;
     }

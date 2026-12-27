@@ -7,6 +7,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  createStage,
   createWork,
   openConsole,
   paint,
@@ -16,7 +17,7 @@ import {
   startInNewOutput,
   type Spot,
 } from "./cast-stage";
-import { login } from "./helpers";
+import { login, loginAsSecondViewer } from "./helpers";
 import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
 import { exhibition } from "./stage-example";
 
@@ -392,14 +393,9 @@ test("ステージのプロジェクタごとに出力を持ち、別々に合�
   await page.goto("/edit");
   await login(page);
   const id = await createWork(page, "四色", "public", quarters());
-  const created = await page.request.post(`${WEB_ORIGIN}/api/stages`, {
-    headers: { Origin: WEB_ORIGIN },
-    data: { name: "展示室", visibility: "unlisted", scene: exhibition },
-  });
-  expect(created.ok()).toBe(true);
-  const stage = (await created.json()) as { id: string };
+  const stage = await createStage(page, "展示室", exhibition);
   await relayCastApi(page);
-  await openConsole(page, stage.id);
+  await openConsole(page, stage);
   const count = page.locator('[data-part="output-count"]');
   await expect(count).toHaveText("0/3");
 
@@ -433,4 +429,112 @@ test("ステージのプロジェクタごとに出力を持ち、別々に合�
   await page.locator('[data-control="end"]').click();
   await closed;
   await expect(count).toHaveText("0/3");
+});
+
+test("保存した形は、開き直しても差し替えても同じ。ほかの人は別に保存する", async ({
+  page,
+  browser,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(page, "四色", "public", quarters());
+  const blue = await createWork(page, "青", "public", paint("rgb(0,0,255)"));
+  const scene = { ...exhibition, projectors: [exhibition.projectors[0]!] };
+  const stage = await createStage(page, "展示室", scene);
+  const stageNow = async () =>
+    (await page.request.get(`${WEB_ORIGIN}/api/stages/${stage}`)).json();
+  const before = await stageNow();
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await expect(tool(page, "save-state")).toHaveText("まだ保存していません");
+  await expect(tool(page, "save-name")).toHaveValue("展示室");
+
+  await shrinkToRight(page);
+  await expect(tool(page, "save-state")).toHaveText(
+    "保存していない変更があります"
+  );
+  await tool(page, "save-name").fill("正面の壁");
+  await tool(page, "save").click();
+  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  expect(new URL(page.url()).searchParams.has("mapping")).toBe(true);
+  const shared = page.url();
+
+  // 保存した後の変更は捨てられる。
+  await movePoint(page, "右上", 1500, 0);
+  await tool(page, "revert").click();
+  await expect(tool(page, "save-state")).toHaveText("保存済み");
+
+  // ステージだけを指して開き直すと、最後に保存した形が開く。
+  await openConsole(page, stage);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await expect(tool(page, "save-name")).toHaveValue("正面の壁");
+  await page.locator('[data-panel-toggle="works"]').click();
+  await selectWork(page, work);
+  const output = await startInNewOutput(page);
+  await expectColors(output, RIGHT_HALF, SHRUNK);
+  await selectWork(page, blue);
+  await expect(page.locator('[data-part="selected-title"]')).toHaveText("青");
+  await page.locator('[data-control="start"]').click();
+  await expectColors(output, RIGHT_HALF, [
+    BLACK,
+    BLACK,
+    ...Array<string>(4).fill(BLUE),
+  ]);
+
+  // ほかの人は URL から同じ形を開き、変えた形は自分のものとして保存する。
+  const context = await browser.newContext({
+    baseURL: WEB_ORIGIN,
+    locale: "ja-JP",
+  });
+  try {
+    const other = await context.newPage();
+    await other.goto("/edit");
+    await loginAsSecondViewer(other);
+    await relayCastApi(other);
+    await other.goto(shared);
+    await other.locator('[data-panel-toggle="mapping"]').click();
+    await expect(tool(other, "save-name")).toHaveValue("正面の壁");
+    await point(other, "左上").focus();
+    await expect(tool(other, "point-x")).toHaveValue("960");
+    await expect(tool(other, "save-new")).toBeHidden();
+    await setNumber(other, "point-x", 480);
+    await tool(other, "save").click();
+    await expect(tool(other, "save-state")).toHaveText("保存済み");
+    expect(other.url()).not.toBe(shared);
+  } finally {
+    await context.close();
+  }
+
+  // 持ち主の形も、ステージも変わっていない。
+  await page.locator('[data-control="end"]').click();
+  await page.goto(shared);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await point(page, "左上").focus();
+  await expect(tool(page, "point-x")).toHaveValue("960");
+  expect(await stageNow()).toEqual(before);
+
+  // 合わせた後にプロジェクタの解像度が変わったら、知らせて元の形から始める。
+  const resized = {
+    ...scene,
+    projectors: [{ ...scene.projectors[0]!, width: 1280, height: 800 }],
+  };
+  const updated = await page.request.put(`${WEB_ORIGIN}/api/stages/${stage}`, {
+    headers: { Origin: WEB_ORIGIN },
+    data: {
+      name: "展示室",
+      visibility: "unlisted",
+      scene: resized,
+      revision: 1,
+    },
+  });
+  expect(updated.ok()).toBe(true);
+  await page.reload();
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await expect(tool(page, "save-notice")).toContainText(
+    "1 台の出力を元の形に戻しました"
+  );
+  await point(page, "左上").focus();
+  await expect(tool(page, "point-x")).toHaveValue("0");
 });

@@ -112,19 +112,31 @@ export class MappingEditor {
 
   /** 出力を、開いたステージのプロジェクタに合わせる。大きさの同じ出力は、合わせた形を残す。 */
   setOutputs(sizes: readonly Size[]): void {
-    const { canvas, outputs } = this.#mapping;
-    this.#commit(
-      {
-        outputs: sizes.map((size, index) => {
-          const current = outputs[index];
-          return current?.size.width === size.width &&
-            current.size.height === size.height
-            ? current
-            : defaultCastOutput(size, canvas);
-        }),
-      },
-      { output: 0, ...FIRST_FACE }
+    this.#fitTo(this.#mapping, sizes);
+  }
+
+  /** 保存した設定を開く。今の出力と大きさの違う出力は、合わせる前の形にする。その数を返す。 */
+  open(saved: CastMapping): number {
+    return this.#fitTo(
+      saved,
+      this.#mapping.outputs.map(({ size }) => size)
     );
+  }
+
+  #fitTo(mapping: CastMapping, sizes: readonly Size[]): number {
+    let reset = 0;
+    const outputs = sizes.map((size, index) => {
+      const current = mapping.outputs[index];
+      if (
+        current?.size.width === size.width &&
+        current.size.height === size.height
+      )
+        return current;
+      reset += 1;
+      return defaultCastOutput(size, mapping.canvas);
+    });
+    this.#commit({ ...mapping, outputs }, { output: 0, ...FIRST_FACE });
+    return reset;
   }
 
   selectOutput(output: number): void {
