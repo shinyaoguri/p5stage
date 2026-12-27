@@ -18,6 +18,7 @@ import {
 import { castMessages } from "../../lib/i18n/cast";
 import { pageLocale } from "../ui/page-locale";
 import type { MappingEditor, MappingSelection } from "./mapping";
+import { showNumber, watchTyping } from "./number-field";
 import { ReceiverFrame } from "./receiver-frame";
 
 const t = castMessages(pageLocale());
@@ -137,7 +138,7 @@ export class MappingPanel {
     const nameOf = (point: number): string =>
       face === null ? t.vertex(point + 1) : t.corner(point);
     const setNumber = (name: string, value: number) => {
-      this.#part<HTMLInputElement>(name).value = String(Math.round(value));
+      showNumber(this.#part(name), String(Math.round(value)));
     };
     this.#part("point-name").textContent = nameOf(selection.point);
     const at = points[selection.point]!;
@@ -221,10 +222,12 @@ export class MappingPanel {
         this.render();
       });
     };
-    const onNumber = (name: string, apply: (value: number) => void) =>
+    const onNumber = (name: string, apply: (value: number) => void) => {
+      watchTyping(this.#part(name));
       onChange(name, (text) => {
         if (text !== "" && Number.isFinite(Number(text))) apply(Number(text));
       });
+    };
     const point = (): Point => editor.points[editor.selection.point]!;
 
     onChange("output", (value) => editor.selectOutput(Number(value)));

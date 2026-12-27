@@ -38,6 +38,7 @@ import {
 import { pageLocale } from "../ui/page-locale";
 import type { MappingEditor } from "./mapping";
 import type { MappingPanel } from "./mapping-panel";
+import { showNumber, watchTyping } from "./number-field";
 import { poseOf, posed, scaled, shifted, type Pose } from "./placement";
 import { ReceiverFrame } from "./receiver-frame";
 
@@ -323,8 +324,13 @@ export class SurfacePanel {
         number === "source"
           ? placement.source[key as keyof Rect]
           : pose[key as keyof Pose];
-      field.value = String(
-        Number(value.toFixed(number === "source" ? 0 : key === "angle" ? 1 : 3))
+      showNumber(
+        field,
+        String(
+          Number(
+            value.toFixed(number === "source" ? 0 : key === "angle" ? 1 : 3)
+          )
+        )
       );
     }
     this.#part("items").dataset.chosen = String(placed);
@@ -576,7 +582,8 @@ export class SurfacePanel {
     ] as const)
       this.#part(name).addEventListener("click", action);
 
-    for (const field of this.#numbers())
+    for (const field of this.#numbers()) {
+      watchTyping(field);
       field.addEventListener("change", () => {
         const { number, key } = field.dataset;
         const { placement } = editor;
@@ -590,6 +597,7 @@ export class SurfacePanel {
         // 受け付けなかった値を欄に残さない。
         this.render();
       });
+    }
     this.#connectVenue();
   }
 

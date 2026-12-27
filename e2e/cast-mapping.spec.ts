@@ -330,6 +330,24 @@ setInterval(() => {
   await closed;
 });
 
+test("数値を打っている間に作品が読み込み直されても、打った値は消えない (#1398)", async ({
+  page,
+}) => {
+  const output = await perform(page, quarters());
+  await expectColors(output, CORNERS, WHOLE);
+  await point(page, "左上").focus();
+  await tool(page, "point-x").fill("960");
+  const source = await output.locator("iframe").getAttribute("src");
+  // 欄から離れずに、映し直す。
+  await page
+    .locator('[data-control="start"]')
+    .evaluate((button: HTMLElement) => button.click());
+  await expect(output.locator("iframe")).not.toHaveAttribute("src", source!);
+  await expect(tool(page, "point-x")).toHaveValue("960");
+  await tool(page, "point-x").press("Enter");
+  await expectColors(output, [LEFT_TOP, RIGHT_BOTTOM], [BLACK, YELLOW]);
+});
+
 test("暗転・差し替え・読み込み直し・開き直しの後も、合わせた形で映す", async ({
   page,
 }) => {
