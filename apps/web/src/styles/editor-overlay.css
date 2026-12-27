@@ -49,6 +49,15 @@
   outline: none !important;
 }
 
+/* エラーの起きた行 (#1294)。文はログの側だけに出し、ここは薄い帯と左端の線だけにする。 */
+.monaco-editor .sketch-error-line,
+.monaco-editor .sketch-error-margin {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+.monaco-editor .sketch-error-margin {
+  box-shadow: inset 2px 0 var(--danger);
+}
+
 /* 行番号。色はテーマ (`editorLineNumber.foreground`) が持ち、ここは本文と同じ影だけを
    付ける。`.monaco-editor .line-numbers` と同一セレクタにすると CSS のミニファイアに
    元の規則とマージされて消えるため、間に一段挟む。 */

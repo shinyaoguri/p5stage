@@ -94,37 +94,65 @@ export function consoleBridgeScript(
     return String(value);
   }
 
-  function send(level, args) {
+  function send(level, args, error) {
     try {
-      window.parent.postMessage(
-        {
-          source: "p5stage-sketch",
-          level: level,
-          message: Array.prototype.map.call(args, stringify).join(" "),
-          timestamp: Date.now(),
-        },
-        TARGET
-      );
+      var data = {
+        source: "p5stage-sketch",
+        level: level,
+        message: Array.prototype.map.call(args, stringify).join(" "),
+        timestamp: Date.now(),
+      };
+      if (error) data.error = error;
+      window.parent.postMessage(data, TARGET);
     } catch (e) {
       /* 転送に失敗してもスケッチの実行は続ける */
     }
+  }
+
+  // エラーの要点と、場所を探す素材 (#1294)。ファイル名に直すのはランナー (error-origin.ts)。
+  function describe(reason, summary, event) {
+    var isError = reason instanceof Error;
+    return {
+      summary: isError ? String(reason) : summary,
+      stack: isError && reason.stack ? String(reason.stack) : "",
+      url: (event && event.filename) || "",
+      line: (event && event.lineno) || 0,
+      column: (event && event.colno) || 0,
+    };
   }
 
   LEVELS.forEach(function (level) {
     var original = console[level] ? console[level].bind(console) : null;
     console[level] = function () {
       if (original) original.apply(null, arguments);
-      send(level, arguments);
+      // 作品が捕まえて出したエラーも、捕まえ損ねたエラーと同じ形で読めるようにする。
+      var caught =
+        level === "error" && arguments.length === 1 && arguments[0] instanceof Error;
+      send(level, arguments, caught ? describe(arguments[0], "") : null);
     };
   });
 
   window.addEventListener("error", function (event) {
     var where = event.lineno ? " (line " + event.lineno + ")" : "";
-    send("error", [String(event.message) + where]);
+    var message = String(event.message);
+    var error = describe(event.error, message.replace(/^Uncaught /, ""), event);
+    // 呼び出しの並びがあれば、それも全文に残す (Safari のスタックには文が入らない)。
+    var full = message + where;
+    if (error.stack.indexOf("\\n") >= 0) {
+      full =
+        (error.stack.indexOf(error.summary) < 0 ? error.summary + "\\n" : "") +
+        error.stack;
+    }
+    send("error", [full], error);
   });
 
   window.addEventListener("unhandledrejection", function (event) {
-    send("error", ["Unhandled promise rejection: " + stringify(event.reason)]);
+    var reason = stringify(event.reason);
+    send(
+      "error",
+      ["Unhandled promise rejection: " + reason],
+      describe(event.reason, reason)
+    );
   });
 
   // 要素の読み込み失敗。この error は泡立たないので、上の聞き方には届かない (#619)。

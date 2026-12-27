@@ -86,6 +86,10 @@ export const editorMessages = defineMessages(
     consoleErrors: (count: number, errors: number) =>
       `${count} (${errors} ${errors === 1 ? "error" : "errors"})`,
     consoleError: "Error",
+    errorLocation: (file: string, line: number) => `${file}, line ${line}`,
+    errorLocationNote: "Go to this line",
+    errorDetail: "Details",
+    errorDetailNote: "Show the full error",
     // 表示
     divider: "Divider between code and sketch",
     dividerNote: "Drag to resize (double-click for half and half)",
@@ -226,6 +230,10 @@ export const editorMessages = defineMessages(
     consoleCount: (count) => `${count} 件`,
     consoleErrors: (count, errors) => `${count} 件 (エラー ${errors})`,
     consoleError: "エラー",
+    errorLocation: (file, line) => `${file} ${line} 行目`,
+    errorLocationNote: "この行へ移る",
+    errorDetail: "詳細",
+    errorDetailNote: "エラーの全文を見る",
     divider: "エディタとスケッチの境界",
     dividerNote: "ドラッグで幅を変える (ダブルクリックで半分に戻す)",
     interactMode: "操作モード",
