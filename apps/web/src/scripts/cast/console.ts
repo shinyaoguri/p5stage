@@ -107,6 +107,8 @@ export function setUpConsole(root: HTMLElement): void {
   let warning = "";
   /** 出力を見分ける番号を映しているか。 */
   let marked = false;
+  /** 会場の模型に映した様子を見せているか (#1441)。出力窓は開かなくてよい。 */
+  let simulating = root.hasAttribute("data-simulate");
   /** 映している作品が指定して、上演では効かなかったもの。 */
   const fixed = new Set<FixedCanvasSetting>();
   /** 通信が切れると、映している作品が続けられないかもしれないもの (#835)。 */
@@ -185,7 +187,8 @@ export function setUpConsole(root: HTMLElement): void {
 
   /** 面ごとの配置があれば、出力の絵の計算に使う模型を読む。読めなければ、出力は黒のまま。 */
   async function loadVenue(): Promise<void> {
-    if (unread === null || editor.mapping.placements === undefined) return;
+    const needed = simulating || editor.mapping.placements !== undefined;
+    if (unread === null || !needed) return;
     const stage = unread;
     const { id, scene } = stage;
     unread = null;
@@ -352,7 +355,8 @@ export function setUpConsole(root: HTMLElement): void {
     if (starting !== null) return t.checking;
     if (playing === null) return t.idle;
     if (!rendered) return t.loadingWork;
-    return openOutputs().length > 0 ? t.projecting : t.needsWindow;
+    if (openOutputs().length > 0) return t.projecting;
+    return simulating ? t.simulating : t.needsWindow;
   }
 
   function render(): void {
@@ -418,6 +422,9 @@ export function setUpConsole(root: HTMLElement): void {
 
     const count = `${openOutputs().length}/${outputs.length}`;
     part("output-count").textContent = count;
+    root
+      .querySelector('[data-control="simulate"]')
+      ?.setAttribute("aria-pressed", String(simulating));
     const warnings = renderOutputs();
     part("output-warnings").textContent = `!${warnings}`;
     part("output-warnings").hidden = warnings === 0;
@@ -620,6 +627,14 @@ export function setUpConsole(root: HTMLElement): void {
     else control(action).click();
   }
 
+  function showSimulation(on: boolean): void {
+    simulating = on;
+    root.toggleAttribute("data-simulate", on);
+    void loadVenue();
+    mapping.simulate(on);
+    render();
+  }
+
   async function select(id: string): Promise<void> {
     setText(part("select-error"), "");
     const answer = await api.select(id);
@@ -647,6 +662,9 @@ export function setUpConsole(root: HTMLElement): void {
     playlist?.stop();
     performance.end();
   });
+  root
+    .querySelector('[data-control="simulate"]')
+    ?.addEventListener("click", () => showSimulation(!simulating));
   control("mark").addEventListener("click", () => {
     marked = !marked;
     control("mark").setAttribute("aria-pressed", String(marked));
@@ -686,7 +704,7 @@ export function setUpConsole(root: HTMLElement): void {
       render();
       return false;
     }
-    if (openOutputs().length === 0) openOutput(0);
+    if (openOutputs().length === 0 && !simulating) openOutput(0);
     return true;
   }
   control("start").addEventListener("click", () => {
@@ -944,6 +962,7 @@ export function setUpConsole(root: HTMLElement): void {
       );
       outputNames = targets.map(({ name }) => names.name(name));
       mapping.openStage(stage.scene.seat, outputNames);
+      if (simulating) showSimulation(true);
       render();
       status.textContent = t.stage(stage.name, stage.version, targets.length);
       void saves.start(stage).then(() => render());

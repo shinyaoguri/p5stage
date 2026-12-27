@@ -33,6 +33,7 @@ export const collectionPageMessages = defineMessages(
     startFromStarter: "Start from this",
     stage: "Stage",
     openCast: "Open in Cast",
+    simulate: "Preview on the stage",
     stageGone: "The stage was deleted.",
     // 格子
     noEntries: "Nothing here yet.",
@@ -154,6 +155,7 @@ export const collectionPageMessages = defineMessages(
     startFromStarter: "この雛形から始める",
     stage: "ステージ",
     openCast: "Cast で開く",
+    simulate: "模擬投影で見る",
     stageGone: "指定したステージは削除されました。",
     noEntries: "まだ何も出ていません。",
     filter: "並べる作品",

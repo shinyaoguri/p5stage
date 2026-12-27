@@ -9,6 +9,9 @@ import type { CastWork } from "./work-access";
 /** Cast の URL と API で、コレクションを指す欄。値は `<スタジオ>.<コレクション>`。 */
 export const COLLECTION_PARAM = "collection";
 
+/** Cast を、会場の模型に映した様子から開く欄 (#1441)。値は見ない。 */
+export const SIMULATE_PARAM = "simulate";
+
 /** 順に映す作品。 */
 export interface CastProgram extends CastWork {
   /** 自動で切り替えるときに映しておく長さ (秒)。 */

@@ -167,6 +167,21 @@ const PANES = [
     writing-mode: vertical-rl;
   }
 
+  /* 会場に映した様子だけを見せる間は、ほかのパネルと見出しを出さない */
+  :global([data-simulate]:not([data-panel="mapping"]))
+    :is(.pane-gap, .pane-head, .pane:not([data-pane="venue"])) {
+    display: none;
+  }
+
+  :global([data-simulate]:not([data-panel="mapping"])) .pane {
+    flex: 1;
+    grid-template-rows: 1fr;
+  }
+
+  :global([data-simulate]:not([data-panel="mapping"])) .pane .pane-body {
+    display: grid;
+  }
+
   .pane-note {
     position: absolute;
     inset: 0;

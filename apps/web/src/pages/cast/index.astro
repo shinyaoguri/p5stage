@@ -19,7 +19,7 @@ import LanguageLink from "../../components/LanguageLink.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { castFaceOrigins } from "../../lib/cast/cast-origin";
 import type { CastFaceOrigins } from "../../lib/cast/cast-origin";
-import { COLLECTION_PARAM } from "../../lib/cast/collection";
+import { COLLECTION_PARAM, SIMULATE_PARAM } from "../../lib/cast/collection";
 import { castMessages } from "../../lib/i18n/cast";
 import { localePath } from "../../lib/i18n/locale";
 import { LOGIN_PATH, NEXT_PARAM } from "../../lib/session/return-to";
@@ -46,6 +46,8 @@ if (stageId) back.searchParams.set("stage", stageId);
 const mappingId = Astro.url.searchParams.get("mapping");
 if (stageId && mappingId) back.searchParams.set("mapping", mappingId);
 if (collection) back.searchParams.set(COLLECTION_PARAM, collection);
+const simulate = Astro.url.searchParams.has(SIMULATE_PARAM);
+if (stageId && simulate) back.searchParams.set(SIMULATE_PARAM, "1");
 if (stageId || collection)
   Astro.response.headers.set("Cache-Control", "private, no-store");
 let loginHref = "";
@@ -80,7 +82,7 @@ if (origins !== null) {
         </p>
       </div>
     ) : (
-      <CastConsole {origins} {loginHref} {stageId} {collection} />
+      <CastConsole {origins} {loginHref} {stageId} {collection} {simulate} />
     )}
   </main>
 </BaseLayout>

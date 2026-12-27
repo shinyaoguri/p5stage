@@ -49,6 +49,10 @@ const SHOTS = [
     caption: "Cast — コレクションの作品を順に映す #1437",
   },
   {
+    file: "cast-collection-simulate.png",
+    caption: "Cast — 会場の模型に映した様子を見る #1441",
+  },
+  {
     file: "cast-collection-narrow.png",
     caption: "Cast — 順に映す操作 (狭い幅) #1437",
   },
@@ -359,6 +363,11 @@ function scenes(): void {
     await page.locator('[data-control="work-fit"]').selectOption("cover");
     await settle(page);
     await page.screenshot({ path: shotPath("cast-collection.png") });
+    await page.locator('[data-panel-toggle="output"]').click();
+    await page.getByRole("button", { name: "模擬投影" }).click();
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: shotPath("cast-collection-simulate.png") });
+    await page.getByRole("button", { name: "模擬投影" }).click();
     await page.setViewportSize({ width: 640, height: 800 });
     await page.locator('[data-control="close-surface"]').click();
     await settle(page);
