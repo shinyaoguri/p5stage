@@ -117,6 +117,73 @@ test.describe("フォルダの一覧とコレクションのページ", () => {
     expect((await page.goto(collectionUrl))?.status()).toBe(404);
   });
 
+  test("主催は「…」から作品を並べ替え、元の並びにも戻せる (#1417)", async ({
+    page,
+  }) => {
+    test.slow();
+    const id = await createStudioAsHost(page, {
+      title: `E2E 並べ替え ${Date.now()}`,
+    });
+    const ids: string[] = [];
+    for (const title of ["格子", "波", "はじめに"]) {
+      ids.push(await saveDrawnSketch(page, title));
+    }
+    await gotoStudio(page, id);
+    await addCollection(page, { title: "教材" });
+    const cid = await collection(page, "教材").getAttribute(
+      "data-collection-id"
+    );
+    for (const sketch of ids) {
+      expect(
+        await callApi(
+          page,
+          "POST",
+          `/api/studios/${id}/collections/${cid}/entries`,
+          { sketch }
+        )
+      ).toBe(200);
+    }
+    await gotoCollection(page, "教材");
+    const tiles = page.locator("[data-entries] [data-tile]");
+    const shown = (): Promise<(string | null)[]> =>
+      tiles.evaluateAll((all) => all.map((tile) => tile.dataset.tile ?? null));
+    expect(await shown()).toEqual(ids);
+
+    const dialog = page.locator("dialog[data-entry-order]");
+    const rows = dialog.locator("[data-order-item]");
+    await collectionMenu(collection(page, "教材"), "作品を並べ替える");
+    await expect(dialog).toBeVisible();
+    // 並べ替えていないうちは、戻す並びが無い。
+    await expect(
+      dialog.getByRole("button", { name: "元の並びに戻す" })
+    ).toHaveCount(0);
+
+    // 保存せずに閉じると、動かした並びは残らない。
+    const up = dialog.getByRole("button", { name: "「はじめに」を上へ" });
+    await up.click();
+    await expect(rows).toHaveText([/格子/, /はじめに/, /波/]);
+    await dialog.getByRole("button", { name: "やめる" }).click();
+    await collectionMenu(collection(page, "教材"), "作品を並べ替える");
+    await expect(rows).toHaveText([/格子/, /波/, /はじめに/]);
+
+    // キーボードだけで先頭まで動かして保存する (フォーカスは押したボタンに残る)。
+    await up.focus();
+    await page.keyboard.press("Enter");
+    await expect(up).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(rows).toHaveText([/はじめに/, /格子/, /波/]);
+    const saved = page.waitForEvent("load");
+    await dialog.getByRole("button", { name: "並びを保存" }).click();
+    await saved;
+    expect(await shown()).toEqual([ids[2], ids[0], ids[1]]);
+
+    await collectionMenu(collection(page, "教材"), "作品を並べ替える");
+    const reset = page.waitForEvent("load");
+    await dialog.getByRole("button", { name: "元の並びに戻す" }).click();
+    await reset;
+    expect(await shown()).toEqual(ids);
+  });
+
   test("準備中のコレクションの URL はメンバーには 404 で、主催には開ける", async ({
     page,
     browser,

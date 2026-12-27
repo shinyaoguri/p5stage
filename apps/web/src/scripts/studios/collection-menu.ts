@@ -2,8 +2,8 @@
  * スタジオのページの、コレクションごとの主催の操作 (#397 / ADR 0086)。
  *
  * 編集・メンバーに見せる・進み具合・系譜・削除を、コレクションの見出しの「…」メニューに
- * まとめる。回ごとに同じ操作の列がむき出しで並び、作品より目立っていたため。並べ替えは
- * 設定ページ (`startCollectionOrder`) に移した。
+ * まとめる。回ごとに同じ操作の列がむき出しで並び、作品より目立っていたため。コレクションの
+ * 並べ替えは設定ページに移した。中の作品の並べ替え (#1417) は、描いてあればここから開く。
  *
  * メニューの器 (`[data-collection-menu]`) はページが描き、項目はここで組む
  * (開閉の作法は共通の `DropdownMenu`)。器が持つもの:
@@ -14,7 +14,8 @@
  * - `data-results` 結果の発表 (#533 / ADR 0093)。`unpublished` (印があって未発表) なら
  *   「結果を発表する」、`published` なら「結果を伏せる」を出す。印が無ければ付けない
  *
- * 編集はコレクションの中に描いた `<dialog data-collection-edit>` を開く。
+ * 編集と作品の並べ替えは、コレクションの中に描いた `<dialog data-collection-edit>` /
+ * `<dialog data-entry-order>` を開く。
  */
 
 import { collectionPageMessages } from "../../lib/i18n/collection-page";
@@ -67,18 +68,23 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
     "dialog[data-collection-edit]"
   );
   const items: HTMLElement[] = [];
+  // 閉じたときにフォーカスを開閉ボタンへ戻せるよう、先にボタンへ戻してから開く
+  // (項目は閉じたメニューの中に隠れるので、戻し先にならない)。
+  const opens = (dialog: HTMLDialogElement) => () => {
+    menu.closeAndFocus();
+    dialog.showModal();
+  };
   if (edit !== null) {
     items.push(
-      makeMenuItem({
-        label: t.edit,
-        icon: "settings",
-        // 閉じたときにフォーカスを開閉ボタンへ戻せるよう、先にボタンへ戻してから開く
-        // (項目は閉じたメニューの中に隠れるので、戻し先にならない)。
-        onClick: () => {
-          menu.closeAndFocus();
-          edit.showModal();
-        },
-      })
+      makeMenuItem({ label: t.edit, icon: "settings", onClick: opens(edit) })
+    );
+  }
+  const order = collection.querySelector<HTMLDialogElement>(
+    "dialog[data-entry-order]"
+  );
+  if (order !== null) {
+    items.push(
+      makeMenuItem({ label: t.reorder, icon: "reorder", onClick: opens(order) })
     );
   }
   if (host.dataset.hostsOnly !== undefined) {

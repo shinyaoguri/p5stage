@@ -1,0 +1,236 @@
+/**
+ * コレクションの中の作品の並べ替え (#1417)。
+ *
+ * 並べ替えないうちは今までの並びのままで、並べ替えた後に出された作品は末尾に付くこと、出した
+ * 時刻と版が動かないこと、主催だけが書けることを、Node 同梱の SQLite (`node:sqlite`) に実際の
+ * マイグレーションを全部当てて確かめる。
+ */
+
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  loadStudioPage,
+  reorderEntries,
+  setEntryAward,
+  upsertEntry,
+} from "../src/lib/studios/store";
+
+interface FakeStatement {
+  readonly sql: string;
+  readonly args: SQLInputValue[];
+  bind(...next: SQLInputValue[]): FakeStatement;
+  run(): Promise<{ results: never[]; meta: { changes: number } }>;
+  all(): Promise<{ results: Record<string, unknown>[] }>;
+  first(): Promise<Record<string, unknown> | null>;
+}
+
+/** `node:sqlite` を、ここで使う範囲の D1 の形に合わせる。 */
+function asD1(sqlite: DatabaseSync): D1Database {
+  const allNow = (sql: string, args: SQLInputValue[]) => ({
+    results: sqlite
+      .prepare(sql)
+      .all(...args)
+      .map((row) => ({ ...row })),
+  });
+  const runNow = (sql: string, args: SQLInputValue[]) => {
+    // RETURNING 付きの書き込みは行を返す (D1 の first() と同じ)。
+    const info = sqlite.prepare(sql).run(...args);
+    return { results: [] as never[], meta: { changes: Number(info.changes) } };
+  };
+  const isRead = (sql: string) => /^\s*SELECT/i.test(sql);
+  const statement = (sql: string, args: SQLInputValue[]): FakeStatement => ({
+    sql,
+    args,
+    bind: (...next) => statement(sql, next),
+    run: () => Promise.resolve(runNow(sql, args)),
+    all: () => Promise.resolve(allNow(sql, args)),
+    first: () => {
+      const row = sqlite.prepare(sql).get(...args);
+      return Promise.resolve(row === undefined ? null : { ...row });
+    },
+  });
+
+  return {
+    prepare: (sql: string) => statement(sql, []),
+    batch: (statements: FakeStatement[]) => {
+      sqlite.exec("BEGIN");
+      try {
+        const results = statements.map((item) =>
+          isRead(item.sql)
+            ? allNow(item.sql, item.args)
+            : runNow(item.sql, item.args)
+        );
+        sqlite.exec("COMMIT");
+        return Promise.resolve(results);
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        return Promise.reject(error);
+      }
+    },
+  } as unknown as D1Database;
+}
+
+const MIGRATIONS = new URL("../migrations/", import.meta.url);
+
+const STUDIO = "studio-order-001";
+const OTHER_STUDIO = "studio-order-002";
+const COLLECTION = "collection-ord01";
+const HOST = 1;
+const MEMBER_A = 2;
+const MEMBER_B = 3;
+const OUTSIDER = 4;
+const PICK = "SketchPick000001";
+const A_FIRST = "SketchAFirst0001";
+const B_FIRST = "SketchBFirst0001";
+const A_SECOND = "SketchASecond001";
+const NOW = 1_800_000_000_000;
+
+let sqlite: DatabaseSync;
+let db: D1Database;
+
+beforeEach(() => {
+  sqlite = new DatabaseSync(":memory:");
+  db = asD1(sqlite);
+  sqlite.exec("PRAGMA foreign_keys = ON");
+  for (const name of readdirSync(MIGRATIONS)
+    .filter((file) => file.endsWith(".sql"))
+    .sort()) {
+    sqlite.exec(readFileSync(new URL(name, MIGRATIONS), "utf8"));
+  }
+  sqlite.exec(
+    `INSERT INTO users (id, login, avatar_url, created_at, updated_at) VALUES
+       (${HOST}, 'host', NULL, 0, 0),
+       (${MEMBER_A}, 'member-a', NULL, 0, 0),
+       (${MEMBER_B}, 'member-b', NULL, 0, 0),
+       (${OUTSIDER}, 'outsider', NULL, 0, 0)`
+  );
+  // URL を知る人にも見せるスタジオ (非所属者にも公開の作品の行は見える)。
+  sqlite.exec(
+    `INSERT INTO studios (id, owner_id, title, description, invite_token, visibility, created_at, updated_at)
+     VALUES ('${STUDIO}', ${HOST}, 't', '', 'token', 'unlisted', 0, 0),
+            ('${OTHER_STUDIO}', ${MEMBER_A}, 'other', '', 'token2', 'members', 0, 0)`
+  );
+  sqlite.exec(
+    `INSERT INTO studio_members (studio_id, user_id, role, joined_at) VALUES
+       ('${STUDIO}', ${HOST}, 'host', 1),
+       ('${STUDIO}', ${MEMBER_A}, 'member', 2),
+       ('${STUDIO}', ${MEMBER_B}, 'member', 3),
+       ('${OTHER_STUDIO}', ${MEMBER_A}, 'host', 4)`
+  );
+  sqlite.exec(
+    `INSERT INTO studio_collections
+       (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
+        created_at, updated_at)
+     VALUES ('${COLLECTION}', '${STUDIO}', 'コンテスト', '', 0, NULL, 0, 1, 0, 0)`
+  );
+  for (const [id, owner, kind, addedBy, addedAt] of [
+    [PICK, HOST, "pick", HOST, 40],
+    [A_FIRST, MEMBER_A, "entry", MEMBER_A, 10],
+    [B_FIRST, MEMBER_B, "entry", MEMBER_B, 20],
+    [A_SECOND, MEMBER_A, "entry", MEMBER_A, 30],
+  ] as const) {
+    sqlite.exec(
+      `INSERT INTO sketches (id, owner_id, gist_id, title, visibility, current_revision, created_at, updated_at)
+       VALUES ('${id}', ${owner}, 'gist-${id}', '${id}', 'public', 'rev', 0, 0)`
+    );
+    sqlite.exec(
+      `INSERT INTO studio_entries (collection_id, sketch_id, added_by, added_at, added_revision, kind)
+       VALUES ('${COLLECTION}', '${id}', ${addedBy}, ${addedAt}, 'rev', '${kind}')`
+    );
+  }
+});
+
+async function seen(viewerId: number | null = MEMBER_A): Promise<string[]> {
+  const page = await loadStudioPage(db, STUDIO, viewerId);
+  return (page?.collections[0]?.entries ?? []).map((item) => item.sketch.id);
+}
+
+/** 並び以外の、出したときの記録。 */
+function records(): unknown[] {
+  return sqlite
+    .prepare(
+      `SELECT sketch_id, added_by, added_at, added_revision, kind
+         FROM studio_entries ORDER BY sketch_id`
+    )
+    .all();
+}
+
+const reorder = (
+  ids: readonly string[],
+  by = HOST,
+  studioId = STUDIO
+): Promise<boolean> => reorderEntries(db, studioId, COLLECTION, by, ids);
+
+const DEFAULT = [PICK, A_FIRST, B_FIRST, A_SECOND];
+
+describe("作品の並べ替え (reorderEntries)", () => {
+  // 主催だけのコレクションでは、メンバーに他人の作品が見えない。
+  beforeEach(() => {
+    sqlite.exec("UPDATE studio_collections SET hosts_only = 0");
+  });
+
+  it("主催の決めた順が誰にも同じに見え、出した記録は変わらない", async () => {
+    expect(await seen()).toEqual(DEFAULT);
+    const before = records();
+    const order = [A_SECOND, PICK, B_FIRST, A_FIRST];
+    expect(await reorder(order)).toBe(true);
+    expect(await seen(HOST)).toEqual(order);
+    expect(await seen(MEMBER_A)).toEqual(order);
+    expect(await seen(null)).toEqual(order);
+    expect(records()).toEqual(before);
+  });
+
+  it("含まれない作品は後ろに今までの並びで付き、空の並びで元に戻る", async () => {
+    await reorder([B_FIRST]);
+    expect(await seen()).toEqual([B_FIRST, PICK, A_FIRST, A_SECOND]);
+    expect(await reorder([])).toBe(true);
+    expect(await seen()).toEqual(DEFAULT);
+  });
+
+  it("出し直しても位置は変わらない", async () => {
+    const order = [A_SECOND, B_FIRST, A_FIRST, PICK];
+    await reorder(order);
+    expect(
+      await upsertEntry(
+        db,
+        {
+          collectionId: COLLECTION,
+          sketchId: A_SECOND,
+          addedBy: MEMBER_A,
+          revision: "rev2",
+          kind: "entry",
+          hideCode: false,
+          gistCloneNotice: true,
+        },
+        NOW
+      )
+    ).toBe(true);
+    expect(await seen()).toEqual(order);
+  });
+
+  it("並べ替えた作品は印で動かず、後から出た作品の中では印が先に来る", async () => {
+    await reorder([PICK, A_FIRST]);
+    for (const [id, rank] of [
+      [A_FIRST, 1],
+      [A_SECOND, 2],
+    ] as const) {
+      await setEntryAward(db, STUDIO, COLLECTION, id, HOST, {
+        label: "賞",
+        rank,
+      });
+    }
+    expect(await seen(HOST)).toEqual([PICK, A_FIRST, A_SECOND, B_FIRST]);
+    // 発表の前は、印の付いた順がメンバーに漏れない。
+    expect(await seen(MEMBER_B)).toEqual([PICK, A_FIRST, B_FIRST, A_SECOND]);
+  });
+
+  it("メンバー・非所属者・ほかのスタジオの主催は並べ替えられない", async () => {
+    expect(await reorder([B_FIRST], MEMBER_A)).toBe(false);
+    expect(await reorder([B_FIRST], OUTSIDER)).toBe(false);
+    expect(await reorder([B_FIRST], MEMBER_A, OTHER_STUDIO)).toBe(false);
+    expect(await seen()).toEqual(DEFAULT);
+  });
+});

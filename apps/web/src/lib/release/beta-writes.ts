@@ -61,6 +61,7 @@ export const API_WRITES: Readonly<Record<string, WritePlace>> = {
   "DELETE /api/studios/[id]/collections/[cid]": "production",
   "PATCH /api/studios/[id]/collections/[cid]": "anywhere",
   "POST /api/studios/[id]/collections/[cid]/entries": "anywhere",
+  "PUT /api/studios/[id]/collections/[cid]/entries": "anywhere",
   "DELETE /api/studios/[id]/collections/[cid]/entries/[sketchId]": "production",
   "PUT /api/studios/[id]/collections/[cid]/entries/[sketchId]/award":
     "anywhere",

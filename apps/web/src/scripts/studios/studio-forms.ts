@@ -542,7 +542,7 @@ export function startMemberNameForm(
 
 // --- コレクションと作品を出すこと ---------------------------------------------
 
-function collectionsUrl(studioId: string): string {
+export function collectionsUrl(studioId: string): string {
   return `/api/studios/${encodeURIComponent(studioId)}/collections`;
 }
 
@@ -550,7 +550,7 @@ function collectionUrl(studioId: string, collectionId: string): string {
   return `${collectionsUrl(studioId)}/${encodeURIComponent(collectionId)}`;
 }
 
-function entriesUrl(studioId: string, collectionId: string): string {
+export function entriesUrl(studioId: string, collectionId: string): string {
   return `${collectionUrl(studioId, collectionId)}/entries`;
 }
 
@@ -766,17 +766,15 @@ export async function deleteCollection(
 }
 
 /**
- * 設定ページの「コレクションの並び」(#397 / ADR 0086)。
+ * 並べ替えの一覧。設定ページの「コレクションの並び」(#397 / ADR 0086) と、コレクションの中の
+ * 作品の並び (#1417) が使う。
  *
  * 「上へ / 下へ」は画面の中で並びを入れ替えるだけで、送るのは「並びを保存」を押したとき
- * 1 回 (`PUT /api/studios/:id/collections`)。押すたびに読み直していた頃の、回が多いと何度も
- * 待たされる手間を無くす。`root` の中の `[data-order-item]` (`data-collection-id` を持つ) が
- * 並びの行。
+ * 1 回 (`url` へ `PUT { order }`)。押すたびに読み直していた頃の、回が多いと何度も
+ * 待たされる手間を無くす。`root` の中の `[data-order-item]` (`data-order-id` を持つ) が
+ * 並びの行。`[data-order-reset]` があれば、空の並びを送って元の並びに戻す。
  */
-export function startCollectionOrder(
-  root: HTMLElement,
-  studioId: string
-): void {
+export function startOrderList(root: HTMLElement, url: string): void {
   const list = root.querySelector<HTMLElement>("[data-order-list]");
   const save = root.querySelector<HTMLButtonElement>("[data-order-save]");
   if (list === null || save === null) return;
@@ -786,19 +784,19 @@ export function startCollectionOrder(
   ];
   const order = (): string[] =>
     items().flatMap((item) => {
-      const id = item.dataset.collectionId;
+      const id = item.dataset.orderId;
       return id === undefined ? [] : [id];
     });
+  const rows = items();
   const initial = order().join(" ");
 
   /** 端の行のボタンを止め、並びが変わったときだけ保存を押せるようにする。 */
   const refresh = (): void => {
-    const rows = items();
-    rows.forEach((item, index) => {
+    items().forEach((item, index, all) => {
       const up = item.querySelector<HTMLButtonElement>("[data-move='up']");
       const down = item.querySelector<HTMLButtonElement>("[data-move='down']");
       if (up !== null) up.disabled = index === 0;
-      if (down !== null) down.disabled = index === rows.length - 1;
+      if (down !== null) down.disabled = index === all.length - 1;
     });
     save.disabled = order().join(" ") === initial;
   };
@@ -828,17 +826,25 @@ export function startCollectionOrder(
     setStatus(root, "", "info");
   });
 
-  save.addEventListener("click", () => {
-    void whileBusy(save, async () => {
-      const result = await sendJson(collectionsUrl(studioId), "PUT", {
-        order: order(),
-      });
+  const send = (button: HTMLButtonElement, next: readonly string[]): void => {
+    void whileBusy(button, async () => {
+      const result = await sendJson(url, "PUT", { order: next });
       if (!result.ok) {
         setStatus(root, result.message, "error");
         return;
       }
       location.reload();
     });
+  };
+  save.addEventListener("click", () => send(save, order()));
+  const reset = root.querySelector<HTMLButtonElement>("[data-order-reset]");
+  reset?.addEventListener("click", () => send(reset, []));
+
+  // ダイアログの中なら、保存せずに閉じたら動かす前の並びへ戻す。
+  root.addEventListener("close", () => {
+    for (const row of rows) list.appendChild(row);
+    setStatus(root, "", "info");
+    refresh();
   });
 
   refresh();

@@ -111,6 +111,11 @@ const CASES: readonly Case[] = [
   { file: "[id]/collections/index.ts", method: "PUT", side: "hosting" },
   { file: "[id]/collections/[cid].ts", method: "PATCH", side: "hosting" },
   {
+    file: "[id]/collections/[cid]/entries/index.ts",
+    method: "PUT",
+    side: "hosting",
+  },
+  {
     file: "[id]/collections/[cid].ts",
     method: "DELETE",
     side: "participation",

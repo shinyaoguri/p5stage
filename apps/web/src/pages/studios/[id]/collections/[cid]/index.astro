@@ -817,6 +817,65 @@ const awarded = entry.entries.some((item) => item.award !== null);
           />
         </dialog>
       )}
+
+      {/* 作品の並べ替え (#1417)。「…」メニューから開く。 */}
+      {hostable && entry.entries.length > 1 && (
+        <dialog
+          class="app-dialog collection-dialog"
+          data-entry-order
+          aria-labelledby="entry-order-title"
+        >
+          <h2 id="entry-order-title">{t.reorder}</h2>
+          <p class="note">{t.orderNote}</p>
+          <ol class="order-list" data-order-list>
+            {entry.entries.map(({ sketch }) => (
+              <li class="order-item" data-order-item data-order-id={sketch.id}>
+                <span class="order-title">
+                  {sketch.title}
+                  <span class="order-owner">@{sketch.ownerLogin}</span>
+                </span>
+                <span class="order-buttons">
+                  <button
+                    class="button button-dense"
+                    type="button"
+                    data-move="up"
+                    aria-label={t.upName(sketch.title)}
+                  >
+                    {t.up}
+                  </button>
+                  <button
+                    class="button button-dense"
+                    type="button"
+                    data-move="down"
+                    aria-label={t.downName(sketch.title)}
+                  >
+                    {t.down}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <div class="studio-actions">
+            <button class="button" type="button" data-dialog-cancel>
+              {t.cancel}
+            </button>
+            {entry.entries.some(({ placed }) => placed) && (
+              <button class="button" type="button" data-order-reset>
+                {t.resetOrder}
+              </button>
+            )}
+            <button
+              class="button button-primary"
+              type="button"
+              data-order-save
+              disabled
+            >
+              {t.saveOrder}
+            </button>
+            <p class="studio-status" data-form-status role="status"></p>
+          </div>
+        </dialog>
+      )}
     </section>
   </main>
 </SiteLayout>
@@ -831,8 +890,10 @@ const awarded = entry.entries.some((item) => item.award !== null);
     type EntrySketch,
   } from "../../../../../scripts/studios/entry-dialog";
   import {
+    entriesUrl,
     resetCollectionForm,
     startCollectionForm,
+    startOrderList,
     startWithdrawButtons,
   } from "../../../../../scripts/studios/studio-forms";
   import { startCollectionTiles } from "../../../../../scripts/studios/collection-tiles";
@@ -857,7 +918,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
   }
 
   if (studioId !== "" && main && section) {
-    // コレクションの編集ダイアログ (主催)。「やめる」で閉じ、打ちかけの値を捨てる。
+    // コレクションの編集と、作品の並べ替えのダイアログ (主催)。「やめる」で閉じ、打ちかけの値を捨てる。
     for (const dialog of section.querySelectorAll<HTMLDialogElement>(
       "dialog.collection-dialog"
     )) {
@@ -872,6 +933,15 @@ const awarded = entry.entries.some((item) => item.award !== null);
       if (form) {
         startCollectionForm(form, studioId);
         dialog.addEventListener("close", () => resetCollectionForm(form));
+      }
+      if (
+        dialog.matches("[data-entry-order]") &&
+        section.dataset.collectionId
+      ) {
+        startOrderList(
+          dialog,
+          entriesUrl(studioId, section.dataset.collectionId)
+        );
       }
       frameDialog(dialog);
     }
@@ -968,6 +1038,12 @@ const awarded = entry.entries.some((item) => item.award !== null);
     max-width: var(--page-max-width);
     margin: 0 auto;
     padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .order-owner {
+    color: var(--muted);
+    font-family: var(--code-font-family);
+    font-size: var(--text-label);
   }
 
   .breadcrumb {

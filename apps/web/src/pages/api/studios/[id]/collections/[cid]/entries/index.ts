@@ -1,7 +1,11 @@
 /**
- * 作品をコレクションに出す / 出し直す (#207 / #282、ADR 0035・0043)。
+ * 作品をコレクションに出す / 出し直す (POST — #207 / #282、ADR 0035・0043) と、出された作品の
+ * 並べ替え (PUT — #1417。主催だけ)。
  *
- * 本文は `{ sketch, hideCode? }` — 作品 ID か、このサイトの作品の URL (`parseSketchReference`)。
+ * PUT の本文は `{ order: string[] }` (作品 ID の並び)。含まれない作品は後ろに付き、空なら元の並びに
+ * 戻る。主催でない・コレクションが無い・作品が 1 つも無い、はどれも同じ 404。
+ *
+ * POST の本文は `{ sketch, hideCode? }` — 作品 ID か、このサイトの作品の URL (`parseSketchReference`)。
  * `hideCode` は主催のピックでコードを隠すフラグ (#273 / ADR 0055 の決定 3)。限定公開の作品の
  * ピックにだけ付けられ、それ以外は 400 で理由を言う。
  * メンバーは自分の作品を entry として、主催は誰の作品でも「主催のピック」(pick) として置く。
@@ -36,6 +40,7 @@ import {
   requireSession,
   requireTermsAccepted,
 } from "../../../../../../../lib/http/api";
+import { isSketchId } from "../../../../../../../lib/sketches/id";
 import { latestSavedRevision } from "../../../../../../../lib/sketches/archive";
 import type { Sketch } from "../../../../../../../lib/sketches/sketch";
 import { hurryRevision } from "../../../../../../../lib/sketches/push-save-flow";
@@ -58,6 +63,7 @@ import {
 import { studioUnavailable } from "../../../../../../../lib/studios/release";
 import {
   getEntryContext,
+  reorderEntries,
   upsertEntry,
   type EntryContext,
 } from "../../../../../../../lib/studios/store";
@@ -270,6 +276,55 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       // うるが、画面の案内にだけ使う値で、見せるかどうかは表の値が決める。
       exposed: entryExposure(context.visibility),
     },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
+};
+
+/** 1 つのコレクションの作品の数として十分に大きい上限。並べ替えの本文の足切り。 */
+const MAX_ENTRIES = 2000;
+
+export const PUT: APIRoute = async ({ request, url, params }) => {
+  const foreign = rejectForeignOrigin(request, url);
+  if (foreign !== null) return foreign;
+
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth.response;
+  const closed = studioUnavailable(request, auth.session, "studio.host");
+  if (closed !== null) return closed;
+
+  const id = params.id ?? "";
+  const cid = params.cid ?? "";
+  if (!isStudioId(id) || !isStudioId(cid)) return notFound();
+
+  const parsed = await readJsonBody(request);
+  if ("response" in parsed) return parsed.response;
+  const order =
+    typeof parsed.body === "object" && parsed.body !== null
+      ? (parsed.body as Record<string, unknown>).order
+      : undefined;
+  if (
+    !Array.isArray(order) ||
+    order.length > MAX_ENTRIES ||
+    !order.every((item) => typeof item === "string" && isSketchId(item)) ||
+    new Set(order).size !== order.length
+  ) {
+    return jsonError(
+      400,
+      "invalid_input",
+      "並び順は作品の ID の重ならない配列で指定してください"
+    );
+  }
+
+  const reordered = await reorderEntries(
+    env.DB,
+    id,
+    cid,
+    auth.session.user.id,
+    order as string[]
+  );
+  if (!reordered) return notFound();
+  return Response.json(
+    { reordered: true },
     { headers: { "Cache-Control": "private, no-store" } }
   );
 };
