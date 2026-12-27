@@ -3,7 +3,8 @@
  *
  * `GET /api/sketches/:id/revisions?before=<sha>&limit=<n>` →
  * `{ revisions: [{ revision, createdAt, source }], more }` (新しい順、`before` より古いもの。
- * `source` は `copy` (p5stage のコピー) か `gist` (作者の Gist — 時刻はコミット時刻))。
+ * `source` は `copy` (p5stage のコピー) か `gist` (作者の Gist — 時刻はコミット時刻)。編集の回の
+ * 終わりの版には `sessionEnd: true` が付く)。
  *
  * 作品ページのシークバーが左端の先を取りに来る (#702)。台帳の窓 (最新 N 版) の中は台帳から、
  * その先は作者の Gist の一覧から並べる (`lib/sketches/older-revisions.ts`)。
@@ -26,6 +27,7 @@ import {
   OLDER_REVISIONS_PAGE_LIMIT,
 } from "../../../../../lib/sketches/revision-view";
 import { getSketch } from "../../../../../lib/sketches/store";
+import { sessionEnds } from "../../../../../lib/sketches/timelapse";
 
 export const prerender = false;
 
@@ -71,12 +73,18 @@ export const GET: APIRoute = async ({ params, url, request }) => {
     return jsonError(503, "revision_unavailable", "今はこの版を開けません");
   }
 
+  const ends = await sessionEnds(
+    env.DB,
+    sketch.id,
+    list.entries.map((entry) => entry.revision)
+  );
   return Response.json(
     {
       revisions: list.entries.map((entry) => ({
         revision: entry.revision,
         createdAt: entry.createdAt,
         source: entry.source,
+        ...(ends.has(entry.revision) ? { sessionEnd: true } : {}),
       })),
       more: list.more,
     },

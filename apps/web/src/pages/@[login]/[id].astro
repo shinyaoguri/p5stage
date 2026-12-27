@@ -81,6 +81,7 @@ import {
   getSketchWithOwner,
   listTagsForSketch,
 } from "../../lib/sketches/store";
+import { hasTimelapse, sessionEnds } from "../../lib/sketches/timelapse";
 import {
   researchStatsEndpoint,
   researchStatsOrigin,
@@ -380,6 +381,19 @@ const live = viewable;
  */
 const scrubbable = files !== null && revisions.length > 1;
 
+/** 書く過程を早送りできるか (#1511) と、編集の回の境目。 */
+const [lapse, ends] =
+  files === null
+    ? [false, new Set<string>()]
+    : await Promise.all([
+        historyGistId !== null && hasTimelapse(env.DB, sketch),
+        sessionEnds(
+          env.DB,
+          sketch.id,
+          revisions.map((entry) => entry.revision)
+        ),
+      ]);
+
 /**
  * 作品の最新の版 (シークバーの右端 — #399)。最新を見ているなら**実際に配った版**を
  * 使う。ポインタを埋め直す道では、このリクエストの中で版が進んで `sketch` の値より
@@ -525,6 +539,7 @@ const notice = (() => {
     data-live={live ? "1" : undefined}
     data-awaiting={awaiting ? "1" : undefined}
     data-frozen={frozen ? "1" : undefined}
+    data-timelapse={lapse ? "1" : undefined}
     data-broadcasting={broadcastable ? (broadcasting ? "1" : "0") : undefined}
   >
     {/* 上端の墨の帯 (ADR 0079 → ADR 0110 決定 1・5)。幅によらず 1 段。見た目は
@@ -797,8 +812,9 @@ const notice = (() => {
       )}
     </div>
 
-    {/* 版のシークバーの札 (#399 → ADR 0079)。作品の左下。JS が組んで `hidden` を外す */}
-    {scrubbable && (
+    {/* 版のシークバーと早送り (#1511) の札 (#399 → ADR 0079)。作品の左下。JS が組んで `hidden` を
+        外す。版が 1 つでも置くのは、引っ込めた回を作者が戻せるように */}
+    {files !== null && (
       <div class="sketch-card sketch-scrub" id="sketch-scrub" hidden />
     )}
 
@@ -829,6 +845,7 @@ const notice = (() => {
                   aria-current={viewing ? "true" : undefined}
                   data-revision={entry.revision}
                   data-created-at={shownAt(entry)}
+                  data-session-end={ends.has(entry.revision) ? "1" : undefined}
                 >
                   <LocalTime value={shownAt(entry)} />
                   <code>{entry.revision.slice(0, 7)}</code>
@@ -912,6 +929,7 @@ const notice = (() => {
     startStatsProcess,
     startStatsViewBeacon,
   } from "../../scripts/sketch/stats-beacon";
+  import { Timelapse } from "../../scripts/sketch/timelapse";
   import { startViewBeacon } from "../../scripts/sketch/view-beacon";
   import {
     mountFullscreenButton,
@@ -974,6 +992,8 @@ const notice = (() => {
         log.revision(back);
       },
     });
+    // シークバーの札に足すので、シークバーが組み上がってから。
+    void new Timelapse(root, own.promise);
     if (!awaiting) {
       mountSketchViewMode(root, viewModeHooks);
       readme?.joinViewMenu();

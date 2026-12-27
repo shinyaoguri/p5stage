@@ -23,6 +23,8 @@ export interface ScrubEntry {
    * (#702 / ADR 0109 決定 6)。過去の版の帯の言い方 (「のコピー」「の版」) を分ける。
    */
   readonly source?: "copy" | "gist";
+  /** 編集の回の終わりの版。次の版との間に境目の印を付ける (ADR 0156 決定 7)。 */
+  readonly sessionEnd?: boolean;
 }
 
 /**
@@ -128,15 +130,33 @@ export function scrubPosition(index: number, count: number): number {
 /** 描く目盛りの上限。これより詰まると、線がつながって帯に見える。 */
 const MAX_TICKS = 60;
 
+/** 描く目盛り 1 本。 */
+export interface ScrubTick {
+  /** 0 = 左端, 1 = 右端。 */
+  readonly position: number;
+  /** 編集の回の境目 (ADR 1511)。 */
+  readonly sessionEnd: boolean;
+}
+
 /**
- * 目盛りを描く位置 (0 = 左端, 1 = 右端)。並びが長くなったら間引き、両端は必ず残す (#914)。
+ * 描く目盛り。並びが長くなったら間引き、両端は必ず残す (#914)。
  * 間引くのは見た目だけで、つまみはどの版にも止まる。
+ *
+ * `sessionEnds` は編集の回の境目になる位置 (添字)。間引かずに、その版の位置へ描く。
  */
-export function scrubTicks(count: number): number[] {
+export function scrubTicks(
+  count: number,
+  sessionEnds: readonly number[] = []
+): ScrubTick[] {
+  const ends = new Set(sessionEnds.map((index) => scrubPosition(index, count)));
   const shown = Math.min(count, MAX_TICKS);
-  return Array.from({ length: shown }, (_, index) =>
+  const plain = Array.from({ length: shown }, (_, index) =>
     scrubPosition(index, shown)
-  );
+  ).filter((position) => !ends.has(position));
+  return [
+    ...plain.map((position) => ({ position, sessionEnd: false })),
+    ...[...ends].map((position) => ({ position, sessionEnd: true })),
+  ].sort((a, b) => a.position - b.position);
 }
 
 /** 版の中身を取る。成功したときだけ resolve する。 */
