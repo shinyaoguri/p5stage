@@ -40,10 +40,11 @@ import { GATED_FEATURES, type GatedFeature } from "./embedding";
  * 12: 撮影の答えに、表示中の作品がカメラ・マイクを使ったかを足した (`thumbnail` の `media` —
  *     #447 の段 2 / #1042)。
  * 13: 録画の答えにも、同じく使った入力を足した (`motion` の `media` — #1047)。
- * 14: 上演として動かす指示 (`run` の `projected`) と、そのために効かなくなった作品の指定の
+ * 14: ショートカットに保存を足した (`shortcut` の `save` と、実行の指示の `relaySave` — #1296)。
+ * 15: 上演として動かす指示 (`run` の `projected`) と、そのために効かなくなった作品の指定の
  *     知らせ (`canvas-fixed`) を足した (#1334)。
  */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -156,6 +157,11 @@ export type HostMessage =
       readonly transition: TransitionRequest | null;
       /** cast の上演として動かす。{@link FIXED_CANVAS_SETTINGS} を固定する。 */
       readonly projected?: true;
+      /**
+       * 作品にフォーカスがある間の ⌘/Ctrl + S を、保存として中継してくれ (#1296)。
+       * 付けるのはエディタだけ。無ければ、キーは作品とブラウザにそのまま届く。
+       */
+      readonly relaySave?: true;
     }
   | { readonly type: "stop"; readonly gen: number }
   /**
@@ -201,16 +207,18 @@ export type HostMessage =
  * - `exit-interact`: ⌘/Ctrl + `\` — 操作モードから編集へ戻る
  * - `toggle-split`: ⌘/Ctrl + Shift + `\` — 分割表示の切り替え (ADR 0032)
  * - `run`: ⌘/Ctrl + Enter — 実行
+ * - `save`: ⌘/Ctrl + S — 保存。`relaySave` の付いた実行の間だけ (#1296)
  *
  * 操作モードの間 (と、分割表示でスケッチをクリックした後) はフォーカスがスケッチに
  * あり、本体には keydown が届かない。
  */
-export type RunnerShortcut = "exit-interact" | "toggle-split" | "run";
+export type RunnerShortcut = "exit-interact" | "toggle-split" | "run" | "save";
 
 const RUNNER_SHORTCUTS: readonly string[] = [
   "exit-interact",
   "toggle-split",
   "run",
+  "save",
 ];
 
 /**
@@ -442,6 +450,7 @@ export function parseHostMessage(value: unknown): HostMessage | null {
         (message as { transition?: unknown }).transition
       );
       const projected = (message as { projected?: unknown }).projected === true;
+      const relaySave = (message as { relaySave?: unknown }).relaySave === true;
       return {
         type: "run",
         gen,
@@ -449,6 +458,7 @@ export function parseHostMessage(value: unknown): HostMessage | null {
         assets,
         transition,
         ...(projected && { projected }),
+        ...(relaySave ? { relaySave } : {}),
       };
     }
     case "stop":

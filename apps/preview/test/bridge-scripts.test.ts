@@ -202,7 +202,7 @@ describe("組み立てたスクリプトの文字", () => {
       "https://preview.example/runner/data.json":
         "blob:https://preview.example/1",
     }),
-    shortcutBridgeScript: shortcutBridgeScript(TARGET),
+    shortcutBridgeScript: shortcutBridgeScript(TARGET, true),
     activityBridgeScript: activityBridgeScript(TARGET, 500),
     permissionBridgeScript: permissionBridgeScript(TARGET),
     mediaUseBridgeScript: mediaUseBridgeScript(TARGET),
@@ -551,8 +551,10 @@ describe("fileLoaderBridgeScript (実行)", () => {
 describe("shortcutBridgeScript (実行)", () => {
   type Listener = (event: unknown) => void;
 
-  function runBridge() {
-    const body = scriptBody(shortcutBridgeScript("https://preview.example"));
+  function runBridge(relaySave = true) {
+    const body = scriptBody(
+      shortcutBridgeScript("https://preview.example", relaySave)
+    );
     const listeners: { type: string; listener: Listener; capture: boolean }[] =
       [];
     const posted: { message: unknown; target: string }[] = [];
@@ -569,6 +571,36 @@ describe("shortcutBridgeScript (実行)", () => {
     new Function("window", body)(win);
     return { listeners, posted };
   }
+
+  /** ⌘S を 1 回押す。 */
+  function pressSave(relaySave: boolean, repeat: boolean) {
+    const { listeners, posted } = runBridge(relaySave);
+    let prevented = false;
+    listeners[0]!.listener({
+      key: "s",
+      code: "KeyS",
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 83,
+      repeat,
+      preventDefault: () => {
+        prevented = true;
+      },
+      stopImmediatePropagation: () => {},
+    });
+    return { posted, prevented };
+  }
+
+  it("保存を中継しない所では、⌘S を作品とブラウザに残す (#1296)", () => {
+    expect(pressSave(false, false)).toEqual({ posted: [], prevented: false });
+  });
+
+  it("⌘S の押しっぱなしは、ブラウザの保存だけ止めて送らない (#1296)", () => {
+    expect(pressSave(true, true)).toEqual({ posted: [], prevented: true });
+  });
 
   it("window の捕捉段で keydown を聞く (スケッチのリスナより先に)", () => {
     const { listeners } = runBridge();

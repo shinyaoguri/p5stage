@@ -113,6 +113,7 @@ const SHORTCUT_ACTIONS: readonly string[] = [
   "toggle-interact",
   "toggle-split",
   "run",
+  "save",
 ] satisfies readonly ShortcutAction[];
 
 function main(): void {
@@ -195,13 +196,16 @@ function main(): void {
     language,
   });
   const pointer = new PointerRelay();
+  /** ⌘/Ctrl + S を保存として本体へ中継するか (#1296)。最後の実行の指示に従う。 */
+  let relaySave = false;
 
   const run = async (
     generation: number,
     files: SketchFiles,
     assets: AssetUrls,
     transition: TransitionRequest | null,
-    projected: boolean
+    projected: boolean,
+    relaysSave: boolean
   ): Promise<void> => {
     const server = await fileServer;
     let prepared: PreparedFiles;
@@ -237,7 +241,7 @@ function main(): void {
         baseHref: prepared.baseHref,
         headScripts: [
           // ショートカットの中継はスケッチのコードより先に聞き始める (ADR 0031)。
-          shortcutBridgeScript(window.location.origin),
+          shortcutBridgeScript(window.location.origin, relaysSave),
           activityBridgeScript(window.location.origin, ACTIVITY_INTERVAL_MS),
           // 作品のコードより先に包む (#627)。後から包むと、読み込み時に呼んだ分を逃す。
           permissionBridgeScript(window.location.origin),
@@ -368,12 +372,14 @@ function main(): void {
     switch (message.type) {
       case "run":
         blockedFeatures.clear();
+        relaySave = message.relaySave === true;
         void run(
           message.gen,
           message.files,
           message.assets,
           message.transition,
-          message.projected === true
+          message.projected === true,
+          relaySave
         );
         return;
       case "stop":
@@ -495,7 +501,9 @@ function main(): void {
     (event) => {
       const action = shortcutAction(event);
       if (action === null) return;
+      if (action === "save" && !relaySave) return;
       event.preventDefault();
+      if (action === "save" && event.repeat) return;
       toHost({ type: "shortcut", action: toRunnerShortcut(action) });
     },
     true

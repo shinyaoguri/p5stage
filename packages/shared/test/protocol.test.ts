@@ -34,6 +34,15 @@ describe("parseHostMessage", () => {
     });
   });
 
+  it("run の relaySave は true のときだけ読み取る (#1296)", () => {
+    const parse = (relaySave: unknown) =>
+      parseHostMessage(envelope({ type: "run", gen: 1, files, relaySave }));
+    expect(parse(true)).toHaveProperty("relaySave", true);
+    for (const other of [false, "true", 1, undefined]) {
+      expect(parse(other)).not.toHaveProperty("relaySave");
+    }
+  });
+
   it("run の演出指定を読み取る", () => {
     expect(
       parseHostMessage(
@@ -229,7 +238,12 @@ describe("parseRunnerMessage", () => {
   });
 
   it("shortcut を読み取る (ADR 0031)", () => {
-    for (const action of ["exit-interact", "run", "toggle-split"] as const) {
+    for (const action of [
+      "exit-interact",
+      "run",
+      "toggle-split",
+      "save",
+    ] as const) {
       expect(
         parseRunnerMessage(envelope({ type: "shortcut", action }))
       ).toEqual({ type: "shortcut", action });
@@ -238,7 +252,7 @@ describe("parseRunnerMessage", () => {
 
   it("知らないショートカットは捨てる", () => {
     // 送り主は他者のコードが触れる文書の隣にいる。本体の操作を増やさせない。
-    for (const action of ["save", "", 1, undefined]) {
+    for (const action of ["delete", "", 1, undefined]) {
       expect(
         parseRunnerMessage(envelope({ type: "shortcut", action }))
       ).toBeNull();

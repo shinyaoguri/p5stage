@@ -50,10 +50,22 @@ export function researchStatsOrigin(
 }
 
 /**
+ * 研究用の統計を送り始めているか (サイト全体)。ポリシーの節の文言と、作品ページの送り先が
+ * 同じ判定を使う (「送っています」と書きながら送らない、またはその逆にならないように)。
+ */
+export function researchStatsStarted(input: {
+  privacyVersion: string | null;
+  statsOrigin: string | null;
+}): boolean {
+  return input.privacyVersion !== null && input.statsOrigin !== null;
+}
+
+/**
  * 作品ページに渡す送り先 (受け口の URL)。送らない作品・設定では `null`。
  *
  * - 一般公開の作品だけ (限定公開は送らない — ADR 0126 決定 5)
- * - プライバシーポリシーの版が `null` の間は送らない (決定 8)
+ * - プライバシーポリシーの版が `null` の間と、受け口のオリジンが空の間は送らない (決定 8)。
+ *   オリジンは、倫理審査の確認が済んで受け口が数え始めるときに入れる (#1335)
  */
 export function researchStatsEndpoint(input: {
   visibility: Visibility;
@@ -61,8 +73,7 @@ export function researchStatsEndpoint(input: {
   statsOrigin: string | null;
 }): string | null {
   if (input.visibility !== "public") return null;
-  if (input.privacyVersion === null) return null;
-  if (input.statsOrigin === null) return null;
+  if (!researchStatsStarted(input) || input.statsOrigin === null) return null;
   return new URL(STATS_EVENT_PATH, input.statsOrigin).href;
 }
 
