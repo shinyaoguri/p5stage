@@ -50,11 +50,11 @@ const SHOTS = [
   {
     file: "privacy-research-stats.png",
     caption:
-      "プライバシーポリシーの「研究用の記録」の節と停止の操作 (390・送っている — #853 / 作品情報のパネルの「研究用の統計について」から辿る)",
+      "プライバシーポリシーの「利用状況の記録」の節と設定 (390・許可 — #853・#1380 / 作品情報のパネルの「利用状況の記録について」から辿る)",
   },
   {
     file: "privacy-research-stats-off.png",
-    caption: "同じ節で止めた後 (390・暗 — 再開の操作と、取り除けない旨)",
+    caption: "同じ節で止めた後 (390・暗)",
   },
   {
     file: "sponsor-narrow.png",
@@ -263,8 +263,8 @@ function scenes(): void {
     await setTheme(page, "light");
     await page.goto("/privacy#research-stats");
     const section = page.locator("#research-stats");
-    const stop = page.locator("#research-stats-stop");
-    await expect(stop).toBeVisible();
+    const toggle = page.locator("#research-stats-switch");
+    await expect(toggle).toBeEnabled();
     // 要素の撮影では貼り付くヘッダーが途中に写るので、頭に戻してページ全体から切り出す。
     const shoot = async (file: (typeof SHOTS)[number]["file"]) => {
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -286,8 +286,7 @@ function scenes(): void {
     };
     await shoot("privacy-research-stats.png");
 
-    await stop.click();
-    await expect(page.locator("#research-stats-resume")).toBeVisible();
+    await toggle.uncheck();
     await setTheme(page, "dark");
     await shoot("privacy-research-stats-off.png");
   });

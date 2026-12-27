@@ -2,7 +2,7 @@
  * 研究用の統計に関わるブラウザの信号を読む (#825 / #827 — ADR 0126 決定 3)。
  *
  * 作品ページの送信 (`scripts/sketch/stats-beacon.ts`) と、プライバシーポリシーの節の停止の
- * 操作 (`scripts/stats/opt-out-control.ts`) が同じ読み方をする。送るかどうかと、節に出す
+ * 操作 (`scripts/stats/research-control.ts`) が同じ読み方をする。送るかどうかと、節に出す
  * 状態がずれないように。
  */
 

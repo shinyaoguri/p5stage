@@ -11,7 +11,7 @@
  *   どれかに当たれば送らない (`researchStatsAllowed`)。分からないときは送らない側へ倒す
  *
  * 端末ごとの識別子は発行しない。端末に残すのは停止の印 1 つだけで、それを書くのは
- * プライバシーポリシーの「研究用の記録」の節の操作 (#827 / #853 — `writeStatsOptOut`)。
+ * プライバシーポリシーの「利用状況の記録」の節の操作 (#827 / #853 — `writeStatsOptOut`)。
  */
 
 import { STATS_EVENT_PATH } from "@p5stage/shared";

@@ -136,53 +136,100 @@ test("ログイン中に作品を見ると、見えていた対象と操作だ�
   expect(counted).toEqual([]);
 });
 
-test("ポリシーの節で、本人が止め、取り出し、全部消せる", async ({ page }) => {
+test("ポリシーの節のスイッチで、本人が止め、取り出し、全部消せる", async ({
+  page,
+}) => {
   const api = page.request;
+  const box = page.locator("#research-stats-control");
+  const toggle = box.getByRole("switch", { name: "利用状況の記録を許可する" });
+  const download = box.getByRole("link", { name: "記録をダウンロード" });
+  const erase = box.getByRole("button", { name: "記録をすべて消す" });
+  const recording = async () =>
+    (
+      (await (await api.get("/api/research/recording")).json()) as {
+        recording: boolean;
+      }
+    ).recording;
+
   await page.goto("/privacy#research-stats");
-  const box = page.locator("#research-log-control");
-  await expect(box).toHaveAttribute("data-state", "guest");
-  await expect(box.getByRole("button")).toHaveCount(0);
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeEnabled();
+  await expect(download).toBeHidden();
+  await expect(erase).toBeHidden();
+  // ログインする前にこのブラウザで止めておく。
+  await toggle.uncheck();
 
   await page.goto("/edit");
   await loginAsFreshViewer(page);
   await api.post("/api/research/visits", { headers });
   await page.goto("/privacy#research-stats");
-  await box.getByRole("button", { name: "記録を止める" }).click();
-  const resume = box.getByRole("button", { name: "再開する" });
-  await expect(resume).toBeFocused();
-  await page.reload();
-  await expect(box).toHaveAttribute("data-state", "off");
+  // ほかの端末では記録するので、止まっているのはこのブラウザだけだと言う。
+  await expect(box.getByText("このブラウザだけで止めています。")).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(box.getByText("このブラウザだけで")).toBeHidden();
+  await expect(toggle).toBeEnabled();
+  expect(await recording()).toBe(true);
 
-  const [download] = await Promise.all([
+  await toggle.uncheck();
+  await expect(toggle).toBeEnabled();
+  expect(await recording()).toBe(false);
+  await page.reload();
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+
+  const [file] = await Promise.all([
     page.waitForEvent("download"),
-    box.getByRole("link", { name: "記録をダウンロード" }).click(),
+    download.click(),
   ]);
-  expect(download.suggestedFilename()).toBe("p5stage-research-log.json");
-  expect(await download.failure()).toBeNull();
+  expect(file.suggestedFilename()).toBe("p5stage-research-log.json");
+  expect(await file.failure()).toBeNull();
   expect(await (await api.get("/api/research/log")).json()).toHaveLength(1);
 
-  await box.getByRole("button", { name: "記録をすべて消す" }).click();
+  await erase.click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "やめる" }).click();
   expect(await (await api.get("/api/research/log")).json()).toHaveLength(1);
-  await box.getByRole("button", { name: "記録をすべて消す" }).click();
+  await erase.click();
   await dialog.getByRole("button", { name: "記録をすべて消す" }).click();
   await expect(box.getByText("記録をすべて消しました。")).toBeVisible();
   expect(await (await api.get("/api/research/log")).json()).toEqual([]);
 
   // 消しても、止める設定は変わらない。
-  await expect(box).toHaveAttribute("data-state", "off");
-  await resume.click();
-  await expect(box).toHaveAttribute("data-state", "on");
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(toggle).toBeEnabled();
+  expect(await recording()).toBe(true);
 
   // 保存に失敗したら、止めたことにしない。
   await page.route("**/api/research/recording", (route) =>
     route.fulfill({ status: 503, body: "{}" })
   );
-  await box.getByRole("button", { name: "記録を止める" }).click();
+  await toggle.click();
   await expect(box.getByText("うまくいきませんでした")).toBeVisible();
-  await expect(box).toHaveAttribute("data-state", "on");
+  await expect(toggle).toBeChecked();
   await page.reload();
-  await expect(box).toHaveAttribute("data-state", "unavailable");
-  await expect(box.getByRole("button")).toHaveCount(0);
+  await expect(box.getByText("設定を確かめられませんでした")).toBeVisible();
+  await expect(toggle).toBeDisabled();
+});
+
+test("追跡を断るブラウザでも、ログインしていればアカウントの記録を止められる", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await loginAsFreshViewer(page);
+  await page.addInitScript(() =>
+    Object.defineProperty(Navigator.prototype, "globalPrivacyControl", {
+      get: () => true,
+    })
+  );
+  await page.goto("/privacy#research-stats");
+  const box = page.locator("#research-stats-control");
+  await expect(box.getByText("このブラウザからは送っていません")).toBeVisible();
+  const toggle = box.getByRole("switch");
+  await toggle.uncheck();
+  await expect(toggle).toBeEnabled();
+  expect(
+    await (await page.request.get("/api/research/recording")).json()
+  ).toMatchObject({ recording: false });
 });

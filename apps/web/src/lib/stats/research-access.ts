@@ -52,7 +52,7 @@ export async function requireResearchLog(
       response: jsonError(
         503,
         "research_unavailable",
-        "この環境では研究用の記録を扱っていません"
+        "この環境では利用状況の記録を扱っていません"
       ),
     };
   }
