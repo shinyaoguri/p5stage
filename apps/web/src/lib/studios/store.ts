@@ -52,6 +52,7 @@ import { generateInviteToken, generateStudioId } from "./id";
 import { containsPattern, type ListedStudio } from "./listing";
 import { LINEAGE_LIMIT, LINEAGE_MAX_DEPTH, type LineageItem } from "./lineage";
 import type { GistCloneTarget } from "./gist-clone";
+import { readShow } from "./show";
 import type { SubmitTargetRow } from "./submit-target";
 import { templateRejection, type TemplateRejection } from "./template";
 import type {
@@ -69,7 +70,7 @@ import type {
   JoinPolicy,
   RemovedMember,
 } from "./studio";
-import type { EntryArrangement } from "./input";
+import type { EntryArrangement, ShowChange } from "./input";
 
 interface StudioRow {
   readonly id: string;
@@ -104,6 +105,7 @@ interface CollectionRow {
   readonly stage_id: string | null;
   readonly play_seconds: number | null;
   readonly program_chosen: number;
+  readonly show: string | null;
   readonly results_published_at: number | null;
   readonly created_at: number;
   readonly updated_at: number;
@@ -133,6 +135,7 @@ interface EntryRow extends SketchWithOwnerRow {
   readonly entry_mapping_id: string | null;
   readonly entry_fit: string | null;
   readonly entry_in_program: number;
+  readonly entry_shown: number;
 }
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
@@ -140,7 +143,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.name_hint, st.gist_clone, st.moderation_hold, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work, stage_id, play_seconds, program_chosen, results_published_at, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work, stage_id, play_seconds, program_chosen, show, results_published_at, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -220,6 +223,7 @@ function toCollection(row: CollectionRow): StudioCollection {
     shareWork: row.share_work === 1,
     stageId: row.stage_id,
     playSeconds: row.play_seconds,
+    show: readShow(row.show),
     resultsPublishedAt: row.results_published_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1434,6 +1438,45 @@ export async function arrangeEntries(
   return (arranged?.meta.changes ?? 0) > 0;
 }
 
+/**
+ * 上演の案内と、実際に映した作品を書き換える (#1451)。主催でなければ・そのスタジオの
+ * コレクションでなければ、何も変えずに false。
+ */
+export async function setCollectionShow(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  hostId: number,
+  { show, shown }: ShowChange
+): Promise<boolean> {
+  const [changed] = await db.batch([
+    db
+      .prepare(
+        `UPDATE studio_collections SET show = ?
+          WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
+      )
+      .bind(
+        show === null ? null : JSON.stringify(show),
+        collectionId,
+        studioId,
+        studioId,
+        hostId
+      ),
+    db
+      .prepare(
+        `UPDATE studio_entries
+            SET shown = sketch_id IN (SELECT value FROM json_each(?))
+          WHERE collection_id = ?
+            AND EXISTS (SELECT 1 FROM studio_collections c
+                         WHERE c.id = studio_entries.collection_id
+                           AND c.studio_id = ?)
+            AND ${IS_HOST}`
+      )
+      .bind(JSON.stringify(shown), collectionId, studioId, studioId, hostId),
+  ]);
+  return (changed?.meta.changes ?? 0) > 0;
+}
+
 /** 作品 1 つの、ステージに映すときの決め方 (#1439)。null は決めない。 */
 export interface EntryShowing {
   readonly mapping: string | null;
@@ -1767,6 +1810,8 @@ export interface StudioPageEntry {
   readonly fit: CastFitMode | null;
   /** 今回映すか (#1112)。主催でなければいつも true (`programChosen`)。 */
   readonly inProgram: boolean;
+  /** 上演で実際に映したと、主催が書いたか (#1451)。 */
+  readonly shown: boolean;
 }
 
 /** スタジオのページに出す雛形 (#276 / ADR 0060)。 */
@@ -1966,7 +2011,8 @@ export async function loadStudioPage(
                 e.play_seconds AS entry_play_seconds,
                 e.mapping_id AS entry_mapping_id,
                 e.fit AS entry_fit,
-                e.in_program AS entry_in_program
+                e.in_program AS entry_in_program,
+                e.shown AS entry_shown
            FROM studio_entries e
            JOIN studio_collections c ON c.id = e.collection_id
            JOIN sketches s ON s.id = e.sketch_id
@@ -2078,6 +2124,7 @@ export async function loadStudioPage(
       inProgram:
         !chosenPrograms.has(row.entry_collection_id) ||
         row.entry_in_program === 1,
+      shown: row.entry_shown === 1,
     });
   }
   // 印の順に先頭へ。印を見せない人のリストは印がどれも null なので、並びは変わらない。
@@ -2116,7 +2163,11 @@ export async function loadStudioPage(
     memberCount: roster.filter((member) => member.role === "member").length,
     collections: visible.map((collection) => ({
       collection: concealDescriptions
-        ? { ...collection, description: "" }
+        ? {
+            ...collection,
+            description: "",
+            show: collection.show && { ...collection.show, venue: "" },
+          }
         : collection,
       entries: byCollection.get(collection.id) ?? [],
       programChosen: chosenPrograms.has(collection.id),

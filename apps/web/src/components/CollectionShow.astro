@@ -1,0 +1,134 @@
+---
+/** コレクションのページの、上演の案内 (#1451 / ADR 1451)。 */
+import { collectionPageMessages } from "../lib/i18n/collection-page";
+import { userPath } from "../lib/sketches/content";
+import { showPhase, type CollectionShow } from "../lib/studios/show";
+import LocalTime from "./LocalTime.astro";
+
+interface Props {
+  show: CollectionShow;
+  now: number;
+  /** 案内を書いている主催の login。 */
+  hosts: readonly string[];
+  /** 実際に映した作品のうち、見ている人に見えるもの。`href` はコードを伏せた作品では null。 */
+  shown: readonly {
+    readonly title: string;
+    readonly owner: string;
+    readonly href: string | null;
+  }[];
+}
+
+const { show, now, hosts, shown } = Astro.props;
+const t = collectionPageMessages(Astro.locals.locale);
+const phase = showPhase(show, now);
+const chips = {
+  upcoming: t.showUpcoming,
+  during: t.showDuring,
+  past: null,
+  canceled: t.showCanceled,
+  held: t.showHeld,
+};
+const chip = chips[phase];
+---
+
+<section class="show" data-show={phase} aria-labelledby="collection-show">
+  <h2 id="collection-show">
+    {t.show}
+    {chip !== null && (
+      <span
+        class:list={[
+          "chip chip-small",
+          phase === "canceled" ? "chip-now" : "chip-scope",
+        ]}
+      >
+        {chip}
+      </span>
+    )}
+  </h2>
+  <p class:list={{ off: phase === "canceled" }}>
+    <LocalTime value={show.startsAt} />
+    {show.endsAt !== null && (
+      <>
+        {" – "}
+        <LocalTime value={show.endsAt} />
+      </>
+    )}
+  </p>
+  {show.venue !== "" && <p data-show-venue>{show.venue}</p>}
+  {phase === "past" && <p class="muted">{t.showUnrecorded}</p>}
+  {phase === "held" && shown.length > 0 && (
+    <>
+      <h3>{t.shownWorks}</h3>
+      <ul data-shown-works>
+        {shown.map(({ title, owner, href }) => (
+          <li>
+            {href === null ? title : <a href={href}>{title}</a>}{" "}
+            <a class="muted" href={userPath(owner)}>
+              @{owner}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
+  )}
+  <p class="muted">
+    {t.showBy}
+    {hosts.map((login) => (
+      <a href={userPath(login)}>@{login}</a>
+    ))}
+  </p>
+</section>
+
+<style>
+  .show {
+    display: grid;
+    gap: 0.25rem;
+    margin: 1rem 0;
+    padding: 0.75rem;
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .show h2,
+  .show h3,
+  .show p,
+  .show ul {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .show h2 {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: baseline;
+    font-size: 1rem;
+  }
+
+  .show h3 {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+  }
+
+  .show ul {
+    padding-left: 1.25rem;
+  }
+
+  .show a {
+    color: inherit;
+  }
+
+  .show .off {
+    text-decoration: line-through;
+  }
+
+  .show .muted {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .show p.muted {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+  }
+</style>

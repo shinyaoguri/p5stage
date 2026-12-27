@@ -14,13 +14,16 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   loadStudioPage,
   arrangeEntries,
+  setCollectionShow,
   setEntryAward,
   upsertEntry,
 } from "../src/lib/studios/store";
 import {
   StudioInputError,
   parseEntryArrangement,
+  parseShowChange,
 } from "../src/lib/studios/input";
+import { readShow, showPhase } from "../src/lib/studios/show";
 
 interface FakeStatement {
   readonly sql: string;
@@ -384,5 +387,91 @@ describe("並びと長さの本文 (parseEntryArrangement)", () => {
     { seconds: { "bad id": 30 } },
   ])("%j は断る", (body) => {
     expect(() => parseEntryArrangement(body)).toThrow(StudioInputError);
+  });
+});
+
+describe("上演の案内と、映した作品 (#1451)", () => {
+  const planned = {
+    venue: "城の広場",
+    startsAt: NOW,
+    endsAt: NOW + 1000,
+    state: "planned",
+  };
+  const save = (body: unknown, by = HOST, studioId = STUDIO) =>
+    setCollectionShow(db, studioId, COLLECTION, by, parseShowChange(body));
+  const page = async (viewerId: number | null) => {
+    const found = (await loadStudioPage(db, STUDIO, viewerId))?.collections[0];
+    return {
+      show: found?.collection.show,
+      shown: (found?.entries ?? [])
+        .filter(({ shown }) => shown)
+        .map(({ sketch }) => sketch.id),
+    };
+  };
+
+  beforeEach(() => {
+    sqlite.exec("UPDATE studio_collections SET hosts_only = 0");
+  });
+
+  it("予定を過ぎても上演したことにせず、書いた作品だけが外の人にも見える", async () => {
+    const before = records();
+    // 今回映す作品 (#1112) は、上演したと書いても主催のほかには見えない。
+    await arrangeEntries(db, STUDIO, COLLECTION, HOST, {
+      order: null,
+      seconds: {},
+      program: [A_FIRST, B_FIRST],
+    });
+    expect(await save({ show: planned })).toBe(true);
+    expect(await page(null)).toEqual({ show: planned, shown: [] });
+    const show = readShow(JSON.stringify(planned))!;
+    expect(
+      [NOW - 1, NOW, NOW + 1000, NOW + 1001].map((at) => showPhase(show, at))
+    ).toEqual(["upcoming", "during", "during", "past"]);
+    expect(showPhase({ ...show, endsAt: null }, NOW)).toBe("past");
+
+    const held = { ...planned, state: "held" };
+    expect(await save({ show: held, shown: [B_FIRST, A_SECOND] })).toBe(true);
+    expect(await page(null)).toEqual({
+      show: held,
+      shown: [B_FIRST, A_SECOND],
+    });
+    expect(records()).toEqual(before);
+
+    // 限定公開に戻した作品と、取り下げた作品は出ない。
+    sqlite.exec(
+      `UPDATE sketches SET visibility = 'unlisted' WHERE id = '${B_FIRST}'`
+    );
+    sqlite.exec(`DELETE FROM studio_entries WHERE sketch_id = '${A_SECOND}'`);
+    expect((await page(null)).shown).toEqual([]);
+    expect((await page(MEMBER_A)).shown).toEqual([B_FIRST]);
+
+    // 中止に直すと、映した記録も消える。
+    await save({ show: { ...planned, state: "canceled" }, shown: [B_FIRST] });
+    expect((await page(HOST)).shown).toEqual([]);
+    await save({ show: null });
+    expect(await page(HOST)).toEqual({ show: null, shown: [] });
+  });
+
+  it("主催だけが書け、運営が制限したスタジオでは会場を出さない", async () => {
+    expect(await save({ show: planned }, MEMBER_A)).toBe(false);
+    expect(await save({ show: planned }, MEMBER_A, OTHER_STUDIO)).toBe(false);
+    expect((await page(HOST)).show).toBeNull();
+    await save({ show: planned });
+    sqlite.exec("UPDATE studios SET moderation_hold = 'hidden'");
+    expect((await page(null)).show?.venue).toBe("");
+    expect((await page(HOST)).show?.venue).toBe("城の広場");
+  });
+
+  it("読めない案内は断る", () => {
+    for (const body of [
+      {},
+      { show: { ...planned, startsAt: null } },
+      { show: { ...planned, endsAt: NOW - 1 } },
+      { show: { ...planned, state: "past" } },
+      { show: { ...planned, venue: "あ".repeat(201) } },
+      { show: { ...planned, state: "held" } },
+      { show: { ...planned, state: "held" }, shown: ["x"] },
+    ])
+      expect(() => parseShowChange(body)).toThrow(StudioInputError);
   });
 });

@@ -86,6 +86,10 @@
   border: 0;
 }
 
+.studio-form .studio-choices[hidden] {
+  display: none;
+}
+
 .studio-form .studio-choices legend {
   margin-bottom: 0.5rem;
   padding: 0;

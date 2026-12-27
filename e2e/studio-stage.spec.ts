@@ -5,11 +5,13 @@
  *   ステージのページへ行ける。外すと消える
  * - 限定公開のステージは、所属していない人には出ない。公開にすると出る
  * - ステージのページから募集を作ると、公開のスタジオの回だけがステージのページに出る (#1111)
+ * - 上演の案内は、予定・中止・上演したのどれでも同じ URL で見え、映した作品がログインしていない
+ *   人にも分かる (#1451)
  */
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { createStage } from "./cast-stage";
+import { createStage, createWork } from "./cast-stage";
 import { login } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 import { exhibition } from "./stage-example";
@@ -18,6 +20,7 @@ import {
   callApi,
   collection,
   createStudioAsHost,
+  collectionMenu,
   openCollectionEdit,
 } from "./studio-helpers";
 
@@ -136,6 +139,85 @@ test("ステージのページから募集を作り、ログインしていな�
     const rule = visitor.locator("[data-stage-rule]");
     await expect(rule).toContainText("公開中だけです");
     await expect(rule).toContainText("スタジオに参加します");
+  } finally {
+    await context.close();
+  }
+});
+
+test("上演の案内を書き、終わった後に映した作品を残す (#1451)", async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const studio = await createStudioAsHost(page, {
+    title: `E2E 上演の案内 ${Date.now()}`,
+  });
+  const stage = await createStage(page, "小さな城", exhibition);
+  await openStage(page, stage, "小さな城");
+  await addCollection(page, {
+    title: "城の夜",
+    stage: `${WEB_ORIGIN}/stages/${stage}`,
+    deadline: "2026-01-01T00:00",
+    closeAtDeadline: true,
+  });
+  const url = page.url();
+  const path = new URL(url).pathname;
+  for (const title of ["灯り", "波"]) {
+    const sketch = await createWork(
+      page,
+      title,
+      "public",
+      "function setup(){ background(255,0,0); }"
+    );
+    await callApi(page, "POST", `/api${path}/entries`, { sketch });
+  }
+  await page.goto(url);
+
+  const dialog = page.locator("dialog[data-show-dialog]");
+  const open = () => collectionMenu(collection(page, "城の夜"), "上演の案内");
+  await open();
+  await expect(dialog).toContainText("今は所属者しか開けません");
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog.locator("[data-form-status]")).toContainText(
+    "始まりを入れて"
+  );
+  await dialog.getByLabel(/^会場/).fill("城の広場");
+  await dialog.getByLabel("始まり").fill("2026-02-01T18:00");
+  await expect(dialog.getByLabel(/灯り/)).toBeHidden();
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(page.locator("[data-show]")).toContainText("城の広場");
+  await callApi(page, "PATCH", `/api/studios/${studio}`, {
+    visibility: "unlisted",
+    joinPolicy: "invite",
+  });
+
+  const context = await browser.newContext();
+  try {
+    const visitor = await context.newPage();
+    await visitor.goto(url);
+    const show = visitor.locator("[data-show]");
+    // 予定の日を過ぎても、上演したとは言わない。
+    await expect(show).toContainText("まだ主催が書いていません");
+    await expect(show).not.toContainText("灯り");
+    // 募集が終わっても、作り始められる。応募先は引き継がない。
+    await expect(
+      visitor.getByRole("link", { name: "このステージで作る" })
+    ).toHaveAttribute("href", `/edit?new&stage=${stage}`);
+
+    await page.reload();
+    await open();
+    await expect(dialog.getByLabel("始まり")).toHaveValue("2026-02-01T18:00");
+    await dialog.getByLabel("上演した").check();
+    await dialog.getByLabel(/波/).uncheck();
+    await dialog.getByRole("button", { name: "保存" }).click();
+    await expect(page.locator("[data-show='held']")).toBeVisible();
+
+    await visitor.reload();
+    await expect(show).toContainText("上演しました");
+    await expect(
+      show.locator("[data-shown-works]").getByRole("link", { name: "灯り" })
+    ).toHaveAttribute("href", /^\/@/);
+    await expect(show).not.toContainText("波");
   } finally {
     await context.close();
   }

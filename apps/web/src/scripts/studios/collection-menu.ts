@@ -14,8 +14,8 @@
  * - `data-results` 結果の発表 (#533 / ADR 0093)。`unpublished` (印があって未発表) なら
  *   「結果を発表する」、`published` なら「結果を伏せる」を出す。印が無ければ付けない
  *
- * 編集と作品の並べ替えは、コレクションの中に描いた `<dialog data-collection-edit>` /
- * `<dialog data-entry-order>` を開く。
+ * 編集・作品の並べ替え・上演の案内 (#1451) は、コレクションの中に描いた
+ * `<dialog data-collection-edit>` / `<dialog data-entry-order>` / `<dialog data-show-dialog>` を開く。
  */
 
 import { collectionPageMessages } from "../../lib/i18n/collection-page";
@@ -85,6 +85,18 @@ export function startCollectionMenu(host: HTMLElement, studioId: string): void {
   if (order !== null) {
     items.push(
       makeMenuItem({ label: t.reorder, icon: "reorder", onClick: opens(order) })
+    );
+  }
+  const show = collection.querySelector<HTMLDialogElement>(
+    "dialog[data-show-dialog]"
+  );
+  if (show !== null) {
+    items.push(
+      makeMenuItem({
+        label: t.showEdit,
+        icon: "broadcast",
+        onClick: opens(show),
+      })
     );
   }
   if (host.dataset.hostsOnly !== undefined) {

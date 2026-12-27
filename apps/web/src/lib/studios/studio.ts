@@ -7,6 +7,7 @@
  */
 
 import type { ModerationHold } from "../moderation/report";
+import type { CollectionShow } from "./show";
 
 /** スタジオの中での立場。作成者は host として所属する。 */
 export const STUDIO_ROLES = ["host", "member"] as const;
@@ -160,6 +161,8 @@ export interface StudioCollection {
   readonly stageId: string | null;
   /** 順に見せるときの既定の間隔 (秒。#1435)。null は決めていない。 */
   readonly playSeconds: number | null;
+  /** 上演の案内 (#1451)。null は出していない。複製では写さない。 */
+  readonly show: CollectionShow | null;
   /**
    * 結果を発表した時刻 (#533 / ADR 0093)。null は未発表で、出された作品の印は主催にしか
    * 見えない。発表は受付の終わりや「メンバーに見せる」と別の操作。複製では写さない。
