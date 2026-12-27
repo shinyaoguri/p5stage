@@ -12,7 +12,7 @@ import {
   type VenueMesh,
 } from "@p5stage/shared";
 
-import { link } from "./program";
+import { MARKS, link } from "./program";
 
 /** 模型と見え方。`matrix` は出力の画素、`draws` の行列と範囲は映像を 0〜1 とした座標へ写す。 */
 export interface Venue extends OutputView {
@@ -83,6 +83,7 @@ uniform sampler2D u_image;
 uniform bool u_paint;
 uniform bool u_shade;
 uniform bool u_shadow;
+uniform bool u_marks;
 uniform vec4 u_source;
 // 重なりの受け持ち。自分の番号 (無ければ -1)・ぼかす幅の逆数 (0 なら分ける)・この面に映さない機器。
 uniform int u_self;
@@ -94,6 +95,7 @@ in float v_depth;
 in vec3 v_at;
 in vec3 v_point;
 out vec4 color;
+${MARKS}
 float shareOf(vec3 front) {
   float own = 0.0;
   float most = 0.0;
@@ -136,6 +138,7 @@ void main() {
     discard;
   vec3 front = cross(dFdx(v_point), dFdy(v_point)) * u_turn;
   if (uv == clamp(uv, 0.0, 1.0)) color.rgb = texture(u_image, uv).rgb;
+  color.rgb = marked(color.rgb, (uv - u_source.xy) / u_source.zw);
   // 分けるのは光の量なので、画素の値へ直して掛ける。
   if (u_self >= 0) color.rgb *= pow(shareOf(front), 1.0 / TONE);
 }`;
@@ -498,12 +501,14 @@ export class VenuePass {
 
   draw(
     { mesh, matrix, depth, alone, draws, clip, shade, share }: Venue,
-    output: Size
+    output: Size,
+    marks = false
   ): void {
     const gl = this.#gl;
     const { parts } = mesh;
     const at = this.#use(this.#program, mesh, { matrix, depth }, output);
     gl.uniform1i(at("u_shadow"), 0);
+    gl.uniform1i(at("u_marks"), marks ? 1 : 0);
     const turned = turnOf(matrix) < 0;
     gl.uniform1i(at("u_self"), share?.self ?? -1);
     if (share) {

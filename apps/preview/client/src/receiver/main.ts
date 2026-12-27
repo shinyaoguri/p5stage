@@ -21,6 +21,7 @@ import { CONTEXT_OPTIONS, Compositor } from "./compositor";
 import { FrameMeter } from "./frame-meter";
 import { NOTHING, mappedPicture, renderFrame, wholePicture } from "./frame";
 import { LayoutInbox } from "./layout-inbox";
+import { PatternSource } from "./test-pattern";
 
 function main(): void {
   const parentOrigin = readParentOrigin();
@@ -51,7 +52,14 @@ function main(): void {
   }
 
   let compositor = new Compositor(gl);
-  const source = new CanvasSource(castConsole);
+  const work = new CanvasSource(castConsole);
+  const patterns = new PatternSource();
+  const source = {
+    current: () => {
+      const { pattern, canvas: size } = inbox.latest ?? {};
+      return pattern && size ? patterns.current(pattern, size) : work.current();
+    },
+  };
 
   // 描画の間に GPU がリセットされても、作り直せば続けられる。
   canvas.addEventListener("webglcontextlost", (event) =>

@@ -685,7 +685,7 @@ export class SurfacePanel {
     // 最小化している間は、作品の取り込みも止める。
     if (!this.#shows(name)) this.#drop(name);
     if (this.#runOrigin === null || !this.#shows(name)) return;
-    const { fit } = this.#editor;
+    const { fit, test } = this.#editor;
     const { canvas } = this.#editor.mapping;
     const layout: OutputLayout = {
       canvas,
@@ -693,6 +693,8 @@ export class SurfacePanel {
       output: defaultCastOutput(size, canvas),
       ...(view && { view }),
       ...(beams && { beams }),
+      // 枠線は、編集の画面が自分で重ねている。
+      ...(test.pattern && { pattern: test.pattern }),
     };
     const mesh = view ? (this.#editor.venue?.mesh ?? null) : null;
     const picture = this.#pictures.get(name);

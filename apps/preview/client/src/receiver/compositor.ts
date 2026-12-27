@@ -15,7 +15,7 @@ import {
   type Size,
 } from "@p5stage/shared";
 
-import { link } from "./program";
+import { MARKS, link } from "./program";
 import { VenuePass, type Venue } from "./venue-pass";
 
 /** 出力の 1 面。 */
@@ -35,6 +35,8 @@ export interface Picture {
   readonly venue?: Venue;
   /** 模擬投影で模型に当てる絵。`venue` のあるときだけ使う。 */
   readonly beams?: readonly Beam[];
+  /** 面の枠線と中央の十字を重ねるか (#1453)。 */
+  readonly marks?: boolean;
 }
 
 /** 出力 1 つの最終の絵 (`size` の画素) と、それを当てる機器。 */
@@ -48,8 +50,10 @@ const VERTEX = `#version 300 es
 uniform mat3 u_place;
 uniform vec4 u_source;
 out vec2 v_uv;
+out vec2 v_unit;
 void main() {
   vec2 unit = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  v_unit = unit;
   v_uv = u_source.xy + unit * u_source.zw;
   vec3 at = u_place * vec3(unit, 1.0);
   gl_Position = vec4(at.xy, 0.0, at.z);
@@ -59,11 +63,15 @@ void main() {
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D u_image;
+uniform bool u_marks;
 in vec2 v_uv;
+in vec2 v_unit;
 out vec4 color;
+${MARKS}
 void main() {
   bool inside = v_uv == clamp(v_uv, 0.0, 1.0);
   color = vec4(inside ? texture(u_image, v_uv).rgb : vec3(0.0), 1.0);
+  color.rgb = marked(color.rgb, v_unit);
 }`;
 
 const MASK_VERTEX = `#version 300 es
@@ -120,6 +128,7 @@ export class Compositor {
   readonly #mask: WebGLProgram;
   readonly #place: WebGLUniformLocation | null;
   readonly #source: WebGLUniformLocation | null;
+  readonly #marks: WebGLUniformLocation | null;
 
   readonly #plane: WebGLBuffer;
   #venue: VenuePass | null = null;
@@ -131,6 +140,7 @@ export class Compositor {
     this.#mask = link(gl, MASK_VERTEX, MASK_FRAGMENT);
     this.#place = gl.getUniformLocation(this.#image, "u_place");
     this.#source = gl.getUniformLocation(this.#image, "u_source");
+    this.#marks = gl.getUniformLocation(this.#image, "u_marks");
 
     this.#plane = gl.createBuffer();
     gl.enableVertexAttribArray(0);
@@ -178,16 +188,17 @@ export class Compositor {
   }
 
   /** いま描き込む先へ、1 枚の絵を描く。出力窓の絵も、模擬投影で当てる絵もここで描く。 */
-  #compose({ faces, masks, venue }: Picture, output: Size): void {
+  #compose({ faces, masks, venue, marks }: Picture, output: Size): void {
     const gl = this.#gl;
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
 
-    if (venue !== undefined) this.#venue!.draw(venue, output);
+    if (venue !== undefined) this.#venue!.draw(venue, output, marks);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.#plane);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
     gl.useProgram(this.#image);
+    gl.uniform1i(this.#marks, marks ? 1 : 0);
     for (const { source, quad } of faces) {
       const matrix = placement(quad, output);
       if (matrix === null) continue;

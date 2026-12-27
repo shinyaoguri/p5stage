@@ -1,7 +1,9 @@
 import {
   defaultCastOutput,
   envelope,
+  parseLayoutMessage,
   rectQuad,
+  type CastPattern,
   type OutputLayout,
   type Quad,
 } from "@p5stage/shared";
@@ -26,6 +28,7 @@ import {
   wholePicture,
 } from "../../client/src/receiver/frame";
 import { LayoutInbox } from "../../client/src/receiver/layout-inbox";
+import { drawPattern } from "../../client/src/receiver/test-pattern";
 
 /** 偽の文書の要素。canvas は大きさ、iframe は中の文書を持つ。 */
 interface FakeCanvas {
@@ -408,5 +411,55 @@ describe("描画の回数 (#1334)", () => {
     const meter = new FrameMeter();
     meter.tick(0);
     expect(meter.tick(2000)).toBe(1);
+  });
+});
+
+describe("テストパターン (#1453)", () => {
+  it("知らない柄は映さず、知っている柄と枠線だけを読む", () => {
+    const read = (change: object) =>
+      parseLayoutMessage(
+        envelope({ type: "layout", layout: { ...layoutOf(), ...change } })
+      );
+    expect(read({ pattern: "grid", marks: true })).toMatchObject({
+      pattern: "grid",
+      marks: true,
+    });
+    const unknown = read({ pattern: "spiral", marks: "yes" });
+    expect(unknown).toEqual(layoutOf());
+  });
+
+  it("枠線は、模擬投影で当てる絵にも付く", () => {
+    const layout = layoutOf({ marks: true });
+    expect(mappedPicture(layout, HD, HD).marks).toBe(true);
+    expect(mappedPicture(layoutOf(), HD, HD).marks).toBeUndefined();
+  });
+
+  it("柄は絵の端まで描き、動く柄は時刻だけで位置が決まる", () => {
+    const drawn = (pattern: CastPattern, at = 0) => {
+      const rects: number[][] = [];
+      const ink = {
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 0,
+        fillRect: (...rect: number[]) => rects.push(rect),
+        beginPath: () => undefined,
+        arc: () => undefined,
+        stroke: () => undefined,
+      };
+      drawPattern(ink, pattern, HD, at);
+      return rects;
+    };
+    expect(drawn("white")).toEqual([[0, 0, 1920, 1080]]);
+    for (const pattern of ["grid", "bars", "motion"] as const) {
+      const [, ...rects] = drawn(pattern, 2000);
+      expect(
+        Math.max(...rects.map(([x, , w]) => x! + w!))
+      ).toBeGreaterThanOrEqual(1920);
+      expect(
+        Math.max(...rects.map(([, y, , h]) => y! + h!))
+      ).toBeGreaterThanOrEqual(1080);
+    }
+    expect(drawn("motion", 500)).toEqual(drawn("motion", 4500));
+    expect(drawn("motion", 500)).not.toEqual(drawn("motion", 900));
   });
 });
