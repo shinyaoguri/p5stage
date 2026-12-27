@@ -1,8 +1,10 @@
 /** Cast の操作画面のつなぎ込み (#1213)。骨格は `components/cast/CastConsole.astro`。 */
 
 import {
+  CAST_PATTERNS,
   castRunOrigin,
   type CastFitMode,
+  type CastTest,
   type FixedCanvasSetting,
   type OutputLayout,
   type ReceiverState,
@@ -137,6 +139,9 @@ export function setUpConsole(root: HTMLElement): void {
   let cue: Cue | null = null;
   let tryingCue = false;
 
+  const patterns = find<HTMLSelectElement>('[data-control="pattern"]');
+  const lines = find<HTMLInputElement>('[data-control="lines"]');
+
   const main = new MainWindow(part("frame"), part("canvas"), {
     onRendered: () => {
       rendered = true;
@@ -250,10 +255,24 @@ export function setUpConsole(root: HTMLElement): void {
     missingAssets = 0;
   }
 
+  /** 映すオリジンを替える。作品が無くても、テストパターンを映す間は受け側を動かす (#1453)。 */
   function showOn(next: string | null): void {
-    runOrigin = next;
-    for (const output of outputs) output.show(next);
-    mapping.show(next);
+    runOrigin =
+      next ??
+      (editor.test.pattern !== undefined && runTemplate !== null
+        ? castRunOrigin(runTemplate)
+        : null);
+    for (const output of outputs) output.show(runOrigin);
+    mapping.show(runOrigin);
+  }
+
+  /** 確認のための柄と枠線を替える。 */
+  function showTest(test: CastTest): void {
+    editor.setTest(test);
+    const needed = test.pattern !== undefined;
+    if (performance.state.playing === null && needed !== (runOrigin !== null))
+      showOn(null);
+    render();
   }
 
   const performance = new Performance(
@@ -304,6 +323,7 @@ export function setUpConsole(root: HTMLElement): void {
         main.clear();
       },
       end() {
+        editor.setTest({});
         this.clear();
         for (const output of outputs) {
           output.black(false);
@@ -463,6 +483,18 @@ export function setUpConsole(root: HTMLElement): void {
       '[data-control="simulate"]'
     );
     if (simulation !== null) simulation.checked = simulating;
+    const { pattern, marks } = editor.test;
+    patterns.value = pattern ?? "";
+    lines.checked = marks === true;
+    setText(
+      part("testing"),
+      [
+        pattern === undefined ? "" : t.showingPattern(optionText(patterns)),
+        marks ? t.showingLines : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    );
     const warnings = renderOutputs();
     part("output-warnings").textContent = `!${warnings}`;
     part("output-warnings").hidden = warnings === 0;
@@ -798,6 +830,14 @@ export function setUpConsole(root: HTMLElement): void {
   root
     .querySelector('[data-control="simulate"]')
     ?.addEventListener("change", () => showSimulation(!simulating));
+  for (const field of [patterns, lines])
+    field.addEventListener("change", () => {
+      const pattern = CAST_PATTERNS.find((name) => name === patterns.value);
+      showTest({
+        ...(pattern && { pattern }),
+        ...(lines.checked && { marks: true }),
+      });
+    });
   const mark = find<HTMLInputElement>('[data-control="mark"]');
   mark.addEventListener("change", () => {
     marked = mark.checked;

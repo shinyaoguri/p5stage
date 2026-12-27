@@ -234,6 +234,7 @@ export type {
 
 export {
   CAST_MAPPING_VERSION,
+  CAST_PATTERNS,
   CAST_PLACED_VERSION,
   CAST_OUTPUT_OVERSHOOT,
   MAX_CAST_OFF,
@@ -250,6 +251,8 @@ export {
 } from "./cast-mapping";
 export type {
   CastBeam,
+  CastPattern,
+  CastTest,
   CastBlend,
   CastFace,
   CastMapping,

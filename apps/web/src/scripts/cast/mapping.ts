@@ -26,6 +26,7 @@ import {
   type CastMask,
   type CastOutput,
   type CastPlacement,
+  type CastTest,
   type OutputLayout,
   type Point,
   type Quad,
@@ -98,6 +99,8 @@ export class MappingEditor {
   #mapping: CastMapping;
   /** 映している作品だけの、大きさの合わせ方 (#1439)。保存する設定には入れない。 */
   #ownFit: CastFitMode | null = null;
+  /** 確認のために映しているもの (#1453)。保存する設定には入れない。 */
+  #test: CastTest = {};
   #venue: Venue | null = null;
   #selection: MappingSelection = { output: 0, ...FIRST_FACE };
   /** 選んでいる投影面と、その上の配置。配置は、置いていない面を選んだときと、選んでいないときは無い。 */
@@ -125,6 +128,15 @@ export class MappingEditor {
   /** 映している作品だけの合わせ方。null は設定に従う。 */
   get ownFit(): CastFitMode | null {
     return this.#ownFit;
+  }
+
+  get test(): CastTest {
+    return this.#test;
+  }
+
+  setTest(test: CastTest): void {
+    this.#test = test;
+    this.#onChange();
   }
 
   overrideFit(fit: CastFitMode | null): void {
@@ -200,7 +212,12 @@ export class MappingEditor {
   /** 出力 1 つの受け側に渡す分。 */
   layout(output: number): OutputLayout {
     const { canvas, outputs } = this.#mapping;
-    const layout = { canvas, fit: this.fit, output: outputs[output]! };
+    const layout = {
+      canvas,
+      fit: this.fit,
+      output: outputs[output]!,
+      ...this.#test,
+    };
     if (this.#mapping.placements === undefined) return layout;
     const view = this.#venue && outputView(this.#venue, this.#mapping, output);
     return { ...layout, view: view ?? DARK };

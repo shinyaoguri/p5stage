@@ -1644,3 +1644,116 @@ test("出力の補正には機器から見た面の形が下絵に出て、出�
     .poll(() => shaded([[0.2, 0.45], ...spots]))
     .toEqual([true, false, false, false]);
 });
+
+test("テストパターンと面の枠線は、合わせた形のまま出力に映り、保存には残らない (#1453)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto("/edit");
+  await login(page);
+  const id = await createWork(page, "四色", "public", quarters());
+  await relayCastApi(page);
+  await openConsole(page);
+
+  // 作品を選ぶ前から、柄を映して合わせられる。
+  await openPanel(page, "check");
+  const pattern = page.getByLabel("テストパターン");
+  await pattern.selectOption({ label: "白" });
+  await expect(page.locator('[data-part="testing"]')).toHaveText(
+    "テストパターン: 白"
+  );
+  await openPanel(page, "output");
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: /を開く$/ }).click();
+  const output = await popup;
+  const WHITE = "255,255,255";
+  await expectColors(output, CORNERS, Array<string>(4).fill(WHITE));
+  await openPanel(page, "mapping");
+  await shrinkToRight(page);
+  const white = [BLACK, BLACK, ...Array<string>(4).fill(WHITE)];
+  await expectColors(output, RIGHT_HALF, white);
+
+  // 作品を映しても柄が続き、やめると作品になる。
+  await openPanel(page, "works");
+  await selectWork(page, id);
+  await page.locator('[data-control="start"]').click();
+  await expect(page.locator('[data-part="state"]')).toHaveText("映しています");
+  await expectColors(output, RIGHT_HALF, white);
+  await openPanel(page, "check");
+  await pattern.selectOption({ label: "なし (作品を映す)" });
+  await expectColors(output, RIGHT_HALF, SHRUNK);
+
+  // 枠線と十字は、作品に重なる。右半分に映した面の中央は (0.75, 0.5)。
+  await page.getByLabel("面の枠線と十字を映す").check();
+  const CENTER: Spot = [0.75, 0.5];
+  await expectColors(output, [...RIGHT_HALF, CENTER], [...SHRUNK, WHITE]);
+  await expect(page.locator('[data-part="testing"]')).toHaveText(
+    "枠線を表示中"
+  );
+  await page.getByLabel("面の枠線と十字を映す").uncheck();
+  await expect(page.locator('[data-part="testing"]')).toBeHidden();
+  await page.locator('[data-control="end"]').click();
+});
+
+test("面に配った形でも、枠線と十字と柄が、面の置いた所に出る (#1453)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto("/edit");
+  await login(page);
+  const id = await createWork(page, "赤", "public", paint("rgb(255,0,0)"));
+  const stage = await createStage(page, "壁", {
+    seat: [0, 0, 4],
+    solids: [
+      {
+        code: "W",
+        name: "壁",
+        kind: "plane",
+        params: { w: 2, h: 1.125 },
+        pos: [0, 1.2, 0],
+      },
+    ],
+    // 壁は、照らす範囲 (4 m × 2.25 m) の中央の半分。
+    projectors: [
+      {
+        pos: [0, 1.2, 4],
+        target: [0, 1.2, 0],
+        width: 1920,
+        height: 1080,
+        throwRatio: 1,
+        mount: "正面",
+        code: "P1",
+      },
+    ],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await expect(page.locator("#cast-stage")).toContainText("壁");
+  await selectWork(page, id);
+  const output = await startInNewOutput(page);
+  await openPanel(page, "mapping");
+  await mapBy(page, "surface");
+  await expect(page.locator('[data-surface="loading"]')).toBeHidden();
+  await pickSurface(page, "壁");
+  await page.locator('[data-surface="place"]').click();
+  await page.locator('[data-surface="fill"]').click();
+  const spots: Spot[] = [
+    [0.1, 0.5],
+    [0.3, 0.4],
+    [0.5, 0.5],
+  ];
+  await expectColors(output, spots, [BLACK, RED, RED]);
+  await openPanel(page, "check");
+  await page.getByLabel("面の枠線と十字を映す").check();
+  await expectColors(output, spots, [BLACK, RED, "255,255,255"]);
+  await page.getByLabel("テストパターン").selectOption({ label: "色の帯" });
+  // 左から 2 番目の帯は黄。
+  await expectColors(
+    output,
+    [
+      [0.1, 0.5],
+      [0.34, 0.4],
+    ],
+    [BLACK, YELLOW]
+  );
+});

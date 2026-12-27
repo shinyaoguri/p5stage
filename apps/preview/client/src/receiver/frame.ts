@@ -54,7 +54,7 @@ const rows = (m: Matrix34) =>
  * - 出力 → 窓: 縦横比を保って中央に収める。窓がプロジェクタの解像度と同じ形なら、ぴったり重なる
  */
 export function mappedPicture(
-  { canvas, fit, output, view, beams }: OutputLayout,
+  { canvas, fit, output, view, beams, marks }: OutputLayout,
   content: Size,
   window: Size,
   mesh: VenueMesh | null = null
@@ -80,6 +80,7 @@ export function mappedPicture(
     return {
       faces: [],
       masks,
+      ...(marks && { marks }),
       ...(beams && {
         // 出力窓と同じ関数で、機器の画素の絵を作る。
         beams: beams.map(({ layout, throw: thrown }) => {
@@ -127,6 +128,7 @@ export function mappedPicture(
       ) as unknown as Quad,
     })),
     masks,
+    ...(marks && { marks }),
   };
 }
 

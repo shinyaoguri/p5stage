@@ -130,8 +130,24 @@ export interface CastBlend {
   readonly width: number;
 }
 
+/**
+ * 投影を合わせるためのテストパターン (#1453)。
+ *
+ * `white` 明るさのむら / `grid` ゆがみとピント / `bars` 色と階調 / `motion` 描画の欠けと出力どうしの遅れ
+ */
+export const CAST_PATTERNS = ["white", "grid", "bars", "motion"] as const;
+export type CastPattern = (typeof CAST_PATTERNS)[number];
+
+/** 確認のために、保存せずに映すもの (#1453)。 */
+export interface CastTest {
+  /** 作品の代わりに映す柄。 */
+  readonly pattern?: CastPattern;
+  /** 面の枠線と中央の十字を、作品に重ねる。 */
+  readonly marks?: true;
+}
+
 /** 受け側 1 つに渡す分。 */
-export interface OutputLayout {
+export interface OutputLayout extends CastTest {
   readonly canvas: Size;
   readonly fit: CastFitMode;
   readonly output: CastOutput;
@@ -366,12 +382,21 @@ export function parseOutputLayout(value: unknown): OutputLayout | null {
   if (canvas === null || fit === null) return null;
   const output = readOutput(value.output, canvas);
   if (output === null) return null;
-  if (value.view === undefined) return { canvas, fit, output };
+  // 知らない柄は、映さないだけにする。
+  const pattern = CAST_PATTERNS.find((name) => name === value.pattern);
+  const layout = {
+    canvas,
+    fit,
+    output,
+    ...(pattern && { pattern }),
+    ...(value.marks === true && { marks: true as const }),
+  };
+  if (value.view === undefined) return layout;
   const view = parseOutputView(value.view);
   if (view === null) return null;
-  if (value.beams === undefined) return { canvas, fit, output, view };
+  if (value.beams === undefined) return { ...layout, view };
   const beams = readList(value.beams, 0, MAX_CAST_OUTPUTS, readBeam);
-  return beams === null ? null : { canvas, fit, output, view, beams };
+  return beams === null ? null : { ...layout, view, beams };
 }
 
 function readBeam(value: unknown): CastBeam | null {

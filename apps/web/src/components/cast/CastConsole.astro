@@ -14,6 +14,8 @@
  *
  * 動きは `scripts/cast/console.ts`。作品は `cast-canvas` の中の、別オリジンの iframe でだけ動く。
  */
+import { CAST_PATTERNS, type CastPattern } from "@p5stage/shared";
+
 import type { CastFaceOrigins } from "../../lib/cast/cast-origin";
 import { castMessages } from "../../lib/i18n/cast";
 import { CUES, type Cue } from "../../scripts/cast/cue";
@@ -50,6 +52,12 @@ const cueNames: Record<Cue, string> = {
   iris: t.cueIris,
   stars: t.cueStars,
   contours: t.cueContours,
+};
+const patternNames: Record<CastPattern, string> = {
+  white: t.patternWhite,
+  grid: t.patternGrid,
+  bars: t.patternBars,
+  motion: t.patternMotion,
 };
 const PANELS = [
   { name: "works", label: t.works, icon: ICONS.studio, title: t.chooseWork },
@@ -163,6 +171,7 @@ const PANELS = [
     </strong>
     <span data-part="state">{t.idle}</span>
     <span class="cast-warn" data-part="cue" hidden></span>
+    <span class="cast-warn" data-part="testing" hidden></span>
     <span class="cast-warn" data-part="offline" hidden></span>
     <span class="cast-warn" data-part="warning" hidden></span>
     <span class="cast-warn" data-part="refusal" hidden></span>
@@ -408,6 +417,23 @@ const PANELS = [
         <OutputTools />
 
         <div class="cast-tools" data-panel="check" hidden>
+          <label class="cast-pattern">
+            {t.pattern}
+            <select
+              class="field field-dense"
+              data-control="pattern"
+              autocomplete="off"
+            >
+              <option value="">{t.noPattern}</option>
+              {CAST_PATTERNS.map((name) => (
+                <option value={name}>{patternNames[name]}</option>
+              ))}
+            </select>
+          </label>
+          <label class="cast-follow">
+            <input type="checkbox" data-control="lines" autocomplete="off" />
+            {t.showLines}
+          </label>
           <label class="cast-follow">
             <input type="checkbox" data-control="mark" autocomplete="off" />
             {t.showNumbers}
@@ -451,6 +477,11 @@ const PANELS = [
   .cast-cues select {
     flex: 1;
     min-width: 0;
+  }
+
+  .cast-pattern {
+    display: grid;
+    gap: var(--space-2);
   }
 
   .cast-follow {
