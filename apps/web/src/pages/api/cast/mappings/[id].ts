@@ -51,10 +51,6 @@ export const PUT: APIRoute = async ({ params, request, url }) => {
       )
     : null;
   return updated === null
-    ? jsonError(
-        409,
-        "conflict",
-        "別の画面で保存されました。今の形を残すには「別に保存」を押してください"
-      )
+    ? jsonError(409, "conflict", "別の画面で変更されました")
     : mappingResponse(updated);
 };

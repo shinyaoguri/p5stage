@@ -18,8 +18,7 @@ const API_ERRORS: Readonly<Record<string, string>> = {
   cannot_hide_code: "You can only hide the code of an unlisted host's pick",
   cast_unavailable: "Cast isn't available here",
   closed: "This collection is closed",
-  conflict:
-    "This was saved in another window. Duplicate it to keep your changes",
+  conflict: "Changed on another screen",
   content_mismatch: "The file's content doesn't match its type",
   content_unavailable: `Couldn't read the sketch or its assets. ${TRY_LATER}`,
   creation_limit: "You've created too many for now. Try again later",

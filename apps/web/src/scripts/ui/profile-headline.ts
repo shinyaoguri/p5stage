@@ -238,7 +238,7 @@ function openDialog(choice: ChoiceResponse, slot: HTMLElement): void {
         },
       };
     },
-    stop.signal
+    { signal: stop.signal }
   );
   select.addEventListener("change", () => saver.commit());
 
