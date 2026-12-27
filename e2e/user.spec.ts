@@ -149,6 +149,14 @@ test.describe("ユーザーページ", () => {
     await expect(page.locator("h1")).toHaveText(AUTHOR);
   });
 
+  test("前のユーザー名の URL は今の名前へ 302 (#1497)", async ({ page }) => {
+    const response = await page.goto("/@e2e-former-author");
+
+    await expect(page).toHaveURL(`/@${AUTHOR}`);
+    expect(response?.request().redirectedFrom()).not.toBeNull();
+    await expect(page.locator("h1")).toHaveText(AUTHOR);
+  });
+
   test("p5stage を使っていない login は 404", async ({ page }) => {
     const response = await page.goto(`/@${ABSENT_LOGIN}`);
 
