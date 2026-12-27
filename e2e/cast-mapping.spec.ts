@@ -71,6 +71,12 @@ const expectColors = (
     .poll(() => shownColors(window, spots), { timeout: 15_000 })
     .toEqual(colors);
 
+/** 見ない絵のパネルを畳み、描く数を減らす。 */
+async function onlyVenue(page: Page): Promise<void> {
+  for (const name of ["art", "front"])
+    await page.locator(`[data-pane="${name}"] .pane-head`).click();
+}
+
 const tool = (page: Page, name: string) => page.locator(`[data-map="${name}"]`);
 const point = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -839,6 +845,8 @@ test("面に配った作品は、斜めから映しても面の上で歪まず�
 test("会場の絵で壁を選んで作品を配り、切り出し・移動・元に戻すが出力窓に出て、保存できる (#1398)", async ({
   page,
 }) => {
+  // GPU の無い runner では、描画に追われて操作 1 つに 0.5 秒かかる。
+  test.setTimeout(60_000);
   await page.goto("/edit");
   await login(page);
   const work = await createWork(page, "四色", "public", quarters());
@@ -921,7 +929,6 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
       [RED, YELLOW]
     );
   }
-  await page.screenshot({});
   const number = (kind: string, key: string) =>
     page.locator(`[data-number="${kind}"][data-key="${key}"]`);
   const set = async (kind: string, key: string, value: string) => {
@@ -1175,6 +1182,8 @@ test("作品・面・会場のパネルは大きさを変えて最小化でき�
 test("模擬投影では、光の届く所にだけ、補正とマスクを掛けた出力の絵が映る (#1404)", async ({
   page,
 }) => {
+  // GPU の無い runner では、描画に追われて操作 1 つに 0.5 秒かかる。
+  test.setTimeout(60_000);
   await page.goto("/edit");
   await login(page);
   const work = await createWork(page, "四色", "public", quarters());
@@ -1221,6 +1230,7 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
   await part("surface").selectOption({ label: "壁" });
   await part("place").click();
   await part("fill").click();
+  await onlyVenue(page);
 
   /** 壁の上の点 (中央から右と下へ m) が、操作画面で何色に見えるか。 */
   const onWall = async (points: readonly [number, number][]) => {
@@ -1276,7 +1286,6 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
   await expect
     .poll(() => onWall([...lit, ...outside, ...shadow]))
     .toEqual(["赤", "緑", "青", "黄", "なし", "なし", "なし", "なし"]);
-  await page.screenshot({});
 
   // 出力の左上を覆うマスクは、出力にも模擬投影にも同じ所に出る。
   await tool(page, "look").selectOption({ label: "出力の補正" });
@@ -1296,7 +1305,7 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
   const venue = (await part("venue").boundingBox())!;
   await page.mouse.move(venue.x + 60, venue.y + 120);
   await page.mouse.down();
-  await page.mouse.move(venue.x + 100, venue.y + 140, { steps: 4 });
+  await page.mouse.move(venue.x + 100, venue.y + 140);
   await page.mouse.up();
   await expect
     .poll(() => onWall([...lit, ...outside]))
@@ -1307,6 +1316,8 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
 test("2 台が重なる所は光を分け合い、影と外した面はもう 1 台が受け持つ (#1410)", async ({
   page,
 }) => {
+  // GPU の無い runner では、描画に追われて操作 1 つに 0.5 秒かかる。
+  test.setTimeout(90_000);
   await page.goto("/edit");
   await login(page);
   const GRAY = 128;
@@ -1366,6 +1377,7 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   await part("surface").selectOption({ label: "壁" });
   await part("place").click();
   await part("fill").click();
+  await onlyVenue(page);
   await expect(part("overlap")).toHaveValue("blend");
 
   /** 壁の上の点 (中央から右と下へ m) に、2 台がそれぞれ当てる光の量。作品の色を 1 とする。 */
