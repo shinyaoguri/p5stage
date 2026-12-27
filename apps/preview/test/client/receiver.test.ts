@@ -19,6 +19,7 @@ import {
   placement,
   type Face,
 } from "../../client/src/receiver/compositor";
+import { FrameMeter } from "../../client/src/receiver/frame-meter";
 import {
   mappedPicture,
   renderFrame,
@@ -324,5 +325,23 @@ describe("並びの受け口", () => {
       data: envelope({ type: "layout", layout: broken }),
     });
     expect(inbox.latest).toEqual(layout);
+  });
+});
+
+describe("描画の回数 (#1334)", () => {
+  it("1 秒ごとに fps を返し、数え直す", () => {
+    const meter = new FrameMeter();
+    const run = (from: number, step: number, count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        meter.tick(from + index * step)
+      ).filter((fps) => fps !== null);
+    expect(run(5000, 20, 51)).toEqual([50]);
+    expect(run(6100, 100, 10)).toEqual([10]);
+  });
+
+  it("作品が重くて 1 秒を越えても、越えた分で割る", () => {
+    const meter = new FrameMeter();
+    meter.tick(0);
+    expect(meter.tick(2000)).toBe(1);
   });
 });

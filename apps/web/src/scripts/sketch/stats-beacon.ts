@@ -7,6 +7,7 @@
  *
  * 送らないとき (どれか 1 つで止める):
  *
+ * - 本体の答えが `counts` でない (ログイン中・EU / EEA など — ADR 0815 決定 1)
  * - ページが送り先を持たない (限定公開・ポリシーの版が `null`・受け口が未設定 — サーバが決める)
  * - 端末内の停止の印・Global Privacy Control / DNT・保存できない環境 (`researchStatsAllowed`)
  * - 前面かどうか分からない・送る時点で一般公開でなくなった (作者がこの場で限定公開にした)
@@ -40,16 +41,21 @@ import {
   foregroundOf,
   researchStatsAllowed,
 } from "../../lib/stats/research";
+import { researchMode } from "../stats/research-mode";
 import { readBrowserStatsSignals } from "../stats/signals";
 
 /** いまのブラウザの信号で、送ってよいか。 */
-function allowedNow(): boolean {
+export function allowedNow(): boolean {
   return researchStatsAllowed(readBrowserStatsSignals());
 }
 
-function send(endpoint: string, event: StatsEvent): void {
+/** 受け口へ 1 件送る。本体の答えが `counts` と分かっているときだけ呼ぶ。 */
+export async function postStats(
+  endpoint: string,
+  event: StatsEvent
+): Promise<void> {
   try {
-    void fetch(endpoint, {
+    await fetch(endpoint, {
       method: "POST",
       body: statsEventBody(event),
       keepalive: true,
@@ -57,10 +63,16 @@ function send(endpoint: string, event: StatsEvent): void {
       credentials: "omit",
       referrerPolicy: "no-referrer",
       cache: "no-store",
-    }).catch(() => undefined);
+    });
   } catch {
     // 送れないだけ。閲覧は何も変わらない。
   }
+}
+
+/** ログイン中の人の操作は件数に入れない。本体に尋ねた答えが `counts` のときだけ送る。 */
+async function sendStats(endpoint: string, event: StatsEvent): Promise<void> {
+  const mode = await researchMode().catch(() => null);
+  if (mode === "counts") await postStats(endpoint, event);
 }
 
 /**
@@ -93,7 +105,7 @@ export function startStatsViewBeacon(root: HTMLElement): ViewDwell | null {
     },
     send: () => {
       if (!sendableNow(root)) return;
-      send(endpoint, { v: STATS_SPEC_VERSION, m: "view" });
+      void sendStats(endpoint, { v: STATS_SPEC_VERSION, m: "view" });
     },
   });
   // 作者かどうかでは分けない (表示の回数を数える)。数えてよい相手かの判定は上で済んでいる。
@@ -128,7 +140,7 @@ export function startStatsProcess(root: HTMLElement): StatsProcess | null {
   const ledger = new ProcessStatsLedger(foreground);
   const flush = (events: readonly StatsEvent[]): void => {
     if (events.length === 0 || !sendableNow(root)) return;
-    for (const event of events) send(endpoint, event);
+    for (const event of events) void sendStats(endpoint, event);
   };
   document.addEventListener("visibilitychange", () => {
     // 分からなくなったら前面ではないものとして扱う (送らない)。

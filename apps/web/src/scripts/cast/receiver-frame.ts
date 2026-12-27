@@ -2,7 +2,7 @@
  * 受け側の iframe (#1213・#1225 / ADR 0081 決定 4)。出力窓と、操作画面のマッピングの枠で使う。
  *
  * 映す並びはこちらが持ち、読み込みが済んだときと変わったときに送る。受け側からは表示の状態の
- * 言い換えだけを受け取る。
+ * 言い換えと、測った値だけを受け取る。
  */
 
 import {
@@ -12,6 +12,7 @@ import {
   receiverUrl,
   type LayoutMessage,
   type OutputLayout,
+  type ReceiverMetrics,
   type ReceiverPlace,
   type ReceiverState,
 } from "@p5stage/shared";
@@ -27,6 +28,7 @@ export interface ReceiverOptions {
   readonly runOrigin: string;
   readonly layout: OutputLayout;
   onState?(state: ReceiverState): void;
+  onMetrics?(metrics: ReceiverMetrics): void;
 }
 
 export class ReceiverFrame {
@@ -37,7 +39,7 @@ export class ReceiverFrame {
   #loaded = false;
 
   constructor(options: ReceiverOptions) {
-    const { view, container, place, runOrigin, layout, onState } = options;
+    const { view, container, place, runOrigin, layout } = options;
     this.#runOrigin = runOrigin;
     this.#layout = layout;
 
@@ -57,7 +59,11 @@ export class ReceiverFrame {
         if (event.origin !== runOrigin) return;
         if (event.source !== iframe.contentWindow) return;
         const message = parseReceiverMessage(event.data);
-        if (message !== null) onState?.(message.state);
+        if (message?.type === "receiver-state") {
+          options.onState?.(message.state);
+        } else if (message?.type === "receiver-metrics") {
+          options.onMetrics?.(message.metrics);
+        }
       },
       { signal: this.#listening.signal }
     );

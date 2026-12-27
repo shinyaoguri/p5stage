@@ -3,6 +3,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  createStage,
   createWork,
   openConsole,
   relayCastApi,
@@ -11,6 +12,7 @@ import {
 } from "../cast-stage";
 import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
+import { exhibition } from "../stage-example";
 import { MOTION_VIEWPORT, captureFor, settle, type ShotArea } from "./capture";
 
 const SHOTS = [
@@ -22,6 +24,10 @@ const SHOTS = [
   {
     file: "cast-output.png",
     caption: "Cast — 同じ作品を映している出力窓 (文字を重ねない) #1213",
+  },
+  {
+    file: "cast-checks.png",
+    caption: "Cast — 出力の編集面の環境チェック。バーに警告の数が出る #1334",
   },
   {
     file: "cast-refused.png",
@@ -37,7 +43,8 @@ const SHOTS = [
   },
   {
     file: "cast-mapping.png",
-    caption: "Cast — マッピング。面 2 つの四隅とマスクを合わせている画面 #1225",
+    caption:
+      "Cast — マッピング。面 2 つの四隅とマスクを合わせ、ステージごとに保存する画面 #1225 #1349",
   },
   {
     file: "cast-mapped-output.png",
@@ -115,6 +122,12 @@ function scenes(): void {
       await page.screenshot({ path: shotPath("cast-playing.png") });
       await output.screenshot({ path: shotPath("cast-output.png") });
 
+      await page.locator('[data-panel-toggle="output"]').click();
+      await expect(page.locator('[data-part="output-checks"]')).toContainText(
+        "fps"
+      );
+      await page.screenshot({ path: shotPath("cast-checks.png") });
+
       closed = true;
       await page.locator('[data-panel-toggle="works"]').click();
       await page.locator('[data-control="start"]').click();
@@ -169,8 +182,12 @@ function scenes(): void {
       await page.goto("/edit");
       await login(page);
       const work = await createWork(page, "tidal-orbit", "public", orbit(190));
+      const stage = await createStage(page, "展示室", {
+        ...exhibition,
+        projectors: [exhibition.projectors[0]!],
+      });
       await relayCastApi(page);
-      await openConsole(page);
+      await openConsole(page, stage);
       await selectWork(page, work);
       const output = await startInNewOutput(page);
       await page.locator('[data-panel-toggle="mapping"]').click();

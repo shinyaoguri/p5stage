@@ -486,6 +486,7 @@ const notice = (() => {
     data-sketch-title={sketch.title}
     data-visibility={sketch.visibility}
     data-stats-endpoint={statsEndpoint ?? undefined}
+    data-remix={sketch.forkedFromSketchId !== null ? "1" : undefined}
     data-revision={shownRevision}
     data-head-revision={headRevision ?? undefined}
     data-past={past !== null ? "1" : undefined}
@@ -775,7 +776,8 @@ const notice = (() => {
   } from "../../scripts/sketch/info-popover";
   import { SketchActions } from "../../scripts/sketch/sketch-actions";
   import { SketchShare } from "../../scripts/sketch/sketch-share";
-  import { SketchView } from "../../scripts/sketch/sketch-view";
+  import { startResearchPage } from "../../scripts/sketch/research-page";
+  import { SketchView, collectFiles } from "../../scripts/sketch/sketch-view";
   import { mountSketchViewMode } from "../../scripts/sketch/sketch-view-mode";
   import {
     startStatsProcess,
@@ -799,9 +801,21 @@ const notice = (() => {
     // 研究用の統計の制作過程の計測 (#826)。コード・過去の版・エディタの「できた表示」と
     // 「最初の明示操作」。知らせるのは各部品で、復元・自動更新は知らせない。
     const process = startStatsProcess(root);
+    // 見えていた時間と操作の記録 (#1342 / ADR 0815)。未ログインの人は離れるときの要約だけ。
+    const own = Promise.withResolvers<boolean>();
+    const content = Promise.withResolvers<ReturnType<typeof collectFiles>>();
+    const log = startResearchPage(root, own.promise, content.promise);
+    const revealed = () =>
+      content.resolve(
+        collectFiles(root.querySelectorAll<HTMLElement>("pre.sketch-file"))
+      );
     const viewModeHooks = {
       onCodeAvailable: () => process?.available("code"),
-      onCodeOpened: () => process?.used("code"),
+      onCodeOpened: () => {
+        process?.used("code");
+        log.code("open");
+      },
+      onCodeClosed: () => log.code("closed"),
     };
     // 表示モード。`?view=` を当てるのは実行と独立。作品の顔がまだ無いページ (#718) では、
     // 中身が届いてから当てる (届かない閲覧者に空のコード欄を出さない)。
@@ -810,12 +824,22 @@ const notice = (() => {
       onRendered: () => {
         beacon?.rendered();
         stats?.rendered();
+        log.rendered();
       },
-      onReveal: () => mountSketchViewMode(root, viewModeHooks),
+      onReveal: () => {
+        mountSketchViewMode(root, viewModeHooks);
+        revealed();
+      },
       onRevisionsAvailable: () => process?.available("revision"),
-      onPastRevisionPicked: () => process?.used("revision"),
+      onRevisionPicked: (back) => {
+        if (back > 0) process?.used("revision");
+        log.revision(back);
+      },
     });
-    if (!awaiting) mountSketchViewMode(root, viewModeHooks);
+    if (!awaiting) {
+      mountSketchViewMode(root, viewModeHooks);
+      revealed();
+    }
 
     const infoPanel = root.querySelector<HTMLElement>("#sketch-info");
     const infoToggle = root.querySelector<HTMLElement>("#sketch-info-toggle");
@@ -839,27 +863,31 @@ const notice = (() => {
       })
         .refresh()
         .then((viewer) => {
+          own.resolve(viewer.own);
           if (!viewer.own) beacon?.allow();
           // エディタで開けるのは作者だけ (帯の「エディタで開く」と「情報」の「編集」)。
           if (viewer.own) process?.available("editor");
         });
     }
 
-    // エディタを開く操作 (#826)。数えるのはリンクを押したところまでで、派生 (制作を始める)
-    // は数えない。中ボタンで別のタブに開く押し方も開く操作として数える。
-    if (process !== null) {
-      const openedEditor = (event: MouseEvent) => {
-        if (event.type === "auxclick" && event.button !== 1) return;
-        const target = event.target;
-        if (!(target instanceof Element)) return;
-        if (target.closest("#sketch-edit-link, #sketch-info-edit") === null) {
-          return;
-        }
-        process.used("editor");
-      };
-      root.addEventListener("click", openedEditor);
-      root.addEventListener("auxclick", openedEditor);
-    }
+    // エディタを開く操作 (#826) と、派生を始める操作 (#1342)。どちらも押したところまでで、
+    // 作ったかどうかは分からない。中ボタンで別のタブに開く押し方も開く操作として数える。
+    const pressed = (event: MouseEvent) => {
+      if (event.type === "auxclick" && event.button !== 1) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest("#sketch-edit-link, #sketch-info-edit") !== null) {
+        process?.used("editor");
+        log.editor();
+      } else if (
+        event.type === "click" &&
+        target.closest("#sketch-fork-button, #sketch-copy-button") !== null
+      ) {
+        log.remix();
+      }
+    };
+    root.addEventListener("click", pressed);
+    root.addEventListener("auxclick", pressed);
 
     // エディタの「履歴」「関連作品」から別の窓で来た (`#history` / `#related`)。
     if (info !== null) openDrawerFromHash(info);

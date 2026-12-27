@@ -94,6 +94,7 @@ export type { ShortcutAction, ShortcutEvent } from "./shortcuts";
 
 export {
   CAPTURE_MEDIA,
+  FIXED_CANVAS_SETTINGS,
   CHANNEL,
   ACTIVITY_INTERVAL_MS,
   MIN_RUNNER_PROTOCOL_VERSION,
@@ -102,6 +103,7 @@ export {
   envelope,
   isSupportedRunnerVersion,
   parseCaptureMedia,
+  parseFixedCanvasSetting,
   parseGatedFeatures,
   parseHostMessage,
   parseRunnerMessage,
@@ -109,6 +111,8 @@ export {
 export type {
   AssetUrls,
   CaptureMedia,
+  FixedCanvasSetting,
+  SketchKey,
   ConsoleLevel,
   Envelope,
   HostMessage,
@@ -184,13 +188,15 @@ export {
 export {
   STATS_EVENT_PATH,
   STATS_MAX_BODY_BYTES,
+  STATS_FEATURES,
   STATS_METRICS,
+  STATS_SECONDS,
   STATS_SPEC_VERSION,
   STATS_STAGES,
   parseStatsEvent,
   statsEventBody,
 } from "./stats";
-export type { StatsEvent, StatsMetric, StatsStage } from "./stats";
+export type { StatsEvent, StatsMetric, StatsPage, StatsStage } from "./stats";
 
 export {
   CAST_FIT_MODES,
@@ -254,6 +260,7 @@ export {
 export type {
   LayoutMessage,
   ReceiverMessage,
+  ReceiverMetrics,
   ReceiverPlace,
   ReceiverState,
 } from "./cast-receiver";
@@ -270,7 +277,15 @@ export {
   parseResearchLogEvents,
 } from "./research-log";
 export type {
+  AppendResult,
+  OwnLogCursor,
+  OwnLogPage,
+  OwnLogRow,
+  ResearchLogService,
   ResearchLogEvent,
   ResearchLogKind,
   ResearchLogValues,
 } from "./research-log";
+
+export { isResearchRegion } from "./research-region";
+export type { RegionSignals } from "./research-region";

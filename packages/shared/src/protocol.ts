@@ -41,8 +41,11 @@ import { GATED_FEATURES, type GatedFeature } from "./embedding";
  *     #447 の段 2 / #1042)。
  * 13: 録画の答えにも、同じく使った入力を足した (`motion` の `media` — #1047)。
  * 14: ショートカットに保存を足した (`shortcut` の `save` と、実行の指示の `relaySave` — #1296)。
+ * 15: 上演として動かす指示 (`run` の `projected`) と、そのために効かなくなった作品の指定の
+ *     知らせ (`canvas-fixed`) を足した (#1334)。
+ * 16: cast の画面が受けたキーを作品へ渡す経路を足した (`key` — #873)。
  */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 16;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -130,6 +133,28 @@ export const CAPTURE_MEDIA = ["camera", "microphone"] as const;
 
 export type CaptureMedia = (typeof CAPTURE_MEDIA)[number];
 
+/**
+ * 上演 (`run` の `projected`) で実行環境が固定する、canvas の指定 (ADR 0081 決定 7)。
+ *
+ * - `pixelDensity` 1 に固定する。操作する画面の画素密度で、会場の映像の画素が変わらないように
+ * - `preserveDrawingBuffer` `true` に固定する。`false` の WebGL の canvas は、出力窓から黒く読める
+ */
+export const FIXED_CANVAS_SETTINGS = [
+  "pixelDensity",
+  "preserveDrawingBuffer",
+] as const;
+
+export type FixedCanvasSetting = (typeof FIXED_CANVAS_SETTINGS)[number];
+
+/** 作品へ渡すキー。`KeyboardEvent` の同じ名前の値。 */
+export interface SketchKey {
+  readonly key: string;
+  readonly code: string;
+  readonly keyCode: number;
+  readonly shiftKey: boolean;
+  readonly repeat: boolean;
+}
+
 /** 本体 → ランナー。 */
 export type HostMessage =
   | {
@@ -140,6 +165,8 @@ export type HostMessage =
       readonly assets: AssetUrls;
       /** null なら即時切替。 */
       readonly transition: TransitionRequest | null;
+      /** cast の上演として動かす。{@link FIXED_CANVAS_SETTINGS} を固定する。 */
+      readonly projected?: true;
       /**
        * 作品にフォーカスがある間の ⌘/Ctrl + S を、保存として中継してくれ (#1296)。
        * 付けるのはエディタだけ。無ければ、キーは作品とブラウザにそのまま届く。
@@ -177,6 +204,15 @@ export type HostMessage =
    * 入力を受けられるようにするため。世代は持たない (`pointer` と同じ理由)。
    */
   | { readonly type: "focus" }
+  /**
+   * cast の画面でキーが押された・離された (#873)。上演では作品にフォーカスを渡さないので、
+   * cast が使わないキーだけを渡す。世代は持たない (`pointer` と同じ理由)。
+   */
+  | {
+      readonly type: "key";
+      readonly phase: "down" | "up";
+      readonly key: SketchKey;
+    }
   /**
    * 応えられるか (#586)。ランナーは作品と同じイベントループで動くので、作品が無限ループに
    * 入ると `pong` が返らなくなる。尋ねているのは実行ではなくイベントループなので、世代は
@@ -297,6 +333,14 @@ export type RunnerMessage =
   | {
       readonly type: "permission-blocked";
       readonly features: readonly GatedFeature[];
+    }
+  /**
+   * 上演の固定 (`run` の `projected`) と違う値を作品が指定した (#1334)。指定は効いていない。
+   * 作品が自分で送ることもできるが、できるのは操作する人への知らせを出すことだけ。
+   */
+  | {
+      readonly type: "canvas-fixed";
+      readonly setting: FixedCanvasSetting;
     };
 
 /** postMessage に載せる封筒。中身だけでは自分宛てか判別できない。 */
@@ -397,6 +441,21 @@ function isPointerCoordinate(value: unknown): value is number {
   );
 }
 
+function parseSketchKey(value: unknown): SketchKey | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { key, code, keyCode, shiftKey, repeat } = value as Partial<
+    Record<keyof SketchKey, unknown>
+  >;
+  return typeof key === "string" &&
+    key !== "" &&
+    typeof code === "string" &&
+    isNonNegativeInteger(keyCode) &&
+    typeof shiftKey === "boolean" &&
+    typeof repeat === "boolean"
+    ? { key, code, keyCode, shiftKey, repeat }
+    : null;
+}
+
 /** 受信データを本体 → ランナーのメッセージとして読み取る。妥当でなければ null。 */
 export function parseHostMessage(value: unknown): HostMessage | null {
   const message = unwrap(value);
@@ -412,6 +471,13 @@ export function parseHostMessage(value: unknown): HostMessage | null {
     if (!isPointerCoordinate(x) || !isPointerCoordinate(y)) return null;
     return { type: "pointer", x, y };
   }
+  if (type === "key") {
+    const { phase, key } = message as { phase?: unknown; key?: unknown };
+    const input = parseSketchKey(key);
+    return input === null || (phase !== "down" && phase !== "up")
+      ? null
+      : { type: "key", phase, key: input };
+  }
 
   if (!isNonNegativeInteger(gen)) return null;
 
@@ -424,6 +490,7 @@ export function parseHostMessage(value: unknown): HostMessage | null {
       const transition = parseTransition(
         (message as { transition?: unknown }).transition
       );
+      const projected = (message as { projected?: unknown }).projected === true;
       const relaySave = (message as { relaySave?: unknown }).relaySave === true;
       return {
         type: "run",
@@ -431,6 +498,7 @@ export function parseHostMessage(value: unknown): HostMessage | null {
         files,
         assets,
         transition,
+        ...(projected && { projected }),
         ...(relaySave ? { relaySave } : {}),
       };
     }
@@ -500,6 +568,13 @@ export function parseCaptureMedia(
   return CAPTURE_MEDIA.filter((media) => value.includes(media));
 }
 
+/** 固定した指定の名前を読む (#1334)。知らない名前は null。 */
+export function parseFixedCanvasSetting(
+  value: unknown
+): FixedCanvasSetting | null {
+  return FIXED_CANVAS_SETTINGS.find((setting) => setting === value) ?? null;
+}
+
 /** 受信データをランナー → 本体のメッセージとして読み取る。妥当でなければ null。 */
 export function parseRunnerMessage(value: unknown): RunnerMessage | null {
   const message = unwrap(value);
@@ -557,6 +632,10 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
       return features === null
         ? null
         : { type: "permission-blocked", features };
+    }
+    case "canvas-fixed": {
+      const setting = parseFixedCanvasSetting(record.setting);
+      return setting === null ? null : { type: "canvas-fixed", setting };
     }
     case "shortcut":
       return typeof record.action === "string" &&

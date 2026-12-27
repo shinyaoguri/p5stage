@@ -18,6 +18,7 @@ import {
   monthEndMs,
   nextTallyStep,
   parseD1Json,
+  publishableRows,
   suppressSmallCells,
   toCsv,
   type ReportRow,
@@ -253,5 +254,145 @@ describe("parseD1Json", () => {
         JSON.stringify([{ results: [{ ...row, count: "12" }], success: true }])
       )
     ).toThrow();
+  });
+});
+
+describe("publishableRows (ページ表示の要約)", () => {
+  const STATES = ["unavailable", "unused", "used"];
+
+  /** 特徴の値ごと・コードの状態 (行) × 過去の版の状態 (列) の件数から、受け口と同じ区分を作る。 */
+  function pages(values: Record<string, number[][]>): ReportRow[] {
+    const counts = new Map<string, number>();
+    const add = (dimension: string, bucket: string, count: number) => {
+      const key = `${dimension}|${bucket}`;
+      counts.set(key, (counts.get(key) ?? 0) + count);
+    };
+    for (const [value, table] of Object.entries(values)) {
+      table.forEach((line, i) =>
+        line.forEach((count, j) => {
+          add("total", "all", count);
+          add("actions", `${STATES[i]}/${STATES[j]}`, count);
+          add("feature.lines.code", `${value}/${STATES[i]}`, count);
+          add("feature.lines.revision", `${value}/${STATES[j]}`, count);
+        })
+      );
+    }
+    return [...counts].map(([key, count]) => {
+      const [dimension = "", bucket = ""] = key.split("|");
+      return cell(bucket, count, dimension, "page.plain");
+    });
+  }
+  const find = (rows: readonly ReportRow[], dimension: string) =>
+    Object.fromEntries(
+      rows
+        .filter((row) => row.dimension === dimension)
+        .map((row) => [row.bucket, row.count])
+    );
+
+  it("少数が無ければ、特徴の値ごとに分母と分子を出す", () => {
+    const rows = publishableRows(
+      pages({
+        "0-49": [
+          [0, 0, 0],
+          [0, 40, 10],
+          [0, 20, 30],
+        ],
+        "50-99": [
+          [0, 0, 0],
+          [0, 15, 12],
+          [0, 11, 14],
+        ],
+      }),
+      10
+    );
+    expect(find(rows, "feature.lines.code")).toEqual({
+      "0-49/unused": 50,
+      "0-49/used": 50,
+      "50-99/unused": 27,
+      "50-99/used": 25,
+    });
+    expect(find(rows, "code")).toEqual({ unused: 77, used: 75 });
+    expect(find(rows, "actions")["used/used"]).toBe(44);
+  });
+
+  it("片方の操作の表だけに少数があっても、両方の表で同じ値をまとめる", () => {
+    const rows = publishableRows(
+      pages({
+        "0-49": [
+          [0, 0, 0],
+          [0, 40, 20],
+          [0, 40, 20],
+        ],
+        "50-99": [
+          [0, 0, 0],
+          [0, 30, 20],
+          [0, 30, 20],
+        ],
+        "100-199": [
+          [0, 0, 0],
+          [0, 20, 1],
+          [0, 20, 2],
+        ],
+      }),
+      10
+    );
+    // 100-199 の「過去の版を選んだ」が 3 件。コードの表に 100-199 を残すと差から分かる。
+    for (const dimension of ["feature.lines.code", "feature.lines.revision"]) {
+      const values = Object.keys(find(rows, dimension));
+      expect(values.some((bucket) => bucket.startsWith("100-199"))).toBe(false);
+      expect(values.some((bucket) => bucket.startsWith("merged"))).toBe(true);
+    }
+    // 組み合わせは、2 件の区分がそれぞれの合計との差から分かるので出さないか、少数が無いときだけ出す。
+    expect(find(rows, "actions")).toEqual({
+      "unused/unused": 90,
+      "unused/used": 41,
+      "used/unused": 90,
+      "used/used": 42,
+    });
+  });
+
+  it("ほとんどの人がしなかった操作は、どの表にも出さず、もう片方は出す", () => {
+    const rows = publishableRows(
+      pages({
+        "0-49": [
+          [0, 0, 0],
+          [0, 40, 2],
+          [0, 40, 1],
+        ],
+      }),
+      10
+    );
+    expect(rows.some((row) => /revision|actions/.test(row.dimension))).toBe(
+      false
+    );
+    expect(find(rows, "code")).toEqual({ unused: 42, used: 41 });
+  });
+
+  it("どの出力にも少数が無く、特徴の値ごとの合計は 2 つの表で一致する", () => {
+    // 決まった乱数列で、偏りの大きい表をたくさん作る。
+    let seed = 7;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let round = 0; round < 300; round++) {
+      const table = () =>
+        STATES.map(() => STATES.map(() => Math.floor(random() ** 4 * 60)));
+      const rows = publishableRows(
+        pages({ a: table(), b: table(), c: table(), d: table() }),
+        10
+      );
+      for (const row of rows) expect(row.count).toBeGreaterThanOrEqual(10);
+      const totals = (dimension: string) => {
+        const sums: Record<string, number> = {};
+        for (const [bucket, count] of Object.entries(find(rows, dimension))) {
+          const value = bucket.split("/")[0]!;
+          sums[value] = (sums[value] ?? 0) + count;
+        }
+        return sums;
+      };
+      const code = totals("feature.lines.code");
+      const revision = totals("feature.lines.revision");
+      if (Object.keys(code).length > 0 && Object.keys(revision).length > 0) {
+        expect(code).toEqual(revision);
+      }
+    }
   });
 });

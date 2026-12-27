@@ -62,14 +62,15 @@ export const RESEARCH_LOG_EVENTS = {
 
 export type ResearchLogKind = keyof typeof RESEARCH_LOG_EVENTS;
 
-/** その種類に付ける値。欄はすべて必須。 */
-export type ResearchLogValues<K extends ResearchLogKind> = {
-  readonly [
-    F in keyof (typeof RESEARCH_LOG_EVENTS)[K]
-  ]: (typeof RESEARCH_LOG_EVENTS)[K][F] extends readonly (infer V)[]
-    ? V
-    : never;
+/** 欄ごとに、決めた中から 1 つずつ選んだ値。欄はすべて必須。 */
+export type Choices<F> = {
+  readonly [N in keyof F]: F[N] extends readonly (infer V)[] ? V : never;
 };
+
+/** その種類に付ける値。 */
+export type ResearchLogValues<K extends ResearchLogKind> = Choices<
+  (typeof RESEARCH_LOG_EVENTS)[K]
+>;
 
 /** 1 件の操作。 */
 export interface ResearchLogEvent {
@@ -112,13 +113,11 @@ function isWithin(value: unknown, end: number): value is number {
   return Number.isInteger(value) && Number(value) >= 0 && Number(value) < end;
 }
 
-function parseValues(
-  kind: ResearchLogKind,
-  value: unknown
-): Record<string, string> | null {
+/** 欄の過不足が無く、どの値も決めた中にあるときだけ返す。 */
+export function parseChoices<
+  F extends Readonly<Record<string, readonly string[]>>,
+>(fields: F, value: unknown): Choices<F> | null {
   if (!isRecord(value)) return null;
-  const fields: Readonly<Record<string, readonly string[]>> =
-    RESEARCH_LOG_EVENTS[kind];
   const names = Object.keys(fields);
   if (Object.keys(value).length !== names.length) return null;
   const parsed: Record<string, string> = {};
@@ -129,7 +128,7 @@ function parseValues(
     }
     parsed[name] = chosen;
   }
-  return parsed;
+  return parsed as Choices<F>;
 }
 
 function parseEvent(value: unknown): ResearchLogEvent | null {
@@ -142,7 +141,10 @@ function parseEvent(value: unknown): ResearchLogEvent | null {
   if (!isWithin(at, VISIT_MAX_MS) || at % RESEARCH_LOG_TIME_STEP_MS !== 0) {
     return null;
   }
-  const values = parseValues(kind, value.values);
+  const values = parseChoices<Readonly<Record<string, readonly string[]>>>(
+    RESEARCH_LOG_EVENTS[kind],
+    value.values
+  );
   return values && { tab, page, seq, at, kind, values };
 }
 
@@ -159,4 +161,50 @@ export function parseResearchLogEvents(
     events.push(event);
   }
   return events;
+}
+
+/** 本人に渡す 1 件。訪問の ID は、同じ訪問の操作だと分かるように付ける。 */
+export interface OwnLogRow {
+  readonly visit_id: string;
+  readonly day_jst: string;
+  readonly tab_id: string | null;
+  readonly page_id: string | null;
+  readonly seq: number | null;
+  readonly log_version: number | null;
+  readonly at_ms: number | null;
+  readonly kind: string | null;
+  readonly detail: string | null;
+}
+
+/** 続きの位置。前の頁の最後の行。 */
+export interface OwnLogCursor {
+  readonly visit: string;
+  readonly page: string;
+  readonly seq: number;
+}
+
+export interface OwnLogPage {
+  readonly rows: OwnLogRow[];
+  readonly next: OwnLogCursor | null;
+}
+
+/**
+ * 操作を足した結果。`open` は訪問がまだ使える、`closed` は使えない (送る側は訪問を捨てる)、
+ * `limited` は頻度の上限で受けなかった (訪問は使える。後で送り直す)。
+ */
+export type AppendResult = "open" | "closed" | "limited";
+
+/** 研究用の Worker が本体だけに開く口 (`apps/stats` の `ResearchLog`)。 */
+export interface ResearchLogService {
+  isRecording(userId: number): Promise<boolean>;
+  setRecording(userId: number, recording: boolean): Promise<void>;
+  /** 訪問を始めて ID を返す。始められなければ `null`。 */
+  startVisit(userId: number): Promise<string | null>;
+  append(
+    userId: number,
+    visitId: string,
+    events: unknown
+  ): Promise<AppendResult>;
+  read(userId: number, cursor: OwnLogCursor | null): Promise<OwnLogPage>;
+  erase(userId: number): Promise<void>;
 }

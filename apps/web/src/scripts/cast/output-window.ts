@@ -7,21 +7,32 @@
  * 同じ仕組みに触れる余地を作らない)。
  */
 
-import type { OutputLayout, ReceiverState } from "@p5stage/shared";
+import type {
+  OutputLayout,
+  ReceiverMetrics,
+  ReceiverState,
+} from "@p5stage/shared";
 
+import type { OutputView } from "./environment-check";
 import { OUTPUT_READY } from "./output-ready";
 import { ReceiverFrame } from "./receiver-frame";
 
 const OUTPUT_PATH = "/output";
 
-/** 窓が閉じられたことを知らせるイベントは無いので、見に行く間隔。 */
+/** 窓が閉じられたことや、別の画面へ動いたことを知らせるイベントは無いので、見に行く間隔。 */
 const WATCH_INTERVAL_MS = 500;
+
+/** 受け側の知らせ (1 秒ごと) が途絶えたとみなすまで。窓が隠れると描画が止まる。 */
+const QUIET_MS = 4000;
 
 export interface OutputEvents {
   onChange(): void;
   /** Cast を使えない環境になっていて、窓に映せなかった。 */
   onClosedByPhase(): void;
   onKeydown(event: KeyboardEvent): void;
+  onKeyup(event: KeyboardEvent): void;
+  /** 窓からフォーカスが外れた。 */
+  onBlur(): void;
 }
 
 export class OutputWindow {
@@ -31,6 +42,9 @@ export class OutputWindow {
   #timer: ReturnType<typeof setInterval> | null = null;
   #receiver: ReceiverFrame | null = null;
   #receiverState: ReceiverState | null = null;
+  #metrics: ReceiverMetrics | null = null;
+  #metricsAt = 0;
+  #view: OutputView | null = null;
   #runOrigin: string | null = null;
   #layout: OutputLayout;
   #black = false;
@@ -51,6 +65,16 @@ export class OutputWindow {
 
   get receiverState(): ReceiverState | null {
     return this.#receiverState;
+  }
+
+  /** 受け側が測った値。まだ届いていなければ null。途絶えたら fps は 0。 */
+  get metrics(): ReceiverMetrics | null {
+    return this.#metrics;
+  }
+
+  /** 窓の今の見え方。開いていなければ null。 */
+  get view(): OutputView | null {
+    return this.#view;
   }
 
   /** 開く。操作 (クリック) の中で呼ぶ。塞がれたら false。 */
@@ -105,11 +129,15 @@ export class OutputWindow {
         } else void document.exitFullscreen();
       });
       document.addEventListener("keydown", this.#events.onKeydown);
+      document.addEventListener("keyup", this.#events.onKeyup);
+      output.addEventListener("blur", this.#events.onBlur);
     }
     this.#ready = true;
     this.#receiver?.remove();
     this.#receiver = null;
     this.#receiverState = null;
+    this.#metrics = null;
+    this.#view = readView(output);
     if (this.#runOrigin !== null) {
       this.#receiver = new ReceiverFrame({
         view: output,
@@ -119,6 +147,11 @@ export class OutputWindow {
         layout: this.#layout,
         onState: (state) => {
           this.#receiverState = state;
+          this.#events.onChange();
+        },
+        onMetrics: (metrics) => {
+          this.#metrics = metrics;
+          this.#metricsAt = performance.now();
           this.#events.onChange();
         },
       });
@@ -140,7 +173,19 @@ export class OutputWindow {
     if (this.#refused(this.#window)) {
       this.close();
       this.#events.onClosedByPhase();
+      return;
     }
+    if (!this.#ready) return;
+    const view = readView(this.#window);
+    const moved = JSON.stringify(view) !== JSON.stringify(this.#view);
+    const quiet =
+      this.#metrics !== null &&
+      this.#metrics.fps > 0 &&
+      performance.now() - this.#metricsAt > QUIET_MS;
+    if (!moved && !quiet) return;
+    this.#view = view;
+    if (quiet) this.#metrics = { ...this.#metrics!, fps: 0 };
+    this.#events.onChange();
   }
 
   /** 段階を戻した環境の案内 (403) が出ているか。会場に文字を映したままにしない。 */
@@ -160,6 +205,28 @@ export class OutputWindow {
     this.#ready = false;
     this.#receiver = null;
     this.#receiverState = null;
+    this.#metrics = null;
+    this.#view = null;
     this.#events.onChange();
+  }
+}
+
+/** 窓の画素・拡大率・全画面か。中で別のサイトへ移っていたら null。 */
+function readView(output: Window): OutputView | null {
+  try {
+    const { innerWidth, innerHeight, devicePixelRatio, screen } = output;
+    return {
+      size: {
+        width: Math.round(innerWidth * devicePixelRatio),
+        height: Math.round(innerHeight * devicePixelRatio),
+      },
+      scale: devicePixelRatio,
+      // ブラウザや OS の全画面は `fullscreenElement` に出ないので、大きさでも見る。
+      fullscreen:
+        output.document.fullscreenElement !== null ||
+        (innerWidth === screen.width && innerHeight === screen.height),
+    };
+  } catch {
+    return null;
   }
 }

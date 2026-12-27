@@ -16,6 +16,33 @@ describe("受け側からの知らせ", () => {
     expect(parseReceiverMessage(envelope(message))).toEqual(message);
   });
 
+  it("測った値を読む。canvas がまだ無ければ大きさは null", () => {
+    for (const content of [{ width: 400, height: 300 }, null]) {
+      const message = {
+        type: "receiver-metrics",
+        metrics: { fps: 60, content },
+      } as const;
+      expect(parseReceiverMessage(envelope(message))).toEqual(message);
+    }
+  });
+
+  it("画面に出せない値は捨てる", () => {
+    const size = { width: 1, height: 1 };
+    for (const metrics of [
+      undefined,
+      { fps: "60", content: null },
+      { fps: -1, content: null },
+      { fps: 1e9, content: null },
+      { fps: 60 },
+      { fps: 60, content: { ...size, width: NaN } },
+      { fps: 60, content: { ...size, height: "<b>" } },
+    ]) {
+      expect(
+        parseReceiverMessage(envelope({ type: "receiver-metrics", metrics }))
+      ).toBeNull();
+    }
+  });
+
   it("封筒の無いもの・知らない種類・知らない状態は捨てる", () => {
     for (const value of [
       null,

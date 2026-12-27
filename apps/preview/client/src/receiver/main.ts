@@ -12,24 +12,25 @@ import {
   readReceiverPlace,
   type ReceiverMessage,
   type ReceiverState,
+  type Size,
 } from "@p5stage/shared";
 
 import { readParentOrigin } from "../parent-origin";
 import { CanvasSource, type WindowTree } from "./canvas-source";
 import { CONTEXT_OPTIONS, Compositor } from "./compositor";
+import { FrameMeter } from "./frame-meter";
 import { NOTHING, mappedPicture, renderFrame, wholePicture } from "./frame";
 import { LayoutInbox } from "./layout-inbox";
 
 function main(): void {
   const parentOrigin = readParentOrigin();
+  const send = (message: ReceiverMessage): void =>
+    window.parent.postMessage(envelope(message), parentOrigin);
   let reported: ReceiverState | null = null;
   const report = (state: ReceiverState): void => {
     if (state === reported) return;
     reported = state;
-    window.parent.postMessage(
-      envelope<ReceiverMessage>({ type: "receiver-state", state }),
-      parentOrigin
-    );
+    send({ type: "receiver-state", state });
   };
 
   // 主の窓を持ち、並びを送ってくる cast の操作画面。出力窓の中では、出力窓を開いた窓。
@@ -67,12 +68,15 @@ function main(): void {
     if (canvas.height !== height) canvas.height = height;
   };
 
-  const tick = (): void => {
+  const meter = new FrameMeter();
+  const tick = (now: number): void => {
     requestAnimationFrame(tick);
     if (gl.isContextLost()) return;
     fitToWindow();
+    let shown: Size | null = null;
     report(
       renderFrame(source, compositor, (content) => {
+        shown = content;
         if (place === null) return wholePicture(content, canvas);
         // 並びが届くまでは黒。合わせる前の絵を会場に出さない。
         return inbox.latest === null
@@ -80,8 +84,12 @@ function main(): void {
           : mappedPicture(inbox.latest, content, canvas);
       })
     );
+    const fps = meter.tick(now);
+    if (fps !== null) {
+      send({ type: "receiver-metrics", metrics: { fps, content: shown } });
+    }
   };
-  tick();
+  requestAnimationFrame(tick);
 }
 
 main();

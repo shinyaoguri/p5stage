@@ -4,19 +4,23 @@
  * 受け口だけが持つ純ロジック。地域は Cloudflare が付ける `request.cf` から、OS と端末は
  * User-Agent から**粗く**分ける。User-Agent の原文・IP・時刻は返り値に残さない。
  * 1 つの区分は 1 軸だけで、国 × OS のような組み合わせは作らない (少数の組み合わせから
- * 個人に辿られないように)。
+ * 個人に辿られないように)。表示の要約だけは、作品の特徴 1 つと操作 1 つを掛け合わせる。
  */
 
-import type { StatsEvent } from "@p5stage/shared";
+import {
+  STATS_FEATURES,
+  type StatsEvent,
+  type StatsPage,
+} from "@p5stage/shared";
 
 /** 1 つの区分。受け口はこの単位で +1 する。 */
 export interface StatsBucket {
   /** 計測定義の版 (`STATS_SPEC_VERSION`)。 */
   readonly version: number;
-  /** `view` か、`code.available` のような計測と段階の組。 */
+  /** `view`、`page.plain` のような表示の要約、`code.available` のような計測と段階の組。 */
   readonly metric: string;
   /** 区分の軸。 */
-  readonly dimension: "total" | "country" | "jp_region" | "os" | "device";
+  readonly dimension: string;
   /** 軸の中の値。分からないものは `unknown`。 */
   readonly bucket: string;
 }
@@ -25,6 +29,7 @@ export interface StatsBucket {
 export interface StatsGeo {
   readonly country?: unknown;
   readonly regionCode?: unknown;
+  readonly isEUCountry?: unknown;
 }
 
 export const UNKNOWN = "unknown";
@@ -93,11 +98,37 @@ export function isLikelyAutomated(userAgent: string): boolean {
 
 /** 計測と段階を 1 つの名前にする。 */
 export function metricName(event: StatsEvent): string {
-  return event.m === "view" ? "view" : `${event.m}.${event.e}`;
+  if (event.m === "view") return "view";
+  // 開き方で分母が違うので、別の計測として数える。
+  if (event.m === "page") return `page.${event.s.entry}`;
+  return `${event.m}.${event.e}`;
+}
+
+/** 表示の要約を区分にする。掛け合わせるのは、特徴 1 つと操作 1 つまで (ADR 0815 決定 2)。 */
+function pageBuckets(page: StatsPage): [dimension: string, bucket: string][] {
+  const buckets: [string, string][] = [
+    ["actions", `${page.code}/${page.revision}`],
+    ["moves", page.moves],
+    ["seconds.work", page.work],
+    ["seconds.code", page.sourceCode],
+    ["seconds.past", page.past],
+    ["seconds.any", page.any],
+  ];
+  for (const feature of Object.keys(
+    STATS_FEATURES
+  ) as (keyof typeof STATS_FEATURES)[]) {
+    for (const action of ["code", "revision"] as const) {
+      buckets.push([
+        `feature.${feature}.${action}`,
+        `${page[feature]}/${page[action]}`,
+      ]);
+    }
+  }
+  return buckets;
 }
 
 /**
- * 1 件を区分の列に展開する。`view` は総数・国・(日本なら) 地方・OS・端末、制作過程の計測は
+ * 1 件を区分の列に展開する。`page` は `pageBuckets`、`view` は総数・国・(日本なら) 地方・OS・端末、制作過程の計測は
  * 総数だけ (分母どうしの比を見るのに足り、区分を増やすほど少数の区分が生まれる)。
  */
 export function bucketsFor(
@@ -109,6 +140,12 @@ export function bucketsFor(
   const buckets: StatsBucket[] = [
     { ...base, dimension: "total", bucket: "all" },
   ];
+  if (event.m === "page") {
+    for (const [dimension, bucket] of pageBuckets(event.s)) {
+      buckets.push({ ...base, dimension, bucket });
+    }
+    return buckets;
+  }
   if (event.m !== "view") return buckets;
   const country = countryBucket(geo);
   buckets.push({ ...base, dimension: "country", bucket: country });

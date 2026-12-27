@@ -9,6 +9,12 @@
  */
 
 import { WorkerEntrypoint } from "cloudflare:workers";
+import type {
+  AppendResult,
+  OwnLogCursor,
+  OwnLogPage,
+  ResearchLogService,
+} from "@p5stage/shared";
 
 import {
   appendEvents,
@@ -18,19 +24,20 @@ import {
   readOwnLog,
   setRecording,
   startVisit,
-  type OwnLogCursor,
-  type OwnLogPage,
 } from "./log-store";
-import { handleStatsRequest, readAccepting } from "./receiver";
+import { handleStatsRequest, readAccepting, withinLimit } from "./receiver";
 
 export { StatsTally } from "./tally";
 
 /**
  * 本体だけが呼べる口。`userId` は本体がセッションで確かめた利用者。
  * 受け付けていない間 (`STATS_ACCEPTING`) は訪問を始めず、操作も入れない。止める・取り出す・
- * 消すは、受け付けていない間も効く。
+ * 消すは、受け付けていない間も効く。頻度の上限は、受け口と同じ数え方で利用者ごとに数える。
  */
-export class ResearchLog extends WorkerEntrypoint<Env> {
+export class ResearchLog
+  extends WorkerEntrypoint<Env>
+  implements ResearchLogService
+{
   isRecording(userId: number): Promise<boolean> {
     return isRecording(this.env.STATS_DB, userId);
   }
@@ -41,6 +48,7 @@ export class ResearchLog extends WorkerEntrypoint<Env> {
 
   async startVisit(userId: number): Promise<string | null> {
     if (!readAccepting(this.env.STATS_ACCEPTING)) return null;
+    if (!(await this.#withinLimit(userId))) return null;
     return startVisit(this.env.STATS_DB, userId, new Date());
   }
 
@@ -48,9 +56,17 @@ export class ResearchLog extends WorkerEntrypoint<Env> {
     userId: number,
     visitId: string,
     events: unknown
-  ): Promise<boolean> {
-    if (!readAccepting(this.env.STATS_ACCEPTING)) return false;
-    return appendEvents(this.env.STATS_DB, userId, visitId, events, new Date());
+  ): Promise<AppendResult> {
+    if (!readAccepting(this.env.STATS_ACCEPTING)) return "closed";
+    if (!(await this.#withinLimit(userId))) return "limited";
+    const open = await appendEvents(
+      this.env.STATS_DB,
+      userId,
+      visitId,
+      events,
+      new Date()
+    );
+    return open ? "open" : "closed";
   }
 
   read(userId: number, cursor: OwnLogCursor | null): Promise<OwnLogPage> {
@@ -59,6 +75,10 @@ export class ResearchLog extends WorkerEntrypoint<Env> {
 
   erase(userId: number): Promise<void> {
     return eraseOwnLog(this.env.STATS_DB, userId);
+  }
+
+  #withinLimit(userId: number): Promise<boolean> {
+    return withinLimit(this.env.STATS_RATE_LIMITER, `user:${userId}`);
   }
 }
 

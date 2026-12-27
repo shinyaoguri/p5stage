@@ -1,13 +1,13 @@
 /**
  * 研究用の統計の制作過程の計測 (#826 / ADR 0126 決定 5)。
  *
- * 一般公開の作品ページで、コードを開く・過去の版を選ぶ・エディタを開くのそれぞれについて、
+ * 一般公開の作品ページで、コードを開く・過去の版を選ぶのそれぞれについて、
  * 「その操作ができた表示」(`available`) と「その表示での最初の明示操作」(`used`) を 1 表示に
  * つき最大 1 回ずつ、受け口 (`apps/stats` を `wrangler dev` で立てた本物) へ送ることを
  * 実ブラウザで確かめる。送り方と停止の判定は環境計測 (`research-stats.spec.ts`) と同じ。
  *
  * - `?view=` の指定でコードが出ていること・「最新へ」で戻す操作は数えない
- * - エディタを開けるのは作者だけ。数えるのはリンクを押すところまで
+ * - ログイン中の人の表示は件数に入れない (ADR 0815。操作の記録は `research-log.spec.ts`)
  * - 限定公開・端末内の停止の印・Global Privacy Control・前面か分からないときは 1 件も送らない
  *
  * 「前面で 5 秒」の環境計測 (`{"v":1,"m":"view"}`) は別の計測なので、ここでは数えから外す。
@@ -195,7 +195,7 @@ test.describe("研究用の統計の制作過程の計測", () => {
     await expect.poll(() => count(sent, CODE_USED)).toBe(1);
   });
 
-  test("作者の作品ページで、過去の版とエディタも、できた表示と最初の明示操作を 1 回ずつ送る", async ({
+  test("ログイン中の人の表示は、件数に入れない (操作の記録の側に残す — ADR 0815)", async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -203,49 +203,90 @@ test.describe("研究用の統計の制作過程の計測", () => {
 
     const sent = collectProcess(page);
     await page.goto(path);
-    await expect(page.locator("#sketch-scrub")).toBeVisible();
     await expect(page.locator("#sketch-edit-link")).toBeVisible();
-    await expect
-      .poll(() => bodies(sent).sort())
-      .toEqual([CODE_AVAILABLE, EDITOR_AVAILABLE, REVISION_AVAILABLE].sort());
+    await page.locator("#view-code").click();
+    await page.locator(".sketch-scrub-range").focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page).toHaveURL(/\?rev=/);
+    await page.waitForTimeout(QUIET_MS);
+    expect(sent).toEqual([]);
+  });
 
-    // つまみで 1 つ前の版を選ぶ。最新へ戻して選び直しても送り直さない。
+  test("ページを離れるときに、その表示の要約を 1 件だけ送る", async ({
+    page,
+    request,
+  }) => {
+    // 離れる間の要求は Playwright から見えないので、ページの中で `fetch` に渡った本文を控える。
+    const KEY = "e2e:page-summaries";
+    await page.addInitScript((key) => {
+      const original = window.fetch;
+      window.fetch = (input, init) => {
+        if (typeof init?.body === "string" && init.body.includes('"page"')) {
+          const kept = sessionStorage.getItem(key) ?? "";
+          sessionStorage.setItem(key, `${kept}${init.body}\n`);
+        }
+        return original(input, init);
+      };
+    }, KEY);
+    const summaries = () =>
+      page.evaluate((key) => sessionStorage.getItem(key), KEY);
+
+    await page.goto(PUBLIC_PATH);
+    await running(page);
+    await page.locator("#view-code").click();
+    await page.waitForTimeout(QUIET_MS);
+    expect(await summaries()).toBeNull();
+
+    await page.goto("/");
+    const [body, ...rest] = (await summaries())?.trimEnd().split("\n") ?? [];
+    expect(rest).toEqual([]);
+    const { m, s } = JSON.parse(body ?? "{}") as {
+      m: string;
+      s: Record<string, string>;
+    };
+    expect(m).toBe("page");
+    expect(s).toMatchObject({
+      entry: "plain",
+      code: "used",
+      revision: "unused",
+      moves: "none",
+      past: "none",
+    });
+    expect(s.work).not.toBe("none");
+    expect(s.sourceCode).not.toBe("none");
+
+    // 同じ本文を、本物の受け口が受け取る。
+    const response = await request.post(`${STATS_ORIGIN}/v1/events`, {
+      headers: { "Content-Type": "text/plain", Origin: WEB_ORIGIN },
+      data: body,
+    });
+    expect(response.status()).toBe(204);
+  });
+
+  test("過去の版は、つまみで選んだときだけ used を送る。「最新へ」と「戻る」は数えない", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const path = await ownSketchWithHistory(page, "過去の版の計測の作品");
+    await page.context().clearCookies();
+
+    const sent = collectProcess(page);
+    await page.goto(path);
+    await expect.poll(() => count(sent, REVISION_AVAILABLE)).toBe(1);
     const scrubber = page.locator(".sketch-scrub-range");
     await scrubber.focus();
     await page.keyboard.press("ArrowLeft");
     await expect(page).toHaveURL(/\?rev=/);
     await expect.poll(() => count(sent, REVISION_USED)).toBe(1);
+    // 最新へ戻して選び直しても送り直さない。
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowLeft");
+    await expect(page).toHaveURL(/\?rev=/);
     await page.waitForTimeout(QUIET_MS);
     expect(count(sent, REVISION_USED)).toBe(1);
 
-    // エディタで開くを押したところで送る (エディタへ移っても届く)。
-    const editor = page.waitForRequest(
-      (request) => isStatsRequest(request) && request.postData() === EDITOR_USED
-    );
-    await page.locator("#sketch-edit-link").click();
-    await editor;
-    await expect(page).toHaveURL(/\/edit/);
-    expect(count(sent, EDITOR_USED)).toBe(1);
-    expect(count(sent, EDITOR_AVAILABLE)).toBe(1);
-    expect(count(sent, REVISION_AVAILABLE)).toBe(1);
-    expect(count(sent, CODE_USED)).toBe(0);
-  });
-
-  test("過去の版の URL で開いて「最新へ」で戻すのは、過去の版を選んだことにしない", async ({
-    page,
-  }) => {
-    test.setTimeout(120_000);
-    const path = await ownSketchWithHistory(page, "最新へ戻す計測の作品");
-    await page.goto(path);
-    await page.locator(".sketch-scrub-range").focus();
-    await page.keyboard.press("ArrowLeft");
-    await expect(page).toHaveURL(/\?rev=/);
-    const pastUrl = page.url();
-
-    const sent = collectProcess(page);
-    await page.goto(pastUrl);
+    sent.length = 0;
+    await page.goto(page.url());
     await expect(page.locator("#sketch-past")).toBeVisible();
     await expect.poll(() => count(sent, REVISION_AVAILABLE)).toBe(1);
     await page.locator("#sketch-past-latest").click();

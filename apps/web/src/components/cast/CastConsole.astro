@@ -7,8 +7,9 @@
  * - 半分の幅 (エディタと並べた形) では文字を畳み、出力の数・ブラックアウト・終了・帯は残す
  *
  * - 四隅とマスクは「マッピング」の編集面で合わせる (`MappingTools`・`OutputMap`。#1225)
+ * - 環境チェック (#1334) は「出力」の編集面に出し、警告の数だけをバーに出す
  *
- * 前へ / 次へ・再生 (#1112) と環境チェック (#673 の 6) は、その実装と一緒に足す。
+ * 前へ / 次へ・再生 (#1112) は、その実装と一緒に足す。
  * 動きは `scripts/cast/console.ts`。作品は `cast-canvas` の中の、別オリジンの iframe でだけ動く。
  */
 import type { CastFaceOrigins } from "../../lib/cast/cast-origin";
@@ -35,6 +36,7 @@ const t = castMessages(Astro.locals.locale);
 <div
   class="cast-console"
   id="cast-console"
+  tabindex="-1"
   data-web-origin={origins.web}
   data-login-href={loginHref}
   data-run-template={JSON.stringify(origins.runTemplate)}
@@ -74,6 +76,11 @@ const t = castMessages(Astro.locals.locale);
         <span class="cast-count" data-part="output-count">
           0/1
         </span>
+        <span
+          class="cast-count cast-warn"
+          data-part="output-warnings"
+          hidden
+        ></span>
       </button>
       <button
         type="button"
@@ -174,6 +181,7 @@ const t = castMessages(Astro.locals.locale);
           >
             {t.start}
           </button>
+          <p class="cast-meta">{t.keysNote}</p>
         </div>
         <h3 class="cast-cap">{t.ownWorks}</h3>
         <ul class="cast-works" data-part="works"></ul>
@@ -201,9 +209,12 @@ const t = castMessages(Astro.locals.locale);
               {t.open}
             </button>
             <span class="cast-meta" data-part="output-state"></span>
+            <ul class="cast-checks" data-part="output-checks"></ul>
           </li>
         </template>
         <p class="cast-meta">{t.outputNote}</p>
+        <h3 class="cast-cap">{t.checks}</h3>
+        <ul class="cast-checks" data-part="checks"></ul>
       </div>
 
       <div class="cast-tools" data-panel="mapping" hidden>
@@ -232,6 +243,8 @@ const t = castMessages(Astro.locals.locale);
     font-size: var(--text-meta);
     line-height: 1.5;
     container: cast-console / inline-size;
+    /* フォーカスを作品から取り戻すときの受け皿。枠は出さない */
+    outline: none;
   }
 
   .cast-console p {
@@ -355,6 +368,11 @@ const t = castMessages(Astro.locals.locale);
     color: var(--warn);
   }
 
+  /* 選んでいる切り替えは地が反転する。警告の色では読めない */
+  .cast-text-btn.is-active .cast-warn {
+    color: inherit;
+  }
+
   .cast-console[data-black] .cast-blackout,
   .cast-console[data-black] .cast-band,
   .cast-console[data-black] .cast-band > * {
@@ -440,7 +458,8 @@ const t = castMessages(Astro.locals.locale);
   }
 
   .cast-works,
-  .cast-outputs {
+  .cast-outputs,
+  .cast-checks {
     margin: 0;
     padding: 0;
     list-style: none;
@@ -483,8 +502,22 @@ const t = castMessages(Astro.locals.locale);
     border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
-  .cast-output [data-part="output-state"] {
+  .cast-output [data-part="output-state"],
+  .cast-output .cast-checks {
     grid-column: 1 / -1;
+  }
+
+  .cast-checks {
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .cast-checks :global([data-level="note"]) {
+    color: var(--fg);
+  }
+
+  .cast-checks :global([data-level="warn"]) {
+    color: var(--warn);
   }
 
   /* ---- マッピング: ツール列の右に、出力 1 台ぶんの枠を広げる ---- */

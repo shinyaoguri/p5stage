@@ -64,6 +64,7 @@ const API_ERRORS: Readonly<Record<string, string>> = {
     "You've reached this collection's limit. Withdraw a sketch first",
   live_unavailable:
     "Going live isn't available here. You can still edit and save",
+  mapping_unreadable: "This mapping needs a newer version of p5stage",
   misconfigured: `The server isn't set up correctly. ${TRY_LATER}`,
   needs_beta: "This uses features that are only in Beta",
   not_found: "Not found. It may have been deleted",
@@ -83,6 +84,7 @@ const API_ERRORS: Readonly<Record<string, string>> = {
     "p5stage writes the license in a file with this name. Rename yours",
   revision_conflict: "This sketch was updated somewhere else",
   revision_required: "The editor is outdated. Reload it. Your draft is kept",
+  research_unavailable: "Research records aren't available here",
   revision_unavailable: "This revision can't be opened now",
   save_rate_limit: "You've saved too often. Wait a moment and save again",
   save_unavailable: `Couldn't save. ${TRY_LATER}`,

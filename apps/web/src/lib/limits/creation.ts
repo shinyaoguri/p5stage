@@ -1,5 +1,5 @@
 /**
- * 1 人が持てる作品・ステージ・スタジオと、1 つのスタジオに置けるコレクションの数の上限
+ * 1 人が持てる作品・ステージ・マッピング・スタジオと、1 つのスタジオに置けるコレクションの数の上限
  * (#1283 / ADR 1283)。
  *
  * D1 は 1 つのデータベースに 10GB までしか入らず、全員で分け合う。普段の使い方では届かない値に
@@ -11,6 +11,8 @@ export const CREATION_LIMITS = {
   sketch: 5_000,
   /** 1 人のステージ。1 件が 256KB まであるので、ほかより少なくする。 */
   stage: 200,
+  /** 1 人の Cast のマッピング。大きさの上限はステージと同じ。 */
+  mapping: 200,
   /** 1 人が作ったスタジオ (消したものは数えない)。 */
   studio: 100,
   /** 1 つのスタジオのコレクション。 */
@@ -22,6 +24,7 @@ export type CreationKind = keyof typeof CREATION_LIMITS;
 const NAMES: Readonly<Record<CreationKind, string>> = {
   sketch: "1 人が持てる作品",
   stage: "1 人が持てるステージ",
+  mapping: "1 人が持てるマッピング",
   studio: "1 人が作れるスタジオ",
   collection: "1 つのスタジオに置けるコレクション",
 };
@@ -31,6 +34,7 @@ export const CREATION_COUNTS: Readonly<Record<CreationKind, string>> = {
   sketch:
     "(SELECT COUNT(*) FROM sketches WHERE owner_id = ? AND deleted_at IS NULL)",
   stage: "(SELECT COUNT(*) FROM stages WHERE owner_id = ?)",
+  mapping: "(SELECT COUNT(*) FROM cast_mappings WHERE owner_id = ?)",
   studio:
     "(SELECT COUNT(*) FROM studios WHERE owner_id = ? AND deleted_at IS NULL)",
   collection: "(SELECT COUNT(*) FROM studio_collections WHERE studio_id = ?)",

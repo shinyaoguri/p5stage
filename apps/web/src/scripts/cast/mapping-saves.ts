@@ -1,0 +1,228 @@
+/**
+ * マッピングの保存と読み込み (#1349)。何を開いていて、保存していない変更があるかを持ち、
+ * 「マッピング」の編集面の保存の欄 (`MappingTools.astro`) に出す。
+ *
+ * 開いているマッピングの ID は URL (`mapping`) に出す。他の人のマッピングも ID で開けて、保存すると
+ * 自分の新しいマッピングになる (ADR 0118 決定 6)。
+ */
+
+import type { CastMapping } from "@p5stage/shared";
+
+import type {
+  MappingInput,
+  MappingSummary,
+  StoredMapping,
+} from "../../lib/cast/mappings";
+import { castMessages } from "../../lib/i18n/cast";
+import type { Stage } from "../../lib/stages/model";
+import { pageLocale } from "../ui/page-locale";
+import type { CastApi } from "./cast-api";
+import type { MappingEditor } from "./mapping";
+
+const t = castMessages(pageLocale());
+const PARAM = "mapping";
+
+type OpenedStage = Pick<Stage, "id" | "name" | "version" | "shapeVersion">;
+
+export class MappingSaves {
+  readonly #root: HTMLElement;
+  readonly #api: CastApi;
+  readonly #editor: MappingEditor;
+  #stage: OpenedStage | null = null;
+  /** 自分がこのステージに保存したもの。 */
+  #own: MappingSummary[] = [];
+  /** 開いているもの。まだ保存していなければ null。 */
+  #opened: (MappingSummary & { readonly own: boolean }) | null = null;
+  /** 最後に開いた・保存したときの形と名前。違えば保存していない変更がある。 */
+  #saved: { readonly mapping: CastMapping; readonly name: string };
+  #busy = false;
+  /** 一覧に出している中身。 */
+  #listed = "";
+  /** 開いたときに気付いたこと・断られた理由。 */
+  #notice = "";
+
+  constructor(root: HTMLElement, api: CastApi, editor: MappingEditor) {
+    this.#root = root;
+    this.#api = api;
+    this.#editor = editor;
+    this.#saved = { mapping: editor.mapping, name: "" };
+    this.#name.addEventListener("input", () => this.render());
+    this.#form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.#save(this.#opened?.own === true ? this.#opened : null);
+    });
+    this.#part("save-new").addEventListener(
+      "click",
+      () => void this.#save(null)
+    );
+    this.#part("revert").addEventListener("click", () => {
+      this.#name.value = this.#saved.name;
+      this.#editor.open(this.#saved.mapping);
+      this.#saved = { ...this.#saved, mapping: this.#editor.mapping };
+      this.render();
+    });
+    this.#list.addEventListener(
+      "change",
+      () => void this.#open(this.#list.value)
+    );
+  }
+
+  /** 保存していない変更があるか。ステージを開いていなければ保存できないので、無いとみなす。 */
+  get dirty(): boolean {
+    return (
+      this.#stage !== null &&
+      (this.#editor.mapping !== this.#saved.mapping ||
+        this.#name.value.trim() !== this.#saved.name)
+    );
+  }
+
+  /** ステージを開いた。URL が指すものか、最後に保存した自分のものを開く。 */
+  async start(stage: OpenedStage): Promise<void> {
+    this.#stage = stage;
+    this.#saved = { mapping: this.#editor.mapping, name: stage.name };
+    this.#name.value = stage.name;
+    this.render();
+    const listed = await this.#api.ownMappings(stage.id);
+    if (listed.ok) this.#own = [...listed.value];
+    else this.#notice = listed.refusal.message;
+    const wanted =
+      new URL(window.location.href).searchParams.get(PARAM) ?? this.#own[0]?.id;
+    // 一覧を待つ間に合わせ始めていたら、上書きしない。
+    if (wanted !== undefined && !this.dirty) await this.#open(wanted);
+    this.render();
+  }
+
+  render(): void {
+    const { dirty } = this;
+    const own = this.#opened?.own === true;
+    this.#form.hidden = this.#stage === null;
+    this.#part("no-stage").hidden = this.#stage !== null;
+    this.#part("list-row").hidden = this.#own.length === 0;
+    const options = this.#own.map(({ id, name }) => new Option(name, id));
+    if (!own) {
+      const { owner, name } = this.#opened ?? {};
+      options.unshift(
+        new Option(
+          owner === undefined ? t.newMapping : t.mappingBy(name!, owner),
+          ""
+        )
+      );
+    }
+    // 点を動かすたびに呼ばれるので、変わったときだけ作り直す。
+    const key = JSON.stringify(options.map(({ value, text }) => [value, text]));
+    if (key !== this.#listed) this.#list.replaceChildren(...options);
+    this.#listed = key;
+    this.#list.value = own ? this.#opened!.id : "";
+    // 選び直すと、保存していない形が消える。
+    this.#list.disabled = this.#busy || dirty;
+    this.#button("save").disabled = this.#busy;
+    this.#button("save-new").disabled = this.#busy;
+    this.#button("save-new").hidden = !own;
+    this.#button("revert").hidden = !dirty;
+    this.#button("revert").disabled = this.#busy;
+    this.#setText("save-state", this.#busy ? t.saving : this.#state(dirty));
+    this.#setText("save-notice", this.#notice);
+  }
+
+  #state(dirty: boolean): string {
+    if (dirty) return t.unsavedMapping;
+    return this.#opened === null ? t.mappingNotSaved : t.savedMapping;
+  }
+
+  async #open(id: string): Promise<void> {
+    const stage = this.#stage;
+    if (stage === null || id === "" || this.#busy) return;
+    const before = this.#editor.mapping;
+    this.#busy = true;
+    this.render();
+    const answer = await this.#api.mapping(id);
+    this.#busy = false;
+    if (!answer.ok) this.#notice = answer.refusal.message;
+    else if (answer.value.stageId !== stage.id) this.#notice = t.otherStage;
+    // 答えを待つ間に動かした形を、読み込んだ形で消さない。
+    else if (this.#editor.mapping === before) this.#show(stage, answer.value);
+    this.render();
+  }
+
+  #show(stage: OpenedStage, stored: StoredMapping): void {
+    if (stored.mapping === null) return;
+    const resized = this.#editor.open(stored.mapping);
+    this.#name.value = stored.name;
+    this.#remember(stored);
+    // 面はまだ出力の上の位置で持つので、プロジェクタが動いただけでも合わなくなる (ADR 0151 の追記)。
+    this.#notice =
+      resized > 0
+        ? t.outputsReset(resized)
+        : stored.stageVersion !== stage.version
+          ? t.stageMoved(stored.stageVersion, stage.version)
+          : "";
+  }
+
+  /** `target` を上書きする。null なら新しく作る。 */
+  async #save(target: MappingSummary | null): Promise<void> {
+    const stage = this.#stage;
+    if (stage === null || this.#busy || !this.#form.reportValidity()) return;
+    const input: MappingInput = {
+      name: this.#name.value.trim(),
+      stageVersion: stage.version,
+      stageShapeVersion: stage.shapeVersion,
+      mapping: this.#editor.mapping,
+    };
+    this.#busy = true;
+    this.#notice = "";
+    this.render();
+    const answer = await (target === null
+      ? this.#api.createMapping(stage.id, input)
+      : this.#api.updateMapping(target.id, target.revision, input));
+    this.#busy = false;
+    if (answer.ok) {
+      this.#own = [
+        answer.value,
+        ...this.#own.filter(({ id }) => id !== answer.value.id),
+      ];
+      this.#remember(answer.value, input.mapping);
+    } else this.#notice = answer.refusal.message;
+    this.render();
+  }
+
+  /** `stored` を開いているものにする。`mapping` は、保存した時点の編集の形。 */
+  #remember(stored: MappingSummary, mapping = this.#editor.mapping): void {
+    this.#opened = {
+      ...stored,
+      own: this.#own.some(({ id }) => id === stored.id),
+    };
+    this.#saved = { mapping, name: stored.name };
+    const url = new URL(window.location.href);
+    url.searchParams.set(PARAM, stored.id);
+    window.history.replaceState(window.history.state, "", url);
+  }
+
+  get #form(): HTMLFormElement {
+    return this.#part("saves");
+  }
+
+  get #name(): HTMLInputElement {
+    return this.#part("save-name");
+  }
+
+  get #list(): HTMLSelectElement {
+    return this.#part<HTMLSelectElement>("save-list");
+  }
+
+  #button(name: string): HTMLButtonElement {
+    return this.#part(name);
+  }
+
+  /** 読み上げる欄なので、変わったときだけ書く。 */
+  #setText(name: string, text: string): void {
+    const element = this.#part<HTMLElement>(name);
+    if (element.textContent !== text) element.textContent = text;
+    element.hidden = text === "";
+  }
+
+  #part<T = HTMLElement>(name: string): T {
+    const found = this.#root.querySelector(`[data-map="${name}"]`);
+    if (found === null) throw new Error(`部品がありません: ${name}`);
+    return found as T;
+  }
+}

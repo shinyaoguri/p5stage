@@ -6,6 +6,8 @@
 import { expect, type Page, type Request } from "@playwright/test";
 import sharp from "sharp";
 
+import type { StageScene } from "../apps/web/src/lib/stages/model";
+
 import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
 
 const INDEX_HTML =
@@ -55,6 +57,20 @@ export async function createWork(
   );
   expect(sealed.status()).toBe(204);
   return id;
+}
+
+/** ログイン中の人の限定公開のステージを API で作る。返り値はステージの ID。 */
+export async function createStage(
+  page: Page,
+  name: string,
+  scene: StageScene
+): Promise<string> {
+  const created = await page.request.post(`${WEB_ORIGIN}/api/stages`, {
+    headers: { Origin: WEB_ORIGIN },
+    data: { name, visibility: "unlisted", scene },
+  });
+  expect(created.status()).toBe(201);
+  return ((await created.json()) as { id: string }).id;
 }
 
 /**
