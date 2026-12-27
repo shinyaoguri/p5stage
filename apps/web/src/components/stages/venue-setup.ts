@@ -587,6 +587,7 @@ export function startVenueSetup(root: HTMLElement) {
     node.addEventListener("click", async () => {
       const to = node.dataset.go;
       root.inert = true;
+      await light.idle();
       // できなかった保存は、進む前にもう一度送る。
       if (saver.state.status === "failed") saver.retry();
       await saver.flush();

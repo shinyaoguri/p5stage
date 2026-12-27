@@ -1,5 +1,5 @@
 /** 会場から作る画面で、実物のプロジェクタの光を物の角に合わせる (#1449)。 */
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import {
   project,
@@ -64,6 +64,33 @@ export const parcel: Piece = {
   height: 0.18,
   base: 0.7,
 };
+/** 3 台で囲んだ箱 (#1491)。台ごとに、違う側の角が見える。 */
+const cube: Piece = {
+  kind: "box",
+  width: 1.4,
+  depth: 1.4,
+  height: 1.4,
+  base: 0,
+};
+export const ring = [
+  [0, 1, 2, 3, 4, 5, 6],
+  [0, 1, 2, 4, 5, 6, 7],
+  [0, 1, 3, 4, 5, 6, 7],
+].map((corners, i) => {
+  const turn = (i * 2 * Math.PI) / 3 + 0.35;
+  const lamp: Optics = {
+    ...real,
+    pos: [Math.sin(turn) * 5, 2.4, Math.cos(turn) * 5],
+    rot: [-Math.atan2(1.7, 5), turn, 0],
+    throwRatio: 1.3,
+    shiftV: 0,
+  };
+  return corners.map(
+    (n) =>
+      [n, project(lamp, cornersOf(cube)[n]!)!.map(Math.round) as Pixel] as const
+  );
+});
+
 export const deskHit = (piece: Piece, corner: number) =>
   project(
     deskLamp,
@@ -83,6 +110,8 @@ export const markAt = (page: Page) =>
 
 /** 引いて近くへ寄せ、残りを矢印キーで詰めてから、次の角へ進む。 */
 export async function match(page: Page, corner: number, [x, y]: Pixel) {
+  // 位置が求まると、まだ合わせていない角の番号が動く。落ち着いてから引く。
+  await expect(page.locator("[data-result]")).not.toHaveAttribute("data-busy");
   await page.locator(`[data-corner="${corner}"]`).click();
   const frame = (await page.locator("[data-picture] svg").boundingBox())!;
   const [a, b] = await markAt(page);

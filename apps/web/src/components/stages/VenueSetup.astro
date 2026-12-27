@@ -964,6 +964,11 @@ const kinds = [
     border-left: 3px solid var(--rule);
   }
 
+  /* 求め直している間は、前の答えを薄くする。 */
+  .vs-result[data-busy] {
+    opacity: 0.5;
+  }
+
   .vs-result[data-state="ok"] {
     border-color: var(--accent);
   }
