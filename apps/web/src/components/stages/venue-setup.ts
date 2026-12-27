@@ -2,6 +2,7 @@
 import { stageVenueMessages } from "../../lib/i18n/stage-venue";
 import {
   inchesOf,
+  lapMax,
   nextPanel,
   placesOf,
   projected,
@@ -311,6 +312,21 @@ export function startVenueSetup(root: HTMLElement) {
         button(t.turn, "turn")
       ),
     ];
+    const gap = numberField(
+      "gap",
+      `${t.gap} cm`,
+      (projected(p) ? Math.max(p.gap, 0) : p.gap) * 100,
+      cm
+    );
+    const base = numberField(
+      "base",
+      `${t.base} cm`,
+      place.y * 100,
+      { ...cm, min: stacked(p) ? -10000 : 0 },
+      // 上下に並べたときの高さは、間隔から決まる。
+      stacked(p)
+    );
+    const laps = projected(p) && panels.slice(0, i).some(projected);
     if (!i)
       parts.push(
         group(t.position, numberField("base", `${t.base} cm`, p.base * 100, cm))
@@ -333,17 +349,22 @@ export function startVenueSetup(root: HTMLElement) {
               SIDES.map((side) => [side, t[side]])
             )
           ),
-          row(
-            numberField("gap", `${t.gap} cm`, p.gap * 100, cm),
-            numberField(
-              "base",
-              `${t.base} cm`,
-              place.y * 100,
-              { ...cm, min: stacked(p) ? -10000 : 0 },
-              // 上下に並べたときの高さは、間隔から決まる。
-              stacked(p)
-            )
-          )
+          // 並べて重ねられる台では、間隔と重なりを隣り合わせ、高さは次の行へ送る。
+          ...(laps
+            ? [
+                row(
+                  gap,
+                  numberField(
+                    "lap",
+                    `${t.lap} cm`,
+                    Math.max(-p.gap, 0) * 100,
+                    { ...cm, max: lapMax(panels, i) * 100 },
+                    !lapMax(panels, i)
+                  )
+                ),
+                base,
+              ]
+            : [row(gap, base)])
         )
       );
     parts.push(
@@ -426,6 +447,7 @@ export function startVenueSetup(root: HTMLElement) {
         node.disabled = disabled;
         if (node instanceof HTMLInputElement) {
           node.min = (next as HTMLInputElement).min;
+          node.max = (next as HTMLInputElement).max;
           if (node === document.activeElement) return;
           node.setCustomValidity("");
         }
@@ -462,6 +484,8 @@ export function startVenueSetup(root: HTMLElement) {
         if (stacked(p)) p.base = Math.max(0, placesOf(panels)[selected]!.y);
         p.side = input.value as Side;
       }
+      if (k === "to" || k === "side")
+        p.gap = Math.max(p.gap, -lapMax(panels, selected));
       return true;
     }
     const n = input.valueAsNumber;
@@ -475,6 +499,7 @@ export function startVenueSetup(root: HTMLElement) {
     if (k === "inches") Object.assign(p, sized(n, p.pixels));
     else if (k === "px") setPixels(p, [n, p.pixels[1]]);
     else if (k === "py") setPixels(p, [p.pixels[0], n]);
+    else if (k === "lap") p.gap = n ? -n / 100 : Math.max(p.gap, 0);
     else p[k as "width" | "height" | "base" | "gap"] = n / 100;
     return true;
   }

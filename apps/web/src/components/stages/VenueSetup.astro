@@ -1113,6 +1113,11 @@ const kinds = [
     stroke-width: 2.5;
   }
 
+  .vs-space :global(.lap) {
+    fill: color-mix(in srgb, var(--accent) 45%, transparent);
+    pointer-events: none;
+  }
+
   .vs-space :global(.person) {
     fill: none;
     stroke: var(--muted);

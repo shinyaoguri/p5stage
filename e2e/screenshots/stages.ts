@@ -125,6 +125,10 @@ const SHOTS = [
       "平らな面に映すプロジェクタは、映った絵の大きさと高さを入れる #1477",
   },
   {
+    file: "stage-venue-lap.png",
+    caption: "横長の壁に、2 台を重ねて並べる #1493",
+  },
+  {
     file: "stage-venue-place.png",
     caption:
       "ディスプレイの大きさ・床からの高さ・間隔を入れると、空間ができて自動で保存される #1449",
@@ -655,6 +659,16 @@ function scenes() {
     await setup.locator("[data-next]").click();
     await settle(page);
     await page.screenshot({ path: shotPath("stage-venue-flat.png") });
+    await page.goto("/stages/new?start=venue");
+    await expect(setup).toHaveAttribute("data-ready", "true");
+    await setup.locator('[data-kind="projector"] [data-by="1"]').click();
+    await setup.locator('[data-targets] [value="flat"]').check();
+    await setup.locator('[data-kind="projector"] [data-by="1"]').click();
+    await setup.locator("[data-next]").click();
+    await setup.locator('[data-open="1"]').click();
+    await setup.locator('[data-k="lap"]').fill("60");
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-lap.png") });
     await page.goto("/stages/new?start=venue");
     await expect(setup).toHaveAttribute("data-ready", "true");
     await setup.locator('[data-kind="projector"] [data-by="1"]').click();

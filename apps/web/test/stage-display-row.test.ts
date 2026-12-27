@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   arrangeable,
   inchesOf,
+  lapMax,
   nextPanel,
   panelsOf,
   placesOf,
@@ -100,6 +101,28 @@ describe("ディスプレイの大きさと間隔から空間を作る (#1449)",
 });
 
 describe("平らな面に映すプロジェクタの画面 (#1477)", () => {
+  it("重なりの幅は、保存して読み戻しても残る。ディスプレイは重ねられない (#1493)", () => {
+    const panels: Panel[] = [];
+    for (const light of [true, true, true, true, false])
+      panels.push(nextPanel(panels, light));
+    for (const p of panels) Object.assign(p, { width: 3, height: 1.6 });
+    Object.assign(panels[1]!, { gap: -0.4 });
+    Object.assign(panels[2]!, { gap: -0.9 });
+    Object.assign(panels[3]!, { to: 0, side: "above", gap: -0.2 });
+    expect(panels.map((_, i) => lapMax(panels, i))).toEqual([0, 3, 3, 1.6, 0]);
+    const solids = solidsOf(panels);
+    expect(solids[1]!.pos[0] - solids[0]!.pos[0]).toBeCloseTo(2.6, 9);
+    const back = panelsOf({ solids });
+    expect(back.slice(1, 4).map(({ to, side }) => [to, side])).toEqual([
+      [0, "right"],
+      [1, "right"],
+      [0, "above"],
+    ]);
+    [-0.4, -0.9, -0.2].forEach((gap, i) =>
+      expect(back[i + 1]!.gap).toBeCloseTo(gap, 5)
+    );
+  });
+
   it("大きさは同じ種類から引き継ぎ、ディスプレイと同じ立体で残り、読み戻しても見分けられる", () => {
     const panels = [nextPanel([])];
     panels.push(nextPanel(panels, true));

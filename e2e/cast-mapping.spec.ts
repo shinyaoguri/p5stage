@@ -1542,6 +1542,94 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
   await expectColors(output, CORNERS, [BLACK, GREEN, BLUE, YELLOW]);
 });
 
+const GRAY = 128;
+/** 壁の上の点 (中央から右と下へ m) に、2 台がそれぞれ当てる光の量。作品の色を 1 とする。 */
+async function expectLight(
+  outputs: readonly [Page, Page],
+  points: readonly [number, number][],
+  wanted: readonly (readonly [number, number])[]
+) {
+  await expect(async () => {
+    for (const [k, output] of outputs.entries()) {
+      // 隠れた窓は描かない。
+      await output.bringToFront();
+      const spots = points.map(([x, y]): Spot => [
+        (x - (k ? 1 : -1)) / 4 + 0.5,
+        y / 2.25 + 0.5,
+      ]);
+      (await shownColors(output, spots)).forEach((color, i) => {
+        const light = (Number(color.split(",")[0]) / GRAY) ** 2.2;
+        expect(
+          Math.abs(light - wanted[i]![k]!),
+          `${points[i]!.join()} の ${k + 1} 台目 → ${light}`
+        ).toBeLessThan(0.03);
+      });
+    }
+  }).toPass({ timeout: 30_000 });
+}
+/** 絵の端からの近さで入れ替わる。どの点でも合計は 1。 */
+const LAPPED: [number, number][] = [
+  [-0.8, 0],
+  [-0.5, 0],
+  [0, 0],
+  [0.5, 0],
+  [0.8, 0],
+];
+const BLENDED = [
+  [0.9, 0.1],
+  [0.75, 0.25],
+  [0.5, 0.5],
+  [0.25, 0.75],
+  [0.1, 0.9],
+] as const;
+
+test("平らな面に重ねて並べた 2 台は、1 枚の壁として光を分け合う (#1493)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(
+    page,
+    "灰色",
+    "public",
+    paint(`rgb(${GRAY},${GRAY},${GRAY})`)
+  );
+  // 会場から作る画面が保存する形。1 台が 4 m × 2.25 m で、中央の 2 m が重なる。
+  const stage = await createStage(page, "横長の壁", {
+    seat: [0, 0, 4],
+    solids: [-1, 1].map((x, i) => ({
+      code: `PS${i + 1}`,
+      name: i ? "右" : "左",
+      kind: "display" as const,
+      params: { w: 4, h: 2.25 },
+      pos: [x, 1.2, 0] as [number, number, number],
+      rot: [0, 0, 0] as [number, number, number],
+      pixels: [1920, 1080] as [number, number],
+    })),
+    projectors: [],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await selectWork(page, work);
+  const first = await startInNewOutput(page);
+  await page.locator('[data-panel-toggle="output"]').click();
+  await expect(page.locator('[data-part="output-state"]').first()).toHaveText(
+    "映しています"
+  );
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "出力 2を開く" }).click();
+  const second = await popup;
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await mapBy(page, "surface");
+  const part = (name: string) => page.locator(`[data-surface="${name}"]`);
+  await expect(part("loading")).toBeHidden();
+  await pickSurface(page, "左");
+  await part("place").click();
+  await part("fill").click();
+  await expectLight([first, second], LAPPED, BLENDED);
+});
+
 test("2 台が重なる所は光を分け合い、影と外した面はもう 1 台が受け持つ (#1410)", async ({
   page,
 }) => {
@@ -1549,7 +1637,6 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   test.setTimeout(90_000);
   await page.goto("/edit");
   await login(page);
-  const GRAY = 128;
   const work = await createWork(
     page,
     "灰色",
@@ -1598,6 +1685,7 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   const popup = page.waitForEvent("popup");
   await page.getByRole("button", { name: "出力 2を開く" }).click();
   const second = await popup;
+  const outputs = [first, second] as const;
 
   await page.locator('[data-panel-toggle="mapping"]').click();
   await mapBy(page, "surface");
@@ -1614,72 +1702,21 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
     await openPanel(page, "mapping");
   };
 
-  /** 壁の上の点 (中央から右と下へ m) に、2 台がそれぞれ当てる光の量。作品の色を 1 とする。 */
-  const lightOn = async (points: readonly [number, number][]) => {
-    const seen: number[][] = [];
-    for (const [output, center] of [
-      [first, -1],
-      [second, 1],
-    ] as const) {
-      // 隠れた窓は描かない。
-      await output.bringToFront();
-      const spots = points.map(([x, y]): Spot => [
-        (x - center) / 4 + 0.5,
-        y / 2.25 + 0.5,
-      ]);
-      seen.push(
-        (await shownColors(output, spots)).map(
-          (color) => (Number(color.split(",")[0]) / GRAY) ** 2.2
-        )
-      );
-    }
-    return points.map((_, i) => [seen[0]![i]!, seen[1]![i]!]);
-  };
-  const expectLight = (
-    points: readonly [number, number][],
-    wanted: readonly (readonly [number, number])[]
-  ) =>
-    expect(async () => {
-      const seen = await lightOn(points);
-      seen.forEach((pair, i) =>
-        pair.forEach((light, k) =>
-          expect(
-            Math.abs(light - wanted[i]![k]!),
-            `${points[i]!.join()} → ${pair.join()}`
-          ).toBeLessThan(0.03)
-        )
-      );
-    }).toPass({ timeout: 30_000 });
-
-  // 絵の端からの近さで入れ替わる。どの点でも合計は 1。
-  const middle: [number, number][] = [
-    [-0.8, 0],
-    [-0.5, 0],
-    [0, 0],
-    [0.5, 0],
-    [0.8, 0],
-  ];
   // 箱の影。左の台からは x = 1.0、右の台からは x = 0.33 の下のほうに落ちる。
   const shadows: [number, number][] = [
     [0.33, 0.93],
     [0.95, 0.93],
   ];
-  const blended = [
-    [0.9, 0.1],
-    [0.75, 0.25],
-    [0.5, 0.5],
-    [0.25, 0.75],
-    [0.1, 0.9],
-  ] as const;
   const filled = [
     [1, 0],
     [0, 1],
   ] as const;
-  await expectLight([...middle, ...shadows], [...blended, ...filled]);
+  await expectLight(outputs, [...LAPPED, ...shadows], [...BLENDED, ...filled]);
 
   await page.bringToFront();
   await overlap("境目で分ける");
   await expectLight(
+    outputs,
     [[-0.8, 0], [-0.1, 0], [0.1, 0], [0.8, 0], ...shadows],
     [[1, 0], [1, 0], [0, 1], [0, 1], ...filled]
   );
@@ -1727,7 +1764,7 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   await expect(async () => {
     for (const gap of await brightness()) expect(gap).toBeGreaterThan(25);
   }).toPass();
-  await expectLight([[0, 0]], [[1, 1]]);
+  await expectLight(outputs, [[0, 0]], [[1, 1]]);
 
   // 壁に映さない機器を外すと、残りが全量で受け持つ。保存して開き直しても同じ。
   await page.bringToFront();
@@ -1738,6 +1775,7 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   await lit.first().click();
   await expect(lit.first()).toHaveAttribute("aria-pressed", "false");
   await expectLight(
+    outputs,
     [
       [-0.9, 0],
       [-0.5, 0],

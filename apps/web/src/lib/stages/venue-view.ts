@@ -37,9 +37,14 @@ export interface VenueSurface {
   width: number;
   height: number;
 }
-/** 映像を送る先。ディスプレイは、その画面の投影面の識別子を持つ。 */
+/**
+ * 映像を送る先。ディスプレイは、その画面の投影面の識別子を持つ。`flat` は、平らな面に重ねて並べた
+ * プロジェクタで、つながった 1 枚の面 (`surface`) のうち自分の絵が当たる所 (`lit`) を持つ (#1493)。
+ */
 export type VenueOutput =
-  { kind: "projector"; optics: Optics } | { kind: "display"; surface: string };
+  | { kind: "projector"; optics: Optics }
+  | { kind: "display"; surface: string }
+  | { kind: "flat"; surface: string; lit: VenueSurface };
 export interface Venue {
   mesh: VenueMesh;
   surfaces: Map<string, VenueSurface>;
@@ -238,17 +243,48 @@ export function frontView(
     : null;
 }
 
-/** 出力の画素への行列 (現場の補正の前) と、奥行き。ディスプレイは画面を正面から見る。 */
+/** 平らな面のプロジェクタの光が出てくる、面からの離れ (m)。置き場所は測らないので、面のすぐ前とみなす。 */
+const FLAT_FROM = 0.1;
+
+/**
+ * 出力の画素への行列 (現場の補正の前) と、奥行き。ディスプレイと平らな面のプロジェクタは、面を正面から見る。
+ * `alone` は、その面だけに映るときの面の番号。`from` は、光をほかと分け合う機器の位置。
+ */
 function aimed(
   surfaces: Venue["surfaces"],
   target: VenueOutput,
   size: Size
-): { rows: Rows34; depth: Row; screen: VenueSurface | null } | null {
+): {
+  rows: Rows34;
+  depth: Row;
+  alone: number | null;
+  from: Vec3 | null;
+} | null {
   if (target.kind === "projector")
-    return { ...projectorRows(target.optics), screen: null };
+    return {
+      ...projectorRows(target.optics),
+      alone: null,
+      from: target.optics.pos,
+    };
+  if (target.kind === "flat") {
+    const { lit } = target;
+    const back = cross(lit.right, lit.down);
+    const from = lit.center.map((n, i) => n - back[i]! * FLAT_FROM) as Vec3;
+    return {
+      rows: frontRows(lit, size),
+      depth: along(back, from),
+      alone: lit.part,
+      from,
+    };
+  }
   const screen = surfaces.get(target.surface);
   return screen
-    ? { rows: frontRows(screen, size), depth: [0, 0, 0, 1], screen }
+    ? {
+        rows: frontRows(screen, size),
+        depth: [0, 0, 0, 1],
+        alone: screen.part,
+        from: null,
+      }
     : null;
 }
 
@@ -268,8 +304,8 @@ export function throwOf(
           ...aim.rows[2],
         ],
         depth: aim.depth,
-        from: target.kind === "projector" ? target.optics.pos : null,
-        part: aim.screen?.part ?? null,
+        from: aim.from,
+        part: aim.from ? null : aim.alone,
       }
     : null;
 }
@@ -281,7 +317,13 @@ function shareOf(
   index: number
 ): ViewShare | undefined {
   if (!blend) return undefined;
+  /** 光を分け合う相手か。平らな面のプロジェクタは、同じ面に並べたものとだけ分ける。 */
+  const wallOf = (at: number) => {
+    const target = venue.outputs[at];
+    return target?.kind === "flat" ? target.surface : null;
+  };
   const lamps = outputs.flatMap(({ size, off = [] }, at) => {
+    if (wallOf(at) !== wallOf(index)) return [];
     const thrown = throwOf(venue, at, size);
     const parts = off.flatMap((code) => venue.surfaces.get(code)?.part ?? []);
     return thrown ? [{ at, thrown, parts }] : [];
@@ -308,28 +350,30 @@ export function outputView(
   if (!placements || !target || !output) return null;
   const aim = aimed(surfaces, target, output.size);
   if (!aim) return null;
-  const { depth, screen } = aim;
+  const { depth, alone, from } = aim;
   let { rows } = aim;
   const correct =
     output.correction && correcting(output.correction, output.size);
   if (correct) rows = after(correct, rows);
-  // ディスプレイの画面は自分で映るので、プロジェクタからは映さない。
+  // ディスプレイの画面と、平らな面のプロジェクタが映す面には、ほかの機器からは映さない。
   const screens = new Set(
-    outputs.flatMap((o) => (o.kind === "display" ? [o.surface] : []))
+    outputs.flatMap((o) => (o.kind === "projector" ? [] : [o.surface]))
   );
   const draws = drawsOf(
     surfaces,
-    placements.filter(({ surface }) =>
-      target.kind === "display"
-        ? surface === target.surface
-        : !screens.has(surface) && !output.off?.includes(surface)
+    placements.filter(
+      ({ surface }) =>
+        (target.kind === "projector"
+          ? !screens.has(surface)
+          : surface === target.surface) &&
+        (target.kind === "display" || !output.off?.includes(surface))
     )
   );
-  const share = screen ? undefined : shareOf(venue, mapping, index);
+  const share = from ? shareOf(venue, mapping, index) : undefined;
   return {
     matrix: flat(rows),
     depth,
-    alone: screen ? screen.part : null,
+    alone,
     draws,
     ...(share && { share }),
   };

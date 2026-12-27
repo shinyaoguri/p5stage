@@ -340,6 +340,94 @@ describe("重なりの受け持ち (#1410)", () => {
   });
 });
 
+describe("平らな面に重ねて並べたプロジェクタ (#1493)", () => {
+  const picture = (code: string, x: number, over: Partial<SolidDef> = {}) =>
+    wall({
+      code,
+      kind: "display",
+      pixels: [1920, 1080],
+      params: { w: 4, h: 2.25 },
+      pos: [x, 1.2, 0],
+      ...over,
+    });
+  const build = (...solids: SolidDef[]) =>
+    buildVenue(scene(solids, { projectors: [] }), new Map());
+
+  it("つながった 1 枚の面になり、どの点にも、2 台が作品の同じ所を映す", () => {
+    const venue = build(picture("PS1", -1), picture("PS2", 1));
+    expect([...venue.surfaces.keys()]).toEqual(["PS1"]);
+    const face = venue.surfaces.get("PS1")!;
+    expect([face.width, face.height, ...face.center]).toEqual([
+      6, 2.25, 0, 1.2, 0,
+    ]);
+    const mapping = {
+      ...put(venue, [placedWhole("PS1", face, WHOLE)]),
+      blend: { width: 1 },
+    };
+    const views = [0, 1].map((i) => outputView(venue, mapping, i)!);
+    // 壁の中央は、左の台では右寄り、右の台では左寄りに映り、作品ではどちらも中央。
+    close(at(views[0]!.matrix, [0, 1.2, 0]), [1440, 540]);
+    close(at(views[1]!.matrix, [0, 1.2, 0]), [480, 540]);
+    for (const view of views)
+      close(at(view.draws[0]!.place, [0, 1.2, 0]), [960, 540]);
+    expect(views.map((view) => view.share!.self)).toEqual([0, 1]);
+    expect(views[0]!.share!.throws).toHaveLength(2);
+    expect(views[0]!.share!.throws.every(({ from }) => from![2]! > 0)).toBe(
+      true
+    );
+    expect(received(views[1]!)).toEqual(views[1]);
+  });
+
+  it("重なっていない台・ディスプレイ・別の平面の台は、1 台ずつの面のまま", () => {
+    const kinds = (...solids: SolidDef[]) =>
+      build(...solids).outputs.map(({ kind }) => kind);
+    expect(kinds(picture("PS1", -2), picture("PS2", 2))).toEqual([
+      "display",
+      "display",
+    ]);
+    expect(kinds(picture("DP1", -1), picture("DP2", 1))).toEqual([
+      "display",
+      "display",
+    ]);
+    expect(
+      kinds(picture("PS1", -1), picture("PS2", 1, { pos: [1, 1.2, 0.5] }))
+    ).toEqual(["display", "display"]);
+  });
+
+  it("壁に当てる別のプロジェクタとは、面も光も分けない", () => {
+    const venue = buildVenue(
+      scene([picture("PS1", -1), picture("PS2", 1), wall({ pos: [0, 1, 2] })]),
+      new Map()
+    );
+    const both = ["PS1", "W"].map((code) =>
+      placedWhole(code, venue.surfaces.get(code)!, WHOLE)
+    );
+    const mapping = { ...put(venue, both), blend: { width: 1 } };
+    const parts = [0, 1, 2].map((i) =>
+      outputView(venue, mapping, i)!.draws.map(({ part }) => part)
+    );
+    const [flat, other] = ["PS1", "W"].map(
+      (code) => venue.surfaces.get(code)!.part
+    );
+    expect(parts).toEqual([[other], [flat], [flat]]);
+    expect(outputView(venue, mapping, 1)!.share!.throws).toHaveLength(2);
+    expect(outputView(venue, mapping, 0)!.share).toBeUndefined();
+  });
+
+  it("縦に回した 3 台も、順につながっていれば 1 枚になる", () => {
+    const turned = { rot: [0, 90, 0] as Vec3 };
+    const venue = build(
+      picture("PS1", 0, { ...turned, pos: [0, 1.2, 3] }),
+      picture("PS2", 0, { ...turned, pos: [0, 1.2, -3] }),
+      picture("PS3", 0, { ...turned, pos: [0, 1.2, 0] })
+    );
+    expect(venue.surfaces.size).toBe(1);
+    const face = venue.surfaces.get("PS1")!;
+    expect(face.width).toBeCloseTo(10, 6);
+    face.center.forEach((n, i) => expect(n).toBeCloseTo(i === 1 ? 1.2 : 0, 6));
+  });
+});
+
 describe("編集中の設定", () => {
   it("配置が無ければ、手で置いた面のまま渡す", () => {
     const editor = new MappingEditor(HD, [HD], () => undefined);
