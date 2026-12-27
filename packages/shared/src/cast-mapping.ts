@@ -13,12 +13,14 @@
 import {
   CAST_FIT_MODES,
   DEFAULT_CAST_FIT_MODE,
+  EDGE_KEYS,
   QUAD_CORNERS,
   fitRect,
   isConvexQuad,
   quadTurns,
   rectQuad,
   type CastFitMode,
+  type Edges,
   type Point,
   type Quad,
   type Rect,
@@ -66,6 +68,8 @@ export interface CastFace {
   readonly source: Rect;
   /** 出力の上の四隅。凸で、潰れていない。 */
   readonly quad: Quad;
+  /** ふちから内側へぼかす幅 (出力の画素。#1458)。どれも 0 なら持たない。 */
+  readonly fade?: Edges;
 }
 
 /** マスク: 出力の上を黒で塗る多角形の頂点。面より常に前に描く。 */
@@ -80,6 +84,8 @@ export interface CastMaskMarks {
   readonly hidden?: true;
   /** 編集で動かさない。 */
   readonly locked?: true;
+  /** ふちから外側へぼかす幅 (出力の画素。#1458)。 */
+  readonly blur?: number;
 }
 
 /**
@@ -154,6 +160,8 @@ export interface CastPlacement {
   readonly hidden?: true;
   /** 編集で動かさない (#1427)。映り方には関わらない。 */
   readonly locked?: true;
+  /** ふちから内側へぼかす幅 (m。#1458)。どれも 0 なら持たない。 */
+  readonly fade?: Edges;
 }
 
 /** マッピングの設定。 */
@@ -297,6 +305,26 @@ function readSource(value: unknown, canvas: Size): Rect | null {
     : null;
 }
 
+/** 0 以上 `max` 以下の幅。 */
+const isWidth = (value: unknown, max: number): value is number =>
+  isFiniteNumber(value) && value >= 0 && value <= max;
+
+/** 辺ごとのぼかす幅。無ければ、どれも 0 とみなす。 */
+function readFade(value: unknown, max: number): Edges | null {
+  if (value === undefined) return { top: 0, right: 0, bottom: 0, left: 0 };
+  if (!isRecord(value)) return null;
+  const { top, right, bottom, left } = value;
+  return isWidth(top, max) &&
+    isWidth(right, max) &&
+    isWidth(bottom, max) &&
+    isWidth(left, max)
+    ? { top, right, bottom, left }
+    : null;
+}
+
+const withFade = (fade: Edges): { fade?: Edges } =>
+  EDGE_KEYS.some((key) => fade[key] > 0) ? { fade } : {};
+
 /** 面の上の座標の上限 (m)。 */
 const MAX_AREA = 10_000;
 /** 面の上の四隅で認める、最も小さい曲がり (m²)。1 mm 四方。 */
@@ -313,7 +341,8 @@ export function parseCastPlacement(
   if (!isRecord(value) || !isRecord(value.area)) return null;
   const { surface, hidden, locked } = value;
   const source = readSource(value.source, canvas);
-  if (source === null || !isSurfaceCode(surface)) return null;
+  const fade = readFade(value.fade, MAX_AREA);
+  if (source === null || fade === null || !isSurfaceCode(surface)) return null;
   for (const mark of [hidden, locked])
     if (mark !== undefined && mark !== true) return null;
   const area: Partial<Record<(typeof QUAD_CORNERS)[number], Point>> = {};
@@ -334,18 +363,21 @@ export function parseCastPlacement(
         area: quad,
         ...(hidden === true && { hidden }),
         ...(locked === true && { locked }),
+        ...withFade(fade),
       }
     : null;
 }
 
 function readMaskMarks(value: unknown): CastMaskMarks | null {
   if (!isRecord(value)) return null;
-  const { hidden, locked } = value;
+  const { hidden, locked, blur = 0 } = value;
   for (const mark of [hidden, locked])
     if (mark !== undefined && mark !== true) return null;
+  if (!isWidth(blur, MAX_CAST_CANVAS_EDGE)) return null;
   return {
     ...(hidden === true && { hidden }),
     ...(locked === true && { locked }),
+    ...(blur > 0 && { blur }),
   };
 }
 
@@ -369,7 +401,10 @@ function readOutput(value: unknown, canvas: Size): CastOutput | null {
     if (!isRecord(item)) return null;
     const source = readSource(item.source, canvas);
     const quad = readQuad(item.quad, size);
-    return source === null || quad === null ? null : { source, quad };
+    const fade = readFade(item.fade, MAX_CAST_CANVAS_EDGE);
+    return source === null || quad === null || fade === null
+      ? null
+      : { source, quad, ...withFade(fade) };
   });
   const masks = readList(value.masks, 0, MAX_CAST_MASKS, (item) =>
     readList(item, MIN_CAST_MASK_POINTS, MAX_CAST_MASK_POINTS, (point) =>

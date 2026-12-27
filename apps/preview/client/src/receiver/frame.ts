@@ -2,6 +2,7 @@
 
 import {
   QUAD_CORNERS,
+  edgeRamps,
   fitRect,
   rectQuad,
   type Matrix34,
@@ -76,6 +77,9 @@ export function mappedPicture(
   const masks = output.masks.map((points) => points.map(toWindow));
   const shared = {
     masks,
+    ...(output.maskMarks && {
+      blurs: output.maskMarks.map(({ blur = 0 }) => blur * scale),
+    }),
     ...(marks && { marks }),
     ...(output.color && { tint: tintOf(output.color) }),
   };
@@ -110,7 +114,7 @@ export function mappedPicture(
         alone: view.alone,
         ...(view.shade && { shade: true }),
         ...(view.share && { share: view.share }),
-        draws: view.draws.map(({ part, place, source }) => {
+        draws: view.draws.map(({ part, place, source, fade }) => {
           const [px, py, pw] = rows(place);
           return {
             part,
@@ -120,18 +124,30 @@ export function mappedPicture(
               ...pw,
             ],
             source: toContent(source),
+            ...(fade && { fade }),
           };
         }),
       },
     };
   }
   return {
-    faces: output.faces.map(({ source, quad }) => ({
-      source: toContent(source),
-      quad: Object.fromEntries(
+    faces: output.faces.map(({ source, quad, fade }) => {
+      const at = Object.fromEntries(
         QUAD_CORNERS.map((corner) => [corner, toWindow(quad[corner])])
-      ) as unknown as Quad,
-    })),
+      ) as unknown as Quad;
+      return {
+        source: toContent(source),
+        quad: at,
+        ...(fade && {
+          fade: edgeRamps(at, {
+            top: fade.top * scale,
+            right: fade.right * scale,
+            bottom: fade.bottom * scale,
+            left: fade.left * scale,
+          }).flatMap(([a, b, c]) => [a, b, 0, c]),
+        }),
+      };
+    }),
     ...shared,
   };
 }

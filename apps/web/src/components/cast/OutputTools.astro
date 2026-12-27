@@ -17,6 +17,12 @@ const POINT_FIELDS = [
   { name: "point-x", label: "X" },
   { name: "point-y", label: "Y" },
 ];
+const FADE_FIELDS = [
+  { name: "fade-top", label: surface.top },
+  { name: "fade-right", label: surface.rightEdge },
+  { name: "fade-bottom", label: surface.bottom },
+  { name: "fade-left", label: surface.left },
+];
 const SOURCE_FIELDS = [
   { name: "source-x", label: "X", min: 0 },
   { name: "source-y", label: "Y", min: 0 },
@@ -78,6 +84,34 @@ const SOURCE_FIELDS = [
         />
       </label>
     ))}
+  </fieldset>
+
+  <fieldset class="cast-numbers" data-map="fade">
+    <legend>{t.fade}</legend>
+    {FADE_FIELDS.map(({ name, label }) => (
+      <label>
+        {label}
+        <input
+          type="number"
+          class="field field-dense"
+          data-map={name}
+          min="0"
+        />
+      </label>
+    ))}
+  </fieldset>
+
+  <fieldset class="cast-numbers" data-map="blur">
+    <legend>{t.fade}</legend>
+    <label>
+      {t.width}
+      <input
+        type="number"
+        class="field field-dense"
+        data-map="mask-blur"
+        min="0"
+      />
+    </label>
   </fieldset>
 
   <div class="output-actions">

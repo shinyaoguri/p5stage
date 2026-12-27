@@ -7,6 +7,7 @@
  */
 
 import {
+  MAX_CAST_MASK_POINTS,
   quadHomography,
   type CastThrow,
   type Point,
@@ -15,7 +16,16 @@ import {
   type Size,
 } from "@p5stage/shared";
 
-import { MARKS, TINT, link, setTint, type Tint } from "./program";
+import {
+  FADE,
+  MARKS,
+  TINT,
+  TONE,
+  drawFaded,
+  link,
+  setTint,
+  type Tint,
+} from "./program";
 import { VenuePass, type Venue } from "./venue-pass";
 
 /** 出力の 1 面。 */
@@ -24,6 +34,8 @@ export interface Face {
   readonly source: Rect;
   /** 出力のどこへ映すか (出力の画素、左上が原点)。 */
   readonly quad: Quad;
+  /** ふちのぼかし (#1458)。出力の点 (x, y, 0, 1) に掛ける。形は `ViewDraw` と同じ。 */
+  readonly fade?: readonly number[];
 }
 
 /** 1 描画で描くもの。面を並びの順に描き、その前にマスクを黒で塗る。 */
@@ -31,6 +43,8 @@ export interface Picture {
   readonly faces: readonly Face[];
   /** 多角形の頂点 (出力の画素)。凹んでいてもよい。 */
   readonly masks: readonly (readonly Point[])[];
+  /** `masks` と同じ並びの、外側へぼかす幅 (出力の画素。#1458)。無ければ、どれもぼかさない。 */
+  readonly blurs?: readonly number[];
   /** 模型から計算した絵。`faces` の代わりに描く。 */
   readonly venue?: Venue;
   /** 模擬投影で模型に当てる絵。`venue` のあるときだけ使う。 */
@@ -66,15 +80,21 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D u_image;
 uniform bool u_marks;
+uniform float u_height;
 in vec2 v_uv;
 in vec2 v_unit;
 out vec4 color;
 ${MARKS}
 ${TINT}
+${FADE}
 void main() {
   bool inside = v_uv == clamp(v_uv, 0.0, 1.0);
   color = vec4(inside ? texture(u_image, v_uv).rgb : vec3(0.0), 1.0);
-  color.rgb = marked(tinted(color.rgb), v_unit);
+  vec3 plain = tinted(color.rgb);
+  color.rgb = marked(plain, v_unit);
+  // 枠線は、ぼかしたふちの上でも見せる。
+  if (color.rgb == plain)
+    color.a = softened(vec4(gl_FragCoord.x, u_height - gl_FragCoord.y, 0.0, 1.0));
 }`;
 
 const MASK_VERTEX = `#version 300 es
@@ -88,6 +108,35 @@ precision highp float;
 out vec4 color;
 void main() {
   color = vec4(0.0, 0.0, 0.0, 1.0);
+}`;
+
+// ふちをぼかすマスク。中は黒のまま、外へ離れるほど下の絵を残す。凹んだ形と交わる線の扱いは、ステンシルで
+// 塗るときと同じく、縁を横切る回数の偶奇で決める。
+const SOFT_MASK_FRAGMENT = `#version 300 es
+precision highp float;
+const int MOST = ${MAX_CAST_MASK_POINTS};
+uniform vec2 u_points[MOST];
+uniform int u_count;
+uniform float u_blur;
+uniform float u_height;
+out vec4 color;
+void main() {
+  vec2 at = vec2(gl_FragCoord.x, u_height - gl_FragCoord.y);
+  float near = 1e12;
+  bool inside = false;
+  for (int i = 0; i < u_count; i++) {
+    vec2 a = u_points[i];
+    vec2 b = u_points[(i + 1) % u_count];
+    vec2 side = b - a;
+    vec2 from = at - a;
+    float along = clamp(dot(from, side) / max(dot(side, side), 1e-9), 0.0, 1.0);
+    vec2 off = from - side * along;
+    near = min(near, dot(off, off));
+    if ((a.y > at.y) != (b.y > at.y) &&
+        from.x < side.x * from.y / side.y) inside = !inside;
+  }
+  float light = inside ? 0.0 : smoothstep(0.0, 1.0, sqrt(near) / u_blur);
+  color = vec4(0.0, 0.0, 0.0, 1.0 - pow(light, 1.0 / ${TONE}));
 }`;
 
 /**
@@ -132,7 +181,11 @@ export class Compositor {
   readonly #place: WebGLUniformLocation | null;
   readonly #source: WebGLUniformLocation | null;
   readonly #marks: WebGLUniformLocation | null;
+  readonly #fade: WebGLUniformLocation | null;
+  readonly #height: WebGLUniformLocation | null;
 
+  /** ふちをぼかすマスクがあるときだけ作る。 */
+  #softMask: WebGLProgram | null = null;
   readonly #plane: WebGLBuffer;
   #venue: VenuePass | null = null;
 
@@ -144,6 +197,8 @@ export class Compositor {
     this.#place = gl.getUniformLocation(this.#image, "u_place");
     this.#source = gl.getUniformLocation(this.#image, "u_source");
     this.#marks = gl.getUniformLocation(this.#image, "u_marks");
+    this.#fade = gl.getUniformLocation(this.#image, "u_fade");
+    this.#height = gl.getUniformLocation(this.#image, "u_height");
 
     this.#plane = gl.createBuffer();
     gl.enableVertexAttribArray(0);
@@ -191,7 +246,10 @@ export class Compositor {
   }
 
   /** いま描き込む先へ、1 枚の絵を描く。出力窓の絵も、模擬投影で当てる絵もここで描く。 */
-  #compose({ faces, masks, venue, marks, tint }: Picture, output: Size): void {
+  #compose(
+    { faces, masks, blurs, venue, marks, tint }: Picture,
+    output: Size
+  ): void {
     const gl = this.#gl;
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
@@ -203,7 +261,8 @@ export class Compositor {
     gl.useProgram(this.#image);
     gl.uniform1i(this.#marks, marks ? 1 : 0);
     setTint(gl, this.#image, tint);
-    for (const { source, quad } of faces) {
+    gl.uniform1f(this.#height, output.height);
+    for (const { source, quad, fade } of faces) {
       const matrix = placement(quad, output);
       if (matrix === null) continue;
       gl.uniformMatrix3fv(this.#place, false, matrix);
@@ -214,21 +273,57 @@ export class Compositor {
         source.width,
         source.height
       );
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      drawFaded(gl, this.#fade, fade, () =>
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+      );
     }
 
     if (masks.length === 0) return;
     gl.useProgram(this.#mask);
     gl.enable(gl.STENCIL_TEST);
-    for (const points of masks) this.#paint(points, output);
+    masks.forEach((points, index) => {
+      if (!blurs?.[index]) this.#paint(points, output);
+    });
     gl.disable(gl.STENCIL_TEST);
+    masks.forEach((points, index) => {
+      const blur = blurs?.[index];
+      if (blur) this.#soften(points, blur, output);
+    });
   }
 
-  /**
-   * 多角形を黒で塗る。扇形に分けた三角形が奇数回重なる所が多角形の中なので、まず重なりの偶奇を
-   * ステンシルに描き、次に奇数の所だけを塗りながら 0 に戻す。凹んだ形も分割せずに塗れる。
-   */
-  #paint(points: readonly Point[], output: { width: number; height: number }) {
+  /** ふちを外側へ `blur` 画素ぼかして塗る。届く範囲の矩形の画素ごとに、縁からの距離を測る。 */
+  #soften(points: readonly Point[], blur: number, output: Size): void {
+    const gl = this.#gl;
+    this.#softMask ??= link(gl, MASK_VERTEX, SOFT_MASK_FRAGMENT);
+    const at = (name: string) => gl.getUniformLocation(this.#softMask!, name);
+    gl.useProgram(this.#softMask);
+    gl.uniform2fv(
+      at("u_points"),
+      points.flatMap(({ x, y }) => [x, y])
+    );
+    gl.uniform1i(at("u_count"), points.length);
+    gl.uniform1f(at("u_blur"), blur);
+    gl.uniform1f(at("u_height"), output.height);
+    const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)];
+    const [left, right] = [Math.min(...xs) - blur, Math.max(...xs) + blur];
+    const [top, bottom] = [Math.min(...ys) - blur, Math.max(...ys) + blur];
+    this.#fill(
+      [
+        { x: left, y: top },
+        { x: right, y: top },
+        { x: right, y: bottom },
+        { x: left, y: bottom },
+      ],
+      output
+    );
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+    gl.disable(gl.BLEND);
+  }
+
+  /** 多角形の頂点を、描ける座標にして渡す。 */
+  #fill(points: readonly Point[], output: Size): void {
     const gl = this.#gl;
     gl.bufferData(
       gl.ARRAY_BUFFER,
@@ -240,6 +335,15 @@ export class Compositor {
       ),
       gl.STREAM_DRAW
     );
+  }
+
+  /**
+   * 多角形を黒で塗る。扇形に分けた三角形が奇数回重なる所が多角形の中なので、まず重なりの偶奇を
+   * ステンシルに描き、次に奇数の所だけを塗りながら 0 に戻す。凹んだ形も分割せずに塗れる。
+   */
+  #paint(points: readonly Point[], output: Size): void {
+    const gl = this.#gl;
+    this.#fill(points, output);
     gl.colorMask(false, false, false, false);
     gl.stencilFunc(gl.ALWAYS, 0, 1);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);

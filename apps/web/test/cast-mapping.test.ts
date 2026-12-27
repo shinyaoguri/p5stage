@@ -275,6 +275,40 @@ describe("マスクを隠す・ロックする (#1456)", () => {
   });
 });
 
+describe("ふちのぼかし (#1458)", () => {
+  it("面とマスクに幅を持ち、0 に戻すと前の版と同じ形に戻る", () => {
+    const { editor } = setUp();
+    editor.addMask();
+    editor.addMask();
+    const { mapping } = editor;
+    editor.setMaskBlur(40);
+    editor.markMask(1, "locked", true);
+    editor.setMaskBlur(80);
+    // 受け側には、ぼかす幅だけを、映すマスクの並びで渡す。
+    expect(editor.layout(0).output.maskMarks).toEqual([{}, { blur: 40 }]);
+    editor.markMask(0, "hidden", true);
+    expect(editor.layout(0).output.maskMarks).toEqual([{ blur: 40 }]);
+    editor.markMask(0, "hidden", false);
+    editor.markMask(1, "locked", false);
+    editor.setMaskBlur(0);
+    editor.selectItem("face", 0);
+    editor.setFade({ top: 30 });
+    expect(editor.face!.fade).toEqual({
+      top: 30,
+      right: 0,
+      bottom: 0,
+      left: 0,
+    });
+    const saved: unknown = JSON.parse(JSON.stringify(editor.mapping));
+    expect(parseCastMapping(saved)).toEqual(editor.mapping);
+    // 負の幅は受け付けない。
+    editor.setFade({ top: -1 });
+    expect(editor.face!.fade!.top).toBe(30);
+    editor.setFade({ top: 0 });
+    expect(editor.mapping).toEqual(mapping);
+  });
+});
+
 describe("出力ごとの明るさと色 (#1454)", () => {
   it("選んだ出力だけが変わり、元の色に戻すと前の版と同じ形に戻る", () => {
     const { editor } = setUp();

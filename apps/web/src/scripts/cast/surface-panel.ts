@@ -17,6 +17,7 @@ import {
   type OutputView,
   type Point,
   type Quad,
+  type Edges,
   type Rect,
   type Size,
 } from "@p5stage/shared";
@@ -37,7 +38,7 @@ import {
 } from "../../lib/stages/venue-view";
 import { pageLocale } from "../ui/page-locale";
 import { splitDetail } from "./detail-split";
-import { SOLOS, type MappingEditor } from "./mapping";
+import { SHARP, SOLOS, type MappingEditor } from "./mapping";
 import type { MappingPanel } from "./mapping-panel";
 import { showNumber, watchTyping } from "./number-field";
 import { Panes } from "./panes";
@@ -504,13 +505,16 @@ export class SurfacePanel {
     for (const name of ["free", "fill", "ratio", "remove"])
       this.#part<HTMLButtonElement>(name).disabled = locked;
     const pose = poseOf(placement.area);
+    const { fade = SHARP } = placement;
     for (const field of this.#numbers()) {
       field.disabled = locked;
       const { number, key } = field.dataset;
       const value =
         number === "source"
           ? placement.source[key as keyof Rect]
-          : pose[key as keyof Pose];
+          : number === "fade"
+            ? fade[key as keyof Edges]
+            : pose[key as keyof Pose];
       showNumber(
         field,
         String(
@@ -521,6 +525,10 @@ export class SurfacePanel {
       );
     }
     const { source } = placement;
+    const { top, right, bottom, left } = fade;
+    this.#part("fade-value").textContent = placement.fade
+      ? [top, right, bottom, left].map((n) => +n.toFixed(2)).join(" · ")
+      : t.fadeNone;
     this.#part("area-value").textContent =
       `${pose.width.toFixed(2)}×${pose.height.toFixed(2)}`;
     this.#part("source-value").textContent =
@@ -791,7 +799,9 @@ export class SurfacePanel {
           editor.changePlacement(
             number === "source"
               ? { source: { [key!]: Math.round(value) } }
-              : { area: posed(placement.area, { [key!]: value }) }
+              : number === "fade"
+                ? { fade: { [key!]: value } }
+                : { area: posed(placement.area, { [key!]: value }) }
           );
         // 受け付けなかった値を欄に残さない。
         this.render();

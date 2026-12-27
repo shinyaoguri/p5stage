@@ -338,3 +338,41 @@ export function fitRect(content: Size, frame: Size, mode: CastFitMode): Rect {
     height,
   };
 }
+
+/** 四隅の辺ごとの幅。 */
+export interface Edges {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
+/** 四隅を順に結んだときの、辺の並び。 */
+export const EDGE_KEYS = [
+  "top",
+  "right",
+  "bottom",
+  "left",
+] as const satisfies readonly (keyof Edges)[];
+
+/**
+ * 四隅の辺からの近さ。辺ごとに、点 (x, y, 1) に掛けると、辺の上で 0、内側へ幅のぶん入った所で 1 に
+ * なる 3 つの係数を返す (#1458)。幅が 0 の辺は、どこでも 1。並びは {@link EDGE_KEYS}。
+ */
+export function edgeRamps(
+  quad: Quad,
+  widths: Edges
+): [number, number, number][] {
+  const v = quadVertices(quad);
+  // 裏返した四隅でも、内側を正にする。
+  const turn = Math.sign(quadTurns(quad)[0]!);
+  return EDGE_KEYS.map((key, i) => {
+    const width = widths[key];
+    if (width <= 0) return [0, 0, 1];
+    const [from, to] = [v[i]!, v[(i + 1) % 4]!];
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    const by = turn / (Math.hypot(dx, dy) * width);
+    const [a, b] = [-dy * by, dx * by];
+    return [a, b, -(a * from.x + b * from.y)];
+  });
+}

@@ -2031,3 +2031,127 @@ test("出力ごとの明るさと色は、重なりの分け方と一緒に効�
   await expect(tool(page, "save-state")).toHaveText("保存済み");
   await expectPixels([tinted, tinted.map((value) => value * half)]);
 });
+
+test("面とマスクのふちをぼかすと、光の量がなだらかに変わり、保存できる (#1458)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(
+    page,
+    "灰色",
+    "public",
+    paint("rgb(200,200,200)")
+  );
+  // 16:9 の壁が、出力のちょうど全体に映る。
+  const stage = await createStage(page, "正面の壁", {
+    seat: [0, 0, 4],
+    solids: [
+      {
+        code: "W",
+        name: "壁",
+        kind: "plane",
+        params: { w: 4, h: 2.25 },
+        pos: [0, 1.2, 0],
+      },
+    ],
+    projectors: [
+      {
+        pos: [0, 1.2, 4],
+        target: [0, 1.2, 0],
+        width: 1920,
+        height: 1080,
+        throwRatio: 1,
+        mount: "正面",
+        code: "P1",
+      },
+    ],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await selectWork(page, work);
+  const output = await startInNewOutput(page);
+  /** 光の量。作品の色を 1 とする。 */
+  const expectLight = (spots: readonly Spot[], wanted: readonly number[]) =>
+    expect(async () => {
+      const seen = (await shownColors(output, spots)).map(
+        (color) => (Number(color.split(",")[0]) / 200) ** 2.2
+      );
+      seen.forEach((light, i) =>
+        expect(
+          Math.abs(light - wanted[i]!),
+          `${spots[i]!.join()} → ${light}`
+        ).toBeLessThan(0.03)
+      );
+    }).toPass({ timeout: 20_000 });
+  const half = (value: number) => value * value * (3 - 2 * value);
+
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await mapBy(page, "surface");
+  const part = (name: string) => page.locator(`[data-surface="${name}"]`);
+  await expect(part("loading")).toBeHidden();
+  await pickSurface(page, "壁");
+  await part("place").click();
+  await expectLight([[0.5, 0.02]], [1]);
+  await page.getByText("ふちのぼかし (m)").click();
+  const edge = (key: string) =>
+    page.locator(`[data-number="fade"][data-key="${key}"]`);
+  // 上の端だけを 0.9 m (高さの 4 割) ぼかす。
+  await edge("top").fill("0.9");
+  await edge("top").press("Enter");
+  await expect(part("fade-value")).toHaveText("0.9 · 0 · 0 · 0");
+  const column: Spot[] = [
+    [0.85, 0.01],
+    [0.85, 0.1],
+    [0.85, 0.2],
+    [0.85, 0.45],
+    [0.85, 0.99],
+    [0.01, 0.6],
+  ];
+  const top = [half(0.025), half(0.25), half(0.5), 1, 1, 1];
+  await expectLight(column, top);
+  // 左もぼかすと、隅では両方が掛かる。
+  await edge("left").fill("1.6");
+  await edge("left").press("Enter");
+  await expectLight([[0.2, 0.2]], [0.25]);
+  await tool(page, "undo").click();
+  await expectLight(column, top);
+
+  // マスクは、中が黒のまま、外側へぼける。
+  await openPanel(page, "output");
+  await tool(page, "add-mask").click();
+  await setNumber(page, "mask-blur", 192);
+  const across: Spot[] = [
+    [0.5, 0.5],
+    [0.38, 0.6],
+    [0.325, 0.6],
+    [0.26, 0.6],
+  ];
+  // 置いたときのマスクは、出力の中央の 1/4。
+  await expectLight(across, [0, 0, 0.5, 1]);
+
+  await tool(page, "save").click();
+  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await setNumber(page, "mask-blur", 0);
+  await expectLight(across, [0, 0, 1, 1]);
+  await openMappingSettings(page);
+  await tool(page, "revert").click();
+  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await expectLight(across, [0, 0, 0.5, 1]);
+  await expectLight(column, top);
+
+  // 四隅を手で置く形でも、面のふちをぼかせる。
+  await openPanel(page, "mapping");
+  await mapBy(page, "hand");
+  await tool(page, "items").getByRole("button", { name: "面 1" }).click();
+  await setNumber(page, "fade-bottom", 432);
+  await expectLight(
+    [
+      [0.5, 0.1],
+      [0.5, 0.8],
+      [0.5, 0.99],
+    ],
+    [1, 0.5, half(0.025)]
+  );
+});
