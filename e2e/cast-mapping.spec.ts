@@ -812,3 +812,157 @@ test("面に配った作品は、斜めから映しても面の上で歪まず�
   await selectWork(page, work);
   await expectColors(await startInNewOutput(page), spotsFrom(pos), colors);
 });
+
+test("会場の絵で壁を選んで作品を配り、切り出し・移動・元に戻すが出力窓に出て、保存できる (#1398)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(page, "四色", "public", quarters());
+  const lens = {
+    pos: [0, 1.2, 4] as [number, number, number],
+    target: [0, 1.2, 0] as [number, number, number],
+    width: 1920,
+    height: 1080,
+    throwRatio: 1,
+    mount: "正面",
+    code: "P1",
+  };
+  // 16:9 の壁が、出力のちょうど全体に映る。
+  const stage = await createStage(page, "正面の壁", {
+    seat: [0, 0, 4],
+    solids: [
+      {
+        code: "W",
+        name: "壁",
+        kind: "plane",
+        params: { w: 4, h: 2.25 },
+        pos: [0, 1.2, 0],
+      },
+      {
+        code: "B",
+        name: "箱",
+        kind: "box",
+        params: { w: 0.5, h: 0.5, d: 0.5 },
+        pos: [4, 0.25, 0],
+      },
+    ],
+    projectors: [lens],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await expect(page.locator("#cast-stage")).toContainText("正面の壁");
+  await selectWork(page, work);
+  const output = await startInNewOutput(page);
+  await expectColors(output, CORNERS, WHOLE);
+
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await tool(page, "way").selectOption({ label: "投影面に配る" });
+  const part = (name: string) => page.locator(`[data-surface="${name}"]`);
+  // 配るまでは、会場に何も映さない。
+  await expectColors(output, CORNERS, Array(4).fill(BLACK));
+  await expect(part("loading")).toBeHidden();
+
+  // 絵の中央には壁がある。
+  await part("venue-lines").click();
+  await expect(part("surface")).toHaveValue("W");
+  await part("place").click();
+  await expectColors(output, CORNERS, WHOLE);
+  await expect(part("items").getByRole("button")).toHaveText(["壁"]);
+  // 操作画面の 3 つの絵にも、同じ作品が出る。
+  for (const name of ["venue", "art", "front"]) {
+    await part(`${name}-picture`).scrollIntoViewIfNeeded();
+    const box = (await part(`${name}-picture`).boundingBox())!;
+    const { width, height } = page.viewportSize()!;
+    // 会場の絵は斜めから見るので、壁の枠の中で左上と右下に寄った所を見る。
+    let near: (readonly [number, number])[] = [
+      [box.width * 0.4, box.height * 0.4],
+      [box.width * 0.6, box.height * 0.6],
+    ];
+    if (name === "venue") {
+      const frame = await part("venue-lines")
+        .locator("polygon")
+        .first()
+        .getAttribute("points");
+      const [a, , c] = frame!
+        .split(" ")
+        .map((pair) => pair.split(",").map(Number));
+      near = [0.25, 0.75].map((k) => [
+        a![0]! + (c![0]! - a![0]!) * k,
+        a![1]! + (c![1]! - a![1]!) * k,
+      ]);
+    }
+    await expectColors(
+      page,
+      near.map(([x, y]) => [(box.x + x) / width, (box.y + y) / height]),
+      [RED, YELLOW]
+    );
+  }
+  await page.screenshot({
+  });
+  const number = (kind: string, key: string) =>
+    page.locator(`[data-number="${kind}"][data-key="${key}"]`);
+  const set = async (kind: string, key: string, value: string) => {
+    await number(kind, key).fill(value);
+    await number(kind, key).press("Enter");
+  };
+  // 右半分だけを切り出す。面の上の位置は変わらない。
+  await set("source", "x", "960");
+  await expect(number("source", "width")).toHaveValue("960");
+  await expect(number("area", "width")).toHaveValue("4");
+  await expectColors(output, CORNERS, [GREEN, GREEN, YELLOW, YELLOW]);
+  // 面の上で半分の大きさにして、右へ寄せる。
+  await set("area", "width", "2");
+  await set("area", "x", "1");
+  await expectColors(output, CORNERS, [BLACK, GREEN, BLACK, YELLOW]);
+
+  // 面の絵の枠を、左へ 2 m ぶんドラッグする。1 回で戻る。
+  const front = (await part("front").boundingBox())!;
+  const at = (x: number) => front.x + front.width * x;
+  const middle = front.y + front.height / 2;
+  await page.mouse.move(at(0.75), middle);
+  await page.mouse.down();
+  await page.mouse.move(at(0.25), middle, { steps: 6 });
+  await page.mouse.up();
+  await expectColors(output, CORNERS, [GREEN, BLACK, YELLOW, BLACK]);
+  await page.keyboard.press("Control+z");
+  await expect(number("area", "x")).toHaveValue("1");
+  await expectColors(output, CORNERS, [BLACK, GREEN, BLACK, YELLOW]);
+  await page.keyboard.press("ArrowLeft");
+  await expect(number("area", "x")).toHaveValue("0.99");
+  await tool(page, "undo").click();
+
+  // 見回しても、出力の絵は変わらない。
+  const venue = (await part("venue").boundingBox())!;
+  const lines = part("venue-lines").locator("polygon").first();
+  const before = await lines.getAttribute("points");
+  await page.mouse.move(venue.x + 100, venue.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(venue.x + 220, venue.y + 140, { steps: 5 });
+  await page.mouse.up();
+  await expect(lines).not.toHaveAttribute("points", before!);
+  await expect(part("surface")).toHaveValue("W");
+  await expectColors(output, CORNERS, [BLACK, GREEN, BLACK, YELLOW]);
+
+  // 出力の補正は、計算した絵の全体を動かす。
+  await tool(page, "look").selectOption({ label: "出力の補正" });
+  await expect(tool(page, "add-face")).toBeHidden();
+  await movePoint(page, "左下", 0, 540);
+  await movePoint(page, "右下", 1920, 540);
+  await expectColors(output, CORNERS, [BLACK, YELLOW, BLACK, BLACK]);
+  await tool(page, "reset").click();
+  await expectColors(output, CORNERS, [BLACK, GREEN, BLACK, YELLOW]);
+
+  await tool(page, "save").click();
+  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await page.locator('[data-control="end"]').click();
+  await openConsole(page, stage);
+  await selectWork(page, work);
+  const again = await startInNewOutput(page);
+  await expectColors(again, CORNERS, [BLACK, GREEN, BLACK, YELLOW]);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await expect(tool(page, "way")).toHaveValue("surface");
+  // 手で置く形に戻すと、配る前の絵に戻る。
+  await tool(page, "way").selectOption({ label: "四隅を手で置く" });
+  await expectColors(again, CORNERS, WHOLE);
+});

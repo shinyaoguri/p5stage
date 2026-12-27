@@ -45,6 +45,16 @@ export function mappingNudge(event: KeyInput): Point | null {
   return NUDGES[event.key] ?? null;
 }
 
+/** マッピングを開いている間の、元に戻す・やり直す。欄の中では、欄の文字を戻すほうに譲る。 */
+export function mappingHistory(event: KeyInput): "undo" | "redo" | null {
+  const { altKey, ctrlKey, metaKey, shiftKey, isComposing, target } = event;
+  if (isComposing || altKey || ctrlKey === metaKey || isWithin(target, FIELDS))
+    return null;
+  const key = event.key.toLowerCase();
+  if (key === "z") return shiftKey ? "redo" : "undo";
+  return key === "y" && ctrlKey && !shiftKey ? "redo" : null;
+}
+
 /** Cast が使うか、これから使うキー (#873)。押し方によらず、作品には渡さない。 */
 const CAST_KEYS: ReadonlySet<string> = new Set([
   ...Object.keys(NUDGES),

@@ -1,0 +1,664 @@
+/**
+ * マッピングの編集面の全体 (#1398 / ADR 1398)。合わせ方と見る絵を選び、作品を投影面ごとに配る。
+ * 出力の上の四隅とマスクは `MappingPanel` が受け持つ。
+ *
+ * 絵はどれも受け側が描き、この画面は枠とつまみだけを重ねる。受け側は取り込みが 1 つずつ増えるので、
+ * 見えている間だけ置く。
+ */
+
+import {
+  CAST_FIT_MODES,
+  MAX_CAST_PLACEMENTS,
+  QUAD_CORNERS,
+  defaultCastOutput,
+  rectQuad,
+  type OutputLayout,
+  type OutputView,
+  type Point,
+  type Quad,
+  type Rect,
+  type Size,
+} from "@p5stage/shared";
+
+import { castMessages } from "../../lib/i18n/cast";
+import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
+import { stageNames } from "../../lib/i18n/stage-names";
+import { project } from "../../lib/stages/calibrate";
+import type { Vec3 } from "../../lib/stages/model";
+import {
+  atSurface,
+  frontView,
+  orbitFrom,
+  orbitOptics,
+  pick,
+  roamView,
+  type Orbit,
+  type Venue,
+} from "../../lib/stages/venue-view";
+import { pageLocale } from "../ui/page-locale";
+import type { MappingEditor } from "./mapping";
+import type { MappingPanel } from "./mapping-panel";
+import { poseOf, posed, scaled, shifted, type Pose } from "./placement";
+import { ReceiverFrame } from "./receiver-frame";
+
+const t = castSurfaceMessages(pageLocale());
+const cast = castMessages(pageLocale());
+const names = stageNames(pageLocale());
+
+const SVG = "http://www.w3.org/2000/svg";
+/** 色だけに頼らずに配置を見分ける、線の種類。 */
+const LINES = ["none", "8 4", "2 4", "10 3 2 3"];
+/** 押したのか、見回したのかを分ける動き (CSS の画素)。 */
+const CLICK_SLOP = 4;
+/** 矢印キーで動かす長さ (m)。 */
+const NUDGE = 0.01;
+
+const PICTURES = ["art", "front", "venue"] as const;
+type Picture = (typeof PICTURES)[number];
+
+const pointsOf = (points: readonly Point[]) =>
+  points.map(({ x, y }) => `${x},${y}`).join(" ");
+const cornersOf = (quad: Quad): Point[] =>
+  QUAD_CORNERS.map((corner) => quad[corner]);
+
+export class SurfacePanel {
+  readonly #root: HTMLElement;
+  readonly #editor: MappingEditor;
+  readonly #outputs: MappingPanel;
+  readonly #pictures = new Map<Picture, ReceiverFrame>();
+  #open = false;
+  #look: "venue" | "output" = "venue";
+  #runOrigin: string | null = null;
+  /** ステージを開いているか。開いていなければ、投影面には配れない。 */
+  #seat: Vec3 | null = null;
+  #orbit: Orbit | null = null;
+  /** `#orbit` を決めたときの模型。 */
+  #seen: Venue | null = null;
+
+  constructor(root: HTMLElement, editor: MappingEditor, outputs: MappingPanel) {
+    this.#root = root;
+    this.#editor = editor;
+    this.#outputs = outputs;
+    this.#connect();
+    new ResizeObserver(() => this.render()).observe(this.#part("venue"));
+  }
+
+  /** ステージを開いた。`seat` から会場を見始める。 */
+  openStage(seat: Vec3): void {
+    this.#seat = seat;
+    this.render();
+  }
+
+  toggle(open: boolean): void {
+    this.#open = open;
+    this.render();
+  }
+
+  show(runOrigin: string | null): void {
+    this.#runOrigin = runOrigin;
+    this.#outputs.show(runOrigin);
+    this.#clearPictures();
+    this.render();
+  }
+
+  /** 矢印キー。投影面に配っているときは配置を、そうでなければ選んでいる点を動かす。 */
+  nudge(by: Point): void {
+    const { placement } = this.#editor;
+    if (!this.#onVenue) this.#editor.nudge(by);
+    else if (placement !== null)
+      this.#editor.changePlacement({
+        area: shifted(placement.area, { x: by.x * NUDGE, y: by.y * NUDGE }),
+      });
+  }
+
+  get #onVenue(): boolean {
+    return this.#editor.onSurfaces && this.#look === "venue";
+  }
+
+  render(): void {
+    const editor = this.#editor;
+    const { onSurfaces, mapping } = editor;
+    const venue = this.#open && this.#onVenue;
+    this.#outputs.toggle(this.#open && !venue);
+    this.#outputs.render();
+    this.#part("venue").hidden = !venue;
+    this.#part("tools").hidden = !this.#onVenue;
+    this.#head("output-tools").hidden = this.#onVenue;
+    if (!this.#open) {
+      this.#clearPictures();
+      return;
+    }
+
+    this.#head<HTMLSelectElement>("fit").value = mapping.fit;
+    const way = this.#head<HTMLSelectElement>("way");
+    way.value = onSurfaces ? "surface" : "hand";
+    way.disabled = this.#seat === null && !onSurfaces;
+    this.#head("way-note").hidden = !way.disabled;
+    this.#head("look-row").hidden = !onSurfaces;
+    this.#head<HTMLSelectElement>("look").value = this.#look;
+    this.#head<HTMLButtonElement>("undo").disabled = !editor.canUndo;
+    this.#head<HTMLButtonElement>("redo").disabled = !editor.canRedo;
+    if (!venue) {
+      this.#clearPictures();
+      return;
+    }
+
+    if (editor.venue !== null && editor.venue !== this.#seen) {
+      this.#seen = editor.venue;
+      this.#orbit = orbitFrom(editor.venue, this.#seat ?? [0, 0, 5]);
+    }
+    this.#renderList();
+    this.#renderVenue();
+    this.#renderChosen();
+  }
+
+  #label(code: string): string {
+    const surfaces = this.#editor.venue?.surfaces;
+    const face = surfaces?.get(code);
+    if (surfaces === undefined) return code;
+    if (face === undefined) return t.missing(code);
+    const plain = ({ solid, key }: typeof face) =>
+      [names.name(solid.name), key && names.faceName(key)]
+        .filter(Boolean)
+        .join(" ");
+    const label = plain(face);
+    const same = [...surfaces.values()].filter((one) => plain(one) === label);
+    return same.length > 1
+      ? `${label} (${names.code(face.solid.code)})`
+      : label;
+  }
+
+  #renderList(): void {
+    const { venue, surface, placed, mapping } = this.#editor;
+    const { placements = [] } = mapping;
+    this.#part("loading").hidden = venue !== null;
+
+    const select = this.#part<HTMLSelectElement>("surface");
+    const codes = [
+      ...new Set([
+        ...(venue?.surfaces.keys() ?? []),
+        ...placements.map((placement) => placement.surface),
+      ]),
+    ];
+    // 開いている一覧を作り直さない。
+    const listed = codes.join("\n");
+    if (select.dataset.listed !== listed) {
+      select.dataset.listed = listed;
+      select.replaceChildren(
+        new Option(t.choose, ""),
+        ...codes.map((code) => new Option(this.#label(code), code))
+      );
+    }
+    select.value = surface ?? "";
+    this.#part<HTMLButtonElement>("place").disabled =
+      surface === null ||
+      !venue?.surfaces.has(surface) ||
+      placements.length >= MAX_CAST_PLACEMENTS;
+
+    const items = this.#part("items");
+    while (items.children.length > placements.length)
+      items.lastElementChild!.remove();
+    while (items.children.length < placements.length) {
+      const index = items.children.length;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-dense";
+      const line = document.createElementNS(SVG, "svg");
+      line.setAttribute("viewBox", "0 0 24 8");
+      line.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS(SVG, "path");
+      path.setAttribute("d", "M0 4H24");
+      path.setAttribute("stroke-dasharray", LINES[index % LINES.length]!);
+      line.appendChild(path);
+      button.appendChild(line);
+      button.appendChild(document.createElement("span"));
+      button.addEventListener("click", () =>
+        this.#editor.selectPlacement(index)
+      );
+      items.appendChild(button);
+    }
+    placements.forEach((placement, index) => {
+      const button = items.children[index]!;
+      button.querySelector("span")!.textContent = this.#label(
+        placement.surface
+      );
+      button.setAttribute("aria-pressed", String(index === placed));
+    });
+  }
+
+  /** 会場を見回す絵の画素。枠が隠れていれば 1 × 1。 */
+  #venueSize(): Size {
+    const { clientWidth, clientHeight } = this.#part("venue");
+    return { width: clientWidth || 1, height: clientHeight || 1 };
+  }
+
+  #renderVenue(): void {
+    const { venue, mapping, placed, surface } = this.#editor;
+    if (venue === null || this.#orbit === null) return;
+    const { placements = [] } = mapping;
+    const size = this.#venueSize();
+    const camera = orbitOptics(this.#orbit, size);
+    this.#draw("venue", size, roamView(venue, placements, camera));
+
+    const lines = this.#part<SVGSVGElement>("venue-lines");
+    lines.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
+    const outline = (code: string, quad: Quad): Point[] | null => {
+      const face = venue.surfaces.get(code);
+      if (face === undefined) return null;
+      const points = cornersOf(quad).map((p) =>
+        project(camera, atSurface(face, p))
+      );
+      return points.every((p) => p !== null)
+        ? points.map(([x, y]) => ({ x, y }))
+        : null;
+    };
+    const polygons = placements.map(({ surface: code, area }, index) =>
+      this.#polygon(outline(code, area), index, index === placed)
+    );
+    const face = surface === null ? undefined : venue.surfaces.get(surface);
+    if (surface !== null && face !== undefined) {
+      const { width, height } = face;
+      const whole = rectQuad({ x: -width / 2, y: -height / 2, width, height });
+      const polygon = this.#polygon(outline(surface, whole), 0, false);
+      polygon.dataset.kind = "surface";
+      polygons.push(polygon);
+    }
+    lines.replaceChildren(...polygons);
+  }
+
+  #polygon(
+    points: readonly Point[] | null,
+    index: number,
+    selected: boolean
+  ): SVGPolygonElement {
+    const polygon = document.createElementNS(SVG, "polygon");
+    polygon.dataset.index = String(index);
+    polygon.toggleAttribute("data-selected", selected);
+    polygon.setAttribute("points", pointsOf(points ?? []));
+    polygon.setAttribute("stroke-dasharray", LINES[index % LINES.length]!);
+    return polygon;
+  }
+
+  #renderChosen(): void {
+    const { venue, placement, placed, mapping } = this.#editor;
+    this.#part("chosen").hidden = placement === null;
+    if (placement === null) {
+      this.#drop("art");
+      this.#drop("front");
+      return;
+    }
+    const { canvas, placements = [] } = mapping;
+    this.#draw("art", canvas);
+    this.#frame(
+      "art",
+      { x: 0, y: 0, ...canvas },
+      placements.map(({ source }) => rectQuad(source))
+    );
+
+    const face = venue?.surfaces.get(placement.surface);
+    this.#part("front").closest("figure")!.hidden = face === undefined;
+    if (venue !== null && face !== undefined) {
+      const { width, height } = face;
+      // 絵の画素。細長い面でも、短いほうを潰さない。
+      const scale = 1000 / Math.max(width, height);
+      const size = {
+        width: Math.max(1, Math.round(width * scale)),
+        height: Math.max(1, Math.round(height * scale)),
+      };
+      const view = frontView(venue, placements, placement.surface, size);
+      if (view !== null) this.#draw("front", size, view);
+      this.#frame(
+        "front",
+        { x: -width / 2, y: -height / 2, width, height },
+        placements.map(({ surface, area }) =>
+          surface === placement.surface ? area : null
+        )
+      );
+    } else this.#drop("front");
+
+    const pose = poseOf(placement.area);
+    for (const field of this.#numbers()) {
+      const { number, key } = field.dataset;
+      const value =
+        number === "source"
+          ? placement.source[key as keyof Rect]
+          : pose[key as keyof Pose];
+      field.value = String(
+        Number(value.toFixed(number === "source" ? 0 : key === "angle" ? 1 : 3))
+      );
+    }
+    this.#part("items").dataset.chosen = String(placed);
+  }
+
+  #numbers(): NodeListOf<HTMLInputElement> {
+    return this.#root.querySelectorAll<HTMLInputElement>("[data-number]");
+  }
+
+  /** 作品か面の絵に、配置の枠と、選んでいるものの四隅のつまみを重ねる。 */
+  #frame(
+    name: "art" | "front",
+    box: Rect,
+    quads: readonly (Quad | null)[]
+  ): void {
+    const { placed } = this.#editor;
+    this.#part(name).style.setProperty(
+      "--ratio",
+      String(box.width / box.height)
+    );
+    const lines = this.#part<SVGSVGElement>(`${name}-lines`);
+    lines.setAttribute(
+      "viewBox",
+      `${box.x} ${box.y} ${box.width} ${box.height}`
+    );
+    // ドラッグしている枠を作り直すと、ポインタを見失う。
+    while (lines.children.length > quads.length)
+      lines.lastElementChild!.remove();
+    while (lines.children.length < quads.length) {
+      const index = lines.children.length;
+      const polygon = this.#polygon(null, index, false);
+      this.#grab(polygon, name, null, () =>
+        this.#editor.selectPlacement(index)
+      );
+      lines.appendChild(polygon);
+    }
+    quads.forEach((quad, index) => {
+      const polygon = lines.children[index]!;
+      polygon.setAttribute("points", quad ? pointsOf(cornersOf(quad)) : "");
+      polygon.toggleAttribute("data-selected", index === placed);
+    });
+
+    const chosen = placed === null ? null : quads[placed];
+    const handles = this.#part(`${name}-handles`);
+    handles.hidden = !chosen;
+    if (!chosen) return;
+    QUAD_CORNERS.forEach((corner, index) => {
+      let handle = handles.children[index] as HTMLButtonElement | undefined;
+      if (handle === undefined) {
+        handle = document.createElement("button");
+        handle.type = "button";
+        handle.className = "surface-handle";
+        const label = (name === "art" ? t.cropCorner : t.placeCorner)(
+          cast.corner(index)
+        );
+        handle.title = label;
+        handle.setAttribute("aria-label", label);
+        this.#grab(handle, name, corner);
+        handles.appendChild(handle);
+      }
+      const { x, y } = chosen[corner];
+      handle.style.left = `${((x - box.x) / box.width) * 100}%`;
+      handle.style.top = `${((y - box.y) / box.height) * 100}%`;
+    });
+  }
+
+  /** つまみか枠を引く。`corner` が無ければ全体を動かす。 */
+  #grab(
+    target: HTMLElement | SVGElement,
+    name: "art" | "front",
+    corner: (typeof QUAD_CORNERS)[number] | null,
+    choose?: () => void
+  ): void {
+    const editor = this.#editor;
+    const locate = (event: PointerEvent): Point => {
+      const lines = this.#part<SVGSVGElement>(`${name}-lines`);
+      const shown = lines.getBoundingClientRect();
+      const { x, y, width, height } = lines.viewBox.baseVal;
+      return {
+        x: x + ((event.clientX - shown.left) / shown.width) * width,
+        y: y + ((event.clientY - shown.top) / shown.height) * height,
+      };
+    };
+    let start: { at: Point; source: Rect; area: Quad } | null = null;
+    target.addEventListener("pointerdown", ((event: PointerEvent) => {
+      if (event.button !== 0) return;
+      choose?.();
+      const { placement } = editor;
+      if (placement === null) return;
+      start = {
+        at: locate(event),
+        source: placement.source,
+        area: placement.area,
+      };
+      editor.startGesture();
+      target.setPointerCapture(event.pointerId);
+    }) as EventListener);
+    target.addEventListener("pointermove", ((event: PointerEvent) => {
+      if (start === null || !target.hasPointerCapture(event.pointerId)) return;
+      const at = locate(event);
+      const by = { x: at.x - start.at.x, y: at.y - start.at.y };
+      if (name === "art") this.#crop(start.source, corner, by);
+      else
+        editor.changePlacement({ area: this.#moved(start.area, corner, by) });
+    }) as EventListener);
+    for (const end of ["pointerup", "pointercancel"])
+      target.addEventListener(end, () => {
+        start = null;
+        editor.endGesture();
+      });
+  }
+
+  #moved(
+    area: Quad,
+    corner: (typeof QUAD_CORNERS)[number] | null,
+    by: Point
+  ): Quad {
+    if (corner === null) return shifted(area, by);
+    const to = { x: area[corner].x + by.x, y: area[corner].y + by.y };
+    return this.#part<HTMLInputElement>("free").checked
+      ? { ...area, [corner]: to }
+      : scaled(area, corner, to);
+  }
+
+  /** 作品の範囲を、作品の中に留めて動かす。隅なら、向かいの隅は動かさない。 */
+  #crop(
+    from: Rect,
+    corner: (typeof QUAD_CORNERS)[number] | null,
+    by: Point
+  ): void {
+    const { canvas } = this.#editor.mapping;
+    const clamp = (n: number, low: number, high: number) =>
+      Math.round(Math.min(Math.max(n, low), high));
+    if (corner === null) {
+      this.#editor.changePlacement({
+        source: {
+          x: clamp(from.x + by.x, 0, canvas.width - from.width),
+          y: clamp(from.y + by.y, 0, canvas.height - from.height),
+        },
+      });
+      return;
+    }
+    const [right, bottom] = [from.x + from.width, from.y + from.height];
+    const x0 = corner.endsWith("Left")
+      ? clamp(from.x + by.x, 0, right - 1)
+      : from.x;
+    const y0 = corner.startsWith("top")
+      ? clamp(from.y + by.y, 0, bottom - 1)
+      : from.y;
+    const x1 = corner.endsWith("Right")
+      ? clamp(right + by.x, from.x + 1, canvas.width)
+      : right;
+    const y1 = corner.startsWith("bottom")
+      ? clamp(bottom + by.y, from.y + 1, canvas.height)
+      : bottom;
+    this.#editor.changePlacement({
+      source: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+    });
+  }
+
+  /** 受け側の絵を、`size` の大きさで映す。`view` が無ければ作品の全体。 */
+  #draw(name: Picture, size: Size, view?: OutputView): void {
+    if (this.#runOrigin === null) return;
+    const { canvas, fit } = this.#editor.mapping;
+    const layout: OutputLayout = {
+      canvas,
+      fit,
+      output: defaultCastOutput(size, canvas),
+      ...(view && { view }),
+    };
+    const mesh = view ? (this.#editor.venue?.mesh ?? null) : null;
+    const picture = this.#pictures.get(name);
+    if (picture !== undefined) picture.arrange(layout, mesh);
+    else
+      this.#pictures.set(
+        name,
+        new ReceiverFrame({
+          view: window,
+          container: this.#part(`${name}-picture`),
+          place: "console",
+          runOrigin: this.#runOrigin,
+          layout,
+          mesh,
+        })
+      );
+  }
+
+  #drop(name: Picture): void {
+    this.#pictures.get(name)?.remove();
+    this.#pictures.delete(name);
+  }
+
+  #clearPictures(): void {
+    for (const name of PICTURES) this.#drop(name);
+  }
+
+  #part<T = HTMLElement>(name: string): T {
+    return this.#find(`[data-surface="${name}"]`);
+  }
+
+  /** `MappingTools` にある、合わせ方によらない欄。 */
+  #head<T = HTMLElement>(name: string): T {
+    return this.#find(`[data-map="${name}"]`);
+  }
+
+  #find<T>(selector: string): T {
+    const found = this.#root.querySelector(selector);
+    if (found === null) throw new Error(`部品がありません: ${selector}`);
+    return found as T;
+  }
+
+  #connect(): void {
+    const editor = this.#editor;
+    this.#head("way").addEventListener("change", () =>
+      editor.useSurfaces(
+        this.#head<HTMLSelectElement>("way").value === "surface"
+      )
+    );
+    this.#head("fit").addEventListener("change", () => {
+      const { value } = this.#head<HTMLSelectElement>("fit");
+      const fit = CAST_FIT_MODES.find((mode) => mode === value);
+      if (fit !== undefined) editor.setFit(fit);
+    });
+    this.#head("look").addEventListener("change", () => {
+      const { value } = this.#head<HTMLSelectElement>("look");
+      this.#look = value === "output" ? "output" : "venue";
+      this.render();
+    });
+    this.#head("undo").addEventListener("click", () => editor.undo());
+    this.#head("redo").addEventListener("click", () => editor.redo());
+    this.#part("surface").addEventListener("change", () =>
+      editor.selectSurface(
+        this.#part<HTMLSelectElement>("surface").value || null
+      )
+    );
+    for (const [name, action] of [
+      ["place", () => editor.place()],
+      ["duplicate", () => editor.duplicatePlacement()],
+      ["remove", () => editor.removePlacement()],
+      ["fill", () => this.#fill()],
+      ["ratio", () => this.#match()],
+      [
+        "reset-view",
+        () => {
+          this.#seen = null;
+          this.render();
+        },
+      ],
+    ] as const)
+      this.#part(name).addEventListener("click", action);
+
+    for (const field of this.#numbers())
+      field.addEventListener("change", () => {
+        const { number, key } = field.dataset;
+        const { placement } = editor;
+        const value = Number(field.value);
+        if (placement !== null && field.value !== "" && Number.isFinite(value))
+          editor.changePlacement(
+            number === "source"
+              ? { source: { [key!]: Math.round(value) } }
+              : { area: posed(placement.area, { [key!]: value }) }
+          );
+        // 受け付けなかった値を欄に残さない。
+        this.render();
+      });
+    this.#connectVenue();
+  }
+
+  #fill(): void {
+    const { placement, venue } = this.#editor;
+    const face = placement && venue?.surfaces.get(placement.surface);
+    if (!face) return;
+    const { width, height } = face;
+    this.#editor.changePlacement({
+      area: rectQuad({ x: -width / 2, y: -height / 2, width, height }),
+    });
+  }
+
+  /** 幅を保ったまま、高さを作品の範囲の縦横比に合わせる。 */
+  #match(): void {
+    const { placement } = this.#editor;
+    if (placement === null) return;
+    const { source, area } = placement;
+    const height = (poseOf(area).width * source.height) / source.width;
+    this.#editor.changePlacement({ area: posed(area, { height }) });
+  }
+
+  #connectVenue(): void {
+    const stage = this.#part<SVGSVGElement>("venue-lines");
+    let last: { x: number; y: number; far: number } | null = null;
+    stage.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      last = { x: event.clientX, y: event.clientY, far: 0 };
+      stage.setPointerCapture(event.pointerId);
+    });
+    stage.addEventListener("pointermove", (event) => {
+      if (last === null || this.#orbit === null) return;
+      const [dx, dy] = [event.clientX - last.x, event.clientY - last.y];
+      const far = last.far + Math.hypot(dx, dy);
+      last = { x: event.clientX, y: event.clientY, far };
+      if (far <= CLICK_SLOP) return;
+      const { yaw, pitch } = this.#orbit;
+      this.#orbit = {
+        ...this.#orbit,
+        yaw: yaw - dx * 0.006,
+        pitch: Math.min(1.5, Math.max(-1.5, pitch + dy * 0.006)),
+      };
+      this.#renderVenue();
+    });
+    stage.addEventListener("pointerup", (event) => {
+      const { venue } = this.#editor;
+      if (last !== null && last.far <= CLICK_SLOP && venue && this.#orbit) {
+        const { left, top } = stage.getBoundingClientRect();
+        const camera = orbitOptics(this.#orbit, this.#venueSize());
+        this.#editor.selectSurface(
+          pick(venue, camera, [event.clientX - left, event.clientY - top])
+        );
+      }
+      last = null;
+    });
+    stage.addEventListener("pointercancel", () => (last = null));
+    stage.addEventListener(
+      "wheel",
+      (event) => {
+        if (this.#orbit === null) return;
+        event.preventDefault();
+        const far = this.#orbit.far * Math.exp(event.deltaY * 0.0015);
+        this.#orbit = {
+          ...this.#orbit,
+          far: Math.min(500, Math.max(0.3, far)),
+        };
+        this.#renderVenue();
+      },
+      { passive: false }
+    );
+  }
+}

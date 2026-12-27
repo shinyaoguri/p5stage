@@ -27,7 +27,8 @@ import { MappingPanel } from "./mapping-panel";
 import { MappingSaves } from "./mapping-saves";
 import { OutputWindow } from "./output-window";
 import { Performance } from "./performance";
-import { castShortcut, mappingNudge } from "./shortcut";
+import { SurfacePanel } from "./surface-panel";
+import { castShortcut, mappingHistory, mappingNudge } from "./shortcut";
 
 const t = castMessages(pageLocale());
 const names = stageNames(pageLocale());
@@ -121,7 +122,11 @@ export function setUpConsole(root: HTMLElement): void {
     mapping.render();
     saves.render();
   });
-  const mapping = new MappingPanel(root, editor);
+  const mapping = new SurfacePanel(
+    root,
+    editor,
+    new MappingPanel(root, editor)
+  );
   const saves = new MappingSaves(root, api, editor);
   /** 出力窓。設定の出力 (ステージの機器) と同じ並び。 */
   const outputs: OutputWindow[] = [];
@@ -408,7 +413,13 @@ export function setUpConsole(root: HTMLElement): void {
     if (nudge !== null) {
       // 点だけは、押しっぱなしで動かし続けられる。
       event.preventDefault();
-      editor.nudge(nudge);
+      mapping.nudge(nudge);
+      return;
+    }
+    const history = panel === "mapping" ? mappingHistory(event) : null;
+    if (history !== null) {
+      event.preventDefault();
+      editor[history]();
       return;
     }
     const action = castShortcut(event);
@@ -587,6 +598,7 @@ export function setUpConsole(root: HTMLElement): void {
       editor.setOutputs(
         targets.map(({ width, height, code }) => ({ width, height, code }))
       );
+      mapping.openStage(stage.scene.seat);
       outputNames = targets.map(({ name }) => names.name(name));
       render();
       status.textContent = t.stage(stage.name, stage.version, targets.length);

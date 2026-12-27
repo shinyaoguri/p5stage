@@ -20,6 +20,7 @@ import { DRAWER_CLOSE_ICON } from "../../scripts/ui/drawer-head";
 import LanguageLink from "../LanguageLink.astro";
 import MappingTools from "./MappingTools.astro";
 import OutputMap from "./OutputMap.astro";
+import VenueMap from "./VenueMap.astro";
 import "../../styles/drawer.css";
 import "../../styles/toolbar-button.css";
 
@@ -233,6 +234,7 @@ const t = castMessages(Astro.locals.locale);
     </div>
     <div class="cast-map">
       <OutputMap />
+      <VenueMap />
     </div>
   </div>
 </div>
@@ -542,12 +544,12 @@ const t = castMessages(Astro.locals.locale);
     color: var(--warn);
   }
 
-  /* ---- マッピング: ツール列の右に、出力 1 台ぶんの枠を広げる ---- */
+  /* ---- マッピング: 会場か出力の絵を大きく出し、道具を右に置く ---- */
 
   .cast-map {
     display: none;
     position: absolute;
-    inset: 0 0 0 min(20rem, 50%);
+    inset: 0 min(21rem, 50%) 0 0;
   }
 
   .cast-console[data-panel="mapping"] .cast-map {
@@ -555,7 +557,10 @@ const t = castMessages(Astro.locals.locale);
   }
 
   .cast-console[data-panel="mapping"] .cast-surface {
-    width: min(20rem, 50%);
+    inset: 0 0 0 auto;
+    width: min(21rem, 50%);
+    border-right: none;
+    border-left: var(--stroke-rule) solid var(--rule);
   }
 
   /* 狭い幅ではツール列を下に回し、上に枠を残す */
@@ -568,7 +573,7 @@ const t = castMessages(Astro.locals.locale);
       inset: 50% 0 0;
       width: 100%;
       border-top: var(--stroke-rule) solid var(--rule);
-      border-right: none;
+      border-left: none;
     }
   }
 </style>
