@@ -70,10 +70,12 @@ export default {
     {
       // エディタのコードの文字だけは影で作品に重ねる (ADR 0076)。値は設定から組む
       // CSS 変数 1 つに限り、ほかの影は引き続き使わない。ファイルのタブもコードの欄の
-      // 上端で作品に重なるので同じ影を引く (ADR 0099 決定 4)
+      // 上端で作品に重なるので同じ影を引く (ADR 0099 決定 4)。枠も地も無いログも同じ
+      // (ADR 0069 の #1293 の追記)
       files: [
         "apps/web/src/styles/editor-overlay.css",
         "apps/web/src/styles/file-tabs.css",
+        "apps/web/src/styles/console-panel.css",
       ],
       rules: {
         "declaration-property-value-allowed-list": {

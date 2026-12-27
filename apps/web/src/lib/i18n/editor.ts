@@ -79,8 +79,6 @@ export const editorMessages = defineMessages(
     snippet: "Snippet",
     // コンソール
     console: "Console",
-    openConsole: "Open console",
-    closeConsole: "Close console",
     clearConsole: "Clear",
     clearConsoleNote: "Clear the output",
     consoleLines: "Recent output",
@@ -88,8 +86,6 @@ export const editorMessages = defineMessages(
     consoleErrors: (count: number, errors: number) =>
       `${count} (${errors} ${errors === 1 ? "error" : "errors"})`,
     consoleError: "Error",
-    consoleLastError: (message: string) =>
-      `Last error (no longer listed) ${message}`,
     // 表示
     divider: "Divider between code and sketch",
     dividerNote: "Drag to resize (double-click for half and half)",
@@ -224,15 +220,12 @@ export const editorMessages = defineMessages(
     completionAsset: (mime) => `アセット (${mime})`,
     snippet: "スニペット",
     console: "コンソール",
-    openConsole: "コンソールを開く",
-    closeConsole: "コンソールを折りたたむ",
     clearConsole: "消去",
     clearConsoleNote: "表示中の出力を消す",
     consoleLines: "直近の出力",
     consoleCount: (count) => `${count} 件`,
     consoleErrors: (count, errors) => `${count} 件 (エラー ${errors})`,
     consoleError: "エラー",
-    consoleLastError: (message) => `直近のエラー (履歴外) ${message}`,
     divider: "エディタとスケッチの境界",
     dividerNote: "ドラッグで幅を変える (ダブルクリックで半分に戻す)",
     interactMode: "操作モード",

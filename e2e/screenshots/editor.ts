@@ -42,7 +42,7 @@ const SHOTS = [
     file: "editor-reference-motion.webp",
     caption: "関数の検索、固定、入力と設定への復帰 #993",
   },
-  { file: "editor-output.png", caption: "右下の最新行とエラー（390px） #992" },
+  { file: "editor-output.png", caption: "作品に重ねたログの文字（390px） #1293" },
   {
     file: "editor-find.png",
     caption: "パネルを開いたままの検索欄 #1295",
@@ -192,7 +192,9 @@ function scenes(): void {
         'console.error("ReferenceError: angle is not defined"); console.log("frame 1");\n'
       );
       await page.keyboard.press("ControlOrMeta+Enter");
-      await expect(page.locator(".console-latest")).toHaveText("frame 1");
+      await expect(page.locator(".console-line-message").last()).toHaveText(
+        "frame 1"
+      );
       const input = await page.evaluateHandle(
         () => document.activeElement as HTMLElement
       );
@@ -232,7 +234,9 @@ function scenes(): void {
       'console.error("ReferenceError: angle is not defined");\nconsole.log("frame 240");'
     );
     await page.keyboard.press("ControlOrMeta+Enter");
-    await expect(page.locator(".console-latest")).toHaveText("frame 240");
+    await expect(page.locator(".console-line-message").last()).toHaveText(
+      "frame 240"
+    );
     await page.locator("#reference-open").click();
     await page.locator("#reference-query").fill("circle");
     await expect(page.locator("#reference-description")).toContainText(
@@ -259,9 +263,11 @@ function scenes(): void {
       );
       const from = (Date.now() - startedAt) / 1000;
       await page.keyboard.press("ControlOrMeta+Enter");
-      await expect(page.locator(".console-latest")).toHaveText("frame 240");
+      await expect(page.locator(".console-line-message").last()).toHaveText(
+        "frame 240"
+      );
       await page.waitForTimeout(900);
-      await page.locator(".console-panel-toggle").click();
+      await page.locator(".console-line-message").last().hover();
       await page.waitForTimeout(850);
       await page.locator(".console-history").press("Home");
       await page.waitForTimeout(1000);
@@ -285,7 +291,9 @@ function scenes(): void {
       'console.error("ReferenceError: angle is not defined");\nconsole.log("frame 240");'
     );
     await page.keyboard.press("ControlOrMeta+Enter");
-    await expect(page.locator(".console-latest")).toHaveText("frame 240");
+    await expect(page.locator(".console-line-message").last()).toHaveText(
+      "frame 240"
+    );
     await settle(page);
     await page.screenshot({ path: shotPath("editor-output.png") });
   });

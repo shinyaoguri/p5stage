@@ -262,7 +262,7 @@ html[data-layout="split"] #editor-root {
   margin-left: 20px;
   align-items: center;
 }
-/* 狭いときは件数を畳み、入力欄と前後・閉じるを残す。 */
+/* 狭いときは件数を省き、入力欄と前後・閉じるを残す。 */
 @media (540px < width <= 760px) {
   html:not([data-layout="split"])
     #editor-root:has(.editor-tool:not([hidden], [data-left]))

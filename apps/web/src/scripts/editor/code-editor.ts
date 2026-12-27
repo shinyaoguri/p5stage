@@ -148,7 +148,11 @@ function configureP5Types(): void {
     });
 }
 
+/** コードの上下の余白。 */
+const CODE_PADDING_PX = 12;
+
 export class CodeEditor {
+  #reservedBottom = 0;
   readonly #editor: monaco.editor.IStandaloneCodeEditor;
   /** ファイル名 → モデル。挿入順がタブの並び順になる。 */
   readonly #models = new Map<string, monaco.editor.ITextModel>();
@@ -201,7 +205,7 @@ export class CodeEditor {
       automaticLayout: true,
       // 作品へポインタを動かすだけで色見本のパネルが開き、隣の実行面を覆うのを防ぐ。
       colorDecoratorsActivatedOn: "click",
-      padding: { top: 12, bottom: 12 },
+      padding: { top: CODE_PADDING_PX, bottom: CODE_PADDING_PX },
       renderLineHighlight: "all",
       renderLineHighlightOnlyWhenFocus: false,
       // スケッチの上に重ねるので、文字以外の塗りはできるだけ描かない。
@@ -289,6 +293,18 @@ export class CodeEditor {
     const modelOptions = modelOptionsFor(settings);
     for (const model of this.#models.values())
       model.updateOptions(modelOptions);
+  }
+
+  /**
+   * コードの欄の下端に重なるもの (出力) の高さ。最終行をその上までスクロールできるようにする。
+   * 欄の大きさは変えないので、短いコードの見え方も、打っている行の位置も動かない (#1293)。
+   */
+  reserveBottom(overlapPx: number): void {
+    if (overlapPx === this.#reservedBottom) return;
+    this.#reservedBottom = overlapPx;
+    this.#editor.updateOptions({
+      padding: { top: CODE_PADDING_PX, bottom: CODE_PADDING_PX + overlapPx },
+    });
   }
 
   /** サイトのテーマが変わった (ADR 1298)。Monaco は CSS 変数を読めないので当て直す。 */
