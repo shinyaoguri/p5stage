@@ -70,6 +70,7 @@ import { studioAccess } from "../../../lib/studios/release";
 import { toSketchCards } from "../../../lib/sketches/card";
 import "../../../styles/dialog.css";
 import "../../../styles/markdown.css";
+import "../../../styles/toolbar-button.css";
 import "../../../styles/studio-forms.css";
 
 export const prerender = false;
@@ -528,6 +529,7 @@ const memberGroups = [
     studioReportSender,
   } from "../../../scripts/sketch/report-dialog";
   import { startCardMotion } from "../../../scripts/ui/card-motion";
+  import { startCopyCode } from "../../../scripts/ui/copy-code";
   import { frameDialog } from "../../../scripts/ui/dialog-frame";
 
   const main = document.querySelector<HTMLElement>("main[data-studio-id]");
@@ -608,6 +610,7 @@ const memberGroups = [
 
   // 説明に貼った動画 (#274)。画面に出ている間だけ、動きを減らす設定でなければ再生する。
   startCardMotion(document, "video[data-md-video]");
+  startCopyCode(document);
 </script>
 
 <style>

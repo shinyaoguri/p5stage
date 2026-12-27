@@ -65,6 +65,44 @@
   font-size: 0.875rem;
 }
 
+/* コード例の色 (#1406)。エディタの中では選んでいる配色 (`--syntax-*`) に従い、ほかのページでは
+   意味の色を借りる。どれも地に対して読める色にそろえてある (tokens.css)。 */
+.markdown [data-token="comment"] {
+  color: var(--syntax-comment, var(--muted));
+}
+
+.markdown [data-token="keyword"] {
+  color: var(--syntax-keyword, var(--info));
+}
+
+.markdown :is([data-token="string"], [data-token="regexp"]) {
+  color: var(--syntax-string, var(--ok));
+}
+
+.markdown [data-token="number"] {
+  color: var(--syntax-number, var(--warn));
+}
+
+/* コピーのボタンを添えたコード例 (scripts/ui/copy-code.ts)。ボタンはコードの上に重ねず、
+   横に列を取る。長い行はコードの側だけが横に流れる。 */
+.markdown .md-code {
+  display: flex;
+  align-items: flex-start;
+  margin: 0.75rem 0;
+  background: color-mix(in srgb, var(--muted) 12%, var(--bg));
+}
+
+.markdown .md-code pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  background: none;
+}
+
+.markdown .md-code .toolbar-btn {
+  margin: calc(var(--unit) / 2);
+}
+
 .markdown blockquote {
   padding-left: 1rem;
   border-left: 3px solid color-mix(in srgb, var(--muted) 40%, transparent);

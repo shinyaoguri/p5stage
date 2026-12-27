@@ -12,6 +12,8 @@ export function decorative(svg: string): string {
 export const ICONS = {
   add: decorative(lucide.Plus),
   close: decorative(lucide.X),
+  copy: decorative(lucide.Copy),
+  check: decorative(lucide.Check),
   expand: decorative(lucide.ChevronDown),
   cloudCheck: decorative(lucide.CloudCheck),
   cloudUpload: decorative(lucide.CloudUpload),
