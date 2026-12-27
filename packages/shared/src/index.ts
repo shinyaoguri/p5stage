@@ -257,3 +257,20 @@ export type {
   ReceiverPlace,
   ReceiverState,
 } from "./cast-receiver";
+
+export {
+  RESEARCH_LOG_EVENTS,
+  RESEARCH_LOG_MAX_BATCH,
+  RESEARCH_LOG_MAX_PER_PAGE,
+  RESEARCH_LOG_TIME_STEP_MS,
+  RESEARCH_LOG_VERSION,
+  VISIT_MAX_MS,
+  isResearchLogId,
+  newResearchLogId,
+  parseResearchLogEvents,
+} from "./research-log";
+export type {
+  ResearchLogEvent,
+  ResearchLogKind,
+  ResearchLogValues,
+} from "./research-log";

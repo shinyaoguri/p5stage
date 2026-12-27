@@ -130,6 +130,11 @@ export function bucketsFor(
 
 /** JST の月 (`YYYY-MM`)。月の区切りは日本時間で数える。 */
 export function monthJst(now: Date): string {
+  return dayJst(now).slice(0, 7);
+}
+
+/** JST の日 (`YYYY-MM-DD`)。 */
+export function dayJst(now: Date): string {
   const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
-  return jst.toISOString().slice(0, 7);
+  return jst.toISOString().slice(0, 10);
 }

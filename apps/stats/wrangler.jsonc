@@ -34,7 +34,7 @@
       "new_sqlite_classes": ["StatsTally"],
     },
   ],
-  // 研究用の月次の累計 (migrations/)。本体の Worker には binding を持たせない。
+  // 研究用の月次の累計と、ログイン中の人の操作の記録 (migrations/)。本体の Worker には binding を持たせない。
   "d1_databases": [
     {
       "binding": "STATS_DB",
@@ -51,7 +51,7 @@
       "simple": { "limit": 60, "period": 60 },
     },
   ],
-  // 保持の期限 (確定から 24 か月 — ADR 0126 決定 7) を過ぎた月の行を毎日消す (#829)。
+  // 保持の期限 (5 年 — ADR 0815 決定 6) を過ぎた操作の記録を毎日消す。月次の件数は消さない。
   // 03:17 JST。1 回失敗しても翌日に消える。
   "triggers": {
     "crons": ["17 18 * * *"],

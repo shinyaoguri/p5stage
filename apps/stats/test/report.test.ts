@@ -18,7 +18,6 @@ import {
   monthEndMs,
   nextTallyStep,
   parseD1Json,
-  retentionCutoff,
   suppressSmallCells,
   toCsv,
   type ReportRow,
@@ -108,17 +107,6 @@ describe("nextTallyStep", () => {
     expect(
       nextTallyStep("2027-01", new Date(end + FINALIZE_MARGIN_MS))
     ).toEqual({ kind: "delete" });
-  });
-});
-
-describe("retentionCutoff", () => {
-  it("確定から 24 か月を過ぎた月より後を境にする (JST)", () => {
-    expect(retentionCutoff(new Date("2029-02-01T00:00:00+09:00"))).toBe(
-      "2027-02"
-    );
-    expect(retentionCutoff(new Date("2029-01-31T23:59:59+09:00"))).toBe(
-      "2027-01"
-    );
   });
 });
 

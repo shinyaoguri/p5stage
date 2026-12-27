@@ -564,16 +564,25 @@ Beta は本番と同じ作品を保存するので、**作品を壊す不具合�
 - **集計元の片付け**: 月ごとの Durable Object (`StatsTally`) は、月が明けて 1 日たったところで最後の
   書き出しをしてから自分の累計を消す (アラームで自動。確定より前に済む)。書き出しが失敗したときは
   消さずにアラームが再実行される
-- **保持**: D1 の行は確定から 24 か月 (仮案) で消す。受け口の Worker の Cron (毎日 03:17 JST、
-  `wrangler.jsonc` の `triggers`) が `DELETE FROM stats_counts WHERE month_jst < <境の月>` を流す。
-  1 回失敗しても翌日に消える。止まっていないかは、ダッシュボードの Worker `p5stage-stats` の
-  Cron の実行履歴で見る (呼び出しのログは残していないので、成否だけが分かる)
+- **保持**: 月次の件数は期限を定めず残す。ログイン中の人の操作の記録 (`log_visits`・`log_events`) は、訪問の
+  始まった日から 5 年で消す (ADR 0815 決定 6)。受け口の Worker の Cron (毎日 03:17 JST、
+  `wrangler.jsonc` の `triggers`) が流し、1 回失敗しても翌日に消える。止まっていないかは、ダッシュボードの Worker
+  `p5stage-stats` の Cron の実行履歴で見る (呼び出しのログは残していないので、成否だけが分かる)
 - **消えるまで**: 消した行は D1 の Time Travel で 30 日は復元できるので、完全に消えるのは削除から
   30 日後。D1 の手作業のバックアップ (`wrangler d1 export`) は取らない
-- **複製 (書き出した CSV)**: 置き場所は研究の担当者が決めて記録し、元の月と同じ期限 (確定から
-  24 か月) で消す。公表した集計 (論文・発表に載せた表) は複製に数えない
-- **保持の期間を変える**: `apps/stats/src/report.ts` の `RETENTION_MONTHS` と、この節と
+- **複製 (書き出した CSV)**: 置き場所は研究の担当者が決めて記録する。月次の件数の CSV に期限は無い
+- **保持の期間を変える**: `apps/stats/src/log-store.ts` の `LOG_RETENTION_YEARS` と、この節と
   プライバシーポリシーの記載をそろえて変える
+
+### ログイン中の人の操作の記録 (#1340 / ADR 0815)
+
+まだ本体からは呼んでいない (#1341・#1342)。読み書きの本体は `apps/stats/src/log-store.ts`、記録できる種類と値は
+`packages/shared/src/research-log.ts`。
+
+- 書くのも読むのも `p5stage-stats` だけ。外からの要求では届かず、本体が service binding で `ResearchLog` を呼ぶ
+- 利用者の ID を持つのは `log_owners` だけ。**研究のために読むときは、`log_owners` と `owner_id` を使わない。**
+  同じ人の別の訪問を結び付けてよいのは、本人の取り出しと削除だけ
+- `STATS_ACCEPTING` が `"true"` でない間は、訪問も操作も入らない。止める・取り出す・消すは、その間も効く
 
 ## 運営用の Web Analytics (#828 / ADR 0126 決定 1・2・8)
 
