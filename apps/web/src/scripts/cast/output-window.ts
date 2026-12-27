@@ -14,6 +14,7 @@ import type {
 } from "@p5stage/shared";
 
 import type { OutputView } from "./environment-check";
+import { drawMark } from "./output-mark";
 import { OUTPUT_READY } from "./output-ready";
 import { ReceiverFrame } from "./receiver-frame";
 
@@ -48,6 +49,7 @@ export class OutputWindow {
   #runOrigin: string | null = null;
   #layout: OutputLayout;
   #black = false;
+  #mark: number | null = null;
 
   constructor(layout: OutputLayout, events: OutputEvents) {
     this.#layout = layout;
@@ -110,6 +112,13 @@ export class OutputWindow {
   arrange(layout: OutputLayout): void {
     this.#layout = layout;
     this.#receiver?.arrange(layout);
+    if (this.#window !== null && this.#ready) this.#drawMark(this.#window);
+  }
+
+  /** 見分けるための番号を、作品の手前に映す。null なら消す。作品はそのまま動く。 */
+  mark(n: number | null): void {
+    this.#mark = n;
+    if (this.#window !== null && this.#ready) this.#drawMark(this.#window);
   }
 
   black(on: boolean): void {
@@ -156,8 +165,22 @@ export class OutputWindow {
         },
       });
     }
+    this.#drawMark(output);
     this.#cover(output);
     this.#events.onChange();
+  }
+
+  /** 受け側の後に置くので作品より手前、暗転の覆いより奥になる。 */
+  #drawMark({ document }: Window): void {
+    let canvas = document.querySelector<HTMLCanvasElement>(".cast-mark");
+    if (this.#mark === null) {
+      canvas?.remove();
+      return;
+    }
+    canvas ??= document.createElement("canvas");
+    canvas.className = "cast-mark";
+    document.body.appendChild(canvas);
+    drawMark(canvas, this.#layout.output.size, this.#mark);
   }
 
   #cover(output: Window): void {
