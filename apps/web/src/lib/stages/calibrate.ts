@@ -62,7 +62,7 @@ const RATIO = [0.2, 100] as const;
 const flip = (m: Rows): Rows =>
   [0, 1, 2].map((k) => m.map((row) => row[k]!)) as Rows;
 
-export interface State {
+interface State {
   pos: Vec3;
   /** レンズの座標からステージの座標への回転。 */
   rows: Rows;
@@ -70,10 +70,10 @@ export interface State {
   zoom: number;
   shiftV: number;
 }
-export type Size = Pick<Optics, "width" | "height">;
+type Size = Pick<Optics, "width" | "height">;
 
 /** レンズの前後の距離と、映る画素。後ろの点は距離が 0 以下になる。 */
-export function seen(s: State, { width, height }: Size, at: Vec3) {
+function seen(s: State, { width, height }: Size, at: Vec3) {
   const [x, y, z] = mul(flip(s.rows), sub(at, s.pos));
   const focal = Math.exp(s.zoom) * width;
   return {
@@ -84,7 +84,7 @@ export function seen(s: State, { width, height }: Size, at: Vec3) {
     ] as Pixel,
   };
 }
-export const stateOf = (o: Pose & Lens): State => ({
+const stateOf = (o: Pose & Lens): State => ({
   pos: o.pos,
   rows: rowsOf(o.rot),
   zoom: Math.log(o.throwRatio),
@@ -97,7 +97,7 @@ export function project(o: Optics, at: Vec3): Pixel | null {
 }
 
 /** 位置・向き・レンズを、変数ごとに少し動かす。 */
-export function moved(s: State, d: number[]): State {
+function moved(s: State, d: number[]): State {
   const turn = rowsOf([d[3]!, d[4]!, d[5]!]);
   return {
     pos: along(s.pos, [d[0]!, d[1]!, d[2]!], 1),
@@ -116,11 +116,11 @@ function errors(s: State, size: Size, matches: Match[]) {
   }
   return out;
 }
-export const energy = (list: number[] | null) =>
+const energy = (list: number[] | null) =>
   list ? list.reduce((sum, n) => sum + n * n, 0) : Infinity;
 
 /** 変数を 1 つずつ動かしたときの、画素の動き。 */
-export function slopes(count: number, look: (d: number[]) => number[] | null) {
+function slopes(count: number, look: (d: number[]) => number[] | null) {
   const step = 1e-5;
   return Array.from({ length: count }, (_, k) => {
     const d = (n: number) =>
@@ -130,7 +130,7 @@ export function slopes(count: number, look: (d: number[]) => number[] | null) {
   });
 }
 /** 連立一次方程式を、軸を選びながら掃き出す。解けなければ null。 */
-export function solve(m: number[][], v: number[][]) {
+function solve(m: number[][], v: number[][]) {
   const n = m.length;
   const a = m.map((row, i) => [...row, ...v[i]!]);
   for (let k = 0; k < n; k++) {
@@ -148,7 +148,7 @@ export function solve(m: number[][], v: number[][]) {
   }
   return a.map((row, i) => row.slice(n).map((x) => x / row[i]!));
 }
-export const product = (a: number[], b: number[]) =>
+const product = (a: number[], b: number[]) =>
   a.reduce((sum, n, i) => sum + n * b[i]!, 0);
 
 /** 減衰付きの最小二乗。画素のずれの二乗和が減らなくなるまで動かす。 */
@@ -190,12 +190,7 @@ function settle(
 }
 
 /** その位置とレンズで、点の見える向きに最もよく合う向き。 */
-export function aimed(
-  pos: Vec3,
-  lens: State,
-  size: Size,
-  matches: Match[]
-): State {
+function aimed(pos: Vec3, lens: State, size: Size, matches: Match[]): State {
   const focal = Math.exp(lens.zoom) * size.width;
   const unit = (v: Vec3) => scale(v, 1 / (Math.hypot(...v) || 1));
   const rows = rotation(
@@ -262,7 +257,7 @@ function depthOf(points: Vec3[]) {
 }
 
 /** 点 1 つあたりのずれの見積もり。求めた変数の分を除いて割り戻す (ADR 1130 決定 3 と同じ考え)。 */
-export const errorOf = (cost: number, points: number, count: number) =>
+const errorOf = (cost: number, points: number, count: number) =>
   Math.sqrt((2 * cost) / Math.max(1, 2 * points - count));
 
 const usable = ({ state, cost }: { state: State; cost: number }) => {

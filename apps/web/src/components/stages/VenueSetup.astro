@@ -1,0 +1,600 @@
+---
+/** 実際の会場からステージを作る専用の画面 (#1449 / ADR 1449)。 */
+import BarLogo from "../BarLogo.astro";
+import { castEntryOrigin } from "../../lib/cast/release";
+import { stageVenueMessages } from "../../lib/i18n/stage-venue";
+import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
+import { MAX_OUTPUTS, type Stage } from "../../lib/stages/model";
+import { ICONS } from "../../lib/ui/icons";
+import { PAGE_ICONS } from "../../lib/ui/page-icons";
+interface Props {
+  stage: Stage | null;
+}
+const { stage } = Astro.props;
+const t = stageVenueMessages(Astro.locals.locale);
+const kinds = [
+  {
+    kind: "projector",
+    label: t.projector,
+    note: t.projectorNote,
+    icon: PAGE_ICONS.projector,
+  },
+  {
+    kind: "display",
+    label: t.display,
+    note: t.displayNote,
+    icon: PAGE_ICONS.outputs,
+  },
+] as const;
+---
+
+<div
+  class="vs-app"
+  data-venue-setup
+  data-initial={JSON.stringify(stage)}
+  data-cast={castEntryOrigin(Astro.request)}
+  data-max={MAX_OUTPUTS}
+>
+  <header class="vs-bar">
+    <BarLogo label="p5stage" markOnly />
+    <a class="vs-path" href="/stages">
+      <Fragment set:html={PAGE_ICONS.previous} />
+      {t.list}
+    </a>
+    <input
+      class="vs-name"
+      data-name
+      aria-label={t.name}
+      type="text"
+      maxlength={TITLE_MAX_LENGTH}
+      value={stage?.name ?? t.newStage}
+      autocomplete="off"
+    />
+    <p class="vs-status" data-status role="status"></p>
+    <button type="button" class="button button-dense" data-retry hidden>
+      {t.retry}
+    </button>
+  </header>
+  <nav class="vs-steps" aria-label={t.steps}>
+    <ol data-steps>
+      {[t.stepOutputs, t.stepPlace, t.stepMatch].map((label, i) => (
+        <li data-step={i}>
+          <b>
+            <span>{i + 1}</span>
+            <Fragment set:html={ICONS.check} />
+          </b>
+          {label}
+        </li>
+      ))}
+    </ol>
+  </nav>
+  <div class="vs-main" data-view="outputs">
+    <section class="vs-body vs-ask">
+      <h1>{t.question}</h1>
+      {kinds.map(({ kind, label, note, icon }) => (
+        <div class="vs-kind" data-kind={kind}>
+          <Fragment set:html={icon} />
+          <p id={`venue-${kind}`}>
+            <strong>{label}</strong>
+            <small>{note}</small>
+          </p>
+          <div class="vs-count" role="group" aria-labelledby={`venue-${kind}`}>
+            <button type="button" data-by="-1" aria-label={t.fewer(label)}>
+              −
+            </button>
+            <output data-count>0</output>
+            <button type="button" data-by="1" aria-label={t.more(label)}>
+              ＋
+            </button>
+          </div>
+        </div>
+      ))}
+      <p class="vs-note">{t.limit(MAX_OUTPUTS)}</p>
+    </section>
+    <aside class="vs-side">
+      <h2>{t.after}</h2>
+      <p data-after="display" hidden>
+        <strong>{t.display}</strong>
+        {t.afterDisplays}
+      </p>
+      <p data-after="projector" hidden>
+        <strong>{t.projector}</strong>
+        {t.afterProjectors}
+      </p>
+      <button
+        type="button"
+        class="button button-dense button-primary"
+        data-next
+        disabled
+      >
+        {t.next}
+      </button>
+      <p class="vs-note">{t.changeLater}</p>
+    </aside>
+  </div>
+  <div class="vs-main" data-view="place" hidden>
+    <section class="vs-body vs-space" aria-label={t.space} data-space></section>
+    <aside class="vs-side">
+      <h2>{t.stepPlace}</h2>
+      <p>{t.placeNote}</p>
+      <div class="vs-read" data-read-box hidden>
+        <button type="button" class="button button-dense" data-read>
+          {t.readScreens}
+        </button>
+        <p class="vs-note" data-read-note role="status">
+          {t.readNote}
+        </p>
+      </div>
+      <ol class="vs-panels" data-panels></ol>
+      <button
+        type="button"
+        class="button button-dense button-primary"
+        data-go="match"
+        hidden
+      >
+        {t.match}
+      </button>
+      <div class="vs-go" data-go-cast hidden>
+        <button
+          type="button"
+          class="button button-dense button-primary"
+          data-go="cast"
+        >
+          {t.openCast}
+        </button>
+        <p class="vs-note">{t.castNote}</p>
+      </div>
+      <div class="vs-go" data-go-editor>
+        <button type="button" class="button button-dense" data-go="editor">
+          {t.openEditor}
+        </button>
+        <p class="vs-note">{t.editorNote}</p>
+      </div>
+      <button type="button" class="button button-dense" data-back>
+        {t.back}
+      </button>
+    </aside>
+  </div>
+</div>
+<script>
+  import { startVenueSetup } from "./venue-setup";
+  const app = document.querySelector<HTMLElement>("[data-venue-setup]");
+  if (app) startVenueSetup(app);
+</script>
+<style>
+  .vs-app {
+    --gap: calc(var(--unit) * 2);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    height: 100dvh;
+    font-size: var(--text-meta);
+    line-height: 1.55;
+  }
+
+  .vs-app :global(:is(p, h1, h2, h3, ol)) {
+    margin: 0;
+  }
+
+  .vs-app :global([hidden]) {
+    display: none;
+  }
+
+  .vs-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--gap);
+    min-height: var(--bar-height);
+    padding-inline: var(--bar-inset);
+    border-bottom: var(--stroke-rule) solid var(--rule);
+    view-transition-name: bar;
+  }
+
+  .vs-path {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--unit) / 2);
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .vs-path :global(svg) {
+    width: var(--toolbar-icon-size);
+    height: var(--toolbar-icon-size);
+  }
+
+  .vs-path:hover {
+    color: var(--accent);
+  }
+
+  .vs-name {
+    flex: 0 1 22rem;
+    min-width: 6rem;
+    padding: 0 0 0 var(--gap);
+    border: 0;
+    border-left: var(--stroke-rule) solid var(--rule);
+    background: transparent;
+    color: var(--fg);
+    font: 700 var(--text-body) / 1.5 inherit;
+    font-family: inherit;
+    text-overflow: ellipsis;
+  }
+
+  .vs-bar :is(input, a):focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .vs-status {
+    margin-left: auto !important;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .vs-status[data-state="failed"] {
+    color: var(--danger);
+  }
+
+  .vs-steps {
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  .vs-steps ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+    padding: var(--unit) var(--bar-inset);
+    list-style: none;
+  }
+
+  .vs-steps li:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: var(--unit);
+    min-height: var(--control-dense);
+    padding: 0 calc(var(--unit) * 1.5) 0 calc(var(--unit) / 2);
+    color: var(--muted);
+  }
+
+  .vs-steps b {
+    display: grid;
+    place-items: center;
+    width: calc(var(--unit) * 3);
+    height: calc(var(--unit) * 3);
+    border: var(--stroke-rule) solid currentcolor;
+  }
+
+  .vs-steps b :global(svg) {
+    display: none;
+    width: 14px;
+    height: 14px;
+  }
+
+  .vs-steps li[aria-current] {
+    background: color-mix(in srgb, var(--accent) 18%, var(--bg));
+    color: var(--fg);
+    font-weight: 700;
+  }
+
+  .vs-steps li[aria-current] b {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .vs-steps li[data-done] {
+    color: var(--fg);
+  }
+
+  .vs-steps li[data-done] b {
+    color: var(--accent);
+  }
+
+  .vs-steps li[data-done] b span {
+    display: none;
+  }
+
+  .vs-steps li[data-done] b :global(svg) {
+    display: block;
+  }
+
+  .vs-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 21rem;
+    min-height: 0;
+  }
+
+  .vs-body {
+    min-width: 0;
+    min-height: 0;
+    padding: calc(var(--unit) * 3);
+    overflow: auto;
+  }
+
+  .vs-ask {
+    display: grid;
+    align-content: center;
+    justify-self: center;
+    gap: var(--gap);
+    box-sizing: border-box;
+    width: min(100%, 48rem);
+  }
+
+  .vs-ask h1 {
+    margin-bottom: var(--unit);
+    font-size: 26px;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+
+  .vs-kind {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: calc(var(--unit) * 2.5);
+    padding: calc(var(--unit) * 3);
+    border: var(--stroke-rule) solid var(--rule);
+    font-size: 18px;
+  }
+
+  .vs-kind > :global(svg) {
+    width: 40px;
+    height: 40px;
+    color: var(--accent);
+  }
+
+  .vs-kind small {
+    display: block;
+    color: var(--muted);
+    font-size: var(--text-meta);
+  }
+
+  .vs-count {
+    display: flex;
+    align-items: center;
+  }
+
+  .vs-count output {
+    width: 4rem;
+    font: 700 28px / 1 var(--code-font-family);
+    text-align: center;
+  }
+
+  .vs-count button {
+    width: var(--control);
+    height: var(--control);
+    padding: 0;
+    border: var(--stroke) solid var(--fg);
+    background: transparent;
+    color: var(--fg);
+    font-size: 20px;
+    cursor: pointer;
+  }
+
+  .vs-count button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .vs-count button:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .vs-note {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .vs-side {
+    display: grid;
+    align-content: start;
+    gap: calc(var(--unit) * 1.5);
+    padding: var(--gap);
+    border-left: var(--stroke-rule) solid var(--rule);
+    overflow: auto;
+  }
+
+  .vs-side h2 {
+    font-size: 17px;
+  }
+
+  .vs-side p strong {
+    display: block;
+  }
+
+  .vs-read,
+  .vs-go {
+    display: grid;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .vs-space {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .vs-space :global(svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .vs-space :global(.floor) {
+    stroke: var(--rule);
+    stroke-width: 1;
+  }
+
+  .vs-space :global(.shape) {
+    fill: color-mix(in srgb, var(--fg) 12%, var(--bg));
+    stroke: var(--fg);
+    stroke-width: 1.5;
+    cursor: pointer;
+  }
+
+  .vs-space :global(.shape[data-on]) {
+    fill: color-mix(in srgb, var(--accent) 30%, var(--bg));
+    stroke: var(--accent);
+    stroke-width: 2.5;
+  }
+
+  .vs-space :global(.person) {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 2;
+  }
+
+  .vs-space :global(.size) {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+
+  .vs-space :global(text) {
+    fill: var(--fg);
+    font: 13px var(--code-font-family);
+    text-anchor: middle;
+    pointer-events: none;
+    paint-order: stroke;
+    stroke: var(--bg);
+    stroke-width: 4px;
+  }
+
+  .vs-space :global(text.number) {
+    font-weight: 700;
+    stroke: none;
+  }
+
+  .vs-space :global(text.quiet) {
+    fill: var(--muted);
+  }
+
+  .vs-panels {
+    display: grid;
+    gap: var(--unit);
+    padding: 0;
+    list-style: none;
+  }
+
+  .vs-panels :global(li) {
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  .vs-panels :global(li[data-on]) {
+    border-color: var(--accent);
+  }
+
+  .vs-panels :global(.head) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--unit);
+    width: 100%;
+    min-height: var(--control-dense);
+    padding: calc(var(--unit) / 2) calc(var(--unit) * 1.25);
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .vs-panels :global(.head:focus-visible) {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .vs-panels :global(.head small) {
+    color: var(--muted);
+    font: 400 12px var(--code-font-family);
+  }
+
+  .vs-panels :global(.form) {
+    display: grid;
+    gap: calc(var(--unit) * 1.25);
+    padding: calc(var(--unit) / 2) calc(var(--unit) * 1.25)
+      calc(var(--unit) * 1.25);
+  }
+
+  .vs-panels :global(fieldset) {
+    display: grid;
+    gap: calc(var(--unit) / 2);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .vs-panels :global(legend) {
+    padding: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .vs-panels :global(.row:not([hidden])) {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .vs-panels :global(label) {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .vs-panels :global(.field) {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .vs-panels :global(.warn) {
+    color: var(--warn);
+  }
+
+  @media (width < 48rem) {
+    .vs-app {
+      height: auto;
+      min-height: 100dvh;
+    }
+
+    .vs-bar {
+      flex-wrap: wrap;
+      row-gap: 0;
+      padding-block: calc(var(--unit) / 2);
+    }
+
+    .vs-name {
+      flex: 1 1 8rem;
+    }
+
+    .vs-main {
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+    }
+
+    .vs-body {
+      padding: var(--gap);
+    }
+
+    .vs-space {
+      height: 45dvh;
+      padding: 0;
+    }
+
+    .vs-kind {
+      gap: var(--unit);
+      padding: var(--gap);
+    }
+
+    .vs-side {
+      border-top: var(--stroke-rule) solid var(--rule);
+      border-left: 0;
+    }
+  }
+</style>
