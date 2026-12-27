@@ -27,6 +27,7 @@ describe("ドラフトの読み取り", () => {
       sketchId: "AAAAAAAAAAAAAAAA",
       title: "neon-wave-7fq",
       baseRevision: null,
+      derivedFrom: null,
     });
   });
 

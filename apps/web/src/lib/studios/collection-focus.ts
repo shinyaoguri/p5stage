@@ -31,6 +31,11 @@ export interface FocusItem {
   readonly revision: string | null;
   /** 動かす実行オリジン (作品ごとに固定 — #628 / ADR 0103)。本体とは必ず別オリジン。 */
   readonly runOrigin: string;
+  /**
+   * 左に解説を置いたまま書き換えるエディタの URL (#1425)。コードを伏せたピック・まだ出されて
+   * いない作業中の作品・見せる版の無い作品では null。
+   */
+  readonly edit: string | null;
   /** 作業中か。作業中ならライブの書き換えに追従する。 */
   readonly working: boolean;
   /** コードを伏せたピックか (`isCodeHidden`)。伏せていれば動きだけを見せ、コードは出さない。 */
@@ -78,6 +83,7 @@ function isFocusItem(value: unknown): value is FocusItem {
     typeof item.author === "string" &&
     (item.href === null || typeof item.href === "string") &&
     (item.revision === null || typeof item.revision === "string") &&
+    (item.edit === null || typeof item.edit === "string") &&
     typeof item.runOrigin === "string" &&
     item.runOrigin !== "" &&
     typeof item.working === "boolean" &&

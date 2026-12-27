@@ -28,7 +28,9 @@ html {
   );
 }
 html[data-layout="split"] #editor-root {
-  --code-right: calc((1 - var(--split-ratio)) * 100vw + var(--edge));
+  --code-right: calc(
+    (1 - var(--split-ratio)) * (100vw - var(--lesson-width, 0px)) + var(--edge)
+  );
 }
 #editor-root:has(#inspect-open:not([hidden])) {
   --tools-width: 6rem;

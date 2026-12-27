@@ -99,6 +99,7 @@ describe("ドラフトの読み込み", () => {
       sketchId: null,
       title: "calm-echo-2b9",
       baseRevision: null,
+      derivedFrom: null,
     });
   });
 
@@ -246,6 +247,31 @@ describe("取り残された新規の下書き (ADR 0113 決定 5)", () => {
     expect(await findLatestNewDraft(new Set(), fake.store)).toBeNull();
   });
 
+  it("教材を書き換えた下書きは、その教材を開いたときにだけ戻す (#1425)", async () => {
+    const fake = createFakeStore();
+    const ref = (sketchId: string) => ({
+      studioId: "StudioLesson0001",
+      collectionId: "CollectLesson001",
+      sketchId,
+    });
+    fake.values.set("new:plain", draftAt(1));
+    fake.values.set("new:lesson", {
+      ...draftAt(5),
+      derivedFrom: {
+        sketchId: A.sketchId,
+        revision: "a".repeat(40),
+        sourceVisibility: "public",
+        collectionId: "CollectLesson001",
+      },
+    });
+
+    const latest = async (lesson: ReturnType<typeof ref> | null) =>
+      (await findLatestNewDraft(new Set(), fake.store, lesson))?.newId ?? null;
+    expect(await latest(null)).toBe("plain");
+    expect(await latest(ref(A.sketchId))).toBe("lesson");
+    expect(await latest(ref("BBBBBBBBBBBBBBBB"))).toBeNull();
+  });
+
   it("全部握られていれば null", async () => {
     const fake = createFakeStore();
     fake.values.set("new:a", draftAt(1));
@@ -266,6 +292,7 @@ describe("取り残された新規の下書き (ADR 0113 決定 5)", () => {
         activeFile: "sketch.js",
         title: null,
         baseRevision: null,
+        derivedFrom: null,
       },
       { newId: "copy" },
       fake.store

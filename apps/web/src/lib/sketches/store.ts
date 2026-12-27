@@ -211,7 +211,8 @@ export async function createSketch(
   db: D1Database,
   ownerId: number,
   input: SketchInput,
-  now: number
+  now: number,
+  lineage: Omit<SketchLineage, "once"> | null = null
 ): Promise<Sketch> {
   const id = generateSketchId();
 
@@ -219,8 +220,9 @@ export async function createSketch(
     .prepare(
       `INSERT INTO sketches
          (id, owner_id, gist_id, title, description, visibility, created_at, updated_at,
-          license)
-       SELECT ?, ?, NULL, ?, ?, ?, ?, ?, ?
+          license, forked_from_sketch_id, forked_from_revision, forked_from_digest,
+          required_feature)
+       SELECT ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE ${CREATION_COUNTS.sketch} < ?`
     )
     .bind(
@@ -232,6 +234,10 @@ export async function createSketch(
       now,
       now,
       SKETCH_LICENSE,
+      lineage?.sketchId ?? null,
+      lineage?.revision ?? null,
+      lineage?.digest ?? null,
+      lineage?.requiredFeature ?? null,
       ownerId,
       CREATION_LIMITS.sketch
     )
@@ -253,8 +259,8 @@ export async function createSketch(
     gistDeletedAt: null,
     deliveryBlockedAt: null,
     deliveryBlockedRevision: null,
-    forkedFromSketchId: null,
-    forkedFromRevision: null,
+    forkedFromSketchId: lineage?.sketchId ?? null,
+    forkedFromRevision: lineage?.revision ?? null,
     thumbnailRevision: null,
     thumbnailLayout: null,
     motionThumbnail: null,
@@ -273,7 +279,7 @@ export async function createSketch(
     remixNote: "",
     listingHold: null,
     moderationHold: null,
-    requiredFeature: null,
+    requiredFeature: lineage?.requiredFeature ?? null,
   };
 }
 

@@ -60,63 +60,106 @@ const presencePingMs = presenceTiming(
   {originError !== null ? (
     <p class="error">{t.originError(originError)}</p>
   ) : (
-    <div
-      id="editor-root"
-      data-preview-origin={previewOrigin}
-      data-assets-origin={assetsOrigin}
-      data-presence-ping-ms={presencePingMs}
-    >
-      <div id="editor-workspace">
-        {/* 実行キャンバス。エディタはこの上に透過で重なる (要件 3.1)。 */}
-        <div id="stage" />
-        {/* ファイルのタブ (ADR 0099 決定 4)。コードの一部なので、帯ではなくコードの欄の
-            上に置く — 重ねのときはコードの先頭行の上、分けるときはコードの欄の上端。
-            置き場は CSS だけで決め、DOM は組み替えない (分割と同じ流儀)。 */}
-        <div id="file-row">
-          <div id="file-tabs" />
-        </div>
-        <div id="editor" />
-
-        <div id="editor-tools">
-          <button
-            type="button"
-            class="toolbar-btn"
-            id="inspect-open"
-            title={t.openInspector}
-            aria-label={t.openInspector}
-            aria-controls="inspector"
-            aria-describedby="inspect-status"
-            hidden
-          >
-            <span id="inspect-status"></span>
-            <Fragment set:html={ICONS.panelOpen} />
+    <>
+      {/* 教材の解説 (#1425)。コレクションから開いたときだけ、スクリプトが中身を入れて出す。 */}
+      <aside id="lesson" aria-label={t.lesson} hidden>
+        <div class="lesson-head">
+          <p class="lesson-collection">
+            <a id="lesson-collection"></a>
+            <span class="lesson-position" id="lesson-position"></span>
+          </p>
+          <button type="button" class="button button-dense" id="lesson-close">
+            {t.lessonClose}
           </button>
         </div>
-        <div id="console" />
-        <div id="reaction-feed-host" />
-      </div>
+        <div class="lesson-body" id="lesson-body" tabindex="0">
+          <p class="lesson-meta" id="lesson-meta"></p>
+          <div class="markdown" id="lesson-readme"></div>
+        </div>
+        <div class="lesson-foot">
+          <a class="button button-dense" id="lesson-previous" hidden></a>
+          <a class="button button-dense" id="lesson-next" hidden></a>
+          <button
+            type="button"
+            class="button button-dense"
+            id="lesson-submit"
+            hidden
+          >
+            {t.lessonSubmit}
+          </button>
+          <a class="button button-dense" id="lesson-restart" hidden></a>
+        </div>
+      </aside>
+      <div
+        id="editor-root"
+        data-preview-origin={previewOrigin}
+        data-assets-origin={assetsOrigin}
+        data-presence-ping-ms={presencePingMs}
+      >
+        <div id="editor-workspace">
+          {/* 実行キャンバス。エディタはこの上に透過で重なる (要件 3.1)。 */}
+          <div id="stage" />
+          {/* ファイルのタブ (ADR 0099 決定 4)。コードの一部なので、帯ではなくコードの欄の
+            上に置く — 重ねのときはコードの先頭行の上、分けるときはコードの欄の上端。
+            置き場は CSS だけで決め、DOM は組み替えない (分割と同じ流儀)。 */}
+          <div id="file-row">
+            <div id="file-tabs" />
+          </div>
+          <div id="editor" />
 
-      <header class="editor-bar">
-        <div class="editor-bar-start">
-          <BarLogo id="home-link" label={HOME_LABEL} markOnly />
-          <div id="project-bar" />
-          <div id="warning-controls" />
+          <div id="editor-tools">
+            <button
+              type="button"
+              class="toolbar-btn"
+              id="inspect-open"
+              title={t.openInspector}
+              aria-label={t.openInspector}
+              aria-controls="inspector"
+              aria-describedby="inspect-status"
+              hidden
+            >
+              <span id="inspect-status"></span>
+              <Fragment set:html={ICONS.panelOpen} />
+            </button>
+          </div>
+          <div id="console" />
+          <div id="reaction-feed-host" />
         </div>
-        <div class="chrome">
-          {/* p5stage の更新の札 (#834 の案 A / ADR 0129)。新しい版を確かめるまで出ない。 */}
-          <UpdateNotice />
-          {/* 作品名。設定のパネルを開いている間は、パネルの入力欄が見せる (#1274)。 */}
-          <h1 id="project-details">
-            <span></span>
-          </h1>
-          <span id="viewer-login"></span>
-          <BarMenu />
-        </div>
-      </header>
-      <EditorInspector />
-      {/* Gist が消えて凍結した作品の帯 (ADR 0026)。凍結していない間は何も出ない。 */}
-      <div id="frozen-host" />
-    </div>
+
+        <header class="editor-bar">
+          <div class="editor-bar-start">
+            <BarLogo id="home-link" label={HOME_LABEL} markOnly />
+            <button
+              type="button"
+              class="toolbar-btn"
+              id="lesson-toggle"
+              title={t.lesson}
+              aria-label={t.lesson}
+              aria-controls="lesson"
+              aria-expanded="false"
+              hidden
+            >
+              <Fragment set:html={ICONS.readme} />
+            </button>
+            <div id="project-bar" />
+            <div id="warning-controls" />
+          </div>
+          <div class="chrome">
+            {/* p5stage の更新の札 (#834 の案 A / ADR 0129)。新しい版を確かめるまで出ない。 */}
+            <UpdateNotice />
+            {/* 作品名。設定のパネルを開いている間は、パネルの入力欄が見せる (#1274)。 */}
+            <h1 id="project-details">
+              <span></span>
+            </h1>
+            <span id="viewer-login"></span>
+            <BarMenu />
+          </div>
+        </header>
+        <EditorInspector />
+        {/* Gist が消えて凍結した作品の帯 (ADR 0026)。凍結していない間は何も出ない。 */}
+        <div id="frozen-host" />
+      </div>
+    </>
   )}
 </BaseLayout>
 
@@ -129,12 +172,15 @@ const presencePingMs = presenceTiming(
     readAssetManifest,
     shortcutAction,
     thumbnailPath,
+    type SketchFiles,
     type TransitionRequest,
   } from "@p5stage/shared";
 
   import { AssetsPanel } from "../scripts/assets/assets-panel";
   import { sketchPermalink, syncResolvePath } from "../lib/sketches/content";
   import { isReopened, reopenPath } from "../lib/sketches/reopen";
+  import { describeParent } from "../lib/sketches/sketch-about";
+  import { lessonFromUrl, lessonPath } from "../lib/studios/lesson";
   import { REOPENED_READY_MS } from "../lib/sketches/reopen-wait";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import { THEME_CHANGE_EVENT } from "../lib/theme";
@@ -144,6 +190,7 @@ const presencePingMs = presenceTiming(
   import {
     createNewDraftId,
     draftKey,
+    type DerivedFrom,
     type DraftSlot,
     type SketchDraft,
   } from "../scripts/draft/draft";
@@ -166,6 +213,7 @@ const presencePingMs = presenceTiming(
   import { ConsolePanel } from "../scripts/editor/console-panel";
   import { FileTabs } from "../scripts/editor/file-tabs";
   import { InteractMode } from "../scripts/editor/interact-mode";
+  import { LessonPane, loadLesson } from "../scripts/editor/lesson-pane";
   import { QuietBar } from "../scripts/editor/quiet-bar";
   import { SplitView } from "../scripts/editor/split-view";
   import {
@@ -375,7 +423,25 @@ const presencePingMs = presenceTiming(
     // エディタを作る前に設定・下書き・(URL が作品を指していれば) 保存済みの中身を
     // 読む。後から当てると、初回の描画だけ既定の見た目・既定のテンプレートが
     // 見えてから切り替わる。互いに待つ理由が無いので同時に読む。
-    const requestedId = sketchIdFromUrl(window.location.search);
+    /*
+     * コレクションの教材を読みながら書き換える (#1425 / ADR 1425)。元の作品を手元だけで開き、
+     * 初めて保存するときに派生にする。書きかけがあればその続き、無くて前に保存した作品が
+     * あればそれを開く。
+     */
+    const lessonRef = lessonFromUrl(window.location.search);
+    const lesson = lessonRef === null ? null : await loadLesson(lessonRef);
+    let requestedId = sketchIdFromUrl(window.location.search);
+    if (
+      requestedId === null &&
+      lessonRef !== null &&
+      lesson !== null &&
+      lesson.position.item.saved !== null &&
+      draftRequestFromUrl(window.location.search).kind === "latest" &&
+      (await findLatestNewDraft(new Set(), undefined, lessonRef)) === null
+    ) {
+      requestedId = lesson.position.item.saved;
+      showSketchIdInUrl(requestedId);
+    }
     let loadFailure: SketchLoadError | null = null;
     /**
      * 受け取られるまでの版を端末に残す先 (#1228 / ADR 1228)。前に開いたタブが送り切れなかった
@@ -456,7 +522,7 @@ const presencePingMs = presenceTiming(
           hold: (key) => draftLock.hold(key, "exclusive"),
           held: () => heldDraftKeys(),
           load: (slot) => loadDraft(slot),
-          findLatest: (held) => findLatestNewDraft(held),
+          findLatest: (held) => findLatestNewDraft(held, undefined, lessonRef),
           copy: (from, to) => copyDraft(from, to),
           createId: createNewDraftId,
         }
@@ -484,10 +550,41 @@ const presencePingMs = presenceTiming(
     const start = chooseStartingPoint({
       sketchId,
       draft,
-      remoteFiles: opened?.files ?? null,
+      remoteFiles:
+        opened?.files ?? (sketchId === null ? (lesson?.files ?? null) : null),
       // 送り切れていない列があれば、手元はその続き。先へ進んでいたら、送ったときに分かる。
       remoteRevision: left?.gist.revision ?? opened?.revision ?? null,
     });
+    /**
+     * 書き換えている教材 (#1425)。保存前の間だけ持ち、下書きにも書く。初めて保存すると、
+     * この作品の派生になる。
+     */
+    let derivedFrom: DerivedFrom | null =
+      sketchId !== null
+        ? null
+        : start.source === "draft"
+          ? (draft?.derivedFrom ?? null)
+          : lesson === null
+            ? null
+            : {
+                sketchId: lesson.ref.sketchId,
+                revision: lesson.position.item.revision,
+                sourceVisibility: lesson.position.item.visibility,
+                collectionId: lesson.ref.collectionId,
+              };
+    /** 開いたときの中身 (テンプレートか、教材の元の作品) から変えていないか。 */
+    const isUntouched = (files: SketchFiles): boolean =>
+      derivedFrom === null || lesson === null
+        ? derivedFrom === null && isDefaultSketch(files)
+        : sameSketchFiles(files, lesson.files);
+    /**
+     * 初めて保存するときの公開範囲。限定公開の教材から作るなら、設定が公開でも限定公開にする
+     * (元の作者が広めていない中身を、尋ねずに公開しない — #975)。
+     */
+    const firstVisibility = () =>
+      derivedFrom?.sourceVisibility === "unlisted"
+        ? "unlisted"
+        : settings.defaultVisibility;
     // 期限 (30 日) と件数 (20 件) を超えた下書きを消す (#168)。待たない — 開くのに
     // 要るのは今の置き場の下書きだけで、それは消さない。他のタブが開いている置き場も
     // 消さない (ADR 0113 決定 2)。
@@ -521,6 +618,9 @@ const presencePingMs = presenceTiming(
         "load",
         sketchId === null ? t.openedAsNew(failure.message) : failure.message
       );
+    }
+    if (lessonRef !== null && lesson === null) {
+      warnings.set("lesson", t.lessonFailed);
     }
     // 対応していない版で書き換えさせない (#1237)。Beta では同じ画面へ送らない。
     const openInBeta =
@@ -857,6 +957,7 @@ const presencePingMs = presenceTiming(
       (start.source === "draft" ? draft?.title : null) ??
       opened?.title ??
       draft?.title ??
+      (sketchId === null ? lesson?.position.item.title : null) ??
       generateProjectName();
 
     const projectBar = new ProjectBar(projectBarHost, {
@@ -914,7 +1015,7 @@ const presencePingMs = presenceTiming(
     const leaveGuard = new LeaveGuard();
     /** 保存前の新規でテンプレートから変えているか。離脱の確認を出す間。 */
     const unsavedNewSketch = () =>
-      saver.state.sketchId === null && !isDefaultSketch(editor.getFiles());
+      saver.state.sketchId === null && !isUntouched(editor.getFiles());
     const syncLeaveGuard = () => leaveGuard.set(unsavedNewSketch());
 
     /*
@@ -941,6 +1042,7 @@ const presencePingMs = presenceTiming(
         slot: currentSlot(),
         title: projectBar.name,
         baseRevision: draftBase,
+        derivedFrom: saver.state.sketchId === null ? derivedFrom : null,
       });
       syncLeaveGuard();
     };
@@ -1150,7 +1252,7 @@ const presencePingMs = presenceTiming(
           }
           return null;
         },
-        getDefaultVisibility: () => settings.defaultVisibility,
+        getDefaultVisibility: firstVisibility,
         // ライセンス欄のアセットの断り (#395)。開くたびに今のファイルから数える。
         revealWork: () => inspector.reveal("work"),
         getAssetCount: () => licenseAssetNames(editor.getFiles()).length,
@@ -1289,7 +1391,7 @@ const presencePingMs = presenceTiming(
         ),
       // 公開範囲は設定が持つ (#87 の段階 5)。押した時点の値を引くので、ドロワーで
       // 変えた直後の保存にもその値が効く。
-      getVisibility: () => settings.defaultVisibility,
+      getVisibility: firstVisibility,
     });
     /**
      * 版の食い違いを、帯を出さずに合わせ直した直後か (#664。`handleSaveConflict`)。
@@ -1307,6 +1409,7 @@ const presencePingMs = presenceTiming(
     const saver = new SketchSaver({
       sketchId,
       getFiles: () => editor.getFiles(),
+      getDerivedFrom: () => derivedFrom,
       onState: (state) => {
         savePanel.render(state);
         showSyncStopped(state);
@@ -1408,7 +1511,7 @@ const presencePingMs = presenceTiming(
             saver.state.sketchId === null
               ? {
                   title: projectBar.name,
-                  visibility: settings.defaultVisibility,
+                  visibility: firstVisibility(),
                 }
               : null
           );
@@ -1442,12 +1545,21 @@ const presencePingMs = presenceTiming(
         // 器が無いので下書きにしか書けていない。器ができた今、正本へ送る。
         if (created.title !== null) titleSaver.markSent(id, created.title);
         titleSaver.schedule(id, projectBar.name);
-        // 新しくできた作品。作者は本人で、派生ではない (派生は作品ページから作る)。
+        // 新しくできた作品。作者は本人。教材を書き換えたものなら、その派生 (#1425)。
+        const parent =
+          derivedFrom === null || lesson === null
+            ? null
+            : describeParent({
+                ...lesson.position.item,
+                id: derivedFrom.sketchId,
+              });
+        derivedFrom = null;
         infoPanel.setSource({
           ownerLogin: viewerLogin,
           updatedAt: Date.now(),
-          parent: null,
+          parent,
         });
+        credits.setSource(viewerLogin, parent);
         // 新規の置き場は、この作品の置き場へ移る (#168 / ADR 0113 決定 1)。リクエスト中に
         // 書き替えた分があっても、移した先に残る (送れたら上の `saved` で消える)。握る
         // 置き場も作品のものへ替える。
@@ -1902,7 +2014,7 @@ const presencePingMs = presenceTiming(
      * GitHub 上は公開のままだと確認文が言う。
      */
     let publicity: Publicity = opened?.publicity ?? {
-      visibility: settings.defaultVisibility,
+      visibility: firstVisibility(),
       gistPublic: null,
     };
     const setPublicity = (next: Publicity) => {
@@ -2322,7 +2434,7 @@ const presencePingMs = presenceTiming(
     async function discardNewDraft(): Promise<void> {
       if (saver.state.sketchId !== null) return;
       if (
-        !isDefaultSketch(editor.getFiles()) &&
+        !isUntouched(editor.getFiles()) &&
         !(await askConfirm({
           title: savingText.discardDraftTitle,
           body: savingText.discardDraftBody,
@@ -2343,7 +2455,13 @@ const presencePingMs = presenceTiming(
       );
       await Promise.race([written, deadline]).catch(() => undefined);
       leaveGuard.allowLeave();
-      window.location.assign(pagePath(NEW_SKETCH_PATH));
+      window.location.assign(
+        pagePath(
+          lessonRef === null
+            ? NEW_SKETCH_PATH
+            : lessonPath(lessonRef, { fresh: true })
+        )
+      );
     }
 
     /** 同じタブで移る普通のクリックか (修飾キー付き・中クリックは別のタブで開く)。 */
@@ -2460,9 +2578,8 @@ const presencePingMs = presenceTiming(
         frozen: saver.frozen,
         visibility: publicity.visibility,
       }),
-      getDefaults: () => ({
-        visibility: settings.defaultVisibility,
-      }),
+      getPreferred: () => lesson?.ref.collectionId ?? null,
+      getDefaults: () => ({ visibility: firstVisibility() }),
       save: async (first) => {
         // 保存のリクエスト中に書き換えた分は、その保存には載らない (#665 — 勝手には
         // 送り直さない)。明示の保存を送り終えるまで何度か繰り返し、出すのは保存し終えた
@@ -2517,6 +2634,20 @@ const presencePingMs = presenceTiming(
         login === null ||
         document.getElementById("account")?.dataset.hideStudios !== undefined;
     });
+
+    if (lesson !== null) {
+      const pane = new LessonPane(lesson, {
+        resumed: sketchId !== null && sketchId !== lesson.ref.sketchId,
+        onToggle: () => syncView(),
+        onNavigate: (link, event) => {
+          if (!isPlainClick(event)) return;
+          event.preventDefault();
+          leaveAfterFlush(link, null);
+        },
+        onSubmit: () => submitDialog.open(),
+      });
+      accountPanel?.onViewerChange((login) => pane.setViewer(login !== null));
+    }
 
     // エディタの設定 (#87 の段階 5)。「自分の見え方」はアカウントの持ち物なので、
     // 「ファイル」ではなくアカウントメニューに残る (#307)。
@@ -2606,7 +2737,8 @@ const presencePingMs = presenceTiming(
 <style>
   #editor-root {
     position: fixed;
-    inset: 0;
+    /* 教材を開いている間は、左に解説の幅を空ける (styles/lesson.css)。 */
+    inset: 0 0 0 var(--lesson-width, 0px);
     /* 作品が描き切らない領域は墨。透過エディタの下地でもある。 */
     background: var(--bg);
   }

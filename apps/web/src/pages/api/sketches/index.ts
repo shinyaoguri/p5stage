@@ -3,11 +3,16 @@
  *
  * ここで作るのは**器だけ**で、コードはまだ入らない。正本である Gist へ書き出すのは
  * 2-3 の担当で、そのとき `gist_id` が埋まる (ADR 0002)。
+ *
+ * `derivedFrom` を付けると、その作品の派生として作る (#1425 / ADR 1425)。教材を読みながら
+ * 手元で書き換えた人が、初めて保存するときに通る。書き換えた後の中身は、ほかの新しい作品と
+ * 同じく次の保存で届く。
  */
 
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
+import { claimBlobs } from "../../../lib/assets/store";
 import {
   jsonError,
   readJsonBody,
@@ -19,6 +24,10 @@ import {
   checkDailyLimit,
   creationLimitResponse,
 } from "../../../lib/limits/response";
+import {
+  parseDerivedFrom,
+  planDerivedDraft,
+} from "../../../lib/sketches/derived-draft";
 import {
   parseSketchInput,
   SketchInputError,
@@ -45,6 +54,7 @@ export const POST: APIRoute = async ({ request, url }) => {
 
   try {
     const input = parseSketchInput(parsed.body);
+    const origin = parseDerivedFrom(parsed.body);
     const limited = await checkDailyLimit(
       env.DB,
       auth.session.user.id,
@@ -53,11 +63,31 @@ export const POST: APIRoute = async ({ request, url }) => {
       Date.now()
     );
     if (limited !== null) return limited;
+    const derived =
+      origin === null
+        ? null
+        : await planDerivedDraft(
+            request,
+            auth.session.user.id,
+            origin,
+            input.visibility
+          );
+    if (derived?.kind === "refused") return derived.response;
+    // 作品より先に計上する (`createDerivedSketch` と同じ理由)。
+    if (derived !== null) {
+      await claimBlobs(
+        env.DB,
+        auth.session.user.id,
+        derived.unclaimed,
+        Date.now()
+      );
+    }
     const sketch = await createSketch(
       env.DB,
       auth.session.user.id,
       input,
-      Date.now()
+      Date.now(),
+      derived?.lineage ?? null
     );
     return Response.json(
       { sketch },

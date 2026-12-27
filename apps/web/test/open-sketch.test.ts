@@ -41,6 +41,7 @@ function draft(
     sketchId,
     title: "e2e-下書きの名前",
     baseRevision,
+    derivedFrom: null,
   };
 }
 
@@ -367,6 +368,7 @@ describe("送り切れなかった列がある作品の手元の中身 (#1228)",
     savedAt,
     sketchId: left.sketchId,
     baseRevision: "r0",
+    derivedFrom: null,
     title: "名前",
   });
 
@@ -374,6 +376,7 @@ describe("送り切れなかった列がある作品の手元の中身 (#1228)",
     expect(draftFromLeftRuns(left, stored(200))).toEqual({
       ...stored(200),
       baseRevision: "r1",
+      derivedFrom: null,
     });
   });
 
@@ -383,6 +386,7 @@ describe("送り切れなかった列がある作品の手元の中身 (#1228)",
       savedAt: 200,
       sketchId: left.sketchId,
       baseRevision: "r1",
+      derivedFrom: null,
     };
     expect(draftFromLeftRuns(left, null)).toEqual({
       ...last,

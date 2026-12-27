@@ -363,7 +363,10 @@ export interface StartingPointInput {
   /** URL が指している作品。無ければ新規。 */
   readonly sketchId: string | null;
   readonly draft: SketchDraft | null;
-  /** Gist から読んだ中身。読めなかった・保存前なら null。 */
+  /**
+   * Gist から読んだ中身。読めなかった・保存前なら null。保存前でも、教材を書き換えるとき
+   * (#1425) は元の作品の中身。
+   */
   readonly remoteFiles: SketchFiles | null;
   /** 読んだ中身の版。読めなかった・保存前なら null。 */
   readonly remoteRevision?: string | null;
@@ -418,6 +421,7 @@ export function draftFromLeftRuns(
     sketchId: left.sketchId,
     baseRevision,
     title: draft?.title ?? null,
+    derivedFrom: null,
   };
 }
 

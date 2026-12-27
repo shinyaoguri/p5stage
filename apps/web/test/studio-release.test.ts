@@ -42,6 +42,8 @@ interface Case {
   /** どちらの段階で止まるか。 */
   readonly side: Side;
   readonly body?: unknown;
+  /** 未ログインの応答。既定は 401。 */
+  readonly signedOut?: number;
 }
 
 const access = (visibility: string, joinPolicy = "invite") => ({
@@ -119,6 +121,12 @@ const CASES: readonly Case[] = [
     file: "[id]/collections/[cid].ts",
     method: "DELETE",
     side: "participation",
+  },
+  {
+    file: "[id]/collections/[cid]/lesson.ts",
+    method: "GET",
+    side: "participation",
+    signedOut: 404,
   },
   { file: "[id]/collections/[cid]/reveal.ts", method: "POST", side: "hosting" },
   {
@@ -297,9 +305,10 @@ describe("段階と API", () => {
       expect(await errorOf(closed)).toBe("studio_unavailable");
       expect(closed.headers.get("cache-control")).toContain("no-store");
 
-      // 未ログインには今までどおりログインを求める。
+      // 未ログインには今までどおりログインを求める。ページと同じ範囲を返す読み取りだけは、
+      // 見えないスタジオと区別しない (404)。
       viewer = 0;
-      expect((await call(target)).status).toBe(401);
+      expect((await call(target)).status).toBe(target.signedOut ?? 401);
     }
   );
 });

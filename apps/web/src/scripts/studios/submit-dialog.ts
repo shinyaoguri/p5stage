@@ -76,6 +76,8 @@ export type SubmitSaveResult =
 
 export interface StudioSubmitDialogOptions {
   getSketch(): SubmitSketchState;
+  /** 教材を開いている回 (#1425)。候補にあれば選んでおく。 */
+  getPreferred?(): string | null;
   /** 初回の保存の初期値 (設定の既定)。開いた時点の値を引く。 */
   getDefaults(): FirstSaveChoice;
   /**
@@ -327,10 +329,19 @@ export class StudioSubmitDialog {
     this.#list.replaceChildren(...groups);
 
     // 最初に出せる候補を選んでおく (出している候補しか無ければ何も選ばない)。
-    const first = this.#list.querySelector<HTMLInputElement>(
-      "input[name='collection']:not(:disabled)"
-    );
-    if (first !== null) first.checked = true;
+    // 教材を開いている回が候補にあれば、それだけを選ぶ。受付が終わっていても、別の回を
+    // 代わりに選ばない (気付かずに違う回へ出してしまう)。
+    const inputs = [
+      ...this.#list.querySelectorAll<HTMLInputElement>(
+        "input[name='collection']"
+      ),
+    ];
+    const preferred = this.#options.getPreferred?.() ?? null;
+    const first =
+      inputs.find((input) => input.value === preferred) ??
+      inputs.find((input) => !input.disabled);
+    if (first !== undefined && !first.disabled) first.checked = true;
+    first?.scrollIntoView({ block: "nearest" });
     this.#renderChosen();
   }
 

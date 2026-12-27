@@ -17,6 +17,8 @@
 
 import { parseSketchFiles, type SketchFiles } from "@p5stage/shared";
 
+import { isVisibility, type Visibility } from "../../lib/sketches/sketch";
+
 export interface SketchDraft {
   /** 編集中のファイル一式。 */
   readonly files: SketchFiles;
@@ -46,6 +48,32 @@ export interface SketchDraft {
    * 入れる。ここに無いと、リロードのたびに別の名前が振られて別の作品に見える。
    */
   readonly title: string | null;
+  /**
+   * 教材を書き換えている下書きなら、元の作品 (#1425 / ADR 1425)。初めて保存するときに、
+   * その作品の派生として作る。ふつうの下書き・保存済みの作品では null。
+   */
+  readonly derivedFrom: DerivedFrom | null;
+}
+
+/** 書き換えている元の作品。`collectionId` は、どの回で開いたか。 */
+export interface DerivedFrom {
+  readonly sketchId: string;
+  readonly revision: string;
+  readonly sourceVisibility: Visibility;
+  readonly collectionId: string;
+}
+
+/** 形が違えば null。中身は残し、ふつうの新しい作品の下書きとして扱う。 */
+function parseDerivedFrom(value: unknown): DerivedFrom | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { sketchId, revision, sourceVisibility, collectionId } =
+    value as Record<string, unknown>;
+  return typeof sketchId === "string" &&
+    typeof revision === "string" &&
+    typeof collectionId === "string" &&
+    isVisibility(sourceVisibility)
+    ? { sketchId, revision, sourceVisibility, collectionId }
+    : null;
 }
 
 /**
@@ -96,7 +124,16 @@ export function parseDraft(value: unknown): SketchDraft | null {
       ? source.baseRevision
       : null;
 
-  return { files, activeFile, savedAt, sketchId, title, baseRevision };
+  return {
+    files,
+    activeFile,
+    savedAt,
+    sketchId,
+    title,
+    baseRevision,
+    derivedFrom:
+      sketchId === null ? parseDerivedFrom(source.derivedFrom) : null,
+  };
 }
 
 /**

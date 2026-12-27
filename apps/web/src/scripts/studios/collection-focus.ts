@@ -304,6 +304,10 @@ export class CollectionFocusView {
       link.hidden = false;
       link.href = item.href;
     }
+    const edit = this.#part<HTMLAnchorElement>("[data-focus-edit]");
+    edit.hidden = item.edit === null;
+    if (item.edit === null) edit.removeAttribute("href");
+    else edit.href = item.edit;
     this.#part("[data-focus-position]").textContent = positionLabel(
       position,
       length

@@ -1,0 +1,106 @@
+/*
+ * エディタの左に置く教材の解説 (#1425 / ADR 1425)。組み立ては scripts/editor/lesson-pane.ts。
+ *
+ * 広い幅では、エディタの器 (`#editor-root`) ごと右へ寄せる。中の配置はどれも器を基準にして
+ * いるので、重ねる・分ける・コードを隠すはそのまま働く。狭い幅では並べる幅が無いので、
+ * エディタの上に全面で重ね、読むと書くを切り替える。
+ */
+
+:root {
+  --lesson-width: 0px;
+}
+
+#lesson {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  box-sizing: border-box;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+}
+
+#lesson[hidden],
+#lesson [hidden] {
+  display: none;
+}
+
+@media (width >= 60rem) {
+  html:has(#lesson:not([hidden])) {
+    --lesson-width: clamp(20rem, 30vw, 32rem);
+  }
+
+  #lesson {
+    right: auto;
+    width: var(--lesson-width);
+    border-right: var(--stroke-rule) solid var(--rule);
+  }
+}
+
+.lesson-head,
+.lesson-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--unit) calc(var(--unit) * 2);
+  align-items: center;
+  padding: var(--unit) calc(var(--unit) * 2);
+}
+
+.lesson-head {
+  justify-content: space-between;
+  border-bottom: var(--stroke-rule) solid var(--rule);
+}
+
+.lesson-foot {
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+.lesson-foot:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.lesson-collection {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.lesson-position {
+  margin-left: var(--unit);
+  color: var(--muted);
+  font-family: var(--code-font-family);
+  font-variant-numeric: tabular-nums;
+}
+
+.lesson-body {
+  overflow-y: auto;
+  overflow-wrap: break-word;
+  overscroll-behavior: contain;
+  padding: calc(var(--unit) * 3);
+  line-height: 1.8;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+}
+
+.lesson-body:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.lesson-body .markdown {
+  font-size: var(--text-body);
+}
+
+.lesson-body .markdown > h2:first-child {
+  margin-top: 0;
+  font-size: 1.5rem;
+}
+
+.lesson-body p.lesson-meta {
+  margin: 0 0 calc(var(--unit) * 2);
+  color: var(--muted);
+  font-size: var(--text-meta);
+}

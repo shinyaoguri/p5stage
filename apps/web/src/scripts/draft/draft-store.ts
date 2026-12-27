@@ -33,6 +33,7 @@ import {
   parseDraft,
   planDraftCleanup,
   slotSketchId,
+  type DerivedFrom,
   type DraftEntry,
   type DraftSlot,
   type SketchDraft,
@@ -155,10 +156,14 @@ export async function loadDraft(
  *
  * 何も付けない `/edit` が、閉じたタブの書きかけを戻すのに使う (ADR 0113 決定 5)。
  * 中身が保存済みの作品を名乗るもの (キーと食い違う) は採らない。
+ *
+ * `lesson` を渡すと、その回でその教材を書き換えている下書きだけを探す (#1425)。渡さなければ
+ * 教材の下書きは除く — 白紙から書こうとした人に、教材の続きを出さない。
  */
 export async function findLatestNewDraft(
   held: ReadonlySet<string>,
-  store: Store<unknown> = defaultStore
+  store: Store<unknown> = defaultStore,
+  lesson: Pick<DerivedFrom, "sketchId" | "collectionId"> | null = null
 ): Promise<{ readonly newId: string; readonly draft: SketchDraft } | null> {
   await migrateLegacyDrafts(store);
   try {
@@ -168,6 +173,12 @@ export async function findLatestNewDraft(
       if (newId === null || held.has(key)) continue;
       const draft = parseDraft(value);
       if (draft === null || draft.sketchId !== null) continue;
+      if (
+        draft.derivedFrom?.sketchId !== lesson?.sketchId ||
+        draft.derivedFrom?.collectionId !== lesson?.collectionId
+      ) {
+        continue;
+      }
       if (
         latest === null ||
         draft.savedAt > latest.draft.savedAt ||
@@ -251,6 +262,8 @@ export interface DraftContext {
   readonly title?: string | null;
   /** 書き始めたときの版 (#168)。 */
   readonly baseRevision?: string | null;
+  /** 書き換えている元の作品 (#1425)。 */
+  readonly derivedFrom?: DerivedFrom | null;
 }
 
 interface PendingDraft {
@@ -260,6 +273,7 @@ interface PendingDraft {
   readonly sketchId: string | null;
   readonly title: string | null;
   readonly baseRevision: string | null;
+  readonly derivedFrom: DerivedFrom | null;
 }
 
 export class DraftSaver {
@@ -304,6 +318,7 @@ export class DraftSaver {
       sketchId: slotSketchId(context.slot),
       title: context.title ?? null,
       baseRevision: context.baseRevision ?? null,
+      derivedFrom: context.derivedFrom ?? null,
     };
 
     if (this.#timer !== null) clearTimeout(this.#timer);
