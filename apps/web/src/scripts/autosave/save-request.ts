@@ -38,6 +38,9 @@ const DEFAULT_LIMIT_MS = 60_000;
 /** ページを離れても送り切れる (`keepalive`) 本文の大きさ。規格の上限は 64KB。 */
 const KEEPALIVE_MAX_BYTES = 60_000;
 
+export const fitsKeepalive = (body: string): boolean =>
+  new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES;
+
 /** 1 回送る。投げない。`read` は、通った返事の中身を使うときに渡す。 */
 export async function saveRequest(
   url: string,
@@ -52,7 +55,7 @@ export async function saveRequest(
       method,
       headers: { "Content-Type": "application/json" },
       body,
-      keepalive: new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES,
+      keepalive: fitsKeepalive(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (response.ok) await read?.(response);

@@ -102,7 +102,8 @@ export const castMessages = defineMessages(
       `${count} of ${total} checked and unchanged.`,
     markChecked: "Mark as checked",
     checkNeedsShowing: "Project this sketch to mark it as checked.",
-    checkNeedsSave: "Save the mapping to mark this sketch as checked.",
+    checkNeedsSave:
+      "You can mark this sketch as checked once the mapping is saved.",
     checkedAt: (place: RehearsalPlace, time: string) =>
       `Checked ${place === "output" ? "on an output" : "in the simulation"}, ${time}.`,
     changes: (names: string) => `Changed since: ${names}.`,
@@ -191,8 +192,7 @@ export const castMessages = defineMessages(
       `The sketch talks to ${hosts}. If the connection drops, it may not keep working`,
     // マッピング
     ownFitNote: "The current sketch uses its own size setting.",
-    mappingKept:
-      "You have unsaved changes, so the mapping chosen for this sketch wasn't applied",
+    mappingKept: "Not switched, because some changes couldn't be saved",
     outputOf: "Output",
     fit: "Sketch size",
     contain: "Fit",
@@ -233,18 +233,17 @@ export const castMessages = defineMessages(
     newMapping: "New mapping",
     mappingBy: (name: string, owner: string) => `${name} (${owner})`,
     mappingName: "Name",
-    save: "Save",
-    saveNew: "Save a copy",
-    revert: "Discard changes",
-    saving: "Working…",
-    savedMapping: "Saved",
-    unsavedMapping: "Edited",
-    mappingNotSaved: "Not saved",
+    duplicate: "Duplicate",
+    copyName: (name: string) => `${name} copy`,
+    copiedToMine: "Saved as your own copy. The original hasn't changed",
+    mappingConflict: "Changed on another screen",
+    reload: "Load that version",
+    useAsIs: "Use as is",
     otherStage: "That mapping is for a different stage",
     outputsReset: (count: number) =>
-      `The stage's outputs changed, so ${outputs(count)} went back to the default. Adjust, then save`,
+      `The stage's outputs changed, so ${outputs(count)} went back to the default`,
     stageMoved: (from: number, to: number) =>
-      `The stage changed from revision ${from} to ${to}. Check the picture, then save`,
+      `The stage changed from revision ${from} to ${to}`,
     map: "Position on the output",
   },
   {
@@ -337,7 +336,7 @@ export const castMessages = defineMessages(
       `${total} 作のうち ${count} 作が確認済みです。`,
     markChecked: "確認済みにする",
     checkNeedsShowing: "この作品を映すと、確認済みにできます。",
-    checkNeedsSave: "マッピングを保存すると、確認済みにできます。",
+    checkNeedsSave: "マッピングの保存が済むと、確認済みにできます。",
     checkedAt: (place, time) =>
       `${time} に${place === "output" ? "出力" : "模擬投影"}で確認しました。`,
     changes: (names) => `その後の変更: ${names}`,
@@ -422,8 +421,7 @@ export const castMessages = defineMessages(
     externalHosts: (hosts) =>
       `作品が ${hosts} と通信しています。通信が切れると、続けられないことがあります`,
     ownFitNote: "いまの作品は、作品ごとに決めた大きさで映しています。",
-    mappingKept:
-      "保存していない変更があるので、この作品に決めたマッピングには替えていません",
+    mappingKept: "保存できていない変更があるため、切り替えていません",
     outputOf: "出力",
     fit: "作品の大きさ",
     contain: "収める",
@@ -462,18 +460,17 @@ export const castMessages = defineMessages(
     newMapping: "新しいマッピング",
     mappingBy: (name, owner) => `${name} (${owner})`,
     mappingName: "名前",
-    save: "保存",
-    saveNew: "別に保存",
-    revert: "変更を捨てる",
-    saving: "通信中…",
-    savedMapping: "保存済み",
-    unsavedMapping: "変更あり",
-    mappingNotSaved: "未保存",
+    duplicate: "複製する",
+    copyName: (name) => `${name} のコピー`,
+    copiedToMine: "自分用に複製しました。元の形は変わりません",
+    mappingConflict: "別の画面で変更されました",
+    reload: "読み直す",
+    useAsIs: "このまま使う",
     otherStage: "指定したマッピングは、別のステージのものです",
     outputsReset: (count) =>
-      `ステージの出力が変わったため、${count} 台の出力を元の形に戻しました。合わせてから保存してください`,
+      `ステージの出力が変わったため、${count} 台の出力を元の形に戻しました`,
     stageMoved: (from, to) =>
-      `合わせた後に、ステージが版 ${from} から ${to} に変わっています。映り方を確かめて保存してください`,
+      `合わせた後に、ステージが版 ${from} から ${to} に変わっています`,
     map: "出力の上の位置",
   }
 );
