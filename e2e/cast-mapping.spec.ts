@@ -581,6 +581,8 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
   page,
   browser,
 }) => {
+  // 開き直しと 2 人目を含み、1 台で動かしても 18 秒かかる。並べて動かす CI では 30 秒を超える。
+  test.setTimeout(60_000);
   await page.goto("/edit");
   await login(page);
   const work = await createWork(page, "四色", "public", quarters());
