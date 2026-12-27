@@ -447,6 +447,39 @@ html[data-layout="split"] #editor-root {
   margin-right: 0.25em;
 }
 
+.inspect-code-tools {
+  margin-top: 2px;
+}
+#view-settings:not([hidden]) .inspect-code-tools {
+  grid-template-columns: minmax(0, 1fr);
+}
+.inspect-code-tools .menu-item {
+  justify-content: space-between;
+}
+.editor-tool kbd {
+  color: var(--muted);
+  font: var(--text-label) / 1.5 var(--editor-font-family);
+  white-space: nowrap;
+}
+.editor-tool .menu-item:is(:hover, :focus-visible) kbd {
+  color: inherit;
+}
+#shortcuts h2 {
+  margin: 8px 2px 4px;
+  font-size: var(--text-meta);
+}
+#shortcuts dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  margin: 0 2px;
+  font-size: 0.75rem;
+}
+#shortcuts dd {
+  margin: 0;
+  text-align: right;
+}
+
 /* ---- アセット ---- */
 
 .editor-tool .assets-panel-content {

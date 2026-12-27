@@ -38,17 +38,19 @@ import {
   makeMenuItem,
   setMenuItemLabel,
 } from "./menu";
+import { isMac, shortcutLabel } from "../../lib/ui/shortcut-list";
 import { pageLocale } from "./page-locale";
 import { makeToolbarButton } from "./toolbar-button";
 
 const t = sketchMessages(pageLocale());
 
-/** ショートカットの表記。mac は ⌘、それ以外は Ctrl。 */
+/** ショートカットの表記。 */
 export function viewToggleShortcuts(): { code: string; split: string } {
-  const mac = navigator.userAgent.includes("Macintosh");
-  return mac
-    ? { code: "⌘\\", split: "⌘⇧\\" }
-    : { code: "Ctrl+\\", split: "Ctrl+Shift+\\" };
+  const mac = isMac();
+  return {
+    code: shortcutLabel("code", mac),
+    split: shortcutLabel("split", mac),
+  };
 }
 
 export interface ViewToggleOptions {

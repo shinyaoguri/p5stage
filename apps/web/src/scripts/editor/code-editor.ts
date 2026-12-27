@@ -31,6 +31,13 @@ import { resolveLanguage } from "./languages";
 import type { LoaderProject } from "./loader-completion";
 import { loaderCompletionSource } from "./loader-completion-source";
 import { isRunShortcut } from "./run-shortcut";
+import {
+  SHORTCUT_IDS,
+  chordFor,
+  isMac,
+  shortcutBindings,
+  type Chord,
+} from "../../lib/ui/shortcut-list";
 import { snippetCompletionSource } from "./snippet-completion-source";
 import { stringLiteralCompletionSource } from "./string-literal-completion-source";
 import {
@@ -56,6 +63,47 @@ export interface CodeEditorOptions {
   onChange?(fileName: string): void;
   /** ファイルの構成か、開いているファイルが変わった。タブの再描画に使う。 */
   onFilesChanged?(fileNames: readonly string[], activeFile: string): void;
+}
+
+/** 整形できる言語。それぞれの言語サービスが整形も持つ。 */
+const FORMATTABLE = new Set([
+  "javascript",
+  "typescript",
+  "html",
+  "css",
+  "json",
+]);
+
+const KEY_CODES: Record<Chord["key"], monaco.KeyCode> = {
+  Enter: monaco.KeyCode.Enter,
+  "\\": monaco.KeyCode.Backslash,
+  "/": monaco.KeyCode.Slash,
+  ArrowUp: monaco.KeyCode.UpArrow,
+  ArrowDown: monaco.KeyCode.DownArrow,
+  D: monaco.KeyCode.KeyD,
+  F: monaco.KeyCode.KeyF,
+  H: monaco.KeyCode.KeyH,
+  S: monaco.KeyCode.KeyS,
+};
+
+/** 一覧 (shortcut-list.ts) のとおりに、コードの欄のキーを割り当てる。 */
+function registerShortcuts(): monaco.IDisposable {
+  const mac = isMac();
+  return monaco.editor.addKeybindingRules(
+    SHORTCUT_IDS.flatMap(shortcutBindings).flatMap((binding) => {
+      if (binding.command === undefined) return [];
+      const { mod, shift, alt, key } = chordFor(binding, mac);
+      return {
+        keybinding:
+          (mod ? monaco.KeyMod.CtrlCmd : 0) |
+          (shift ? monaco.KeyMod.Shift : 0) |
+          (alt ? monaco.KeyMod.Alt : 0) |
+          KEY_CODES[key],
+        command: binding.command,
+        when: "editorFocus",
+      };
+    })
+  );
 }
 
 /** モデルの URI スキーム。実在するファイルではないことを名前で示す。 */
@@ -249,6 +297,8 @@ export class CodeEditor {
         options.onRun();
       })
     );
+
+    this.#disposables.push(registerShortcuts());
 
     this.#disposables.push(
       this.#editor.onDidChangeModelContent(() => this.#errors.sync())
@@ -567,6 +617,20 @@ export class CodeEditor {
     this.#editor.setPosition(position);
     this.#editor.revealPositionInCenterIfOutsideViewport(position);
     this.#editor.focus();
+  }
+
+  /** 開いているファイルを整形できるか (言語が対応していて、書き換えられる)。 */
+  get formattable(): boolean {
+    return (
+      FORMATTABLE.has(resolveLanguage(this.#activeFile)) &&
+      !this.#editor.getOption(monaco.editor.EditorOption.readOnly)
+    );
+  }
+
+  /** 開いているファイルを整形する (#1297)。1 回の取り消しで戻る。 */
+  async format(): Promise<void> {
+    this.#editor.focus();
+    await this.#editor.getAction("editor.action.formatDocument")?.run();
   }
 
   focus(): void {

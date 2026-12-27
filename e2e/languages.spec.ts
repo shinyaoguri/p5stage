@@ -252,6 +252,11 @@ test.describe("英語を既定にした環境", () => {
       if (tab === "reference")
         await expect(page.locator("#reference-query")).toBeEnabled();
       expect(await untranslated(page)).toEqual([]);
+      if (tab === "view") {
+        await page.locator("#shortcuts-open").click();
+        await expect(page.locator("#shortcuts")).toBeVisible();
+        expect(await untranslated(page)).toEqual([]);
+      }
     }
 
     // ログインしていないまま保存すると、断りと、書きかけが残ることを言う。

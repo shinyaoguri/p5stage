@@ -1,5 +1,6 @@
 /** エディタの画面 (帯・インスペクタ・資料・ファイル・コンソール・設定のパネル) の文言 (#1312)。 */
 
+import type { ShortcutId } from "../ui/shortcut-list";
 import { defineMessages } from "./messages";
 
 export const editorMessages = defineMessages(
@@ -14,6 +15,26 @@ export const editorMessages = defineMessages(
     openInspector: "Open panel",
     closeInspector: "Close panel",
     inspectorTabs: "Panel tabs",
+    formatCode: "Format code",
+    cannotFormat: "Only JavaScript, HTML, CSS and JSON files can be formatted",
+    shortcuts: "Keyboard shortcuts",
+    backToView: "Back to View",
+    shortcutName: (id: ShortcutId) =>
+      (
+        ({
+          run: "Run",
+          save: "Save",
+          code: "Hide or show the code",
+          split: "Split or overlay",
+          find: "Find",
+          replace: "Replace",
+          format: "Format code",
+          comment: "Toggle comment",
+          moveLine: "Move the line",
+          copyLine: "Copy the line down",
+          nextMatch: "Add the next match",
+        }) satisfies Record<ShortcutId, string>
+      )[id],
     tabWork: "Sketch",
     tabView: "View",
     tabAssets: "Assets",
@@ -161,6 +182,27 @@ export const editorMessages = defineMessages(
     openInspector: "パネルを開く",
     closeInspector: "パネルを閉じる",
     inspectorTabs: "パネルのタブ",
+    formatCode: "コードを整形",
+    cannotFormat:
+      "整形できるのは JavaScript・HTML・CSS・JSON のファイルだけです",
+    shortcuts: "ショートカット",
+    backToView: "表示に戻る",
+    shortcutName: (id) =>
+      (
+        ({
+          run: "実行",
+          save: "保存",
+          code: "コードを隠す・出す",
+          split: "分ける・重ねる",
+          find: "検索",
+          replace: "置換",
+          format: "コードを整形",
+          comment: "コメントにする・戻す",
+          moveLine: "行を上下に移す",
+          copyLine: "行を下に複製",
+          nextMatch: "次の同じ語も選ぶ",
+        }) satisfies Record<ShortcutId, string>
+      )[id],
     tabWork: "作品",
     tabView: "表示",
     tabAssets: "アセット",
