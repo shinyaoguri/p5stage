@@ -1,8 +1,8 @@
 /**
  * エディタの「作品」のタブで、説明・タグ・AI の関与と、派生なら「何を変えたか」を編集する。
  *
- * 送るボタンは、直したときから出す (#1275)。送った後は「保存しました」と言って残り、次に直すと
- * また送れる。
+ * 直したら自動で保存し、状態を見出しの隣に出す (ADR 1461)。説明は手が止まったら、選ぶものは
+ * すぐ送る。タグは打ちかけの語が一覧に載らないよう、欄を離れるか Enter で送る。
  */
 import { savingMessages } from "../../lib/i18n/saving";
 import { pageLocale } from "../ui/page-locale";
@@ -31,18 +31,24 @@ import {
   TAG_MAX_LENGTH,
 } from "../../lib/sketches/tags";
 
+import type { AutoSaver, Collected } from "../autosave/auto-saver";
+import { setFieldError } from "../autosave/field-error";
+import { startAutoSave } from "../autosave/save-state";
+
+import { changedSketchInfo } from "./save-sketch-info";
 import {
   EMPTY_SKETCH_INFO,
-  submitSketchInfo,
   type SketchInfo,
   type SketchInfoPanelOptions,
-  type SketchInfoSubmitResult,
 } from "./sketch-info";
 
 const t = savingMessages(pageLocale());
 
 /** 選択肢の「未指定」の値 (select は文字列しか持てない)。 */
 const UNSPECIFIED_VALUE = "";
+
+/** タグを、欄を離れなくても送るまで。打ちかけの語を送らないよう長く待つ。 */
+const TAGS_IDLE_MS = 5_000;
 
 export interface SketchEditDrawerOptions extends SketchInfoPanelOptions {
   /** 作品が使っているアセットの数 (ライセンスの断り — #395)。開くたびに引く。 */
@@ -58,12 +64,11 @@ export class SketchEditDrawer {
   readonly #aiInvolvement: HTMLSelectElement;
   readonly #aiInvolvementHint: HTMLElement;
   readonly #licenseAssets: HTMLElement;
-  readonly #error: HTMLElement;
-  readonly #proceed: HTMLButtonElement;
+  readonly #saver: AutoSaver;
 
+  /** 保存してある値。 */
   #info: SketchInfo = EMPTY_SKETCH_INFO;
   #frozen = false;
-  #busy = false;
 
   constructor(drawer: HTMLElement, options: SketchEditDrawerOptions) {
     this.#drawer = drawer;
@@ -76,8 +81,9 @@ export class SketchEditDrawer {
     );
     this.#aiInvolvementHint = this.#find("#ai-involvement-hint");
     this.#licenseAssets = this.#find("#license-assets-note");
-    this.#error = this.#find("#sketch-info-error");
-    this.#proceed = this.#find<HTMLButtonElement>("#sketch-info-confirm");
+    this.#saver = startAutoSave(this.#find("[data-save-state-root]"), () =>
+      this.#collect()
+    );
 
     this.#buildControls();
   }
@@ -90,14 +96,19 @@ export class SketchEditDrawer {
   setInfo(info: SketchInfo): void {
     this.#info = info;
     this.#fill();
-    this.#setError(null);
-    this.#proceed.hidden = true;
+    this.#saver.reset();
+  }
+
+  /** 残りを送り、返事を待つ (自前の出口で移る前)。 */
+  flush(): Promise<void> {
+    return this.#saver.flush();
   }
 
   /** 凍結した作品か (ADR 0026)。凍結した作品はもう Gist に書けない。 */
   setFrozen(frozen: boolean): void {
     this.#frozen = frozen;
-    this.#setBusy(this.#busy);
+    this.#aiInvolvement.disabled = frozen;
+    this.#renderAiInvolvementHint();
   }
 
   open(): void {
@@ -120,10 +131,11 @@ export class SketchEditDrawer {
   }
 
   #buildControls(): void {
-    this.#drawer.addEventListener("input", () => {
-      this.#proceed.hidden = false;
-      if (!this.#busy) this.#proceed.textContent = t.saveInfo;
+    this.#drawer.addEventListener("input", (event) => {
+      const typing = event.target === this.#tags ? TAGS_IDLE_MS : undefined;
+      this.#saver.touch(typing);
     });
+    this.#drawer.addEventListener("change", () => this.#saver.commit());
     this.#description.addEventListener("keydown", (event) => {
       // 説明は改行を持てるので、Enter は改行のまま。⌘/Ctrl+Enter で送る (エディタの実行と
       // 同じ手つき)。ページの実行のショートカットまで届かせない。
@@ -131,7 +143,7 @@ export class SketchEditDrawer {
       if (!(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
       event.stopPropagation();
-      void this.#run();
+      this.#saver.commit();
     });
     for (const line of [this.#tags, this.#remixNote]) {
       line.addEventListener("keydown", (event) => {
@@ -139,10 +151,9 @@ export class SketchEditDrawer {
         if (event.key !== "Enter" || event.isComposing) return;
         event.preventDefault();
         event.stopPropagation();
-        void this.#run();
+        this.#saver.commit();
       });
     }
-    this.#proceed.addEventListener("click", () => void this.#run());
 
     // AI の関与 (#458 / ADR 0071)。「未申告」はいつでも選び直せる値として先頭に置く。
     const choices: [value: string, label: string][] = [
@@ -199,67 +210,61 @@ export class SketchEditDrawer {
     return isAiInvolvement(value) ? value : null;
   }
 
-  #setError(message: string | null): void {
-    this.#error.textContent = message ?? "";
-  }
-
-  /** 送っている間は入力も閉じる操作も止める。 */
-  #setBusy(busy: boolean): void {
-    this.#busy = busy;
-    this.#proceed.disabled = busy;
-    this.#proceed.textContent = busy ? t.saving : t.saveInfo;
-    this.#description.disabled = busy;
-    this.#tags.disabled = busy;
-    this.#remixNote.disabled = busy;
-    this.#aiInvolvement.disabled = busy || this.#frozen;
-    this.#renderAiInvolvementHint();
+  /** 欄の値を整える。受け取れなければ、欄の下に理由を出して null。 */
+  #read<T>(
+    field: HTMLInputElement | HTMLTextAreaElement,
+    parse: (value: string) => T
+  ): T | null {
+    try {
+      const value = parse(field.value);
+      setFieldError(field, null);
+      return value;
+    } catch (error) {
+      if (!(error instanceof SketchInputError)) throw error;
+      setFieldError(field, error.message);
+      return null;
+    }
   }
 
   /**
-   * 書き替えを送る。形の検査はここでも通す (`normalizeDescription` / `parseTagInput`)。
-   * 規則そのものは 1 か所 (`lib/sketches/`) にあるので、サーバと 2 度見ても食い違わない。
+   * いま送るもの。形の検査はここでも通す。規則そのものは 1 か所 (`lib/sketches/`) に
+   * あるので、サーバと 2 度見ても食い違わない。
    */
-  async #run(): Promise<void> {
-    if (this.#busy) return;
-
-    let info: SketchInfo;
-    try {
-      info = {
-        description: normalizeDescription(
-          this.#description.value,
-          pageLocale()
-        ),
-        tags: parseTagInput(this.#tags.value, pageLocale()),
-        aiInvolvement: this.#chosenAiInvolvement(),
-        remixNote:
-          this.#info.remixNote === null
-            ? null
-            : normalizeRemixNote(this.#remixNote.value, pageLocale()),
-      };
-    } catch (error) {
-      if (!(error instanceof SketchInputError)) throw error;
-      this.#setError(error.message);
-      return;
+  #collect(): Collected {
+    const locale = pageLocale();
+    const derived = this.#info.remixNote !== null;
+    const description = this.#read(this.#description, (value) =>
+      normalizeDescription(value, locale)
+    );
+    const tags = this.#read(this.#tags, (value) =>
+      parseTagInput(value, locale)
+    );
+    const remixNote = derived
+      ? this.#read(this.#remixNote, (value) =>
+          normalizeRemixNote(value, locale)
+        )
+      : null;
+    if (
+      description === null ||
+      tags === null ||
+      (derived && remixNote === null)
+    ) {
+      return { kind: "invalid" };
     }
-
-    this.#setBusy(true);
-    this.#setError(null);
-    let result: SketchInfoSubmitResult;
-    try {
-      result = await submitSketchInfo(
-        { info, previous: this.#info },
-        this.#options
-      );
-    } finally {
-      this.#setBusy(false);
-    }
-    if (!result.ok) {
-      // 失敗したら閉じない。打ち直しがその場でできる。
-      this.#setError(result.message);
-      return;
-    }
-    this.setInfo(info);
-    this.#proceed.hidden = false;
-    this.#proceed.textContent = t.infoSaved;
+    const info: SketchInfo = {
+      description,
+      tags,
+      aiInvolvement: this.#chosenAiInvolvement(),
+      remixNote,
+    };
+    const changed = changedSketchInfo(info, this.#info);
+    if (changed === null) return { kind: "clean" };
+    return {
+      kind: "ready",
+      send: () => this.#options.onSave(changed),
+      settled: () => {
+        this.#info = info;
+      },
+    };
   }
 }

@@ -121,7 +121,7 @@ export function mountSaveState(
 
   const remedy = (failure: SaveFailure): HTMLElement | null => {
     if (failure.kind === "limited") return null;
-    if (failure.kind === "rejected" && failure.fixable) return null;
+    if (failure.kind === "rejected" && failure.final) return null;
     if (failure.kind === "loggedOut") {
       // 書きかけが残るよう、別のタブで。戻ってきたら保存し直す (`startAutoSave`)。
       const link = document.createElement("a");
@@ -153,7 +153,8 @@ export function mountSaveState(
       return;
     }
     savingSince = null;
-    const fresh = state.status === "saved" && state.at !== savedAt;
+    const fresh =
+      state.status === "saved" && state.at !== null && state.at !== savedAt;
     if (state.status === "saved") savedAt = state.at;
     draw(state, fresh);
     if (fresh) later(() => draw(state, false), FRESH_MS);
@@ -172,17 +173,28 @@ export function startAutoSave(
   root: HTMLElement,
   collect: () => Collected
 ): AutoSaver {
+  const confirmLeave = (event: BeforeUnloadEvent): void => {
+    if (saver.leave()) event.preventDefault();
+  };
   const render = mountSaveState(root, () => saver.retry());
-  const saver = new AutoSaver({ collect, onState: render });
+  const saver = new AutoSaver({
+    collect,
+    onState: (state) => {
+      render(state);
+      // 要る間だけ登録する。登録したままだと、ページが bfcache に入れない。
+      if (state.status === "saved") {
+        window.removeEventListener("beforeunload", confirmLeave);
+      } else {
+        window.addEventListener("beforeunload", confirmLeave);
+      }
+    },
+  });
   const wake = (): void => saver.wake();
   window.addEventListener("online", wake);
   window.addEventListener("focus", wake);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") saver.leave();
     else wake();
-  });
-  window.addEventListener("beforeunload", (event) => {
-    if (saver.leave()) event.preventDefault();
   });
   return saver;
 }

@@ -3,6 +3,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  infoSaved,
   login,
   openEditDrawer,
   openEditor,
@@ -143,7 +144,7 @@ test("派生した作品に書いた「何を変えたか」が、系譜の線�
   const note = page.locator("#remix-note-input");
   await note.fill("円を<b>三角</b>に変えた");
   await note.press("Enter");
-  await expect(page.locator("#sketch-info-confirm")).toHaveText("保存しました");
+  await infoSaved(page);
   await page.reload();
   await openEditDrawer(page);
   await expect(note).toHaveValue("円を<b>三角</b>に変えた");

@@ -16,7 +16,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 import { TITLE_FILE_MARKER } from "@p5stage/shared";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   AI_INVOLVEMENTS,
@@ -30,8 +30,6 @@ import {
 } from "../src/lib/sketches/gist-payload";
 import { parseSketchPatch, SketchInputError } from "../src/lib/sketches/sketch";
 import { getSketch, updateSketch } from "../src/lib/sketches/store";
-import { saveSketchInfo } from "../src/scripts/sketch/save-sketch-info";
-import type { SketchInfo } from "../src/scripts/sketch/sketch-info";
 
 describe("isAiInvolvement", () => {
   it("4 段階だけを受け付ける", () => {
@@ -198,48 +196,5 @@ describe("updateSketch の aiInvolvement", () => {
         .prepare(`UPDATE sketches SET ai_involvement = 'robot' WHERE id = ?`)
         .run(SKETCH)
     ).toThrow();
-  });
-});
-
-describe("saveSketchInfo の aiInvolvement", () => {
-  const BASE: SketchInfo = {
-    description: "説明",
-    tags: [],
-    aiInvolvement: null,
-    remixNote: null,
-  };
-  let bodies: unknown[];
-
-  beforeEach(() => {
-    bodies = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) => {
-        bodies.push(JSON.parse(String(init?.body)));
-        return Response.json({ sketch: {} });
-      })
-    );
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("変えたときだけ PATCH に載せる", async () => {
-    await saveSketchInfo("SKETCH0000000000", BASE, BASE);
-    await saveSketchInfo(
-      "SKETCH0000000000",
-      { ...BASE, aiInvolvement: "assisted" },
-      BASE
-    );
-    await saveSketchInfo("SKETCH0000000000", BASE, {
-      ...BASE,
-      aiInvolvement: "assisted",
-    });
-    expect(bodies).toEqual([
-      { description: "説明", tags: [] },
-      { description: "説明", tags: [], aiInvolvement: "assisted" },
-      { description: "説明", tags: [], aiInvolvement: null },
-    ]);
   });
 });

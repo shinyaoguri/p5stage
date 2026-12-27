@@ -11,6 +11,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  infoSaved,
   answerConfirm,
   login,
   openAssets,
@@ -72,10 +73,8 @@ test.describe("作品の説明", () => {
     await description.press("Enter");
     await description.pressSequentially("クリックで色が変わる");
     await expect(page.locator("#sketch-edit")).toBeVisible();
-    await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-confirm")).toHaveText(
-      "保存しました"
-    );
+    await page.keyboard.press("Tab");
+    await infoSaved(page);
 
     await page.goto(`/s/${id}`);
     const shown = page.locator(".sketch-description");
@@ -102,9 +101,7 @@ test.describe("作品の説明", () => {
     await page.locator("#description-input").fill("開き直しても残る説明");
     // ⌘/Ctrl+Enter で送れる (エディタの実行と同じ手つき)。
     await page.locator("#description-input").press("ControlOrMeta+Enter");
-    await expect(page.locator("#sketch-info-confirm")).toHaveText(
-      "保存しました"
-    );
+    await infoSaved(page);
 
     // 作品を開き直す。説明は D1 から戻ってくる (`/files` の応答の `sketch`)。
     await page.goto(`/edit?sketch=${id}`);
@@ -115,10 +112,8 @@ test.describe("作品の説明", () => {
     );
 
     await page.locator("#description-input").fill("   ");
-    await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-confirm")).toHaveText(
-      "保存しました"
-    );
+    await page.keyboard.press("Tab");
+    await infoSaved(page);
 
     await page.goto(`/s/${id}`);
     await expect(page.locator("h1")).toHaveText("E2E 説明を開き直す");
@@ -134,18 +129,14 @@ test.describe("作品の説明", () => {
 
     await openEditDrawer(page);
     await page.locator("#tags-input").fill("e2e-info-keep");
-    await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-confirm")).toHaveText(
-      "保存しました"
-    );
+    await page.keyboard.press("Tab");
+    await infoSaved(page);
 
     await openEditDrawer(page);
     await expect(page.locator("#tags-input")).toHaveValue("e2e-info-keep");
     await page.locator("#description-input").fill("タグを残したまま");
-    await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-confirm")).toHaveText(
-      "保存しました"
-    );
+    await page.keyboard.press("Tab");
+    await infoSaved(page);
 
     await page.goto(`/s/${id}`);
     await expect(page.locator(".sketch-description")).toHaveText(
@@ -193,26 +184,33 @@ test.describe("右のパネルの作品情報 (ADR 0123)", () => {
     await answerConfirm(page, "やめる");
   });
 
-  test("保存のボタンは、欄を書き換えたときだけ出る", async ({ page }) => {
+  test("書いて待つだけで残り、できない間は理由が出る", async ({ page }) => {
     await openEditor(page);
     await login(page);
-    await saveNewSketch(page, "E2E 書いたら保存", "unlisted");
+    const id = await saveNewSketch(page, "E2E 書いたら残る", "unlisted");
     await openEditDrawer(page);
-    const confirm = page.locator("#sketch-info-confirm");
-    await expect(confirm).toBeHidden();
     // 決まりは折りたたんであり、要るときに開いて読む。
     const rules = page.locator("#sketch-edit .inspect-help");
     await expect(rules.locator("p").first()).toBeHidden();
     await rules.locator("summary").click();
     await expect(rules.locator("p").first()).toBeVisible();
 
-    await page.locator("#description-input").fill("ゆれる線の習作");
-    await page.locator("#tags-input").fill("e2e-panel");
-    await confirm.click();
-    await expect(confirm).toHaveText("保存しました");
-    // 打ち直すと、また保存できる。
-    await page.locator("#tags-input").fill("e2e-panel2");
-    await expect(confirm).toBeEnabled();
+    const state = page.locator("#sketch-edit [data-save-state]");
+    const api = `**/api/sketches/${id}`;
+    await page.route(api, (route) => route.abort());
+    await page.locator("#description-input").pressSequentially("ゆれる線");
+    await expect(state).toContainText("つながったら自動で保存します");
+    // 送れない間も書き続けられ、続きまで残る。
+    await page.locator("#description-input").pressSequentially("の習作");
+    await page.unroute(api);
+    await state.getByRole("button", { name: "今すぐやり直す" }).click();
+    await infoSaved(page);
+
+    await page.reload();
+    await openEditDrawer(page);
+    await expect(page.locator("#description-input")).toHaveValue(
+      "ゆれる線の習作"
+    );
   });
 
   test("作品ページの「編集」は、エディタを開いて編集のドロワーを出す", async ({
@@ -235,7 +233,7 @@ test.describe("右のパネルの作品情報 (ADR 0123)", () => {
     expect(new URL(page.url()).hash).toBe("");
   });
 
-  test("説明欄とその保存ボタンが一緒に見え、書く欄がパネルの幅に収まる (#549)", async ({
+  test("説明欄と保存の状態が一緒に見え、書く欄がパネルの幅に収まる (#549)", async ({
     page,
   }) => {
     await openEditor(page);
@@ -248,7 +246,7 @@ test.describe("右のパネルの作品情報 (ADR 0123)", () => {
       ratio: 1,
     });
     await drawer.locator("#description-input").fill("書きかけ");
-    await expect(drawer.locator("#sketch-info-confirm")).toBeInViewport({
+    await expect(drawer.locator("[data-save-state]")).toBeInViewport({
       ratio: 1,
     });
     // 書く欄が自分の枠 (label) からはみ出さない。両側を見る。

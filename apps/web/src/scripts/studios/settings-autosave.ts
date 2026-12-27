@@ -14,6 +14,7 @@ import {
   type StudioVisibility,
 } from "../../lib/studios/studio";
 import type { Collected } from "../autosave/auto-saver";
+import { setFieldError } from "../autosave/field-error";
 import { saveRequest } from "../autosave/save-request";
 import { startAutoSave } from "../autosave/save-state";
 import { askConfirm } from "../ui/confirm-dialog";
@@ -36,28 +37,6 @@ function studioUrl(studioId: string): string {
 /** 欄のまとまりの中の、状態を出す所。 */
 function stateRoot(panel: HTMLElement): HTMLElement | null {
   return panel.querySelector<HTMLElement>("[data-save-state-root]");
-}
-
-type InfoField = HTMLInputElement | HTMLTextAreaElement;
-
-/** 空にできない欄が空なら、欄の下に理由を出す。直したら消す。 */
-function markBlank(field: InfoField, blank: boolean): void {
-  const id = `${field.name}-blank`;
-  const shown = document.getElementById(id);
-  if (!blank) {
-    shown?.remove();
-    field.removeAttribute("aria-invalid");
-    field.removeAttribute("aria-describedby");
-    return;
-  }
-  if (shown !== null) return;
-  const note = document.createElement("small");
-  note.id = id;
-  note.className = "field-error";
-  note.textContent = t.blank;
-  field.insertAdjacentElement("afterend", note);
-  field.setAttribute("aria-invalid", "true");
-  field.setAttribute("aria-describedby", id);
 }
 
 /** タイトル・説明・名前の入力例。`onTitle` は、タイトルを保存できたときに呼ぶ。 */
@@ -85,7 +64,7 @@ export function startStudioInfo(
   const collect = (): Collected => {
     const now = read();
     const blank = now.title.trim() === "";
-    markBlank(title, blank);
+    setFieldError(title, blank ? t.blank : null);
     const info =
       now.title !== saved.title || now.description !== saved.description;
     const hint = now.nameHint !== saved.nameHint;
@@ -108,7 +87,7 @@ export function startStudioInfo(
 
   const saver = startAutoSave(root, collect);
   form.addEventListener("input", () => {
-    if (title.value.trim() !== "") markBlank(title, false);
+    if (title.value.trim() !== "") setFieldError(title, null);
     saver.touch();
   });
   form.addEventListener("change", () => saver.commit());

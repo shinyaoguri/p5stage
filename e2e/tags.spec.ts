@@ -12,6 +12,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  infoSaved,
   login,
   openEditor,
   openInfoPanel,
@@ -110,10 +111,8 @@ test.describe("タグを付ける", () => {
     // 大文字と語間の空白は正規化される (`normalizeTag`)。付けた形のままでは
     // 出ないことも一緒に見る。
     await page.locator("#tags-input").fill("E2E Fresh, E2E-実験");
-    await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-confirm")).toHaveText(
-      "保存しました"
-    );
+    await page.keyboard.press("Tab");
+    await infoSaved(page);
 
     await page.goto(`/s/${id}`);
     const tags = page.locator(".sketch-tags a");
@@ -134,10 +133,8 @@ test.describe("タグを付ける", () => {
 
     await openEditDrawer(page);
     await page.locator("#tags-input").fill("e2e-keep");
-    await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-confirm")).toHaveText(
-      "保存しました"
-    );
+    await page.keyboard.press("Tab");
+    await infoSaved(page);
 
     // 作品を開き直す。付けたタグは D1 から戻ってくる (`/files` の応答)。
     await page.goto(`/edit?sketch=${id}`);
@@ -148,10 +145,8 @@ test.describe("タグを付ける", () => {
 
     // 空にすれば外れる (全置換なので「消す」操作は要らない)。
     await page.locator("#tags-input").fill("");
-    await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-confirm")).toHaveText(
-      "保存しました"
-    );
+    await page.keyboard.press("Tab");
+    await infoSaved(page);
 
     await page.goto(`/s/${id}`);
     await expect(page.locator(".sketch-tags")).toHaveCount(0);
@@ -164,10 +159,18 @@ test.describe("タグを付ける", () => {
 
     await openEditDrawer(page);
     await page.locator("#tags-input").fill("a, b, c, d, e, f");
-    await page.locator("#sketch-info-confirm").click();
+    await page.keyboard.press("Tab");
 
-    await expect(page.locator("#sketch-info-error")).toHaveText(/5 個まで/);
-    // 直せるようにダイアログは開いたまま。
-    await expect(page.locator("#sketch-edit")).toBeVisible();
+    await expect(
+      page.locator("#sketch-edit .field-error", { hasText: /5 個まで/ })
+    ).toBeVisible();
+    await expect(
+      page.locator("#sketch-edit [data-save-state]")
+    ).toHaveAttribute("data-save-state", "dirty");
+    // 直せば、そのまま保存される。
+    await page.locator("#tags-input").fill("a, b, c");
+    await page.locator("#tags-input").press("Enter");
+    await infoSaved(page);
+    await expect(page.locator("#sketch-edit .field-error")).toHaveCount(0);
   });
 });
