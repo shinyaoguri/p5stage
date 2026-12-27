@@ -1,0 +1,50 @@
+---
+/** 系譜の木の節 (`LineageTree.astro`)。作品 1 枚と、その派生のリスト。派生は自分自身で描く。 */
+import { sketchMessages } from "../lib/i18n/sketch";
+import type { LineageBranch } from "../lib/sketches/lineage";
+import LocalTime from "./LocalTime.astro";
+import SketchGrid from "./SketchGrid.astro";
+
+interface Props {
+  branch: LineageBranch;
+  currentId: string | null;
+}
+
+const { branch, currentId } = Astro.props;
+const { work, children } = branch;
+const current = work.card.id === currentId;
+const t = sketchMessages(Astro.locals.locale);
+---
+
+<li
+  class:list={["lineage-item", { "lineage-current": current }]}
+  data-lineage-work={work.card.id}
+>
+  <div class="lineage-work">
+    {current && <span class="sr-only">{t.lineageCurrent}</span>}
+    <SketchGrid cards={[work.card]} shelf />
+    {work.derivedAt !== null && (
+      <span class="lineage-meta">
+        <LocalTime value={work.derivedAt} dateOnly />
+      </span>
+    )}
+  </div>
+  {children.length > 0 && (
+    <ul class="lineage-list">
+      {children.map((child) => (
+        <Astro.self branch={child} currentId={currentId} />
+      ))}
+    </ul>
+  )}
+</li>
+
+<style>
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>

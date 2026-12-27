@@ -23,6 +23,7 @@ import BarMenu from "../../components/BarMenu.astro";
 import UpdateNotice from "../../components/UpdateNotice.astro";
 import SketchDrawer from "../../components/SketchDrawer.astro";
 import SketchInfoPanel from "../../components/SketchInfoPanel.astro";
+import LineageTree from "../../components/LineageTree.astro";
 import SketchGrid from "../../components/SketchGrid.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { configuredAssetsOrigin } from "../../lib/assets/delivery-origin";
@@ -35,6 +36,7 @@ import {
   initialFileName,
   isCanonicalLogin,
   orderedFileNames,
+  sketchLineagePath,
   sketchPath,
   sketchRevisionPath,
   userPath,
@@ -47,6 +49,7 @@ import { LIVE_HIDDEN, withoutLive } from "../../lib/sketches/edit-visibility";
 import { siteMessages } from "../../lib/i18n/site";
 import { sketchMessages } from "../../lib/i18n/sketch";
 import { isSketchId } from "../../lib/sketches/id";
+import { loadSketchLineage } from "../../lib/sketches/lineage";
 import { historySubject } from "../../lib/sketches/older-revisions";
 import {
   loadRelatedShelves,
@@ -288,12 +291,17 @@ const hasStage = viewable && originError === null;
 
 /**
  * 関連作品 (UI 刷新 U-5 → ADR 0079)。見終えた人の次の行き先で、「情報」から開くドロワーに
- * 並べる。**公開作品だけ**なので、限定公開の作品のページに出しても何も漏らさない。
- * 3 つとも空なら欄ごと出さない。
+ * 並べる。上に派生の系譜 (#1372)、下に棚。**公開作品だけ**なので、限定公開の作品のページに
+ * 出しても何も漏らさない。どれも空なら欄ごと出さない。
  */
-const loadRelated = () =>
-  loadRelatedShelves(env.DB, sketch, assetsOrigin, showLive);
-const related =
+const loadRelated = async () => {
+  const [lineage, shelves] = await Promise.all([
+    loadSketchLineage(env.DB, sketch.id, assetsOrigin, showLive),
+    loadRelatedShelves(env.DB, sketch, assetsOrigin, showLive),
+  ]);
+  return { lineage, shelves };
+};
+const { lineage, shelves: related } =
   sketch.visibility === "public"
     ? await cachedData(
         `related/${sketch.id}/${encodeURIComponent(assetsOrigin ?? "")}/${showLive ? "live" : "plain"}`,
@@ -416,11 +424,11 @@ if (statsEndpoint !== null && statsOrigin !== null) {
   Astro.locals.researchStatsOrigin = statsOrigin;
 }
 
+const hasRelated = lineage !== null || related.length > 0;
+
 /** 関連作品の棚の見出し。 */
 const shelfHeading = (kind: RelatedShelfKind): string => {
   switch (kind) {
-    case "derivatives":
-      return t.relatedRemixes;
     case "owner":
       return t.relatedOwner(sketch.ownerLogin);
     case "tag":
@@ -574,7 +582,7 @@ const notice = (() => {
           tags={tags}
           about={about}
           revisionCount={revisions.length}
-          hasRelated={related.length > 0}
+          hasRelated={hasRelated}
         />
         {/* 共有 (#711 / ADR 0110 決定 2)。エディタと同じ位置・同じ部品で、JS が組み立てる。
                 ここに出し分けは書かない — 公開範囲の切り替えと「派生を作る」は、作者だと
@@ -739,8 +747,30 @@ const notice = (() => {
         </ol>
       </SketchDrawer>
     )}
-    {related.length > 0 && (
+    {hasRelated && (
       <SketchDrawer id="sketch-related" heading={t.related}>
+        {lineage !== null && (
+          <section class="related-shelf" data-related="lineage">
+            <div class="related-shelf-head">
+              <h3 class="related-shelf-heading">{t.lineage}</h3>
+              {/* 広げたページは公開の作品にだけある (lineage.astro)。 */}
+              {sketch.visibility === "public" && (
+                <a
+                  class="related-shelf-more"
+                  href={sketchLineagePath(sketch.ownerLogin, sketch.id)}
+                >
+                  {t.lineageOpen}
+                </a>
+              )}
+            </div>
+            <LineageTree
+              root={lineage.root}
+              currentId={sketch.id}
+              fromHidden={lineage.fromHidden}
+              truncated={lineage.truncated}
+            />
+          </section>
+        )}
         {related.map((shelf) => (
           <section class="related-shelf" data-related={shelf.kind}>
             <div class="related-shelf-head">

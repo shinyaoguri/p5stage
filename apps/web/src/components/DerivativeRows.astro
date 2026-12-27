@@ -1,38 +1,50 @@
 ---
 /**
- * 「元の作品 + 新しい派生の数件」の行 (#454 / ADR 0146)。トップの棚が並べる。
+ * トップの「派生が続いている作品」の棚の中身 (#454 / ADR 0146)。1 件を系譜の木で見せる (#1372)。
  *
- * カードは一覧と同じもの (`SketchGrid` の `shelf`)。元の作品と派生を少し離し、それぞれの上に
- * 短いラベルを置いて、関係を文字でも読めるようにする。派生の数は出さない (ADR 0033 決定 6)。
- *
- * 1 行は 4 枚 (元の作品 1 + 派生 3)。広い画面では 2 行を横に並べ、タイルの大きさをほかの棚
- * (8 列) にそろえる。狭い画面では派生を 2 件にして 3 枚にする — 派生は必ず 2 件以上あるので、
- * 欠けた行ができない。
+ * 出すのは系譜の一部 (新しい派生 3 件と、その先の 1 件ずつ)。全体は「系譜を広げて見る」の先にある。
  */
-import { browseMessages } from "../lib/i18n/browse";
 import type { DerivativeRow } from "../lib/home/derivative-shelf";
+import { sketchMessages } from "../lib/i18n/sketch";
 import type { SketchCard } from "../lib/sketches/card";
-import SketchGrid from "./SketchGrid.astro";
+import { sketchLineagePath } from "../lib/sketches/content";
+import LineageTree from "./LineageTree.astro";
 
 interface Props {
   rows: readonly DerivativeRow<SketchCard>[];
 }
 
 const { rows } = Astro.props;
-const t = browseMessages(Astro.locals.locale);
+const t = sketchMessages(Astro.locals.locale);
 ---
 
 <ul class="derivative-rows">
-  {rows.map((row) => (
-    <li class="derivative-row" data-derivative-row={row.original.id}>
-      <div class="derivative-original">
-        <p class="derivative-label">{t.original}</p>
-        <SketchGrid cards={[row.original]} shelf />
-      </div>
-      <div class="derivative-newest">
-        <p class="derivative-label">{t.newRemixes}</p>
-        <SketchGrid cards={row.derivatives} shelf />
-      </div>
+  {rows.map(({ original, derivatives }) => (
+    <li data-derivative-row={original.id}>
+      <LineageTree
+        root={{
+          work: { card: original, derivedAt: null },
+          children: derivatives.map(({ work, derivedAt, next }) => ({
+            work: { card: work, derivedAt },
+            children:
+              next === null
+                ? []
+                : [
+                    {
+                      work: { card: next.work, derivedAt: next.derivedAt },
+                      children: [],
+                    },
+                  ],
+          })),
+        }}
+      />
+      <a
+        class="derivative-more"
+        href={sketchLineagePath(original.ownerLogin, original.id)}
+      >
+        {t.lineageOpen}
+        <span class="more-title">{original.title}</span>
+      </a>
     </li>
   ))}
 </ul>
@@ -41,58 +53,32 @@ const t = browseMessages(Astro.locals.locale);
   .derivative-rows {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: calc(var(--unit) * 3);
+    gap: calc(var(--unit) * 5) calc(var(--unit) * 3);
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  /* 元の作品の幅を派生のタイル 1 枚とちょうど同じにする (間の分を引いて割る)。ずれると
-     正方形のタイルの下端がそろわない。 */
-  .derivative-row {
-    --derivative-columns: 3;
-
-    display: grid;
-    grid-template-columns:
-      calc(
-        (
-            100% - var(--unit) - var(--tile-gap) *
-              (var(--derivative-columns) - 1)
-          ) /
-          (var(--derivative-columns) + 1)
-      )
-      minmax(0, 1fr);
-    gap: var(--unit);
+  .derivative-more {
+    display: inline-block;
+    margin-top: calc(var(--unit) * 1.5);
+    color: var(--accent);
+    font-size: var(--text-meta);
   }
 
-  .derivative-original {
-    --shelf-columns: 1;
-  }
-
-  .derivative-newest {
-    --shelf-columns: var(--derivative-columns);
+  /* どの作品の系譜かを、読み上げにだけ添える。 */
+  .more-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   @media (width < 60rem) {
     .derivative-rows {
       grid-template-columns: minmax(0, 1fr);
     }
-  }
-
-  @media (width < 36rem) {
-    .derivative-row {
-      --derivative-columns: 2;
-    }
-
-    .derivative-newest :global(.grid-shelf > li:nth-child(n + 3)) {
-      display: none;
-    }
-  }
-
-  /* 棚の見出しの横のラベル (`.shelf-meta-label`) と同じ扱い。 */
-  .derivative-label {
-    margin: 0 0 calc(var(--unit) / 2);
-    color: var(--muted);
-    font-size: var(--text-label);
   }
 </style>

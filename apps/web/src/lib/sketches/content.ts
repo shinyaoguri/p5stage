@@ -37,6 +37,14 @@ export function sketchPath(ownerLogin: string, sketchId: string): string {
   return `${userPath(ownerLogin)}/${encodeURIComponent(sketchId)}`;
 }
 
+/** 作品の系譜のページの URL (#1372)。 */
+export function sketchLineagePath(
+  ownerLogin: string,
+  sketchId: string
+): string {
+  return `${sketchPath(ownerLogin, sketchId)}/lineage`;
+}
+
 /**
  * タグ別一覧の URL (Phase 5)。
  *

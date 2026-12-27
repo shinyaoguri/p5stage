@@ -2,7 +2,7 @@
  * 作品ページの関連作品 (UI 刷新 U-5)。
  *
  * 約束は 3 つ — **出すのは公開作品だけ** (限定公開・未保存・凍結は数でも出さない)、
- * **同じ作品を 2 つの棚に出さない**、**空の棚は出さない**。前の 2 つは SQL の中に
+ * **同じ作品を 2 か所に出さない** (派生は系譜の木 — `sketch-lineage.test.ts`)、**空の棚は出さない**。前の 2 つは SQL の中に
  * ある性質なので、`live-sketches.test.ts` と同じく Node 同梱の SQLite に実際の
  * マイグレーションを当てて本物の文を流す。E2E は並列に走る他の spec が作品を
  * 増やすので、「この棚は空」の状態をここで固定する。
@@ -16,7 +16,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { loadRelatedShelves } from "../src/lib/sketches/related";
 import {
   listOtherPublicSketchesByOwner,
-  listPublicDerivatives,
   listPublicSketchesSharingTags,
 } from "../src/lib/sketches/store";
 
@@ -138,33 +137,6 @@ function lastPlan(): string[] {
     .map((row) => String(row.detail));
 }
 
-describe("listPublicDerivatives", () => {
-  it("この作品から派生した公開作品を、新しい順に並べる (作者は問わない)", async () => {
-    insert("older", { owner: OTHER, forkedFrom: SUBJECT, updatedAt: 1 });
-    insert("newer", { forkedFrom: SUBJECT, updatedAt: 2 });
-    insert("unrelated", { owner: OTHER });
-
-    expect(ids(await listPublicDerivatives(db, SUBJECT, 10))).toEqual([
-      "newer",
-      "older",
-    ]);
-  });
-
-  it("限定公開・未保存・凍結の派生は並べない", async () => {
-    insertHidden("child", { owner: OTHER, forkedFrom: SUBJECT });
-
-    expect(await listPublicDerivatives(db, SUBJECT, 10)).toEqual([]);
-  });
-
-  it("索引 sketches_forked_from に乗る", async () => {
-    await listPublicDerivatives(db, SUBJECT, 10);
-
-    expect(
-      lastPlan().some((detail) => detail.includes("sketches_forked_from"))
-    ).toBe(true);
-  });
-});
-
 describe("listOtherPublicSketchesByOwner", () => {
   it("同じ作者の公開作品を、自分を除いて新しい順に並べる", async () => {
     insert("older", { updatedAt: 1 });
@@ -184,7 +156,7 @@ describe("listOtherPublicSketchesByOwner", () => {
     ).toEqual([]);
   });
 
-  it("自分の派生は派生の棚に任せて並べない (他の作品の派生は並べる)", async () => {
+  it("自分の派生は系譜に任せて並べない (他の作品の派生は並べる)", async () => {
     insert("copy", { forkedFrom: SUBJECT });
     insert("parent");
     insert("copy-of-parent", { forkedFrom: "parent" });
@@ -224,7 +196,7 @@ describe("listPublicSketchesSharingTags", () => {
     ).toEqual([]);
   });
 
-  it("タグを引き継いだ派生は派生の棚に任せて並べない", async () => {
+  it("タグを引き継いだ派生は系譜に任せて並べない", async () => {
     insert("child", { owner: OTHER, forkedFrom: SUBJECT, tags: ["circle"] });
 
     expect(
@@ -263,7 +235,7 @@ describe("listPublicSketchesSharingTags", () => {
 describe("loadRelatedShelves", () => {
   const subject = { id: SUBJECT, ownerId: AUTHOR, ownerLogin: "author" };
 
-  it("3 つの棚を派生・同じ作者・同じタグの順に並べ、同じ作品を 2 度出さない", async () => {
+  it("同じ作者・同じタグの順に並べ、系譜に出る派生はどちらにも出さない", async () => {
     // 自分のコピー: 派生であり、同じ作者でもあり、タグも引き継いでいる。
     insert("copy", { forkedFrom: SUBJECT, tags: ["circle"] });
     insert("mine");
@@ -274,13 +246,12 @@ describe("loadRelatedShelves", () => {
     expect(
       shelves.map((shelf) => [shelf.kind, shelf.cards.map((c) => c.title)])
     ).toEqual([
-      ["derivatives", ["copy"]],
       ["owner", ["mine"]],
       ["tag", ["theirs"]],
     ]);
   });
 
-  it("空の棚は出さず、3 つとも空なら空の配列を返す", async () => {
+  it("空の棚は出さず、どちらも空なら空の配列を返す", async () => {
     expect(await loadRelatedShelves(db, subject, null, true)).toEqual([]);
 
     insert("theirs", { owner: OTHER, tags: ["circle"] });
