@@ -12,6 +12,7 @@ import { siteMessages } from "../../lib/i18n/site";
 import { LIKES_PATH, userPath } from "../../lib/sketches/content";
 import { STUDIOS_PATH } from "../../lib/studios/paths";
 import { buildConsentDialog } from "./consent-dialog";
+import { discardVisit } from "../stats/visits";
 import { pageLocale, pagePath } from "../ui/page-locale";
 import { DropdownMenu, makeMenuItem, makeMenuLink } from "../ui/menu";
 
@@ -127,6 +128,8 @@ export class SiteAccount {
   }
 
   async #logout(): Promise<void> {
+    // 研究用の記録の訪問は、次にログインする人へ引き継がない (ADR 0815 決定 5)。
+    discardVisit();
     try {
       // 同一オリジンへの POST。サーバ側は Origin / Sec-Fetch-Site を見る (ADR 0008)。
       await fetch("/api/auth/logout", { method: "POST" });

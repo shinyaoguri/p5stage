@@ -15,7 +15,7 @@
  * - URL に有効な `?view=` があるときだけ、切り替えた値をそこへ書く (再読み込みで見ている形が
  *   保たれ、そのまま共有できる)。無いとき・正しくない値のときは触らない
  * - 研究用の統計 (#826) へは、切り替えを組み立てたこと (コードを開ける表示) と、閲覧者が
- *   ボタン・メニュー・キーでコードを隠した状態から出したことだけを知らせる。`?view=` の指定で
+ *   ボタン・メニュー・キーでコードを出した・隠したことだけを知らせる。`?view=` の指定で
  *   最初から出ているのは操作ではないので知らせない
  */
 
@@ -74,6 +74,8 @@ export interface SketchViewModeHooks {
   onCodeAvailable?(): void;
   /** 閲覧者が明示的に、隠していたコードを出した。 */
   onCodeOpened?(): void;
+  /** 閲覧者が明示的に、出ていたコードを隠した。 */
+  onCodeClosed?(): void;
 }
 
 /**
@@ -97,6 +99,7 @@ export function mountSketchViewMode(
   // 呼ぶのはボタン・メニュー・キーの明示操作だけ (最初の当て方はここを通らない)。
   const select = (view: CodeView) => {
     if (view.code && !control.value.code) hooks.onCodeOpened?.();
+    if (!view.code && control.value.code) hooks.onCodeClosed?.();
     const mode = sketchViewModeOf(view);
     control.value = view;
     root.dataset.view = mode;
