@@ -109,7 +109,8 @@ export async function relayCastApi(
       );
       upstream.addEventListener("close", () => void socket.close());
       socket.onMessage((message) => {
-        if (upstream.readyState === WebSocket.OPEN) upstream.send(String(message));
+        if (upstream.readyState === WebSocket.OPEN)
+          upstream.send(String(message));
       });
       socket.onClose(() => upstream.close());
     }
