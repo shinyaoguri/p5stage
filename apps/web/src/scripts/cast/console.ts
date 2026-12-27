@@ -554,14 +554,18 @@ export function setUpConsole(root: HTMLElement): void {
     }
     list.value = mapping?.id ?? "";
     find<HTMLSelectElement>('[data-control="work-fit"]').value = work.fit ?? "";
-    setText(
-      part("rehearsal"),
-      rehearsalDetail(latestRehearsal(work, saves.baseId), t, pageLocale())
-    );
-    control("mark-checked").hidden = shownNow() === null;
+    const latest = latestRehearsal(work, saves.baseId);
+    const shownWork = shownNow();
+    setText(part("rehearsal"), rehearsalDetail(latest, t, pageLocale()));
+    // 同じ所で確かめたまま何も変わっていなければ、もう一度は要らない。
+    control("mark-checked").hidden =
+      shownWork === null ||
+      (latest?.place === shownWork.place &&
+        latest.changed.length === 0 &&
+        !latest.adjusted);
     setText(
       part("check-hint"),
-      shownNow() !== null
+      shownWork !== null
         ? ""
         : saves.dirty && performance.state.playing?.id === work.id
           ? t.checkNeedsSave
