@@ -19,6 +19,7 @@ import {
   saveAgain,
   saveNewSketch,
   typeIntoEditor,
+  waitForSeal,
   wakeSketchCards,
 } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
@@ -42,6 +43,8 @@ async function sketchWithHistory(browser: Browser): Promise<string> {
     const id = await saveNewSketch(page, "札の出し入れの作品", "public");
     await typeIntoEditor(page, sketchCode("CARDS_V2"));
     await saveAgain(page);
+    // 作者以外には、区切りが付くまで 2 つ目の版が見えず、シークバーが出ない (#679)。
+    await waitForSeal(page, id);
     return id;
   } finally {
     await context.close();
