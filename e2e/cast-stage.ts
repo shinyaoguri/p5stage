@@ -186,6 +186,37 @@ export async function startInNewOutput(page: Page): Promise<Page> {
   return popup;
 }
 
+/** 左端の列から、作品・マッピング・出力・確認のパネルを開く。開いていれば何もしない。 */
+export async function openPanel(
+  page: Page,
+  panel: "works" | "mapping" | "output" | "check"
+): Promise<void> {
+  const toggle = page.locator(`[data-panel-toggle="${panel}"]`);
+  if ((await toggle.getAttribute("aria-expanded")) !== "true")
+    await toggle.click();
+}
+
+/** マッピングの合わせ方を、投影面に配る形か、四隅を手で置く形にする。 */
+export const mapBy = (page: Page, way: "surface" | "hand"): Promise<void> =>
+  page.locator(`[data-way="${way}"]`).click();
+
+/** 面の一覧の行。畳んだ立体の中の面は、立体を開いてから見える。 */
+export const surfaceRow = (page: Page, name: string) =>
+  page
+    .locator('[data-surface="list"] .cast-row')
+    .filter({ has: page.getByRole("button", { name, exact: true }) });
+
+/** 面の一覧で面を選ぶ。 */
+export const pickSurface = (page: Page, name: string): Promise<void> =>
+  surfaceRow(page, name).locator('[data-row="name"]').click();
+
+/** 名前・保存した形・作品の大きさを直す欄を開く。 */
+export async function openMappingSettings(page: Page): Promise<void> {
+  const settings = page.locator('[data-map="settings"]');
+  if ((await settings.getAttribute("aria-expanded")) !== "true")
+    await settings.click();
+}
+
 /** 窓の中の位置。幅と高さを 1 とした割合。 */
 export type Spot = readonly [x: number, y: number];
 

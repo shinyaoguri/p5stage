@@ -327,7 +327,7 @@ describe("キー", () => {
       ...extra,
     });
 
-  it("B で暗転、Esc で編集面を閉じる", () => {
+  it("B で暗転、Esc でパネルを閉じる", () => {
     expect(key("b")).toBe("blackout");
     expect(key("B")).toBe("blackout");
     expect(key("Escape")).toBe("close-surface");
@@ -365,11 +365,17 @@ describe("キー", () => {
     );
   });
 
-  it("文字を打てない数値と選択の欄では暗転する", () => {
-    // 数値の欄は `input` には当たり、数値を除く選択子には当たらない。
-    const closest = (selector: string) =>
-      /input(?!:not\(\[type="number"\]\))|select/.test(selector) ? {} : null;
-    expect(key("b", { target: { closest } })).toBe("blackout");
+  it("文字を打てない欄では暗転する (#1448)", () => {
+    // 除いた種類の欄は、その選択子には当たらない。
+    const field = (type: string) => ({
+      closest: (selector: string) =>
+        /input|select/.test(selector) && !selector.includes(`"${type}"`)
+          ? {}
+          : null,
+    });
+    for (const type of ["number", "checkbox", "range"])
+      expect(key("b", { target: field(type) }), type).toBe("blackout");
+    expect(key("b", { target: field("text") })).toBeNull();
   });
 });
 

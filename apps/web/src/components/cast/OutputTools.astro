@@ -1,0 +1,177 @@
+---
+/**
+ * 出力 1 台の上で動かすもの (#1225)。四隅を手で置く形では面とマスク、投影面に配る形では絵の全体の
+ * 補正とマスク。前者は「マッピング」、後者は「出力」のパネルに出す (#1448)。
+ * 動きは `scripts/cast/mapping-panel.ts`、つまみで動かす枠は `OutputMap.astro`。
+ */
+import { castMessages } from "../../lib/i18n/cast";
+import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
+import "../../styles/cast-panel.css";
+
+const t = castMessages(Astro.locals.locale);
+const surface = castSurfaceMessages(Astro.locals.locale);
+const POINT_FIELDS = [
+  { name: "point-x", label: "X" },
+  { name: "point-y", label: "Y" },
+];
+const SOURCE_FIELDS = [
+  { name: "source-x", label: "X", min: 0 },
+  { name: "source-y", label: "Y", min: 0 },
+  { name: "source-width", label: t.width, min: 1 },
+  { name: "source-height", label: t.height, min: 1 },
+];
+---
+
+<div class="output-tools" data-map="output-tools" hidden>
+  <label class="output-row" data-map="output-row" hidden>
+    {t.outputOf}
+    <select class="field field-dense" data-map="output"></select>
+  </label>
+
+  <div>
+    <div class="output-cap">
+      <h3 id="cast-items" data-map="items-title">
+        {t.items}
+      </h3>
+      <button type="button" class="cast-row-add" data-map="add-face">
+        {t.addFace}
+      </button>
+      <button type="button" class="cast-row-add" data-map="add-mask">
+        {t.addMask}
+      </button>
+    </div>
+    <div role="group" aria-labelledby="cast-items" data-map="items"></div>
+  </div>
+
+  <fieldset class="cast-numbers">
+    <legend data-map="point-name">{t.corner(0)}</legend>
+    {POINT_FIELDS.map(({ name, label }) => (
+      <label>
+        {label}
+        <input type="number" class="field field-dense" data-map={name} />
+      </label>
+    ))}
+    <p class="output-note">{t.dragNote}</p>
+  </fieldset>
+
+  <fieldset class="cast-numbers" data-map="source">
+    <legend>{t.source}</legend>
+    {SOURCE_FIELDS.map(({ name, label, min }) => (
+      <label>
+        {label}
+        <input
+          type="number"
+          class="field field-dense"
+          data-map={name}
+          min={min}
+        />
+      </label>
+    ))}
+  </fieldset>
+
+  <div class="output-actions">
+    <button type="button" class="button button-dense" data-map="reset">
+      {t.reset}
+    </button>
+    <button type="button" class="button button-dense" data-map="add-point">
+      {t.addPoint}
+    </button>
+    <button type="button" class="button button-dense" data-map="remove-point">
+      {t.removePoint}
+    </button>
+    <button
+      type="button"
+      class="button button-dense button-danger"
+      data-map="remove"
+    >
+      {t.removeFace}
+    </button>
+  </div>
+
+  <details class="cast-fold" data-surface="overlap-tools" open hidden>
+    <summary>{surface.overlap}</summary>
+    <div class="cast-fold-body">
+      <select
+        class="field field-dense"
+        aria-label={surface.overlap}
+        data-surface="overlap"
+      >
+        <option value="blend">{surface.overlapBlend}</option>
+        <option value="split">{surface.overlapSplit}</option>
+        <option value="all">{surface.overlapAll}</option>
+      </select>
+      <label class="output-row" data-surface="overlap-width-row">
+        {surface.overlapWidth}
+        <input type="range" min="5" max="100" data-surface="overlap-width" />
+      </label>
+    </div>
+  </details>
+</div>
+
+<style>
+  .output-tools {
+    display: grid;
+    flex: 1 1 0;
+    gap: calc(var(--unit) * 1.5);
+    align-content: start;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--unit) calc(var(--unit) * 1.5) calc(var(--unit) * 1.5);
+  }
+
+  .output-tools[hidden],
+  .output-row[hidden] {
+    display: none;
+  }
+
+  .output-row {
+    display: flex;
+    gap: var(--unit);
+    justify-content: space-between;
+    align-items: center;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .output-row select {
+    min-width: 0;
+  }
+
+  .output-cap {
+    display: flex;
+    align-items: center;
+  }
+
+  .output-cap h3 {
+    flex: 1;
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-label);
+    font-weight: 600;
+  }
+
+  .output-cap [hidden] {
+    display: none;
+  }
+
+  .output-note {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .output-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2);
+  }
+
+  /* 高さが足りなければ、パネル全体を流す (`CastConsole.astro`) */
+  @container cast-panel (height < 26rem) {
+    .output-tools {
+      flex: none;
+      overflow: visible;
+    }
+  }
+</style>

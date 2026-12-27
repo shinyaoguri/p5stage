@@ -572,12 +572,12 @@ test.describe("英語を既定にした環境", () => {
         )
       );
       if (base === "")
-        for (const panel of ["works", "output", "mapping"]) {
+        for (const panel of ["works", "mapping", "output", "check"]) {
           const toggle = page.locator(`[data-panel-toggle="${panel}"]`);
           if ((await toggle.getAttribute("aria-expanded")) !== "true")
             await toggle.click();
           await expect(
-            page.locator(`.cast-tools[data-panel="${panel}"]`)
+            page.locator(`.cast-surface [data-panel="${panel}"]`)
           ).toBeVisible();
           expect(await untranslated(page), panel).toEqual([]);
         }

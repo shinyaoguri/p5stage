@@ -1,0 +1,116 @@
+---
+/** 主催が上演の案内と結果を書くダイアログ (#1451 / ADR 1451)。「…」メニューから開く。 */
+import { collectionPageMessages } from "../lib/i18n/collection-page";
+import {
+  SHOW_VENUE_MAX_LENGTH,
+  type CollectionShow,
+  type ShowState,
+} from "../lib/studios/show";
+
+interface Props {
+  show: CollectionShow | null;
+  /** 配る URL (このページ)。 */
+  url: string;
+  /** 所属者にしか見えないスタジオか。 */
+  membersOnly: boolean;
+  /** 選べる作品。`shown` は初めに選んでおくもの。 */
+  works: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly owner: string;
+    readonly shown: boolean;
+  }[];
+}
+
+const { show, url, membersOnly, works } = Astro.props;
+const t = collectionPageMessages(Astro.locals.locale);
+const states: readonly (readonly [ShowState, string])[] = [
+  ["planned", t.statePlanned],
+  ["canceled", t.stateCanceled],
+  ["held", t.stateHeld],
+];
+---
+
+<dialog
+  class="app-dialog collection-dialog"
+  data-show-dialog
+  aria-labelledby="show-dialog-title"
+>
+  <h2 id="show-dialog-title">{t.showEdit}</h2>
+  <form class="studio-form" novalidate>
+    <label>
+      <span>{t.venue}</span>
+      <input
+        class="field"
+        name="venue"
+        maxlength={SHOW_VENUE_MAX_LENGTH}
+        value={show?.venue ?? ""}
+      />
+    </label>
+    <label>
+      <span>{t.startsAt}</span>
+      <input
+        class="field"
+        name="startsAt"
+        type="datetime-local"
+        data-deadline={show?.startsAt}
+      />
+    </label>
+    <label>
+      <span>{t.endsAt}</span>
+      <input
+        class="field"
+        name="endsAt"
+        type="datetime-local"
+        data-deadline={show?.endsAt ?? undefined}
+      />
+    </label>
+    <fieldset class="studio-choices">
+      <legend>{t.showState}</legend>
+      {states.map(([value, label]) => (
+        <label class="studio-choice">
+          <input
+            type="radio"
+            name="state"
+            value={value}
+            checked={(show?.state ?? "planned") === value}
+          />
+          <span>{label}</span>
+        </label>
+      ))}
+    </fieldset>
+    <fieldset class="studio-choices" data-shown hidden>
+      <legend>{t.shownWorks}</legend>
+      <p class="note">{t.shownNote}</p>
+      {works.map(({ id, title, owner, shown }) => (
+        <label class="studio-choice">
+          <input type="checkbox" name="shown" value={id} checked={shown} />
+          <span>
+            {title} <small>@{owner}</small>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+    <label>
+      <span>
+        {t.showUrl}
+        <small>{membersOnly ? t.showUrlMembers : t.showUrlNote}</small>
+      </span>
+      <input class="field" readonly value={url} />
+    </label>
+    <div class="studio-actions">
+      <button class="button" type="button" data-dialog-cancel>
+        {t.cancel}
+      </button>
+      {show !== null && (
+        <button class="button" type="button" data-show-remove>
+          {t.showRemove}
+        </button>
+      )}
+      <button class="button button-primary" type="submit">
+        {t.saveOrder}
+      </button>
+      <p class="studio-status" data-form-status role="status"></p>
+    </div>
+  </form>
+</dialog>

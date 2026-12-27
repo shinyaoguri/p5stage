@@ -1,0 +1,246 @@
+/*
+ * Cast の操作のパネルの部品 (#1448)。面・出力・マスクの一覧の行と、折りたためる調整の区画。
+ * 行の一部は JS が組み立てるので、スコープ付きの CSS では届かない。
+ */
+
+.cast-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cast-row {
+  --toolbar-btn-size: 28px;
+
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--control-dense);
+}
+
+.cast-row[data-selected] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.cast-row-name {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--unit);
+  align-items: center;
+  min-width: 0;
+  min-height: var(--control-dense);
+  padding: 0 var(--unit);
+  border: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cast-row-name:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.cast-row-name:disabled {
+  cursor: default;
+}
+
+.cast-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cast-row small {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--code-font-family);
+  font-size: var(--text-label);
+}
+
+/* 立体の中の面は、立体の名前より下げる */
+.cast-row[data-child] .cast-row-name {
+  padding-left: calc(var(--unit) * 2.5);
+}
+
+/* 行の頭の印。畳める行は矢印、面は配置の線の種類。どちらも同じ幅にして、名前をそろえる */
+.cast-row-mark {
+  flex: none;
+  width: 16px;
+  height: 8px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+}
+
+.cast-row [aria-expanded] .cast-row-mark {
+  stroke-width: 1.5;
+}
+
+.cast-row [aria-expanded="true"] .cast-row-mark {
+  transform: rotate(90deg);
+}
+
+.cast-row [hidden],
+.cast-row[hidden] {
+  display: none;
+}
+
+/* 隠していない・ロックしていない行の印は控えめに、している行は目立たせる */
+.cast-row-toggle [data-on] {
+  display: none;
+}
+
+.cast-row-toggle:not([aria-pressed="false"]) {
+  color: var(--fg);
+}
+
+.cast-row-toggle:not([aria-pressed="false"]) [data-on] {
+  display: flex;
+}
+
+.cast-row-toggle:not([aria-pressed="false"]) [data-off] {
+  display: none;
+}
+
+.cast-row-toggle span {
+  display: flex;
+}
+
+.cast-row-add {
+  flex: none;
+  min-height: 28px;
+  padding: 0 var(--unit);
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-label);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cast-row-add:hover {
+  background: var(--rule);
+}
+
+.cast-row-add:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.cast-row-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---- 折りたためる区画 ---- */
+
+.cast-fold {
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+
+.cast-fold > summary {
+  display: flex;
+  gap: var(--unit);
+  align-items: center;
+  min-height: var(--control-dense);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.cast-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cast-fold > summary::before {
+  content: "";
+  flex: none;
+  width: calc(var(--unit) * 0.75);
+  height: calc(var(--unit) * 0.75);
+  border-right: var(--stroke) solid currentcolor;
+  border-bottom: var(--stroke) solid currentcolor;
+  transform: rotate(-45deg);
+}
+
+.cast-fold[open] > summary::before {
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.cast-fold > summary:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.cast-fold > summary > small {
+  overflow: hidden;
+  min-width: 0;
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--code-font-family);
+  font-size: var(--text-label);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cast-fold-body {
+  display: grid;
+  gap: var(--unit);
+  padding-bottom: calc(var(--unit) * 1.5);
+}
+
+.cast-fold[hidden],
+.cast-fold-body[hidden] {
+  display: none;
+}
+
+/* ---- 数値の欄 ---- */
+
+.cast-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr));
+  gap: calc(var(--unit) / 2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.cast-numbers[hidden] {
+  display: none;
+}
+
+.cast-numbers legend {
+  padding: 0 0 calc(var(--unit) / 2);
+  font-weight: 600;
+}
+
+.cast-numbers label {
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+
+/* 増減のつまみは出さない。狭い欄で数字が隠れる。矢印キーでの増減は残る */
+.cast-numbers input {
+  width: 100%;
+  padding-inline: calc(var(--unit) * 0.75);
+  color: var(--fg);
+  font-family: var(--code-font-family);
+  appearance: textfield;
+}
+
+.cast-numbers input::-webkit-inner-spin-button {
+  display: none;
+}
+
+.cast-surface input[type="range"] {
+  min-width: 0;
+  accent-color: var(--accent);
+}

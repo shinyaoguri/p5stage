@@ -12,8 +12,9 @@ type KeyInput = Pick<
 
 /** 矢印キーを自分で使う欄。 */
 const FIELDS = "input, select, textarea";
-/** 文字を打てる欄。数値と選択の欄では B を打てないので、合わせている途中でもすぐ黒にできる。 */
-const TEXT_FIELDS = 'input:not([type="number"]), textarea';
+/** 文字を打てる欄。ほかの欄では B を打てないので、合わせている途中でもすぐ黒にできる。 */
+const TEXT_FIELDS =
+  'input:not([type="number"], [type="checkbox"], [type="range"]), textarea';
 
 /** 押すと動く部品。Enter と Space は部品の操作に使う。 */
 const PRESSABLE = "button, a, summary";

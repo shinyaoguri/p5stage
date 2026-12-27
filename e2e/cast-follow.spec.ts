@@ -43,6 +43,10 @@ async function perform(page: Page, code: string) {
   return { id, output };
 }
 
+/** 「作品」のパネルにある、幕間の演出を選ぶ欄を開く。 */
+const openCue = (page: Page): Promise<void> =>
+  page.locator("summary", { hasText: "幕間の演出" }).click();
+
 test("保存した変更が、選び直さずに映像に届く。切ると届かず、戻すと追いつく", async ({
   page,
 }) => {
@@ -124,8 +128,8 @@ test("エディタのタブが隠れると選んだ幕間が出力に出て、�
   await page.waitForTimeout(1_000);
   await expect(cue).toHaveCount(0);
 
-  await page.locator('[data-panel-toggle="output"]').click();
-  const choice = page.getByLabel("幕間の演出");
+  await openCue(page);
+  const choice = page.getByRole("combobox", { name: "幕間の演出" });
   await expect(choice).toHaveValue("");
   await choice.selectOption({ label: "幕間" });
   await expect(cue).toHaveAttribute("data-cue", "iris");
@@ -167,8 +171,8 @@ test("幕間の演出は、どれも動き、動きを減らす設定では止�
 }) => {
   test.setTimeout(90_000);
   const { output } = await perform(page, paint("rgb(255,0,0)"));
-  await page.locator('[data-panel-toggle="output"]').click();
-  const choice = page.getByLabel("幕間の演出");
+  await openCue(page);
+  const choice = page.getByRole("combobox", { name: "幕間の演出" });
   const cue = output.locator(".cast-cue:not([data-leaving])");
   // 絵は大きいので、失敗したときに丸ごと出ないよう、短い値にして比べる。
   const frame = () =>
@@ -199,6 +203,6 @@ test("幕間の演出は、どれも動き、動きを減らす設定では止�
 
   await page.locator('[data-control="end"]').click();
   await openConsole(page);
-  await page.locator('[data-panel-toggle="output"]').click();
+  await openCue(page);
   await expect(choice).toHaveValue("stars");
 });

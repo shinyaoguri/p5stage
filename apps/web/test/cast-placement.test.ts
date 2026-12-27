@@ -232,19 +232,31 @@ describe("表示切替とロック (#1427)", () => {
   it("隠すと位置を残したまま描かず、戻すと同じ所に出る。1 回で戻る", () => {
     const editor = placed();
     const before = editor.placement!;
-    editor.togglePlacement("hidden");
+    editor.markPlacements([0], "hidden", true);
     expect(editor.placement).toEqual({ ...before, hidden: true });
     expect(editor.layout(0).view?.draws).toEqual([]);
     expect(parseCastMapping(editor.mapping)).toEqual(editor.mapping);
-    editor.togglePlacement("hidden");
+    editor.markPlacements([0], "hidden", false);
     expect(editor.placement).toEqual(before);
     editor.undo();
     expect(editor.placement?.hidden).toBe(true);
   });
 
+  it("立体の面をまとめて隠しても、1 回で戻る (#1448)", () => {
+    const editor = placed();
+    editor.duplicatePlacement();
+    editor.duplicatePlacement();
+    const marks = () =>
+      editor.mapping.placements!.map(({ hidden }) => hidden === true);
+    editor.markPlacements([0, 2], "hidden", true);
+    expect(marks()).toEqual([true, false, true]);
+    editor.undo();
+    expect(marks()).toEqual([false, false, false]);
+  });
+
   it("ロックした配置は、動かすのも外すのも、まとめて配るのも効かない", () => {
     const editor = placed();
-    editor.togglePlacement("locked");
+    editor.markPlacements([0], "locked", true);
     const { mapping } = editor;
     editor.changePlacement({ area, source: { x: 10 } });
     editor.removePlacement();
