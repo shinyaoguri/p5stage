@@ -67,7 +67,7 @@ export interface EntryTarget {
   /** 作業中を見せ合うか (#859)。メンバーとして出すときに告知する。 */
   readonly shareWork: boolean;
   /** ステージに映す回か (#1111)。映せるのは公開中だけだと、メンバーに告知する。 */
-  readonly staged: boolean;
+  readonly stageName: string | null;
   /** 自分の作品のうち、このコレクションに置かれているものの状態 (無ければ `none`)。 */
   readonly states: Readonly<Record<string, SubmitTargetState>>;
   /**
@@ -283,8 +283,8 @@ export class StudioEntryDialog {
       note.dataset.shareWorkNotice = "";
       notes.push(note);
     }
-    if (target.staged && this.#options.kind === "entry") {
-      const note = this.#message(t.staged);
+    if (target.stageName !== null && this.#options.kind === "entry") {
+      const note = this.#message(t.staged(target.stageName));
       note.dataset.stagedNote = "";
       notes.push(note);
     }

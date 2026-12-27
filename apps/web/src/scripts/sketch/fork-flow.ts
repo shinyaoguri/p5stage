@@ -25,7 +25,7 @@ export function openForkDialog(data: DOMStringMap): void {
       title: data.sketchTitle ?? "",
       visibility: data.visibility === "public" ? "public" : "unlisted",
     },
-    (input) => fork(sketchId, input)
+    (input) => fork(sketchId, input, data.editorQuery ?? "")
   );
 }
 
@@ -37,10 +37,11 @@ export function openForkDialog(data: DOMStringMap): void {
  */
 async function fork(
   sketchId: string,
-  input: ForkInput
+  input: ForkInput,
+  query: string
 ): Promise<ForkError | null> {
   return retryAfterTerms(
-    () => tryFork(sketchId, input),
+    () => tryFork(sketchId, input, query),
     (error) => error?.termsVersion ?? null,
     confirmTerms
   );
@@ -49,7 +50,9 @@ async function fork(
 /** フォークを 1 度試す。成功なら null (もう移り始めている)、失敗なら理由。 */
 async function tryFork(
   sketchId: string,
-  input: ForkInput
+  input: ForkInput,
+  /** できた作品のエディタに引き継ぐ、URL の欄 (#1110)。 */
+  query: string
 ): Promise<ForkError | null> {
   try {
     const id = await forkSketch(sketchId, input);
@@ -59,7 +62,9 @@ async function tryFork(
      * フォークの次にやることは編集で、作品ページへ送ると `publishRevision` が
      * 落ちていたときに「まだ保存されていません」だけが見える (中身は Gist にある)。
      */
-    window.location.href = pagePath(editorPath(id));
+    window.location.href = pagePath(
+      editorPath(id) + (query === "" ? "" : `&${query}`)
+    );
     return null;
   } catch (error) {
     if (error instanceof ForkError) return error;

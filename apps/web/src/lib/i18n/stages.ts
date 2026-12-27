@@ -49,6 +49,7 @@ export const stagePageMessages = defineMessages(
     cast: "Open in Cast",
     // 募集 (#1111)
     recruit: "Call for sketches",
+    make: "Make a sketch for it",
     calls: "Calls for sketches",
     noCalls: "The owner has no open calls now.",
     receiving: "Open",
@@ -101,6 +102,7 @@ export const stagePageMessages = defineMessages(
     copy: "複製する",
     cast: "Cast で開く",
     recruit: "このステージで募集する",
+    make: "このステージで作る",
     calls: "作品の募集",
     noCalls: "持ち主が開いている募集は、今はありません。",
     receiving: "受付中",

@@ -179,6 +179,11 @@ export class AccountPanel {
     if (this.#ready) listener(this.#viewer?.login ?? null);
   }
 
+  /** 帯の外の操作から、ログインの説明を開く。 */
+  openLogin(): void {
+    this.#consent.showModal();
+  }
+
   /** ログイン状態を引き直して描く。 */
   async refresh(): Promise<void> {
     try {

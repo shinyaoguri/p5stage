@@ -14,6 +14,7 @@ import { userPath } from "../../lib/sketches/content";
 import { visibilityLabel } from "../../lib/sketches/sketch-about";
 import { STUDIOS_PATH } from "../../lib/studios/paths";
 import { STAGE_PARAM } from "../../lib/studios/stage-calls";
+import { stageMakePath } from "../../lib/studios/stage-make";
 import { castEntryOrigin } from "../../lib/cast/release";
 interface Props {
   items?: Stage[];
@@ -210,6 +211,18 @@ const views = [
                 href={`${STUDIOS_PATH}?${STAGE_PARAM}=${stage.id}`}
               >
                 {t.recruit}
+              </a>
+            )}
+            {cast && (
+              <a
+                class="button button-dense"
+                href={stageMakePath({
+                  stageId: stage.id,
+                  mapping: null,
+                  call: null,
+                })}
+              >
+                {t.make}
               </a>
             )}
             {cast && (

@@ -39,6 +39,7 @@ export const collectionPageMessages = defineMessages(
     joinToSubmit: "To submit, join the studio:",
     inviteToSubmit: "Only invited members can submit:",
     simulate: "Preview on the stage",
+    makeForStage: "Make a sketch for it",
     stageGone: "The stage was deleted.",
     // 格子
     noEntries: "Nothing here yet.",
@@ -172,6 +173,7 @@ export const collectionPageMessages = defineMessages(
     joinToSubmit: "出すには、スタジオに参加します:",
     inviteToSubmit: "出せるのは、招待されて参加した人だけです:",
     simulate: "模擬投影で見る",
+    makeForStage: "このステージで作る",
     stageGone: "指定したステージは削除されました。",
     noEntries: "まだ何も出ていません。",
     filter: "並べる作品",

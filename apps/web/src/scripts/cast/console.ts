@@ -941,6 +941,8 @@ export function setUpConsole(root: HTMLElement): void {
     }
 
     if (collection !== null) void showCollection(collection);
+    const { work } = root.dataset;
+    if (work !== undefined) void select(work);
     const works = await api.ownWorks();
     if (!works.ok) {
       setText(part("works-note"), works.refusal.message);
