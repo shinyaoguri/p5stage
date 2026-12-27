@@ -1,9 +1,11 @@
 ---
 /**
- * プライバシーポリシーの「研究用の統計」の節と、停止 / 再開の操作 (#827 / #853 —
+ * プライバシーポリシーの「研究用の記録」の節と、本人の操作 (#827 / #853 —
  * ADR 0126 決定 3・4・8)。#827 で選んだ案 B (説明と操作を 1 か所にまとめる)。
  *
- * - 未ログインで使える。止めても機能・表示に差をつけない (協力者への特典は無い)
+ * - アカウントの操作 (止める・ダウンロード・全部消す。#1343 の案 A) は、送り始めてから説明と一緒に
+ *   出す。出し分けは scripts/stats/research-log-control.ts
+ * - ブラウザの停止は未ログインで使える。止めても機能・表示に差をつけない (協力者への特典は無い)
  * - 状態は 4 つ (送っている・止めた・GPC / DNT・保存できない)。GPC / DNT と保存できない
  *   環境では止める操作を出さずに理由を出す。出し分けは scripts/stats/opt-out-control.ts
  * - ポリシーの本文が未確定 (版が `null`) でもこの節は出す。版が無いか受け口が未設定なら、
@@ -54,7 +56,60 @@ const Body = locale === "en" ? ResearchStatsEn : ResearchStatsJa;
   </h2>
   <Body started={started} />
 
+  {started && (
+    <div class="research-stats-control" id="research-log-control">
+      <h3>{t.logAccount}</h3>
+      <div aria-live="polite">
+        <p data-log-show="nojs">{t.logNoScript}</p>
+        <p data-log-show="guest" hidden>
+          {t.logGuest}
+        </p>
+        <p data-log-show="on" hidden>
+          {t.logOn}
+        </p>
+        <p data-log-show="off" hidden>
+          {t.logOff}
+        </p>
+        <p data-log-show="unavailable" hidden>
+          {t.logUnavailable}
+        </p>
+      </div>
+      <p class="research-stats-actions" data-log-show="on off" hidden>
+        <button
+          type="button"
+          class="button"
+          data-log-action="stop"
+          data-log-show="on"
+          hidden
+        >
+          {t.logStop}
+        </button>
+        <button
+          type="button"
+          class="button"
+          data-log-action="resume"
+          data-log-show="off"
+          hidden
+        >
+          {t.statsResume}
+        </button>
+        <a class="button" href="/api/research/log" download>
+          {t.logDownload}
+        </a>
+        <button
+          type="button"
+          class="button button-danger"
+          data-log-action="erase"
+        >
+          {t.logErase}
+        </button>
+      </p>
+      <p class="research-log-result" data-log-result role="status" />
+    </div>
+  )}
+
   <div class="research-stats-control" id="research-stats-control">
+    <h3>{t.statsBrowser}</h3>
     <div class="research-stats-status" aria-live="polite">
       <p data-show="nojs" id="research-stats-nojs">
         {t.statsNoScript}
@@ -101,6 +156,11 @@ const Body = locale === "en" ? ResearchStatsEn : ResearchStatsJa;
 <script>
   import { mountResearchStatsControl } from "../scripts/stats/opt-out-control";
 
+  import { mountResearchLogControl } from "../scripts/stats/research-log-control";
+
+  const log = document.querySelector<HTMLElement>("#research-log-control");
+  if (log) void mountResearchLogControl(log);
+
   const control = document.querySelector<HTMLElement>(
     "#research-stats-control"
   );
@@ -117,8 +177,24 @@ const Body = locale === "en" ? ResearchStatsEn : ResearchStatsJa;
     background: var(--surface);
   }
 
-  .research-stats-control p {
+  .research-stats-control :is(h3, p) {
     margin: 0;
+  }
+
+  .research-stats-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--unit);
+  }
+
+  .research-stats-actions a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .research-stats-actions[hidden],
+  .research-log-result:empty {
+    display: none;
   }
 
   /* 操作が 1 つも見えない状態 (GPC / DNT・保存できない・JS 無し) では行ごと詰める。 */

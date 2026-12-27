@@ -15,20 +15,21 @@ export const legalMessages = defineMessages(
     privacy: "Privacy Policy",
     privacyTitle: "Privacy Policy — p5stage",
     privacyDescription:
-      "What user information p5stage handles (GitHub account, access tokens, cookies, view counts and more), how it is used and where it is stored, plus statistics for research and how to opt out.",
+      "What user information p5stage handles (GitHub account, access tokens, cookies, view counts and more), how it is used and where it is stored, plus records for research and how to stop them.",
     privacyDraft:
-      "This policy is still being prepared. For now, only the section on statistics for research is shown.",
+      "This policy is still being prepared. For now, only the section on records for research is shown.",
     effective: "Effective",
     // 正文がどちらの言語か
     originalBefore: "This is a translation for reference. The ",
     originalLink: "Japanese version",
     originalAfter: " is the authoritative text and prevails if they differ.",
-    // 研究用の統計の設定
-    stats: "Statistics for research",
+    // 研究用の記録の設定
+    stats: "Records for research",
+    statsBrowser: "This browser",
     statsNoScript:
       "Changing this setting requires JavaScript. Nothing is sent from browsers with JavaScript turned off.",
-    statsSending: "This browser is sending counts for research.",
-    statsWillSend: "This browser is set to send (sending hasn't started yet).",
+    statsSending: "Set to send. This setting applies only to this browser.",
+    statsWillSend: "Set to send. Recording hasn't started yet.",
     statsStopped:
       "Stopped. This browser won't send anything more. Counts already aggregated can't be removed.",
     statsSignal:
@@ -36,6 +37,22 @@ export const legalMessages = defineMessages(
     statsStorage: "Not sending because this browser can't save the setting.",
     statsStop: "Stop sending from this browser",
     statsResume: "Resume",
+    logAccount: "Your account",
+    logNoScript: "Changing this setting requires JavaScript.",
+    logGuest:
+      "Log in to stop, download or delete the record of actions made while logged in.",
+    logOn: "Recording. This setting applies to all your devices.",
+    logOff: "Stopped on all your devices. Existing records are kept.",
+    logUnavailable:
+      "The setting couldn't be checked. Reload the page to try again.",
+    logStop: "Stop recording",
+    logDownload: "Download records",
+    logErase: "Delete all records",
+    logEraseTitle: "Delete all your records?",
+    logEraseBody:
+      "Deleted records can't be restored. This doesn't change whether new actions are recorded.",
+    logErased: "Your records have been deleted.",
+    logFailed: "That didn't work. Try again.",
     statsSame:
       "Opting out doesn't change how sketches look or which features you can use. Nothing is shown only to people who take part.",
     // 運営への支援
@@ -67,18 +84,19 @@ export const legalMessages = defineMessages(
     privacy: "プライバシーポリシー",
     privacyTitle: "プライバシーポリシー — p5stage",
     privacyDescription:
-      "p5stage が扱う利用者の情報 (GitHub アカウントの情報・アクセストークン・cookie・閲覧数の集計など) と、その使い道・保存先。研究用の統計の説明と、その停止の設定。",
+      "p5stage が扱う利用者の情報 (GitHub アカウントの情報・アクセストークン・cookie・閲覧数の集計など) と、その使い道・保存先。研究用の記録の説明と、止める設定。",
     privacyDraft:
-      "本文は準備中です。いまは研究用の統計の節だけを載せています。",
+      "本文は準備中です。いまは研究用の記録の節だけを載せています。",
     effective: "施行日",
     originalBefore: "この日本語版が正文です。",
     originalLink: "英語版",
     originalAfter: "は参考の翻訳で、食い違うときは日本語版に従います。",
-    stats: "研究用の統計",
+    stats: "研究用の記録",
+    statsBrowser: "このブラウザ",
     statsNoScript:
       "この設定を変えるには JavaScript が要ります。JavaScript が無効なブラウザからは送りません。",
-    statsSending: "このブラウザから、研究用の件数を送っています。",
-    statsWillSend: "このブラウザからは送る設定です (まだ送り始めていません)。",
+    statsSending: "送る設定です。このブラウザだけに効きます。",
+    statsWillSend: "送る設定です。記録はまだ始めていません。",
     statsStopped:
       "止めました。このブラウザからは新たに送りません。すでに集計した件数からは取り除けません。",
     statsSignal:
@@ -86,6 +104,22 @@ export const legalMessages = defineMessages(
     statsStorage: "このブラウザは設定を保存できないため、送っていません。",
     statsStop: "このブラウザから送るのを止める",
     statsResume: "再開する",
+    logAccount: "このアカウント",
+    logNoScript: "この設定を変えるには JavaScript が要ります。",
+    logGuest:
+      "ログインすると、ログイン中の操作の記録を止める・ダウンロードする・消すことができます。",
+    logOn: "記録する設定です。どの端末にも効きます。",
+    logOff: "どの端末でも止めています。今までの記録は残っています。",
+    logUnavailable:
+      "設定を確かめられませんでした。ページを読み込み直してください。",
+    logStop: "記録を止める",
+    logDownload: "記録をダウンロード",
+    logErase: "記録をすべて消す",
+    logEraseTitle: "操作の記録をすべて消しますか?",
+    logEraseBody:
+      "消した記録は元に戻せません。これから記録するかどうかの設定は変わりません。",
+    logErased: "記録をすべて消しました。",
+    logFailed: "うまくいきませんでした。もう一度お試しください。",
     statsSame:
       "止めても、作品の見え方や使える機能は変わりません。協力した人だけに見せるものもありません。",
     sponsor: "運営を支援する",
