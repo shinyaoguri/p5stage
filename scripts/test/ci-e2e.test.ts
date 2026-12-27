@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -165,6 +171,11 @@ it("画像差分は文書のみを除く PR の shots に閉じ、共有用の�
   expect(step("visual-report").run).toContain("GITHUB_STEP_SUMMARY");
   const cwd = mkdtempSync(join(tmpdir(), "visual-summary-"));
   try {
+    mkdirSync(join(cwd, "scripts"));
+    copyFileSync(
+      new URL("../share-shots.ts", import.meta.url),
+      join(cwd, "scripts/share-shots.ts")
+    );
     const proc = spawnSync("bash", ["-ec", step("shots").run], {
       cwd,
       env: { PATH: process.env.PATH },

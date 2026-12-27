@@ -274,11 +274,14 @@ jobs:
       # 下の「証跡を PR にコメント」も `steps.take-shots.outcome` を見て一言添える。
       # 撮れた分だけを並べると、欠けた場面に誰も気付かない (#432)。落ちたテストの
       # トレースは「撮影が落ちたときだけレポートを残す」で持ち帰る。
+      #
+      # `GITHUB_SHA` を空にすると、フッターの版が固定の値になる (playwright.config.ts)。commit が違うだけで
+      # 画像が変わると、同じ画面を Gyazo へ上げ直すことになる (#1418)。
       - name: 画面の証跡を撮る
         id: take-shots
         continue-on-error: true
         run: |
-          npm run shots || {
+          GITHUB_SHA= npm run shots || {
             echo "::warning::画面の証跡の撮影が失敗しました。欠けた場面があります (このステップのログを見てください)"
             exit 1
           }
@@ -320,68 +323,23 @@ jobs:
       #
       # トークンが無い環境 (fork からの PR・未設定のリポジトリ) では黙って何もしない。
       # 証跡は在れば助かるもので、無いことが CI を止める理由にはならない。
+      # 同じ画像は上げ直さず、1 日の上限に達したらやめる (scripts/share-shots.ts — #1418)。
       - name: 画面の証跡を Gyazo へ上げる
         id: shots
         continue-on-error: true
         env:
           GYAZO_ACCESS_TOKEN: ${{ secrets.GYAZO_ACCESS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          # 貼り付けで紛れ込んだ前後の空白・改行は Gyazo に 401 で弾かれるので落とす。
-          GYAZO_ACCESS_TOKEN=$(printf '%s' "$GYAZO_ACCESS_TOKEN" | tr -d '[:space:]')
-          if [ -z "$GYAZO_ACCESS_TOKEN" ]; then
-            echo "::notice::GYAZO_ACCESS_TOKEN が未設定のため画面の証跡は共有しません"
-            exit 0
-          fi
-          # 1 枚も撮れなくても shots.tsv は置く (空のまま)。次のステップが撮影の失敗を
-          # PR へ知らせられるように (#440)。トークンが無い fork の PR には置かない —
-          # コメントを書く権限も無い。
-          : > shots.tsv
-          # manifest にあるのに貼れない場面 (撮れていない・上げられなかった) の説明。
-          # 撮影のステップが通っても欠けることがある (動きの道具が無い・Gyazo の失敗)。
-          : > shots-missing.txt
-          manifests=()
-          for manifest in e2e/shots/visual/manifest.json e2e/shots/manifest.json; do
-            if [ -f "$manifest" ]; then manifests+=("$manifest"); fi
-          done
-          if [ "${#manifests[@]}" -eq 0 ]; then
-            echo "::warning::画面の証跡が撮れていません"
-            exit 0
-          fi
+        run: node scripts/share-shots.ts e2e/shots e2e/shots/visual/manifest.json e2e/shots/manifest.json
 
-          # 何を撮ったかは spec 側が manifest.json に書く (対応表を二重に持たない)。
-          while IFS=$'\t' read -r file caption; do
-            if [ ! -f "e2e/shots/$file" ]; then
-              printf '%s\n' "$caption (撮れていない)" >> shots-missing.txt
-              continue
-            fi
-            # 失敗の理由 (401 ならトークン、5xx なら Gyazo 側) を切り分けられるよう、
-            # HTTP ステータスと応答の message をログに残す。応答にトークンは含まれない。
-            # caption は文字列のまま送る (-F だと先頭の @ や < をファイル指定と解釈する)。
-            status=$(curl -sS -o gyazo-response.json -w '%{http_code}' \
-              -X POST https://upload.gyazo.com/api/upload \
-              --form-string "access_token=$GYAZO_ACCESS_TOKEN" \
-              -F "imagedata=@e2e/shots/$file" \
-              --form-string "title=p5stage PR #$PR_NUMBER — $caption") || status="curl-error"
-            url=$(jq -r '.url // empty' gyazo-response.json 2>/dev/null || true)
-            if [ -z "$url" ]; then
-              message=$(jq -r '.message // empty' gyazo-response.json 2>/dev/null || head -c 200 gyazo-response.json 2>/dev/null || true)
-              echo "::warning::$file を Gyazo へ上げられませんでした (HTTP $status: $message)"
-              # 認証の失敗は残りの画像でも同じなので、何度も叩かない。
-              if [ "$status" = "401" ] || [ "$status" = "403" ]; then
-                echo "::warning::GYAZO_ACCESS_TOKEN が受け付けられません。失効していないか、リポジトリシークレットの値を確かめてください"
-                printf '%s\n' "$caption 以降のすべて (GYAZO_ACCESS_TOKEN が受け付けられない)" >> shots-missing.txt
-                break
-              fi
-              printf '%s\n' "$caption (Gyazo へ上げられなかった: HTTP $status)" >> shots-missing.txt
-              continue
-            fi
-            printf '%s\t%s\n' "$caption" "$url" >> shots.tsv
-          done < <(jq -r '.[] | [.file, .caption] | @tsv' "${manifests[@]}")
-
-          if [ ! -s shots.tsv ]; then
-            echo "::warning::Gyazo へ上げられた証跡がありません"
-          fi
+      - name: Gyazo の上限に達したときだけ画像を残す
+        if: steps.shots.outputs.limited == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots
+          path: e2e/shots/
+          retention-days: 7
 
       - name: 証跡を PR にコメント
         if: hashFiles('shots.tsv') != ''
@@ -395,8 +353,8 @@ jobs:
               .split("\n")
               .filter(Boolean)
               .map((line) => {
-                const [caption, url] = line.split("\t");
-                return { caption, url };
+                const [caption, url, hash] = line.split("\t");
+                return { caption, url, hash };
               });
             const missing = existsSync("shots-missing.txt")
               ? readFileSync("shots-missing.txt", "utf8")
@@ -443,10 +401,11 @@ jobs:
                 ? readFileSync("visual.md", "utf8")
                 : "画像差分は比較不能です。",
               "",
-              ...shots.flatMap(({ caption, url }) => [
+              // 画像の後ろの指紋は、次の実行が同じ画像を見つけて使い回すための印。
+              ...shots.flatMap(({ caption, url, hash }) => [
                 `**${caption}**`,
                 "",
-                `![${caption}](${url})`,
+                `![${caption}](${url})<!-- ${hash} -->`,
                 "",
               ]),
               "**web (本体) には PR プレビュー URL が出せない** (Durable Object を持つ Worker は Cloudflare がプレビュー URL を発行しない — ADR 0017 の申し送り)。動きの証跡は上のアニメーション WebP (`e2e/screenshots.spec.ts` の録画)。手で触って確かめたいときは手元で `npm run dev`。",
