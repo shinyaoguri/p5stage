@@ -141,7 +141,7 @@ test("ポリシーの節のスイッチで、本人が止め、取り出し、�
 }) => {
   const api = page.request;
   const box = page.locator("#research-stats-control");
-  const toggle = box.getByRole("switch", { name: "研究用の記録を許可する" });
+  const toggle = box.getByRole("switch", { name: "利用状況の記録を許可する" });
   const download = box.getByRole("link", { name: "記録をダウンロード" });
   const erase = box.getByRole("button", { name: "記録をすべて消す" });
   const recording = async () =>

@@ -1,12 +1,12 @@
 /**
  * 研究用の統計の停止の設定 (#827 の案 B / #853 — ADR 0126 決定 3・4)。
  *
- * プライバシーポリシーの「研究用の記録」の節で止め・再開し、それが作品ページの送信に効くことを
+ * プライバシーポリシーの「利用状況の記録」の節で止め・再開し、それが作品ページの送信に効くことを
  * 実ブラウザで確かめる。送信の細部 (本文・ヘッダー・CSP) は `research-stats.spec.ts` が見る。
  *
  * - 節で止める → 一般公開の作品ページから送らない。再開する → 送る
  * - GPC / DNT・保存できない環境では、スイッチを使えなくして理由を出す
- * - 作品情報のパネルの「研究用の統計について」とフッターから節へ辿れる
+ * - 作品情報のパネルの「利用状況の記録について」とフッターから節へ辿れる
  * - 止めても作品ページの操作は同じ (ADR 0126 決定 4)
  * - ポリシーのページは受け口へ何も送らず、CSP に受け口を足さない (ADR 0075)
  */
@@ -160,7 +160,7 @@ test.describe("研究用の統計の停止の設定", () => {
     await openInfoPanel(page);
     const entry = page.locator("#sketch-research-stats");
     await expect(entry).toBeVisible();
-    await expect(entry).toHaveText(/研究用の記録について/);
+    await expect(entry).toHaveText(/利用状況の記録について/);
     await expect(entry).toHaveAttribute("href", "/privacy#research-stats");
     // 鑑賞を途切れさせないよう別の窓で開く。
     await expect(entry).toHaveAttribute("target", "_blank");
@@ -177,7 +177,7 @@ test.describe("研究用の統計の停止の設定", () => {
     await page.locator("footer.site-footer #site-footer-privacy").click();
     await expect(page).toHaveURL((url) => url.pathname === "/privacy");
     await expect(page.locator("#research-stats-heading")).toHaveText(
-      /研究用の記録$/
+      /利用状況の記録$/
     );
   });
 

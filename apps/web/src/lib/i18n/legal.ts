@@ -15,17 +15,17 @@ export const legalMessages = defineMessages(
     privacy: "Privacy Policy",
     privacyTitle: "Privacy Policy — p5stage",
     privacyDescription:
-      "What user information p5stage handles (GitHub account, access tokens, cookies, view counts and more), how it is used and where it is stored, plus records for research and how to stop them.",
+      "What user information p5stage handles (GitHub account, access tokens, cookies, view counts and more), how it is used and where it is stored, plus usage data and how to turn it off.",
     privacyDraft:
-      "This policy is still being prepared. For now, only the section on records for research is shown.",
+      "This policy is still being prepared. For now, only the section on usage data is shown.",
     effective: "Effective",
     // 正文がどちらの言語か
     originalBefore: "This is a translation for reference. The ",
     originalLink: "Japanese version",
     originalAfter: " is the authoritative text and prevails if they differ.",
-    // 研究用の記録の設定
-    stats: "Records for research",
-    statsAllow: "Allow records for research",
+    // 利用状況の記録の設定。名前に「研究用」を付けず、目的は説明の最初の文で言う (ADR 1343)
+    stats: "Usage data",
+    statsAllow: "Allow usage data collection",
     statsNoScript:
       "Changing this setting requires JavaScript. Nothing is sent from browsers with JavaScript turned off.",
     statsBrowserOff: "Off in this browser only.",
@@ -72,15 +72,15 @@ export const legalMessages = defineMessages(
     privacy: "プライバシーポリシー",
     privacyTitle: "プライバシーポリシー — p5stage",
     privacyDescription:
-      "p5stage が扱う利用者の情報 (GitHub アカウントの情報・アクセストークン・cookie・閲覧数の集計など) と、その使い道・保存先。研究用の記録の説明と、止める設定。",
+      "p5stage が扱う利用者の情報 (GitHub アカウントの情報・アクセストークン・cookie・閲覧数の集計など) と、その使い道・保存先。利用状況の記録の説明と、止める設定。",
     privacyDraft:
-      "本文は準備中です。いまは研究用の記録の節だけを載せています。",
+      "本文は準備中です。いまは利用状況の記録の節だけを載せています。",
     effective: "施行日",
     originalBefore: "この日本語版が正文です。",
     originalLink: "英語版",
     originalAfter: "は参考の翻訳で、食い違うときは日本語版に従います。",
-    stats: "研究用の記録",
-    statsAllow: "研究用の記録を許可する",
+    stats: "利用状況の記録",
+    statsAllow: "利用状況の記録を許可する",
     statsNoScript:
       "この設定を変えるには JavaScript が要ります。JavaScript が無効なブラウザからは送りません。",
     statsBrowserOff: "このブラウザだけで止めています。",
