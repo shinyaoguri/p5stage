@@ -21,6 +21,7 @@ import {
   isGitSha,
   type GitCommit,
 } from "../github/git-objects";
+import { notHiddenSql } from "./hidden-sessions";
 
 /** 作品のファイルのほかに、版のツリーへ入れるもの。 */
 export interface OutboxExtras {
@@ -293,7 +294,8 @@ export async function listPendingBelow(
   gistId: string,
   below: string,
   limit: number,
-  visibleThrough: number | null | undefined
+  visibleThrough: number | null | undefined,
+  sketchId: string
 ): Promise<PendingRevision[]> {
   if (visibleThrough === null || limit <= 0) return [];
   const { results } = await db
@@ -307,10 +309,17 @@ export async function listPendingBelow(
           AND r.created_at <= ?3
           AND EXISTS (SELECT 1 FROM gist_outbox o
                        WHERE o.gist_id = r.gist_id AND o.revision = r.revision)
+          AND ${notHiddenSql("?5", "r.revision", "r.created_at")}
         ORDER BY r.created_at DESC, r.revision DESC
         LIMIT ?4`
     )
-    .bind(gistId, below, visibleThrough ?? Number.MAX_SAFE_INTEGER, limit)
+    .bind(
+      gistId,
+      below,
+      visibleThrough ?? Number.MAX_SAFE_INTEGER,
+      limit,
+      sketchId
+    )
     .all<{ revision: string; shown_at: number }>();
   return results.map((row) => ({
     revision: row.revision,

@@ -184,6 +184,18 @@ describe("loadCollectionProgress", () => {
     expect(progress?.truncated).toBe(false);
   });
 
+  it("引っ込めた回の版は、出した版を除いて並べない (#1499)", async () => {
+    sqlite.exec(
+      `INSERT INTO sketch_edit_sessions
+         (sketch_id, seq, revision, sealed_after, sealed_through, hidden_at)
+       VALUES ('${A_WORK}', 1, 'a2', NULL, ${NOW - 200}, 1)`
+    );
+    const progress = await load(HOST);
+    expect(
+      progress?.entries[0]?.revisions.map((item) => item.revision)
+    ).toEqual(["a3", "a2"]);
+  });
+
   it("作品ごとの版を新しい順に、上限の数だけ引く", async () => {
     const progress = await load(HOST);
     expect(

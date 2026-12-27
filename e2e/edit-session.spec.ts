@@ -225,6 +225,72 @@ test.describe("時間差の公開 (編集の回の区切り)", () => {
     await anonymous.dispose();
   });
 
+  test("引っ込めた回の版は作者以外のどこにも出ず、作品の顔は残る (#1499)", async ({
+    page,
+    context,
+    playwright,
+  }, testInfo) => {
+    test.setTimeout(testInfo.timeout + CLOSE_SEAL_MAX_MS);
+    const anonymous = await playwright.request.newContext();
+    const id = await savePublicSketch(page, "e2e-引っ込める");
+    const first = (await latestOf(page, id)) ?? "";
+    const seal = () =>
+      page.request.post(`${WEB_ORIGIN}/api/sketches/${id}/seal`, {
+        headers: { Origin: WEB_ORIGIN },
+      });
+    expect((await seal()).status()).toBe(204);
+    await replaceEditorContent(page, SKETCH_V2);
+    await saveAgain(page);
+    const second = (await latestOf(page, id)) ?? "";
+    expect((await seal()).status()).toBe(204);
+
+    const revision = (sha: string) =>
+      `${WEB_ORIGIN}/api/sketches/${id}/revisions/${sha}`;
+    const listed = async () => {
+      const response = await anonymous.get(
+        `${WEB_ORIGIN}/api/sketches/${id}/revisions`
+      );
+      const body = (await response.json()) as {
+        revisions: { revision: string }[];
+      };
+      return body.revisions.map((entry) => entry.revision);
+    };
+    expect(await listed()).toEqual([second, first]);
+
+    const hide = (request: APIRequestContext, seq: number, hidden: boolean) =>
+      request.put(`${WEB_ORIGIN}/api/sketches/${id}/sessions/${seq}`, {
+        headers: { Origin: WEB_ORIGIN },
+        data: { hidden },
+      });
+    expect((await hide(anonymous, 1, true)).status()).toBe(401);
+    expect((await hide(page.request, 9, true)).status()).toBe(404);
+    expect((await hide(page.request, 1, true)).status()).toBe(204);
+
+    expect(await listed()).toEqual([second]);
+    expect((await anonymous.get(revision(first))).status()).toBe(404);
+    const past = await anonymous.get(`${WEB_ORIGIN}/s/${id}?rev=${first}`);
+    expect(past.status()).toBe(404);
+    // 作者には返すが、共有キャッシュには載せない。
+    const own = await page.request.get(revision(first));
+    expect(own.status()).toBe(200);
+    expect(own.headers()["cache-control"]).toBe("private, no-store");
+
+    // 顔を含む回を引っ込めても、作品は今までどおり見える。
+    expect((await hide(page.request, 2, true)).status()).toBe(204);
+    expect((await anonymous.get(revision(second))).status()).toBe(200);
+    const face = await context.newPage();
+    await face.goto(`/s/${id}`);
+    await expect(face.locator(".sketch-page")).toHaveAttribute(
+      "data-revision",
+      second
+    );
+    await face.close();
+
+    expect((await hide(page.request, 1, false)).status()).toBe(204);
+    expect((await anonymous.get(revision(first))).status()).toBe(200);
+    await anonymous.dispose();
+  });
+
   test("ライブ中は、保存した版がその場で見ている人に届く", async ({
     page,
     playwright,

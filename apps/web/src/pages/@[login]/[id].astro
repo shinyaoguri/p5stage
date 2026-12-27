@@ -52,6 +52,7 @@ import { sketchMessages } from "../../lib/i18n/sketch";
 import { renderMarkdown } from "../../lib/markdown/render";
 import { isSketchId } from "../../lib/sketches/id";
 import { loadSketchLineage } from "../../lib/sketches/lineage";
+import { readHiddenSessions } from "../../lib/sketches/hidden-sessions";
 import { historySubject } from "../../lib/sketches/older-revisions";
 import {
   loadRelatedShelves,
@@ -161,6 +162,12 @@ if (view.kind === "canonical") {
 /** この版では扱えない機能を使った作品 (#1237)。中身と履歴の代わりに、Beta への案内を出す。 */
 const supported = featureOffered(sketch.requiredFeature);
 
+/** 引っ込めた回 (#1499)。HTML は作者にも同じものを返すので、作者の分も伏せる。 */
+const hiddenSessions =
+  view.kind === "past" && supported
+    ? await readHiddenSessions(env.DB, sketch)
+    : null;
+
 const past =
   view.kind === "past" && supported
     ? await resolveRevisionContent(
@@ -169,8 +176,9 @@ const past =
         // 区切りの付いていない版は、台帳に無い版と同じ 404 (#679)。
         visibleThrough,
         // 台帳に無い (N より古い) 版は作者の Gist から取る (#701 / ADR 0109 決定 3)。
-        historySubject(sketch),
-        sketch
+        historySubject(sketch, hiddenSessions),
+        sketch,
+        hiddenSessions
       )
     : null;
 
@@ -230,8 +238,9 @@ const revisions =
         env.DB,
         historyGistId,
         REVISION_LIST_LIMIT,
-        // 並べるのは区切りまでに載った版だけ (#679)。
-        visibleThrough
+        // 並べるのは区切りまでに載った版だけ (#679)。引っ込めた回の版は並べない (#1499)。
+        visibleThrough,
+        sketch.id
       );
 
 /**
