@@ -290,6 +290,61 @@ test("今回映す作品だけを選ぶと、手でも自動でもそれだけ�
   await expect(page.getByRole("button", { name: "順に映す" })).toBeDisabled();
 });
 
+test("映している間に公開をやめた作品は止まり、次の作品へ進む (#1443)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  // 1 分ごとの確認を、1 秒ごとに縮める。
+  await page.addInitScript(() => {
+    const original = window.setInterval.bind(window);
+    window.setInterval = ((run: () => void, wait?: number) =>
+      original(run, wait === 60_000 ? 1000 : wait)) as typeof setInterval;
+  });
+  await createStudioAsHost(page, { title: `E2E 上演 ${Date.now()}` });
+  const stage = await createStage(page, "教室の壁", exhibition);
+  await addCollection(page, {
+    title: "展示",
+    playSeconds: 600,
+    stage: `${WEB_ORIGIN}/stages/${stage}`,
+  });
+  const works: string[] = [];
+  for (const [title, color] of [
+    ["赤", "rgb(255,0,0)"],
+    ["青", "rgb(0,0,255)"],
+  ] as const) {
+    const sketch = await createWork(page, title, "public", paint(color));
+    await enter(page, sketch);
+    works.push(sketch);
+  }
+  const path = new URL(page.url()).pathname.replace(/^\/ja/, "");
+  const withdraw = async (sketch: string) => {
+    const response = await page.request.delete(
+      `${WEB_ORIGIN}/api${path}/entries/${sketch}`,
+      { headers: { Origin: WEB_ORIGIN } }
+    );
+    expect(response.ok()).toBe(true);
+  };
+
+  await relayCastApi(page);
+  await collection(page, "展示")
+    .getByRole("link", { name: "Cast で開く" })
+    .click();
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "順に映す" }).click();
+  const output = await popup;
+  await expectColor(output, RED);
+  await withdraw(works[0]!);
+  await expectColor(output, BLUE);
+  const warning = page.locator('[data-part="warning"]');
+  await expect(warning).toContainText("「赤」は公開をやめたか");
+
+  // 進む先が無ければ、窓を開いたまま黒にする。
+  await withdraw(works[1]!);
+  await expect(warning).toContainText("「青」は公開をやめたか");
+  await expectColor(output, BLACK);
+  expect(output.isClosed()).toBe(false);
+});
+
 test("出力窓を開かずに、会場の模型に映した様子を順に見る (#1441)", async ({
   page,
 }) => {

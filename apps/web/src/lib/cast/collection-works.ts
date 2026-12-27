@@ -86,6 +86,29 @@ function programOrder(
   ];
 }
 
+/** 開いたコレクションから、映す作品の行を引く。映す対象でなければ、断る応答を返す。 */
+export async function requireCollectionEntry(
+  request: Request,
+  session: ActiveSession,
+  ref: string,
+  sketchId: string
+): Promise<{ entry: StudioPageEntry["entry"] } | { response: Response }> {
+  const opened = await openCastCollection(request, session, ref);
+  const found = opened?.entries.find(
+    ({ entry }) => entry.sketchId === sketchId
+  );
+  // 開いた後に取り下げられた。無い作品と同じ符号にして、画面が次へ進めるようにする。
+  return found === undefined
+    ? {
+        response: jsonError(
+          404,
+          "work_unavailable",
+          "この作品は、もうコレクションにありません"
+        ),
+      }
+    : { entry: found.entry };
+}
+
 export async function castCollection(
   opened: OpenedCollection,
   viewerId: number

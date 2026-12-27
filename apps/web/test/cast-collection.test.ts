@@ -12,6 +12,7 @@ import {
   GET as list,
   PUT as choose,
 } from "../src/pages/api/cast/collections/[ref]";
+import { GET as check } from "../src/pages/api/cast/works/[id]/index";
 import { POST as perform } from "../src/pages/api/cast/works/[id]/perform";
 import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
 
@@ -117,6 +118,8 @@ const open = (ref = `${STUDIO}.${OPEN}`) =>
   call(list, `/api/cast/collections/${ref}`, { ref });
 const play = (id: string, ref = `${STUDIO}.${OPEN}`) =>
   call(perform, `/api/cast/works/${id}/perform?collection=${ref}`, { id });
+const verify = (id: string, ref = `${STUDIO}.${OPEN}`) =>
+  call(check, `/api/cast/works/${id}?collection=${ref}`, { id });
 const errorOf = async (response: Response) => [
   response.status,
   ((await response.json()) as { error: string }).error,
@@ -229,6 +232,12 @@ describe("今回映す作品 (#1112)", () => {
     choose(PUBLIC);
     expect(await listed()).toEqual([3, [PUBLIC]]);
     expect((await play(PUBLIC)).status).toBe(200);
+    // 映している間の確認 (#1443) も同じ答えになる。
+    expect((await verify(PUBLIC)).status).toBe(200);
+    expect(await errorOf(await verify(CONCEALED))).toEqual([
+      404,
+      "work_unavailable",
+    ]);
     expect(await errorOf(await play(CONCEALED))).toEqual([
       404,
       "work_unavailable",

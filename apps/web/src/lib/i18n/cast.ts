@@ -38,6 +38,8 @@ export const castMessages = defineMessages(
     needsWindow: "The sketch is running. Open an output window to project it",
     simulating: "Showing the sketch in the stage model",
     stalled: "The sketch stopped responding. Switch to another one, or stop",
+    stoppedWork: (title: string) =>
+      `Stopped “${title}” because it is no longer available to project`,
     keepsPlaying: (refusal: string) =>
       `${refusal}. The current sketch keeps playing`,
     closedByPhase:
@@ -228,6 +230,8 @@ export const castMessages = defineMessages(
     simulating: "会場の模型に映しています",
     stalled:
       "作品が応えなくなりました。別の作品に差し替えるか、終了してください",
+    stoppedWork: (title) =>
+      `「${title}」は公開をやめたか対象から外れたので、止めました`,
     keepsPlaying: (refusal) => `${refusal}。今の映像を続けています`,
     closedByPhase: "この環境では Cast を使えないため、出力窓を閉じました",
     noRunOrigin: "作品を動かす場所が設定されていません",

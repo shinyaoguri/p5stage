@@ -51,6 +51,9 @@ const PANELS = ["works", "output", "mapping"] as const;
 /** 選んだ幕間の演出を覚える所。このブラウザの中だけで、ステージには入れない。 */
 const CUE_KEY = "p5stage:cast-cue";
 
+/** 映している作品を、まだ映してよいか確かめる間隔 (#1443)。 */
+const VERIFY_INTERVAL_MS = 60_000;
+
 type Panel = (typeof PANELS)[number];
 
 const PANEL_TITLES: Record<Panel, string> = {
@@ -282,14 +285,19 @@ export function setUpConsole(root: HTMLElement): void {
       black(on) {
         for (const output of outputs) output.black(on);
       },
-      end() {
+      clear() {
+        keys.release();
+        stalled = false;
         forgetFindings();
         showOn(null);
+        main.clear();
+      },
+      end() {
+        this.clear();
         for (const output of outputs) {
           output.black(false);
           output.close();
         }
-        main.clear();
       },
     },
     () => {
@@ -297,6 +305,24 @@ export function setUpConsole(root: HTMLElement): void {
       render();
     }
   );
+
+  /** 映している間に公開をやめた・取り下げた作品を止め、並びがあれば次へ進む (#1443)。 */
+  async function verifyShowing(): Promise<void> {
+    const { from } = performance.state;
+    const stopped = await performance.verify((id, from) =>
+      api.select(id, from)
+    );
+    if (stopped === null) return;
+    const said = t.stoppedWork(stopped.title);
+    warning = said;
+    render();
+    if (from === null || playlist === null) return;
+    await playlist.step(1);
+    // 次の作品が映ると、前の作品の知らせは消える。止めたことは、その次まで残す。
+    warning = said;
+    render();
+  }
+  setInterval(() => void verifyShowing(), VERIFY_INTERVAL_MS);
 
   /** 作品に決めた映し方に替える用意をする。`value` を呼ぶと替わる。 */
   async function prepareShowing(

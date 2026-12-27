@@ -87,6 +87,9 @@ function refusalOf(status: number, body: unknown): Refusal {
 /** 答えを待つ上限。回線が半端に切れると、エラーも返らずに待ち続ける (#835)。 */
 const API_TIMEOUT_MS = 20_000;
 
+const collectionQuery = (from: string | null): string =>
+  from === null ? "" : `?${COLLECTION_PARAM}=${encodeURIComponent(from)}`;
+
 export class CastApi {
   readonly #web: string;
 
@@ -109,10 +112,13 @@ export class CastApi {
       : answer;
   }
 
-  /** 選んだ作品を映せるか確かめる。 */
-  async select(id: string): Promise<Answer<CastWork>> {
+  /** 作品を映せるか確かめる。`from` があれば、そのコレクションでまだ映す作品かも見る。 */
+  async select(
+    id: string,
+    from: string | null = null
+  ): Promise<Answer<CastWork>> {
     const answer = await this.#call<{ work: CastWork }>(
-      `/api/cast/works/${encodeURIComponent(id)}`
+      `/api/cast/works/${encodeURIComponent(id)}${collectionQuery(from)}`
     );
     return answer.ok ? { ok: true, value: answer.value.work } : answer;
   }
@@ -128,9 +134,7 @@ export class CastApi {
     signal: AbortSignal,
     from: string | null
   ): Promise<Answer<Program>> {
-    const query =
-      from === null ? "" : `?${COLLECTION_PARAM}=${encodeURIComponent(from)}`;
-    const path = `/api/cast/works/${encodeURIComponent(id)}/perform${query}`;
+    const path = `/api/cast/works/${encodeURIComponent(id)}/perform${collectionQuery(from)}`;
     return this.#call(path, {
       method: "POST",
       // 種類の無い要求は、Astro の CSRF の検査 (`checkOrigin`) が別オリジンのフォームとみなして断る。
