@@ -100,6 +100,7 @@ export class SurfacePanel {
   openStage(seat: Vec3, outputNames: readonly string[]): void {
     this.#seat = seat;
     this.#outputNames = outputNames;
+    this.#outputs.nameOutputs(outputNames);
     this.#spread = null;
     this.render();
   }
