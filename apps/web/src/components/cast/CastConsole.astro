@@ -2,12 +2,13 @@
 /**
  * Cast の上演の操作画面 (#1213)。#873 で決めた案 D の骨格のうち、作品 1 つを映すのに要る分。
  *
- * - 主の窓は作品でいっぱい。操作は上端の 1 本のバー、状態は直下の帯に、どちらも常に出す
- * - 作品の選択と出力は、主の窓に重ねて開く編集面に置く
- * - 半分の幅 (エディタと並べた形) では文字を畳み、出力の数・ブラックアウト・終了・帯は残す
+ * - 主の窓は作品でいっぱい。上演の操作は上端の 1 本のバー、状態は直下の帯に、どちらも常に出す
+ * - 用途は左端の列で「作品・マッピング・出力・確認」から選び、道具は隣のパネルに開く (#1448)
+ * - 半分の幅 (エディタと並べた形) では左端の列の文字を畳み、出力の数・ブラックアウト・終了・帯は残す
  *
- * - 四隅とマスクは「マッピング」の編集面で合わせる (`MappingTools`・`OutputMap`。#1225)
- * - 環境チェック (#1334) は「出力」の編集面に出し、警告の数だけをバーに出す
+ * - 面への配り方と四隅は「マッピング」(`MappingTools`)、出力窓と出力ごとの補正・マスクは「出力」に置く
+ *   (`OutputTools`・`OutputMap`。#1225)
+ * - 環境チェック (#1334) は「確認」に出し、警告の数だけを左端の列に出す
  *
  * 前へ / 次へ・再生 (#1437) は、コレクションから開いたときだけ出す。
  *
@@ -20,9 +21,12 @@ import { ICONS } from "../../lib/ui/icons";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
 import { DRAWER_CLOSE_ICON } from "../../scripts/ui/drawer-head";
 import LanguageLink from "../LanguageLink.astro";
+import MappingHead from "./MappingHead.astro";
 import MappingTools from "./MappingTools.astro";
 import OutputMap from "./OutputMap.astro";
+import OutputTools from "./OutputTools.astro";
 import SurfacePanes from "./SurfacePanes.astro";
+import "../../styles/cast-panel.css";
 import "../../styles/drawer.css";
 import "../../styles/toolbar-button.css";
 
@@ -47,6 +51,22 @@ const cueNames: Record<Cue, string> = {
   stars: t.cueStars,
   contours: t.cueContours,
 };
+const PANELS = [
+  { name: "works", label: t.works, icon: ICONS.studio, title: t.chooseWork },
+  {
+    name: "mapping",
+    label: t.mapping,
+    icon: PAGE_ICONS.mapping,
+    title: t.mappingHint,
+  },
+  {
+    name: "output",
+    label: t.output,
+    icon: PAGE_ICONS.outputs,
+    title: t.outputHint,
+  },
+  { name: "check", label: t.check, icon: PAGE_ICONS.check, title: t.checkHint },
+] as const;
 ---
 
 <div
@@ -117,52 +137,6 @@ const cueNames: Record<Cue, string> = {
         <span class="cast-count cast-position" data-part="position"></span>
       </div>
     )}
-    <div class="cast-group" role="group" aria-label={t.panels}>
-      <button
-        type="button"
-        class="toolbar-btn cast-text-btn"
-        data-panel-toggle="works"
-        aria-expanded="true"
-        aria-controls="cast-surface"
-        aria-label={t.works}
-        title={t.chooseWork}
-      >
-        <span class="cast-icon" set:html={ICONS.studio} />
-        <span class="cast-btn-text">{t.works}</span>
-      </button>
-      <button
-        type="button"
-        class="toolbar-btn cast-text-btn"
-        data-panel-toggle="output"
-        aria-expanded="false"
-        aria-controls="cast-surface"
-        aria-label={t.outputCount("0/1")}
-        title={t.outputWindows}
-      >
-        <span class="cast-icon" set:html={PAGE_ICONS.outputs} />
-        <span class="cast-btn-text">{t.output}</span>
-        <span class="cast-count" data-part="output-count">
-          0/1
-        </span>
-        <span
-          class="cast-count cast-warn"
-          data-part="output-warnings"
-          hidden
-        ></span>
-      </button>
-      <button
-        type="button"
-        class="toolbar-btn cast-text-btn"
-        data-panel-toggle="mapping"
-        aria-expanded="false"
-        aria-controls="cast-surface"
-        aria-label={t.mapping}
-        title={t.mappingHint}
-      >
-        <span class="cast-icon" set:html={PAGE_ICONS.mapping} />
-        <span class="cast-btn-text">{t.mapping}</span>
-      </button>
-    </div>
     <button
       type="button"
       class="button button-dense cast-blackout"
@@ -200,217 +174,260 @@ const cueNames: Record<Cue, string> = {
     )}
   </div>
 
-  <div class="cast-stage">
-    <div class="cast-frame" data-part="frame">
-      <div class="cast-canvas" data-part="canvas" inert></div>
-    </div>
-    <div class="cast-cover" data-part="cover" aria-hidden="true" hidden></div>
-
-    <div class="cast-surface" id="cast-surface" data-part="surface">
-      <div class="drawer-head">
-        <h2 class="drawer-title" data-part="surface-title">
-          {t.works}
-        </h2>
+  <div class="cast-main">
+    <div class="cast-rail" role="group" aria-label={t.panels}>
+      {PANELS.map(({ name, label, icon, title }) => (
         <button
           type="button"
-          class="drawer-close"
-          data-control="close-surface"
-          aria-label={t.closePanel}
-          title={`${t.closePanel} (Esc)`}
-          set:html={DRAWER_CLOSE_ICON}
-        />
+          class="toolbar-btn cast-rail-btn"
+          data-panel-toggle={name}
+          aria-expanded={name === "works" ? "true" : "false"}
+          aria-controls="cast-surface"
+          aria-label={name === "output" ? t.outputCount("0/1") : label}
+          title={title}
+        >
+          <span class="cast-icon" set:html={icon} />
+          <span class="cast-rail-text">{label}</span>
+          {name === "output" && (
+            <span class="cast-count" data-part="output-count">
+              0/1
+            </span>
+          )}
+          {name === "check" && (
+            <span
+              class="cast-count cast-warn"
+              data-part="output-warnings"
+              hidden
+            />
+          )}
+        </button>
+      ))}
+    </div>
+    <div class="cast-stage">
+      <div class="cast-frame" data-part="frame">
+        <div class="cast-canvas" data-part="canvas" inert></div>
       </div>
+      <div class="cast-cover" data-part="cover" aria-hidden="true" hidden></div>
 
-      <div class="cast-tools" data-panel="works">
-        <p class="cast-meta" id="cast-session" aria-live="polite">
-          {t.checkingLogin}
-        </p>
-        <form class="cast-find" data-part="find">
-          <label for="cast-work">{t.reference}</label>
-          <input
-            class="field field-dense"
-            id="cast-work"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            required
-          />
-          <button type="submit" class="button button-dense">
-            {t.select}
-          </button>
-        </form>
-        <p class="cast-warn" data-part="select-error" role="alert" hidden></p>
-        <div class="cast-selected" data-part="selected" hidden>
-          <p>
-            <span class="cast-title" data-part="selected-title"></span>
-            <span class="cast-author" data-part="selected-author"></span>
-          </p>
+      <div class="cast-surface" id="cast-surface" data-part="surface">
+        <div class="drawer-head">
+          <h2 class="drawer-title" data-part="surface-title">
+            {t.works}
+          </h2>
           <button
             type="button"
-            class="button button-primary button-dense"
-            data-control="start"
-          >
-            {t.start}
-          </button>
-          <p class="cast-meta">{t.keysNote}</p>
-          {collection !== null && (
-            <div class="cast-showing" data-part="showing" hidden>
-              <label>
-                {t.workMapping}
-                <select
-                  class="field field-dense"
-                  data-control="work-mapping"
-                  autocomplete="off"
-                />
-              </label>
-              <label>
-                {t.workFit}
-                <select
-                  class="field field-dense"
-                  data-control="work-fit"
-                  autocomplete="off"
-                >
-                  <option value="">{t.mappingFit}</option>
-                  <option value="contain">{t.contain}</option>
-                  <option value="cover">{t.cover}</option>
-                  <option value="stretch">{t.stretch}</option>
-                </select>
-              </label>
-              <button
-                type="button"
-                class="button button-dense"
-                data-control="use-for-all"
-              >
-                {t.useForAll}
-              </button>
-              <div class="cast-rehearsal">
-                <p class="cast-meta" data-part="rehearsal" role="status" />
+            class="drawer-close"
+            data-control="close-surface"
+            aria-label={t.closePanel}
+            title={`${t.closePanel} (Esc)`}
+            set:html={DRAWER_CLOSE_ICON}
+          />
+        </div>
+        <MappingHead />
+
+        <div class="cast-tools" data-panel="works">
+          <p class="cast-meta" id="cast-session" aria-live="polite">
+            {t.checkingLogin}
+          </p>
+          <form class="cast-find" data-part="find">
+            <label for="cast-work">{t.reference}</label>
+            <input
+              class="field field-dense"
+              id="cast-work"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              required
+            />
+            <button type="submit" class="button button-dense">
+              {t.select}
+            </button>
+          </form>
+          <p class="cast-warn" data-part="select-error" role="alert" hidden></p>
+          <div class="cast-selected" data-part="selected" hidden>
+            <p>
+              <span class="cast-title" data-part="selected-title"></span>
+              <span class="cast-author" data-part="selected-author"></span>
+            </p>
+            <button
+              type="button"
+              class="button button-primary button-dense"
+              data-control="start"
+            >
+              {t.start}
+            </button>
+            <p class="cast-meta">{t.keysNote}</p>
+            {collection !== null && (
+              <div class="cast-showing" data-part="showing" hidden>
+                <label>
+                  {t.workMapping}
+                  <select
+                    class="field field-dense"
+                    data-control="work-mapping"
+                    autocomplete="off"
+                  />
+                </label>
+                <label>
+                  {t.workFit}
+                  <select
+                    class="field field-dense"
+                    data-control="work-fit"
+                    autocomplete="off"
+                  >
+                    <option value="">{t.mappingFit}</option>
+                    <option value="contain">{t.contain}</option>
+                    <option value="cover">{t.cover}</option>
+                    <option value="stretch">{t.stretch}</option>
+                  </select>
+                </label>
                 <button
                   type="button"
                   class="button button-dense"
-                  data-control="mark-checked"
+                  data-control="use-for-all"
                 >
-                  {t.markChecked}
+                  {t.useForAll}
                 </button>
-                <p class="cast-meta" data-part="check-hint" />
+                <div class="cast-rehearsal">
+                  <p class="cast-meta" data-part="rehearsal" role="status" />
+                  <button
+                    type="button"
+                    class="button button-dense"
+                    data-control="mark-checked"
+                  >
+                    {t.markChecked}
+                  </button>
+                  <p class="cast-meta" data-part="check-hint" />
+                </div>
               </div>
+            )}
+          </div>
+          <div data-part="follow" hidden>
+            <label class="cast-follow">
+              <input
+                type="checkbox"
+                data-control="follow"
+                autocomplete="off"
+                checked
+              />
+              {t.follow}
+            </label>
+            <p
+              class="cast-meta"
+              data-part="follow-state"
+              role="status"
+              hidden
+            ></p>
+          </div>
+          <details class="cast-fold">
+            <summary>
+              {t.cue}
+              <small data-part="cue-name">{t.cueOff}</small>
+            </summary>
+            <div class="cast-fold-body">
+              <div class="cast-cues">
+                <select
+                  class="field field-dense"
+                  data-control="cue"
+                  aria-label={t.cue}
+                  autocomplete="off"
+                >
+                  <option value="">{t.cueOff}</option>
+                  {CUES.map((cue) => (
+                    <option value={cue}>{cueNames[cue]}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  class="button button-dense"
+                  data-control="try-cue"
+                  disabled
+                >
+                  {t.tryCue}
+                </button>
+              </div>
+              <p class="cast-meta">{t.cueNote}</p>
             </div>
+          </details>
+          {collection !== null && (
+            <Fragment>
+              <h3 class="cast-cap" data-part="programs-title">
+                {t.programs}
+              </h3>
+              <ol class="cast-works" data-part="programs"></ol>
+              <p class="cast-meta" data-part="checked-count" hidden></p>
+              <p class="cast-meta" data-part="programs-note" role="status">
+                {t.loadingWorks}
+              </p>
+            </Fragment>
           )}
+          <h3 class="cast-cap">{t.ownWorks}</h3>
+          <ul class="cast-works" data-part="works"></ul>
+          <p class="cast-meta" data-part="works-note">
+            {t.loadingWorks}
+          </p>
+          <p class="cast-meta">
+            <LanguageLink path="/" />
+          </p>
         </div>
-        <div data-part="follow" hidden>
+
+        <div class="cast-panel" data-panel="mapping" hidden>
+          <MappingTools />
+        </div>
+
+        <div class="cast-tools cast-devices" data-panel="output" hidden>
+          <ul class="cast-rows" data-part="outputs"></ul>
+          <template data-part="output-row">
+            <li class="cast-row cast-output">
+              <button
+                type="button"
+                class="cast-row-name"
+                data-control="select-output"
+              >
+                <span class="cast-output-text">
+                  <span>
+                    <strong data-part="output-name"></strong>
+                    <span class="cast-meta" data-part="output-state"></span>
+                  </span>
+                  <span class="cast-meta" data-part="output-size"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="button button-dense"
+                data-control="output"
+              >
+                {t.open}
+              </button>
+            </li>
+          </template>
+          <p class="cast-meta">{t.outputNote}</p>
+        </div>
+        <OutputTools />
+
+        <div class="cast-tools" data-panel="check" hidden>
           <label class="cast-follow">
-            <input
-              type="checkbox"
-              data-control="follow"
-              autocomplete="off"
-              checked
-            />
-            {t.follow}
+            <input type="checkbox" data-control="mark" autocomplete="off" />
+            {t.showNumbers}
           </label>
-          <p
-            class="cast-meta"
-            data-part="follow-state"
-            role="status"
-            hidden
-          ></p>
+          {stageId && (
+            <label class="cast-follow" title={t.simulateNote}>
+              <input
+                type="checkbox"
+                data-control="simulate"
+                autocomplete="off"
+              />
+              {t.simulate}
+            </label>
+          )}
+          <h3 class="cast-cap">{t.checks}</h3>
+          <ul class="cast-checks" data-part="checks"></ul>
+          <ul class="cast-checks" data-part="output-checks"></ul>
         </div>
-        {collection !== null && (
-          <Fragment>
-            <h3 class="cast-cap" data-part="programs-title">
-              {t.programs}
-            </h3>
-            <ol class="cast-works" data-part="programs"></ol>
-            <p class="cast-meta" data-part="checked-count" hidden></p>
-            <p class="cast-meta" data-part="programs-note" role="status">
-              {t.loadingWorks}
-            </p>
-          </Fragment>
-        )}
-        <h3 class="cast-cap">{t.ownWorks}</h3>
-        <ul class="cast-works" data-part="works"></ul>
-        <p class="cast-meta" data-part="works-note">
-          {t.loadingWorks}
-        </p>
-        <p class="cast-meta">
-          <LanguageLink path="/" />
-        </p>
       </div>
-
-      <div class="cast-tools" data-panel="output" hidden>
-        <ul class="cast-outputs" data-part="outputs"></ul>
-        <template data-part="output-row">
-          <li class="cast-output">
-            <span>
-              <strong data-part="output-name"></strong>
-              <span class="cast-meta" data-part="output-size"></span>
-            </span>
-            <button
-              type="button"
-              class="button button-dense"
-              data-control="output"
-            >
-              {t.open}
-            </button>
-            <span class="cast-meta" data-part="output-state"></span>
-            <ul class="cast-checks" data-part="output-checks"></ul>
-          </li>
-        </template>
-        <button
-          type="button"
-          class="button button-dense"
-          data-control="mark"
-          aria-pressed="false"
-        >
-          {t.showNumbers}
-        </button>
-        {stageId && (
-          <button
-            type="button"
-            class="button button-dense"
-            data-control="simulate"
-            aria-pressed="false"
-            title={t.simulateNote}
-          >
-            {t.simulate}
-          </button>
-        )}
-        <p class="cast-meta">{t.outputNote}</p>
-        <h3 class="cast-cap" id="cast-cue-label">
-          {t.cue}
-        </h3>
-        <div class="cast-cues">
-          <select
-            class="field field-dense"
-            data-control="cue"
-            aria-labelledby="cast-cue-label"
-            autocomplete="off"
-          >
-            <option value="">{t.cueOff}</option>
-            {CUES.map((cue) => (
-              <option value={cue}>{cueNames[cue]}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            class="button button-dense"
-            data-control="try-cue"
-            disabled
-          >
-            {t.tryCue}
-          </button>
-        </div>
-        <p class="cast-meta">{t.cueNote}</p>
-        <h3 class="cast-cap">{t.checks}</h3>
-        <ul class="cast-checks" data-part="checks"></ul>
+      <div class="cast-map">
+        <OutputMap />
+        <SurfacePanes />
       </div>
-
-      <div class="cast-tools" data-panel="mapping" hidden>
-        <MappingTools />
-      </div>
-    </div>
-    <div class="cast-map">
-      <OutputMap />
-      <SurfacePanes />
     </div>
   </div>
 </div>
@@ -512,14 +529,6 @@ const cueNames: Record<Cue, string> = {
     font-family: var(--code-font-family);
   }
 
-  .cast-text-btn {
-    gap: calc(var(--unit) / 2);
-    width: auto;
-    min-width: var(--toolbar-btn-size);
-    padding-inline: var(--unit);
-    font: inherit;
-  }
-
   /* 「黒を解く」に変わっても幅を保ち、左隣のボタンを動かさない */
   .cast-blackout {
     flex: none;
@@ -531,13 +540,6 @@ const cueNames: Record<Cue, string> = {
     border: var(--stroke-rule) solid currentcolor;
     font-family: var(--code-font-family);
     font-size: var(--text-label);
-  }
-
-  /* 半分の幅: 文字を畳んでアイコンと数だけにする */
-  @container cast-console (width < 48rem) {
-    .cast-btn-text {
-      display: none;
-    }
   }
 
   /* さらに狭い幅: 作品名を 1 段目、操作を 2 段目に分ける */
@@ -571,16 +573,64 @@ const cueNames: Record<Cue, string> = {
     color: var(--warn);
   }
 
-  /* 選んでいる切り替えは地が反転する。警告の色では読めない */
-  .cast-text-btn.is-active .cast-warn {
-    color: inherit;
-  }
-
   .cast-console[data-black] .cast-blackout,
   .cast-console[data-black] .cast-band,
   .cast-console[data-black] .cast-band > * {
     background: var(--fg);
     color: var(--bg);
+  }
+
+  /* ---- 左端の列 ---- */
+
+  .cast-main {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .cast-rail {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 4.5rem;
+    border-right: var(--stroke-rule) solid var(--rule);
+  }
+
+  .cast-rail-btn {
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    height: auto;
+    min-height: 3.5rem;
+    padding: calc(var(--unit) * 0.75) 0;
+    font: inherit;
+    font-size: var(--text-label);
+    line-height: 1.3;
+  }
+
+  .cast-rail-btn.is-active {
+    background: var(--surface);
+    box-shadow: inset 3px 0 0 var(--accent);
+    font-weight: 600;
+  }
+
+  .cast-rail-btn:is(:hover, :focus-visible) .cast-warn {
+    color: inherit;
+  }
+
+  /* 半分の幅: 文字を畳んでアイコンと数だけにする */
+  @container cast-console (width < 48rem) {
+    .cast-rail {
+      width: 2.75rem;
+    }
+
+    .cast-rail-btn {
+      min-height: 2.75rem;
+    }
+
+    .cast-rail-text {
+      display: none;
+    }
   }
 
   /* ---- 主の窓 ---- */
@@ -629,23 +679,54 @@ const cueNames: Record<Cue, string> = {
     border: none;
   }
 
-  /* ---- 編集面: 主の窓の左に重ねる ---- */
+  /* ---- パネル: 主の窓の左に重ねる ---- */
 
   .cast-surface {
     --toolbar-btn-size: var(--control-dense);
 
+    display: flex;
+    flex-direction: column;
     position: absolute;
     inset: 0 auto 0 0;
     width: min(20rem, 100%);
     overflow-y: auto;
     border-right: var(--stroke-rule) solid var(--rule);
     background: var(--surface);
+    container: cast-panel / size;
   }
 
   .cast-tools {
     display: grid;
+    flex: 1 1 0;
     gap: calc(var(--unit) * 1.5);
+    align-content: start;
+    min-height: 0;
+    overflow-y: auto;
     padding: calc(var(--unit) * 1.5) calc(var(--unit) * 2);
+  }
+
+  /* 投影面に配る間は一覧と調整が残りの高さを分け、手で置く間は下に出力の道具が続く */
+  .cast-panel {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .cast-console[data-main="panes"] .cast-panel {
+    flex: 1 1 0;
+  }
+
+  .cast-console[data-main="output"] .cast-devices {
+    flex: none;
+    max-height: 45%;
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  /* 編集している間の見出しは、保存と元に戻すの行 */
+  .cast-console[data-editing] .drawer-head,
+  .cast-console:not([data-editing]) :global(.mapping-head) {
+    display: none;
   }
 
   .cast-find {
@@ -686,7 +767,6 @@ const cueNames: Record<Cue, string> = {
   }
 
   .cast-works,
-  .cast-outputs,
   .cast-checks {
     margin: 0;
     padding: 0;
@@ -737,17 +817,21 @@ const cueNames: Record<Cue, string> = {
   }
 
   .cast-output {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0 var(--unit);
-    align-items: center;
-    padding-block: var(--unit);
+    gap: var(--unit);
+    padding: calc(var(--unit) / 2) var(--unit) calc(var(--unit) / 2) 0;
     border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
-  .cast-output [data-part="output-state"],
-  .cast-output .cast-checks {
-    grid-column: 1 / -1;
+  .cast-output-text {
+    display: grid;
+    overflow-wrap: anywhere;
+  }
+
+  .cast-output-text > :first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.5rem;
   }
 
   .cast-checks {
@@ -763,46 +847,51 @@ const cueNames: Record<Cue, string> = {
     color: var(--warn);
   }
 
-  /* ---- マッピング: 会場か出力の絵を大きく出し、道具を右に置く ---- */
+  /* ---- 会場・作品と面・出力の絵。何を出すかは `SurfacePanel` が決める ---- */
 
   .cast-map {
-    display: none;
+    display: grid;
     position: absolute;
-    inset: 0 min(21rem, 50%) 0 0;
+    inset: 0 0 0 min(20rem, 50%);
   }
 
-  /* 会場に映した様子は、開いている編集面を避けて見せる */
-  .cast-console[data-simulate]:not([data-panel="mapping"]) .cast-map {
-    display: grid;
+  .cast-console[data-main="work"] .cast-map {
+    display: none;
+  }
+
+  .cast-console:is([data-main="panes"], [data-main="output"]) .cast-surface {
+    width: min(20rem, 50%);
+  }
+
+  /* 会場に映した様子は、開いているパネルを避けて見せる */
+  .cast-console[data-main="venue"] .cast-map {
     inset: 0 0 0 min(20rem, 100%);
   }
 
-  .cast-console[data-simulate][data-panel=""] .cast-map {
+  .cast-console[data-main="venue"][data-panel=""] .cast-map {
     inset: 0;
   }
 
-  .cast-console[data-panel="mapping"] .cast-map {
-    display: grid;
-  }
-
-  .cast-console[data-panel="mapping"] .cast-surface {
-    inset: 0 0 0 auto;
-    width: min(21rem, 50%);
-    border-right: none;
-    border-left: var(--stroke-rule) solid var(--rule);
-  }
-
-  /* 狭い幅ではツール列を下に回し、上に枠を残す */
+  /* 狭い幅では道具を下に回し、上に絵を残す */
   @container cast-console (width < 34rem) {
-    .cast-map {
+    .cast-console:is([data-main="panes"], [data-main="output"]) .cast-map {
       inset: 0 0 50%;
     }
 
-    .cast-console[data-panel="mapping"] .cast-surface {
+    .cast-console:is([data-main="panes"], [data-main="output"]) .cast-surface {
       inset: 50% 0 0;
       width: 100%;
       border-top: var(--stroke-rule) solid var(--rule);
-      border-left: none;
+      border-right: none;
+    }
+  }
+
+  /* 高さが足りなければ、パネル全体を流す */
+  @container cast-panel (height < 26rem) {
+    .cast-console[data-main="panes"] .cast-panel,
+    .cast-console[data-main="output"] .cast-devices {
+      flex: none;
+      max-height: none;
     }
   }
 </style>

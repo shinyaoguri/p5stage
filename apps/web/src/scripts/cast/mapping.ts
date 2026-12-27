@@ -349,16 +349,20 @@ export class MappingEditor {
       this.#addPlacement({ ...placement, locked: undefined });
   }
 
-  /** 選んでいる配置を隠す・ロックする (#1427)。もう一度で戻す。 */
-  togglePlacement(mark: "hidden" | "locked"): void {
+  /** 配置を隠す・ロックする (#1427)。まとめて変えても、1 回で戻る。 */
+  markPlacements(
+    indices: readonly number[],
+    mark: "hidden" | "locked",
+    on: boolean
+  ): void {
     const { placements } = this.#mapping;
-    const { placement } = this;
-    if (placements === undefined || placement === null) return;
+    if (placements === undefined) return;
     this.#commit({
-      placements: replaced(placements, this.#placed!, {
-        ...placement,
-        [mark]: placement[mark] ? undefined : true,
-      }),
+      placements: placements.map((placement, index) =>
+        indices.includes(index)
+          ? { ...placement, [mark]: on || undefined }
+          : placement
+      ),
     });
   }
 

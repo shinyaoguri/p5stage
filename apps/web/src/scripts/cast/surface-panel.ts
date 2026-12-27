@@ -1,6 +1,6 @@
 /**
- * マッピングの編集面の全体 (#1398 / ADR 1398)。合わせ方と見る絵を選び、作品を投影面ごとに配る。
- * 出力の上の四隅とマスクは `MappingPanel` が受け持つ。
+ * 「マッピング」と「出力」のパネルの全体 (#1398 / ADR 1398・1448)。どの絵と道具を出すかを決め、作品を
+ * 投影面ごとに配る。面の一覧は `SurfaceList`、出力の上の四隅とマスクは `MappingPanel` が受け持つ。
  *
  * 絵はどれも受け側が描き、この画面は枠とつまみだけを重ねる。受け側は取り込みが 1 つずつ増えるので、
  * 見えている間だけ置く。
@@ -23,7 +23,6 @@ import {
 
 import { castMessages } from "../../lib/i18n/cast";
 import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
-import { stageNames } from "../../lib/i18n/stage-names";
 import { project, type Optics } from "../../lib/stages/calibrate";
 import type { Vec3 } from "../../lib/stages/model";
 import {
@@ -37,6 +36,7 @@ import {
   type Venue,
 } from "../../lib/stages/venue-view";
 import { pageLocale } from "../ui/page-locale";
+import { splitDetail } from "./detail-split";
 import type { MappingEditor } from "./mapping";
 import type { MappingPanel } from "./mapping-panel";
 import { showNumber, watchTyping } from "./number-field";
@@ -44,14 +44,12 @@ import { Panes } from "./panes";
 import { poseOf, posed, scaled, shifted, type Pose } from "./placement";
 import { ReceiverFrame } from "./receiver-frame";
 import { SpreadView } from "./spread-view";
+import { LINES, SurfaceList, surfaceLabel } from "./surface-list";
 
 const t = castSurfaceMessages(pageLocale());
 const cast = castMessages(pageLocale());
-const names = stageNames(pageLocale());
 
 const SVG = "http://www.w3.org/2000/svg";
-/** 色だけに頼らずに配置を見分ける、線の種類。 */
-const LINES = ["none", "8 4", "2 4", "10 3 2 3"];
 /** 押したのか、見回したのかを分ける動き (CSS の画素)。 */
 const CLICK_SLOP = 4;
 /** 視点に客席を選んだときの、目の高さ (m)。ステージエディタと同じ。 */
@@ -67,14 +65,17 @@ const pointsOf = (points: readonly Point[]) =>
 const cornersOf = (quad: Quad): Point[] =>
   QUAD_CORNERS.map((corner) => quad[corner]);
 
+/** 編集のパネル。どちらも同じマッピングを直す。 */
+export type EditorView = "mapping" | "output";
+
 export class SurfacePanel {
   readonly #root: HTMLElement;
   readonly #editor: MappingEditor;
   readonly #outputs: MappingPanel;
   readonly #panes: Panes;
+  readonly #list: SurfaceList;
   readonly #pictures = new Map<Picture, ReceiverFrame>();
-  #open = false;
-  #look: "venue" | "output" = "venue";
+  #view: EditorView | null = null;
   #runOrigin: string | null = null;
   /** ステージを開いているか。開いていなければ、投影面には配れない。 */
   #seat: Vec3 | null = null;
@@ -82,7 +83,7 @@ export class SurfacePanel {
   #outputNames: readonly string[] = [];
   /** 会場の絵で、出力の絵を模型に当てて見せるか (#1404)。 */
   #simulate = false;
-  /** 編集面を開いていない間も、会場に映した様子を見せるか (#1441)。 */
+  /** 「マッピング」か「出力」を開いていない間も、会場に映した様子を見せるか (#1441)。 */
   #showing = false;
   /** まとめて配る視点を決めている間だけある。 */
   #spread: SpreadView | null = null;
@@ -94,6 +95,12 @@ export class SurfacePanel {
     this.#editor = editor;
     this.#outputs = outputs;
     this.#panes = new Panes(this.#part("panes"), () => this.render());
+    this.#list = new SurfaceList(
+      this.#part("list"),
+      this.#part<HTMLTemplateElement>("row"),
+      editor
+    );
+    splitDetail(this.#part("split"), this.#part("detail"));
     this.#connect();
     new ResizeObserver(() => this.render()).observe(this.#part("venue"));
   }
@@ -107,18 +114,32 @@ export class SurfacePanel {
     this.render();
   }
 
-  /** 会場に映した様子を、主の窓いっぱいに見せる。編集面を開いている間は、編集の絵が先。 */
+  /** 会場に映した様子を、主の窓いっぱいに見せる。編集している間は、編集の絵が先。 */
   simulate(on: boolean): void {
     this.#showing = on;
     this.render();
   }
 
-  get #roaming(): boolean {
-    return this.#showing && !this.#open;
+  /** 直す道具を出しているか。手で四隅を置く形では、「出力」のパネルは窓の開け閉めだけになる。 */
+  get editing(): boolean {
+    return this.#onVenue || this.#onOutput;
   }
 
-  toggle(open: boolean): void {
-    this.#open = open;
+  get #onVenue(): boolean {
+    return this.#view === "mapping" && this.#editor.onSurfaces;
+  }
+
+  /** 出力 1 台の絵の上で、四隅とマスクを動かしているか。 */
+  get #onOutput(): boolean {
+    return this.#view === (this.#editor.onSurfaces ? "output" : "mapping");
+  }
+
+  get #roaming(): boolean {
+    return this.#showing && !this.editing;
+  }
+
+  open(view: EditorView | null): void {
+    this.#view = view;
     this.render();
   }
 
@@ -143,46 +164,48 @@ export class SurfacePanel {
       });
   }
 
-  get #onVenue(): boolean {
-    return this.#editor.onSurfaces && this.#look === "venue";
-  }
-
   render(): void {
     const editor = this.#editor;
+    const { onSurfaces, mapping } = editor;
+    const venue = this.#onVenue;
+    this.#root.toggleAttribute("data-editing", this.editing);
+    // 主の窓に何を出すか。
+    this.#root.dataset.main = venue
+      ? "panes"
+      : this.#onOutput
+        ? "output"
+        : this.#roaming
+          ? "venue"
+          : "work";
+    this.#outputs.toggle(this.#onOutput);
+    this.#outputs.render();
+    this.#part("panes").hidden = !venue && !this.#roaming;
+    this.#part("tools").hidden = !venue;
+    this.#head("output-tools").hidden = !this.#onOutput;
+    if (!venue) this.#spread = null;
+
+    this.#head<HTMLSelectElement>("fit").value = mapping.fit;
+    this.#head("fit-note").hidden = editor.ownFit === null;
+    // ステージを開いていなければ、投影面には配れない。
+    const placeable = this.#seat !== null || onSurfaces;
+    this.#head("way").hidden = !placeable;
+    this.#head("way-note").hidden = placeable;
+    for (const button of this.#ways()) {
+      const on = (button.dataset.way === "surface") === onSurfaces;
+      button.setAttribute("aria-pressed", String(on));
+      button.classList.toggle("is-active", on);
+    }
+    this.#head<HTMLButtonElement>("undo").disabled = !editor.canUndo;
+    this.#head<HTMLButtonElement>("redo").disabled = !editor.canRedo;
+    if (this.#onOutput) this.#renderOverlap();
     if (this.#roaming) {
-      this.#outputs.toggle(false);
-      this.#spread = null;
-      this.#part("panes").hidden = false;
       this.#drop("art");
       this.#drop("front");
       this.#faceVenue();
       this.#renderVenue();
       return;
     }
-    const { onSurfaces, mapping } = editor;
-    const venue = this.#open && this.#onVenue;
-    this.#outputs.toggle(this.#open && !venue);
-    this.#outputs.render();
-    this.#part("panes").hidden = !venue;
-    this.#part("tools").hidden = !this.#onVenue;
-    this.#head("output-tools").hidden = this.#onVenue;
-    if (!this.#open) {
-      this.#clearPictures();
-      return;
-    }
-
-    this.#head<HTMLSelectElement>("fit").value = mapping.fit;
-    this.#head("fit-note").hidden = editor.ownFit === null;
-    const way = this.#head<HTMLSelectElement>("way");
-    way.value = onSurfaces ? "surface" : "hand";
-    way.disabled = this.#seat === null && !onSurfaces;
-    this.#head("way-note").hidden = !way.disabled;
-    this.#head("look-row").hidden = !onSurfaces;
-    this.#head<HTMLSelectElement>("look").value = this.#look;
-    this.#head<HTMLButtonElement>("undo").disabled = !editor.canUndo;
-    this.#head<HTMLButtonElement>("redo").disabled = !editor.canRedo;
     if (!venue) {
-      this.#spread = null;
       this.#clearPictures();
       return;
     }
@@ -197,11 +220,15 @@ export class SurfacePanel {
     const start = this.#part<HTMLButtonElement>("spread");
     start.hidden = spreading;
     start.disabled = editor.venue === null;
-    this.#renderList();
-    this.#renderOverlap();
+    this.#part("loading").hidden = editor.venue !== null;
+    this.#list.render();
     this.#renderSpread();
     this.#renderVenue();
     this.#renderChosen();
+  }
+
+  #ways(): NodeListOf<HTMLElement> {
+    return this.#head("way").querySelectorAll<HTMLElement>("[data-way]");
   }
 
   /** 模型が替わったら、客席から見始める。 */
@@ -217,92 +244,18 @@ export class SurfacePanel {
     return this.#roaming ? name === "venue" : this.#panes.isOpen(name);
   }
 
-  #label(code: string): string {
-    const surfaces = this.#editor.venue?.surfaces;
-    const face = surfaces?.get(code);
-    if (surfaces === undefined) return code;
-    if (face === undefined) return t.missing(code);
-    const plain = ({ solid, key }: typeof face) =>
-      [names.name(solid.name), key && names.faceName(key)]
-        .filter(Boolean)
-        .join(" ");
-    const label = plain(face);
-    const same = [...surfaces.values()].filter((one) => plain(one) === label);
-    return same.length > 1
-      ? `${label} (${names.code(face.solid.code)})`
-      : label;
-  }
-
-  #renderList(): void {
-    const { venue, surface, placed, mapping } = this.#editor;
-    const { placements = [] } = mapping;
-    this.#part("loading").hidden = venue !== null;
-
-    const select = this.#part<HTMLSelectElement>("surface");
-    const codes = [
-      ...new Set([
-        ...(venue?.surfaces.keys() ?? []),
-        ...placements.map((placement) => placement.surface),
-      ]),
-    ];
-    // 開いている一覧を作り直さない。
-    const listed = codes.join("\n");
-    if (select.dataset.listed !== listed) {
-      select.dataset.listed = listed;
-      select.replaceChildren(
-        new Option(t.choose, ""),
-        ...codes.map((code) => new Option(this.#label(code), code))
-      );
-    }
-    select.value = surface ?? "";
-    this.#part<HTMLButtonElement>("place").disabled =
-      surface === null ||
-      !venue?.surfaces.has(surface) ||
-      placements.length >= MAX_CAST_PLACEMENTS;
-
-    const items = this.#part("items");
-    while (items.children.length > placements.length)
-      items.lastElementChild!.remove();
-    while (items.children.length < placements.length) {
-      const index = items.children.length;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "button button-dense";
-      const line = document.createElementNS(SVG, "svg");
-      line.setAttribute("viewBox", "0 0 24 8");
-      line.setAttribute("aria-hidden", "true");
-      const path = document.createElementNS(SVG, "path");
-      path.setAttribute("d", "M0 4H24");
-      path.setAttribute("stroke-dasharray", LINES[index % LINES.length]!);
-      line.appendChild(path);
-      button.appendChild(line);
-      button.appendChild(document.createElement("span"));
-      button.addEventListener("click", () =>
-        this.#editor.selectPlacement(index)
-      );
-      items.appendChild(button);
-    }
-    placements.forEach((placement, index) => {
-      const button = items.children[index]!;
-      button.querySelector("span")!.textContent = [
-        this.#label(placement.surface),
-        placement.hidden && t.hidden,
-        placement.locked && t.locked,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      button.setAttribute("aria-pressed", String(index === placed));
-    });
-  }
-
-  /** 重なりの分け方と、選んでいる面に映す機器。プロジェクタが 2 台からの話なので、1 台なら出さない。 */
-  #renderOverlap(): void {
-    const { venue, surface, mapping } = this.#editor;
-    const projectors = (venue?.outputs ?? []).flatMap(({ kind }, index) =>
+  /** 模型の中のプロジェクタ。出力の番号で返す。 */
+  get #projectors(): number[] {
+    return (this.#editor.venue?.outputs ?? []).flatMap(({ kind }, index) =>
       kind === "projector" ? [index] : []
     );
-    const many = projectors.length > 1;
-    this.#part("overlap-tools").hidden = !many || this.#spread !== null;
+  }
+
+  /** 重なりの分け方。プロジェクタが 2 台からの話なので、1 台なら出さない。 */
+  #renderOverlap(): void {
+    const { onSurfaces, mapping } = this.#editor;
+    this.#part("overlap-tools").hidden =
+      !onSurfaces || this.#projectors.length < 2;
     const { blend } = mapping;
     this.#part<HTMLSelectElement>("overlap").value = !blend
       ? "all"
@@ -313,12 +266,20 @@ export class SurfacePanel {
     if (blend)
       this.#part<HTMLInputElement>("overlap-width").valueAsNumber =
         blend.width * 100;
+  }
 
+  /** 選んでいる面に映すプロジェクタ。2 台からの話なので、1 台なら出さない。 */
+  #renderLitBy(): void {
+    const { venue, surface, mapping } = this.#editor;
+    const projectors = this.#projectors;
     const screen = venue?.outputs.some(
       (output) => output.kind === "display" && output.surface === surface
     );
     this.#part("lit-by-row").hidden =
-      !many || screen || surface === null || !venue?.surfaces.has(surface);
+      projectors.length < 2 ||
+      screen === true ||
+      surface === null ||
+      !venue?.surfaces.has(surface);
     const list = this.#part("lit-by");
     const listed = projectors.join();
     if (list.dataset.listed !== listed) {
@@ -335,15 +296,19 @@ export class SurfacePanel {
         })
       );
     }
+    const lit = projectors.filter(
+      (index) =>
+        surface === null || !mapping.outputs[index]?.off?.includes(surface)
+    );
     projectors.forEach((index, at) => {
       const button = list.children[at]!;
       button.textContent = this.#outputNames[index] ?? "";
-      const off = surface !== null && mapping.outputs[index]?.off;
-      button.setAttribute(
-        "aria-pressed",
-        String(!(off && off.includes(surface)))
-      );
+      button.setAttribute("aria-pressed", String(lit.includes(index)));
     });
+    this.#part("lit-by-value").textContent =
+      lit.length === projectors.length
+        ? t.litByAll(lit.length)
+        : t.litBySome(lit.length, projectors.length);
   }
 
   /** 会場を見回す絵の画素。枠が隠れていれば 1 × 1。 */
@@ -454,7 +419,7 @@ export class SurfacePanel {
           const button = document.createElement("button");
           button.type = "button";
           button.className = "button button-dense";
-          button.textContent = this.#label(code);
+          button.textContent = surfaceLabel(venue, code);
           button.addEventListener("click", () => {
             this.#spread?.toggle(code);
             this.render();
@@ -515,11 +480,20 @@ export class SurfacePanel {
       );
     } else this.#drop("front");
 
-    this.#part("chosen").hidden = placement === null;
+    this.#renderLitBy();
+    this.#part("none").hidden = surface !== null;
+    this.#part("picked").hidden = surface === null;
+    if (surface !== null)
+      this.#part("name").textContent = surfaceLabel(venue, surface);
+    const place = this.#part<HTMLButtonElement>("place");
+    place.hidden = placement !== null;
+    place.disabled =
+      face === undefined || placements.length >= MAX_CAST_PLACEMENTS;
+    for (const name of ["chosen", "duplicate", "remove"])
+      this.#part(name).hidden = placement === null;
+    const locked = placement?.locked === true;
+    this.#part("lock-note").hidden = !locked;
     if (placement === null) return;
-    const locked = placement.locked === true;
-    this.#part<HTMLInputElement>("hidden").checked = placement.hidden === true;
-    this.#part<HTMLInputElement>("locked").checked = locked;
     for (const name of ["free", "fill", "ratio", "remove"])
       this.#part<HTMLButtonElement>(name).disabled = locked;
     const pose = poseOf(placement.area);
@@ -539,6 +513,11 @@ export class SurfacePanel {
         )
       );
     }
+    const { source } = placement;
+    this.#part("area-value").textContent =
+      `${pose.width.toFixed(2)}×${pose.height.toFixed(2)}`;
+    this.#part("source-value").textContent =
+      `${source.x}, ${source.y} · ${source.width}×${source.height}`;
   }
 
   #numbers(): NodeListOf<HTMLInputElement> {
@@ -758,28 +737,17 @@ export class SurfacePanel {
 
   #connect(): void {
     const editor = this.#editor;
-    this.#head("way").addEventListener("change", () =>
-      editor.useSurfaces(
-        this.#head<HTMLSelectElement>("way").value === "surface"
-      )
-    );
+    for (const button of this.#ways())
+      button.addEventListener("click", () =>
+        editor.useSurfaces(button.dataset.way === "surface")
+      );
     this.#head("fit").addEventListener("change", () => {
       const { value } = this.#head<HTMLSelectElement>("fit");
       const fit = CAST_FIT_MODES.find((mode) => mode === value);
       if (fit !== undefined) editor.setFit(fit);
     });
-    this.#head("look").addEventListener("change", () => {
-      const { value } = this.#head<HTMLSelectElement>("look");
-      this.#look = value === "output" ? "output" : "venue";
-      this.render();
-    });
     this.#head("undo").addEventListener("click", () => editor.undo());
     this.#head("redo").addEventListener("click", () => editor.redo());
-    this.#part("surface").addEventListener("change", () =>
-      editor.selectSurface(
-        this.#part<HTMLSelectElement>("surface").value || null
-      )
-    );
     for (const [name, action] of [
       ["place", () => editor.place()],
       ["duplicate", () => editor.duplicatePlacement()],
@@ -819,10 +787,6 @@ export class SurfacePanel {
         this.render();
       });
     }
-    for (const mark of ["hidden", "locked"] as const)
-      this.#part(mark).addEventListener("change", () =>
-        editor.togglePlacement(mark)
-      );
     this.#connectOverlap();
     this.#connectVenue();
     this.#connectSpread();

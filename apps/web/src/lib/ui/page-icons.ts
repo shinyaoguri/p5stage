@@ -19,6 +19,13 @@ export const PAGE_ICONS = {
   pause: decorative(lucide.Pause),
   outputs: decorative(lucide.Monitor),
   mapping: decorative(lucide.VectorPolygon),
+  check: decorative(lucide.Grid3x3),
+  undo: decorative(lucide.Undo2),
+  redo: decorative(lucide.Redo2),
+  hidden: decorative(lucide.EyeOff),
+  unlocked: decorative(lucide.LockOpen),
+  fill: decorative(lucide.Maximize),
+  ratio: decorative(lucide.Proportions),
   // ステージエディタの足す棚 (#967 / ADR 0151)
   room: decorative(lucide.DoorOpen),
   solidBox: decorative(lucide.Box),

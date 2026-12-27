@@ -401,9 +401,9 @@ test("出力窓を開かずに、会場の模型に映した様子を順に見�
   // マッピングの編集へ移っても、戻っても続く。やめると主の窓に戻る。
   await page.locator('[data-panel-toggle="mapping"]').click();
   await expect(page.locator('[data-map="way"]')).toBeVisible();
-  await page.locator('[data-panel-toggle="output"]').click();
+  await page.locator('[data-panel-toggle="check"]').click();
   await expect(page.locator('[data-surface="venue-lines"]')).toBeVisible();
-  await page.getByRole("button", { name: "模擬投影" }).click();
+  await page.getByLabel("模擬投影").uncheck();
   await expect(page.locator('[data-surface="venue-lines"]')).toBeHidden();
 });
 
