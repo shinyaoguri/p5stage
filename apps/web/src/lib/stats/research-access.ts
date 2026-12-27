@@ -20,7 +20,7 @@ import { researchStatsOrigin, researchStatsStarted } from "./research";
 /** 作品ページが記録をどう送るか。理由は返さない。 */
 export type ResearchMode = "off" | "counts" | "log";
 
-/** 研究用の Worker への口。Beta・Dev には無い。 */
+/** 研究用の Worker への service binding。Beta・Dev には無い。 */
 function researchLog(): ResearchLogService | null {
   return (
     (env as unknown as { RESEARCH_LOG?: ResearchLogService }).RESEARCH_LOG ??
@@ -37,7 +37,7 @@ export function researchCollects(request: Request, url: URL): boolean {
   return started && isResearchRegion((request as { cf?: RegionSignals }).cf);
 }
 
-/** ログインしている本人と、その人の記録の口。`userId` は必ずセッションから取る。 */
+/** ログインしている本人と、その人の記録の service binding。`userId` は必ずセッションから取る。 */
 export async function requireResearchLog(
   request: Request
 ): Promise<

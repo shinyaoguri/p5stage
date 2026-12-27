@@ -63,7 +63,7 @@ describe("p5stage-stats の wrangler.jsonc", () => {
     expect(webIds).not.toContain(d1.database_id);
   });
 
-  it("本体は記録の口だけに結び付け、Beta と Dev は結び付けない (ADR 0815)", () => {
+  it("本体は記録の entrypoint だけに結び付け、Beta と Dev は結び付けない (ADR 0815)", () => {
     expect(web.services).toEqual([
       {
         binding: "RESEARCH_LOG",
