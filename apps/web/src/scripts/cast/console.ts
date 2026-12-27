@@ -19,6 +19,7 @@ import { watchRevision } from "../ui/revision-watch";
 import type {
   CastCollection,
   CastProgram,
+  RehearsalInput,
   ShowingChange,
 } from "../../lib/cast/collection";
 import {
@@ -41,6 +42,7 @@ import { MappingSaves } from "./mapping-saves";
 import { OutputWindow } from "./output-window";
 import { Performance } from "./performance";
 import { Playlist } from "./playlist";
+import { latestRehearsal, rehearsalDetail, rehearsalMark } from "./rehearsal";
 import { SurfacePanel } from "./surface-panel";
 import { castShortcut, mappingHistory, mappingNudge } from "./shortcut";
 
@@ -96,6 +98,8 @@ export function setUpConsole(root: HTMLElement): void {
   const collection = root.dataset.collection ?? null;
   let playlist: Playlist | null = null;
   let programs: CastCollection | null = null;
+  /** 送っている途中の、映し方の変更の数。 */
+  let choosing = 0;
   /** 次の作品と一緒に替える、マッピングと合わせ方 (#1439)。 */
   let applyShowing: () => void = () => undefined;
   /** 選んでいる作品が、コレクションの演目から選んだものか。 */
@@ -478,22 +482,55 @@ export function setUpConsole(root: HTMLElement): void {
     for (const name of ["previous", "next"])
       control(name).disabled = playing === null || !playlist.playable;
     [...part("programs").children].forEach((row, index) => {
+      const work = programs?.works[index];
+      const note = row.querySelector("small");
+      if (work && note) setText(note, programNote(work));
       if (from !== null && playlist?.works[index]?.id === playing?.id)
         row.setAttribute("aria-current", "true");
       else row.removeAttribute("aria-current");
     });
+    const works = rehearsing() ? (programs?.works ?? []) : [];
+    const checked = works.filter(
+      (work) =>
+        work.performable &&
+        !work.mappingLost &&
+        latestRehearsal(work, saves.baseId)?.changed.length === 0
+    );
+    setText(
+      part("checked-count"),
+      works.length === 0 ? "" : t.checkedCount(checked.length, works.length)
+    );
+  }
+
+  /** 主催が、コレクションのステージを開いているか。映し方を選べ、確かめた記録が見える。 */
+  function rehearsing(): boolean {
+    return (
+      programs?.host === true &&
+      programs.stageId !== null &&
+      programs.stageId === saves.stageId
+    );
+  }
+
+  /** 演目の行の右側。使えない理由があれば、確かめた記録より先に出す。 */
+  function programNote(work: CastProgram): string {
+    if (!work.performable) return t.notPerformable;
+    if (work.mappingLost) return t.mappingLost;
+    return [
+      rehearsing()
+        ? rehearsalMark(latestRehearsal(work, saves.baseId), t)
+        : null,
+      work.mapping?.name,
+      t.seconds(work.seconds),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
 
   /** 選んでいる演目の映し方の欄。主催が、コレクションのステージを開いているときだけ。 */
   function renderShowing(): void {
     if (collection === null) return;
     const work = programs?.works.find(({ id }) => id === selected?.id);
-    const shown =
-      work !== undefined &&
-      selectedFrom !== null &&
-      programs?.host === true &&
-      programs.stageId !== null &&
-      programs.stageId === saves.stageId;
+    const shown = work !== undefined && selectedFrom !== null && rehearsing();
     part("showing").hidden = !shown;
     if (!shown) return;
     const list = find<HTMLSelectElement>('[data-control="work-mapping"]');
@@ -517,6 +554,51 @@ export function setUpConsole(root: HTMLElement): void {
     }
     list.value = mapping?.id ?? "";
     find<HTMLSelectElement>('[data-control="work-fit"]').value = work.fit ?? "";
+    setText(
+      part("rehearsal"),
+      rehearsalDetail(latestRehearsal(work, saves.baseId), t, pageLocale())
+    );
+    control("mark-checked").hidden = shownNow() === null;
+    setText(
+      part("check-hint"),
+      shownNow() !== null
+        ? ""
+        : saves.dirty && performance.state.playing?.id === work.id
+          ? t.checkNeedsSave
+          : t.checkNeedsShowing
+    );
+  }
+
+  /** 選んでいる演目が絵になって映っていれば、確かめたと残す内容。映っていなければ null。 */
+  function shownNow(): RehearsalInput | null {
+    const { playing, revision, from } = performance.state;
+    const work = programs?.works.find(({ id }) => id === selected?.id);
+    const place =
+      openOutputs().length > 0 ? "output" : simulating ? "simulated" : null;
+    const { stageVersion, opened } = saves;
+    if (
+      work === undefined ||
+      from === null ||
+      playing?.id !== work.id ||
+      revision === null ||
+      place === null ||
+      stageVersion === null ||
+      !rendered ||
+      stalled ||
+      // 変えている途中の映し方は、まだ映っていない。
+      choosing > 0 ||
+      // 保存していない調整で映したものは、次に同じ形では映らない。
+      saves.dirty
+    )
+      return null;
+    return {
+      work: work.id,
+      place,
+      revision,
+      stageVersion,
+      mapping: opened && { id: opened.id, revision: opened.revision },
+      fit: work.fit,
+    };
   }
 
   /** 環境チェックの行を書き、警告の数を返す。 */
@@ -617,6 +699,8 @@ export function setUpConsole(root: HTMLElement): void {
     const opener = panel;
     panel = next;
     mapping.toggle(next === "mapping");
+    if (next === "works" && collection !== null)
+      void refreshPrograms(collection);
     render();
     if (next === null && inside && opener !== null) {
       find(`[data-panel-toggle="${opener}"]`).focus();
@@ -766,6 +850,9 @@ export function setUpConsole(root: HTMLElement): void {
         if (selected !== null) chooseFor([selected.id]);
       });
     }
+    control("mark-checked").addEventListener("click", () => {
+      void markChecked(collection);
+    });
     control("use-for-all").addEventListener("click", () =>
       chooseFor(programs?.works.map(({ id }) => id) ?? [])
     );
@@ -919,6 +1006,33 @@ export function setUpConsole(root: HTMLElement): void {
     render();
   }
 
+  /** 選んでいる演目を、映して確かめたと残す (#1113)。 */
+  async function markChecked(ref: string): Promise<void> {
+    const input = shownNow();
+    if (input === null) return;
+    const answer = await api.recordRehearsal(ref, input);
+    if (answer.ok) showPrograms(ref, answer.value);
+    setText(part("programs-note"), answer.ok ? "" : answer.refusal.message);
+    render();
+  }
+
+  /** 主催の一覧を読み直す。確かめた後に変わったものを、画面を開いたままでも知らせる。 */
+  async function refreshPrograms(ref: string): Promise<void> {
+    if (programs?.host !== true) return;
+    const before = programs;
+    const answer = await api.collection(ref);
+    // 待つ間に、別の操作が新しい一覧を書いた。
+    if (!answer.ok || programs !== before) return;
+    const next = new Map(answer.value.works.map((work) => [work.id, work]));
+    // 映す並びは開いたときのまま。無くなった作品は、映せないものとして残す。
+    const works = before.works.map(
+      (work) => next.get(work.id) ?? { ...work, performable: false }
+    );
+    if (JSON.stringify(works) === JSON.stringify(before.works)) return;
+    showPrograms(ref, { ...answer.value, works });
+    render();
+  }
+
   /** 演目の一覧を書く。 */
   function showPrograms(ref: string, next: CastCollection): void {
     programs = next;
@@ -932,13 +1046,7 @@ export function setUpConsole(root: HTMLElement): void {
       ...next.works.map((work) =>
         workRow(
           `${work.title} · ${work.author}`,
-          !work.performable
-            ? t.notPerformable
-            : work.mappingLost
-              ? t.mappingLost
-              : [work.mapping?.name, t.seconds(work.seconds)]
-                  .filter(Boolean)
-                  .join(" · "),
+          programNote(work),
           work.performable ? choose(work) : null
         )
       )
@@ -950,7 +1058,10 @@ export function setUpConsole(root: HTMLElement): void {
     ref: string,
     works: ShowingChange["works"]
   ): Promise<void> {
+    choosing += 1;
+    render();
     const answer = await api.chooseShowings(ref, works);
+    choosing -= 1;
     if (answer.ok) showPrograms(ref, answer.value);
     setText(part("programs-note"), answer.ok ? "" : answer.refusal.message);
     render();

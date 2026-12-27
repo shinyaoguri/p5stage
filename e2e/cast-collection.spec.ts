@@ -406,3 +406,70 @@ test("出力窓を開かずに、会場の模型に映した様子を順に見�
   await page.getByRole("button", { name: "模擬投影" }).click();
   await expect(page.locator('[data-surface="venue-lines"]')).toBeHidden();
 });
+
+test("映して確かめた演目と、その後に変わった演目を見分ける (#1113)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await createStudioAsHost(page, { title: `E2E 上演 ${Date.now()}` });
+  const stage = await createStage(page, "教室の壁", exhibition);
+  await addCollection(page, {
+    title: "展示",
+    playSeconds: 600,
+    stage: `${WEB_ORIGIN}/stages/${stage}`,
+  });
+  const red = await createWork(page, "赤", "public", paint("rgb(255,0,0)"));
+  await enter(page, red);
+  await enter(
+    page,
+    await createWork(page, "青", "public", paint("rgb(0,0,255)"))
+  );
+  const entries = `/api${new URL(page.url()).pathname.replace(/^\/ja/, "")}/entries`;
+
+  await relayCastApi(page);
+  await collection(page, "展示")
+    .getByRole("link", { name: "模擬投影で見る" })
+    .click();
+  const programs = page.locator('[data-part="programs"] li');
+  const count = page.locator('[data-part="checked-count"]');
+  const detail = page.locator('[data-part="rehearsal"]');
+  const mark = page.getByRole("button", { name: "確認済みにする" });
+  await expect(count).toHaveText("2 作のうち 0 作が確認済みです。");
+  await expect(programs.first()).toContainText("未確認 · 600 秒");
+  await programs.first().getByRole("button").click();
+  await expect(mark).toBeHidden();
+  await expect(
+    page.getByText("この作品を映すと、確認済みにできます。")
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "映す", exact: true }).click();
+  await mark.click();
+  await expect(programs.first()).toContainText("確認済み");
+  await expect(programs.nth(1)).toContainText("未確認");
+  await expect(count).toHaveText("2 作のうち 1 作が確認済みです。");
+  await expect(detail).toContainText("模擬投影で確認しました。");
+  await page.reload();
+  await expect(programs.first()).toContainText("確認済み");
+
+  // 作者が保存しただけでは変わらない。出し直すと、開いたままの画面でも分かる。
+  await saveWork(page, red, paint("rgb(0,255,0)"));
+  const works = page.locator('[data-panel-toggle="works"]');
+  const reopen = async () => {
+    await works.click();
+    const read = page.waitForResponse(/\/api\/cast\/collections\//);
+    await works.click();
+    await read;
+  };
+  await reopen();
+  await expect(programs.first()).toContainText("確認済み");
+  const again = await page.request.post(`${WEB_ORIGIN}${entries}`, {
+    headers: { Origin: WEB_ORIGIN },
+    data: { sketch: red },
+  });
+  expect(again.status()).toBe(200);
+  await reopen();
+  await expect(programs.first()).toContainText("確認後に変更あり");
+  await programs.first().getByRole("button").click();
+  await expect(detail).toContainText("その後の変更: 出し直し");
+  await expect(count).toHaveText("2 作のうち 0 作が確認済みです。");
+});

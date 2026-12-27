@@ -52,7 +52,8 @@ const SHOTS = [
   },
   {
     file: "cast-collection.png",
-    caption: "Cast — コレクションの作品を順に映す #1437",
+    caption:
+      "Cast — コレクションの作品を順に映し、確かめた演目を残す #1437 #1113",
   },
   {
     file: "cast-collection-simulate.png",
@@ -393,8 +394,15 @@ function scenes(): void {
       "映しています"
     );
     await page.waitForTimeout(1500);
-    await page.locator('[data-part="programs"] button').nth(1).click();
+    await page.locator('[data-part="programs"] button').first().click();
     await page.locator('[data-control="work-fit"]').selectOption("cover");
+    await expect(
+      page.locator('[data-part="programs"] li').first()
+    ).toContainText("未確認");
+    await page.getByRole("button", { name: "確認済みにする" }).click();
+    await expect(page.locator('[data-part="checked-count"]')).toContainText(
+      "1 作が確認済み"
+    );
     await settle(page);
     await page.screenshot({ path: shotPath("cast-collection.png") });
     await page.locator('[data-panel-toggle="output"]').click();

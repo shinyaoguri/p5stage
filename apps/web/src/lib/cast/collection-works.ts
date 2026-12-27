@@ -20,6 +20,7 @@ import { loadStudioPage, type StudioPageEntry } from "../studios/store";
 import type { StudioRole } from "../studios/studio";
 import type { CastCollection, ShowingChange } from "./collection";
 import { findMappings } from "./mappings";
+import { loadRehearsals, type CurrentEntry } from "./rehearsals";
 import { canPerformWork } from "./work-access";
 
 interface OpenedCollection {
@@ -109,6 +110,18 @@ export async function requireCollectionEntry(
     : { entry: found.entry };
 }
 
+/** 確かめた記録と比べる、今の行。 */
+export const currentEntry = ({
+  entry,
+  mappingId,
+  fit,
+}: StudioPageEntry): CurrentEntry => ({
+  sketchId: entry.sketchId,
+  revision: entry.addedRevision,
+  mappingId,
+  fit,
+});
+
 export async function castCollection(
   opened: OpenedCollection,
   viewerId: number
@@ -120,6 +133,15 @@ export async function castCollection(
     stageId === null || chosen.length === 0
       ? null
       : await findMappings(env.DB, stageId, chosen);
+  const rehearsals =
+    stageId === null || opened.role !== "host"
+      ? null
+      : await loadRehearsals(
+          env.DB,
+          opened.collectionId,
+          stageId,
+          opened.entries.map(currentEntry)
+        );
   return {
     title: opened.title,
     stageId,
@@ -141,6 +163,7 @@ export async function castCollection(
           : null,
         mappingLost: stageId !== null && mappingId !== null && !mapping,
         fit,
+        rehearsals: rehearsals?.get(sketch.id) ?? [],
         // コードを伏せたピックは限定公開の作品だけなので、作者のほかは映せない。作者には見える。
         performable:
           canPerformWork(sketch, viewerId) &&

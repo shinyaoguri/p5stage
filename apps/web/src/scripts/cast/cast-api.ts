@@ -10,6 +10,7 @@ import type {
 import {
   COLLECTION_PARAM,
   type CastCollection,
+  type RehearsalInput,
   type ShowingChange,
 } from "../../lib/cast/collection";
 import type { CastWork } from "../../lib/cast/work-access";
@@ -42,6 +43,7 @@ const MAPPING_ERRORS: ReadonlySet<unknown> = new Set([
   "needs_beta",
   "not_found",
   "production_only",
+  "rehearsal_changed",
   "terms_required",
   "too_large",
 ]);
@@ -169,6 +171,15 @@ export class CastApi {
   ): Promise<Answer<CastCollection>> {
     const path = `/api/cast/collections/${encodeURIComponent(ref)}`;
     return this.#send("PUT", path, { works } satisfies ShowingChange);
+  }
+
+  /** 主催が、映して確かめたことを残す (#1113)。残した後の一覧を返す。 */
+  recordRehearsal(
+    ref: string,
+    input: RehearsalInput
+  ): Promise<Answer<CastCollection>> {
+    const path = `/api/cast/collections/${encodeURIComponent(ref)}`;
+    return this.#send("POST", path, input);
   }
 
   mapping(id: string, signal?: AbortSignal): Promise<Answer<StoredMapping>> {
