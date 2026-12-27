@@ -80,6 +80,7 @@ export function mappedPicture(
         ],
         depth: view.depth,
         alone: view.alone,
+        ...(view.shade && { shade: true }),
         draws: view.draws.map(({ part, place, source }) => {
           const [px, py, pw] = rows(place);
           return {

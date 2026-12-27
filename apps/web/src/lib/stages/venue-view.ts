@@ -8,20 +8,25 @@ import {
   type Homography,
   type Matrix34,
   type OutputView,
+  type Point,
   type Quad,
   type Rect,
   type Size,
   type VenueMesh,
+  type ViewDraw,
 } from "@p5stage/shared";
 import { rowsOf } from "./align";
 import type { Optics } from "./calibrate";
-import { dot, sub } from "./locate";
+import { cross, dot, sub } from "./locate";
 import type { ProjectorDef, Vec3 } from "./model";
 
 /** 投影面 1 つと、その上の座標。面の中央が原点で、表から見て右と下へ数える。 */
 export interface VenueSurface {
   /** 三角形のまとまりの番号。 */
   part: number;
+  /** 面のある立体と、その中での面の印。面が 1 つの立体では空。 */
+  solid: { code: string; name: string };
+  key: string;
   center: Vec3;
   right: Vec3;
   down: Vec3;
@@ -153,6 +158,73 @@ export function placedWhole(
   };
 }
 
+/** 面に置いた作品を描く指示。模型に無い面のものは除く。 */
+const drawsOf = (
+  surfaces: Venue["surfaces"],
+  placements: readonly CastPlacement[]
+): ViewDraw[] =>
+  placements.flatMap(({ surface, source, area }) => {
+    const face = surfaces.get(surface);
+    const place = toRect(area, source);
+    return face && place
+      ? [
+          {
+            part: face.part,
+            place: flat(after(place, onSurface(face))),
+            source,
+          },
+        ]
+      : [];
+  });
+
+/** 面を正面から、`size` の画素いっぱいに見る行列。 */
+function frontRows(face: VenueSurface, { width, height }: Size): Rows34 {
+  const [x, y, w] = onSurface(face);
+  return [
+    combine(x, width / face.width, w, width / 2),
+    combine(y, height / face.height, w, height / 2),
+    w,
+  ];
+}
+
+/** 編集の絵: 好きな位置から会場を見回す。ディスプレイの画面に置いたものも一緒に出す。 */
+export function roamView(
+  { surfaces }: Venue,
+  placements: readonly CastPlacement[],
+  camera: Optics
+): OutputView {
+  const { rows, depth } = projectorRows(camera);
+  return {
+    matrix: flat(rows),
+    depth,
+    alone: null,
+    draws: drawsOf(surfaces, placements),
+    shade: true,
+  };
+}
+
+/** 編集の絵: 面 1 つを正面から見る。 */
+export function frontView(
+  { surfaces }: Venue,
+  placements: readonly CastPlacement[],
+  surface: string,
+  size: Size
+): OutputView | null {
+  const face = surfaces.get(surface);
+  return face
+    ? {
+        matrix: flat(frontRows(face, size)),
+        depth: [0, 0, 0, 1],
+        alone: face.part,
+        draws: drawsOf(
+          surfaces,
+          placements.filter((placement) => placement.surface === surface)
+        ),
+        shade: true,
+      }
+    : null;
+}
+
 /** `index` 番目の出力の見え方。配置を持たない設定なら null。 */
 export function outputView(
   { surfaces, outputs }: Venue,
@@ -170,13 +242,7 @@ export function outputView(
     ({ rows, depth } = projectorRows(target.optics));
   else {
     if (!screen) return null;
-    const { width, height } = output.size;
-    const [x, y, w] = onSurface(screen);
-    rows = [
-      combine(x, width / screen.width, w, width / 2),
-      combine(y, height / screen.height, w, height / 2),
-      w,
-    ];
+    rows = frontRows(screen, output.size);
   }
   const correct =
     output.correction && correcting(output.correction, output.size);
@@ -185,19 +251,113 @@ export function outputView(
   const screens = new Set(
     outputs.flatMap((o) => (o.kind === "display" ? [o.surface] : []))
   );
-  const draws = placements.flatMap(({ surface, source, area }) => {
-    const face = surfaces.get(surface);
-    const place = toRect(area, source);
-    if (!face || !place) return [];
-    if (screen ? face !== screen : screens.has(surface)) return [];
-    return [
-      { part: face.part, place: flat(after(place, onSurface(face))), source },
-    ];
-  });
+  const draws = drawsOf(
+    surfaces,
+    placements.filter(({ surface }) =>
+      target.kind === "display"
+        ? surface === target.surface
+        : !screens.has(surface)
+    )
+  );
   return {
     matrix: flat(rows),
     depth,
     alone: screen ? screen.part : null,
     draws,
+  };
+}
+
+/** 面の上の点の、ステージでの位置。 */
+export const atSurface = (
+  { center, right, down }: VenueSurface,
+  { x, y }: Point
+): Vec3 => center.map((n, i) => n + right[i]! * x + down[i]! * y) as Vec3;
+
+/** 画素の先にある、いちばん手前の表の面。無ければ null。 */
+export function pick(
+  { mesh, surfaces }: Venue,
+  camera: Optics,
+  [px, py]: readonly [number, number]
+): string | null {
+  const turn = rowsOf(camera.rot);
+  const focal = camera.throwRatio * camera.width;
+  const local: Vec3 = [
+    (px - camera.width / 2) / focal,
+    ((0.5 + camera.shiftV) * camera.height - py) / focal,
+    -1,
+  ];
+  const ray = turn.map((row) => dot(row, local)) as Vec3;
+  const { points } = mesh;
+  const at = (i: number): Vec3 => [
+    points[i * 3]!,
+    points[i * 3 + 1]!,
+    points[i * 3 + 2]!,
+  ];
+  let found: string | null = null;
+  let nearest = Infinity;
+  for (const [code, { part }] of surfaces) {
+    const { start, count } = mesh.parts[part]!;
+    for (let i = start; i < start + count; i += 3) {
+      const a = at(i);
+      const [u, v] = [sub(at(i + 1), a), sub(at(i + 2), a)];
+      const normal = cross(u, v);
+      const facing = -dot(ray, normal);
+      // 裏を向いた面は、絵でも抜いてある。
+      if (facing <= 0) continue;
+      const from = sub(camera.pos, a);
+      const far = dot(from, normal) / facing;
+      if (far <= 0 || far >= nearest) continue;
+      const side = cross(from, ray);
+      const [s, t] = [dot(v, side) / facing, -dot(u, side) / facing];
+      if (s < 0 || t < 0 || s + t > 1) continue;
+      nearest = far;
+      found = code;
+    }
+  }
+  return found;
+}
+
+/** 会場を見回す目。`yaw`・`pitch` は中心から見た目の向き (ラジアン)、`far` は中心からの距離 (m)。 */
+export interface Orbit {
+  center: Vec3;
+  yaw: number;
+  pitch: number;
+  far: number;
+}
+/** 会場の全体が収まる、客席のほうからの目。 */
+export function orbitFrom({ mesh }: Venue, seat: Vec3): Orbit {
+  const low: Vec3 = [Infinity, Infinity, Infinity];
+  const high: Vec3 = [-Infinity, -Infinity, -Infinity];
+  mesh.points.forEach((n, i) => {
+    const k = i % 3;
+    low[k] = Math.min(low[k]!, n);
+    high[k] = Math.max(high[k]!, n);
+  });
+  const center = low.map((n, i) => (n + high[i]!) / 2) as Vec3;
+  const [x, , z] = sub(seat, center);
+  return {
+    center,
+    yaw: Math.hypot(x, z) < 0.01 ? 0 : Math.atan2(x, z),
+    pitch: 0.25,
+    far: Math.max(0.5, Math.hypot(...sub(high, low)) * 0.95),
+  };
+}
+export function orbitOptics(
+  { center, yaw, pitch, far }: Orbit,
+  { width, height }: Size
+): Optics {
+  const [flat, up] = [Math.cos(pitch) * far, Math.sin(pitch) * far];
+  return {
+    pos: [
+      center[0] + Math.sin(yaw) * flat,
+      center[1] + up,
+      center[2] + Math.cos(yaw) * flat,
+    ],
+    rot: [-pitch, yaw, 0],
+    width,
+    height,
+    // 縦長の枠でも、横と同じだけ収まる画角にする。
+    throwRatio: Math.max(1, height / width),
+    shiftV: 0,
   };
 }

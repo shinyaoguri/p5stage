@@ -44,6 +44,8 @@ export interface OutputView {
   readonly alone: number | null;
   /** 並びが重なり順。 */
   readonly draws: readonly ViewDraw[];
+  /** 何も置いていない面にも、形が分かる明るさを付ける。編集の絵だけに使い、出力窓では使わない。 */
+  readonly shade?: true;
 }
 
 /** 頂点の数の上限。GLB の大きさの上限 (ADR 0118) から出うる数より大きく取る。 */
@@ -131,5 +133,11 @@ export function parseOutputView(value: unknown): OutputView | null {
       },
     });
   }
-  return { matrix, depth, alone, draws };
+  return {
+    matrix,
+    depth,
+    alone,
+    draws,
+    ...(value.shade === true && { shade: true }),
+  };
 }
