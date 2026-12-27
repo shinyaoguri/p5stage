@@ -72,6 +72,16 @@ describe("基準点の保存 (#1130)", () => {
     });
   });
 
+  it("合わせる前の印は保存で残り、外しても投影の版は進まない (#1144)", () => {
+    const rough = newScene();
+    rough.projectors[0]!.rough = true;
+    const kept = parseStage(stage(rough)).scene;
+    expect(kept.projectors[0]!.rough).toBe(true);
+    const plain = parseStage(stage(newScene())).scene;
+    expect(plain.projectors[0]).not.toHaveProperty("rough");
+    expect(changes(kept, plain).projection).toBe(false);
+  });
+
   it("使えない名前・座標・重なった識別子と、上限を超えた数を断る", () => {
     const [p] = points as [PointDef];
     const bad = (value: unknown) => () =>

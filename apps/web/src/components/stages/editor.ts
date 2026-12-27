@@ -57,11 +57,11 @@ export async function startEditor(root: HTMLElement) {
   const registered = new Set<string>();
   root.inert = true;
   try {
-    const [{ mountStageEditor, newScene }, { readModel }] = await Promise.all([
-      import("./stage-editor-scene"),
-      import("./mesh"),
-    ]);
-    const scene = source?.scene ?? newScene();
+    const [{ mountStageEditor, newScene, emptyScene }, { readModel }] =
+      await Promise.all([import("./stage-editor-scene"), import("./mesh")]);
+    const scene =
+      source?.scene ??
+      (root.dataset.venue === undefined ? newScene() : emptyScene());
     for (const s of scene.solids) {
       if (!s.hash || models.has(s.hash)) continue;
       const res = await fetch("/api/stages/" + source!.id + "/" + s.hash, {

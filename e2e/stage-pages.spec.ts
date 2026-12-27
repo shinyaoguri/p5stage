@@ -105,7 +105,7 @@ test("模型を並べる一覧 A と、幅に合わせて操作を横と下に�
     await fits();
     await page.getByRole("link", { name: "一覧に戻る" }).click();
     await expect(
-      page.getByRole("link", { name: "ステージを作る" })
+      page.getByRole("link", { name: "自由に作る" })
     ).toHaveAttribute("href", "/stages/new");
   }
 });

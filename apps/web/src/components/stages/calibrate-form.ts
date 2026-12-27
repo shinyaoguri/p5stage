@@ -40,20 +40,24 @@ interface Mark extends Place {
   px: Pixel;
   /** 実物に重なったと確かめたか。まだなら計算に使わない。 */
   set: boolean;
+  /** 確かめたときの模型の点。後で測り直して動いたかを見る。 */
+  was?: { at: Vec3; corner: boolean };
 }
 interface Draft {
   marks: Mark[];
   current: number;
   known: boolean;
   /** 合わせる前の設定。適用した後に戻せるようにする。 */
-  before: Optics | null;
+  before: (Optics & Settings) | null;
 }
-export type Settings = Pick<Optics, "pos" | "rot" | "throwRatio" | "shiftV">;
+export type Settings = Pick<Optics, "pos" | "rot" | "throwRatio" | "shiftV"> & {
+  rough?: boolean;
+};
 /** 今のプロジェクタ。key は、選び直しても同じ物を指す。 */
 export interface Target {
   key: object;
   number: number;
-  optics(): Optics;
+  optics(): Optics & Settings;
 }
 
 const MOST = 32;
@@ -127,6 +131,12 @@ export function mountCalibrate(
       : noPlace();
     return { ...place, px: [0, 0], set: false };
   }
+  /** 点を選ぶ前に置いた基準点も、最初の点の候補にする。 */
+  function seed(draft: Draft) {
+    const [m] = draft.marks;
+    if (draft.marks.length > 1 || !m || m.set || m.base) return;
+    if (!m.place.some(Boolean)) draft.marks = [blank({ ...draft, marks: [] })];
+  }
   /** まだ合わせていない十字を、今分かっている設定で映るはずの所へ置く。 */
   function guess(m: Mark) {
     if (m.set || !target) return;
@@ -139,6 +149,15 @@ export function mountCalibrate(
     Math.round(Math.min(width - 1, Math.max(0, x))),
     Math.round(Math.min(height - 1, Math.max(0, y))),
   ];
+
+  const isCorner = (at: Vec3, corners: Vec3[]) =>
+    corners.some((c) => gap(c, at) < 1e-3);
+  /** 確かめた後で、基準点が動いたか、使った角が模型から無くなったか。 */
+  const drifted = (m: Mark, at: Vec3 | null, corners: Vec3[]) =>
+    !!at &&
+    m.set &&
+    !!m.was &&
+    (gap(at, m.was.at) > 1e-4 || (m.was.corner && !isCorner(at, corners)));
 
   const currentMark = () => {
     const draft = target && draftOf(target);
@@ -153,8 +172,11 @@ export function mountCalibrate(
   /** 今の点を合わせたことにして、次のまだの点へ進む。 */
   function confirm() {
     const m = currentMark();
-    if (!m || !target || !readPlace(m, view.points()).at) return;
+    if (!m || !target) return;
+    const { at } = readPlace(m, view.points());
+    if (!at) return;
     m.set = true;
+    m.was = { at, corner: isCorner(at, view.edges().flat()) };
     const draft = draftOf(target);
     const next = draft.marks.findIndex((x) => !x.set);
     if (next >= 0) draft.current = next;
@@ -324,7 +346,11 @@ export function mountCalibrate(
         at: places[i]!.at!,
         px: draft.marks[i]!.px,
       }));
-      result = calibrate(matches, now, draft.known, view.edges().flat());
+      const corners = view.edges().flat();
+      const stale = draft.marks.map((m, i) =>
+        drifted(m, places[i]!.at, corners)
+      );
+      result = calibrate(matches, now, draft.known, corners);
       const misses = result.ok
         ? result.fit.misses
         : result.reason === "mismatch"
@@ -343,10 +369,12 @@ export function mountCalibrate(
           ? note
           : n < 0
             ? t.unset
-            : misses
-              ? t.off(one(misses[n]!))
-              : t.matched;
-        small.className = bad ? "se-chip-none" : "";
+            : stale[i]
+              ? t.stale
+              : misses
+                ? t.off(one(misses[n]!))
+                : t.matched;
+        small.className = bad || stale[i] ? "se-chip-none" : "";
       }
       const m = draft.marks[draft.current]!;
       markInvalid(host, "mark-place", m.place);
@@ -360,12 +388,15 @@ export function mountCalibrate(
         !places[draft.current]!.at;
       host
         .querySelector('[data-part="calibrate-result"]')!
-        .replaceChildren(...linesOf(result, used, now));
+        .replaceChildren(
+          ...(stale.includes(true) ? [callout(t.recheck)] : []),
+          ...linesOf(result, used, now)
+        );
       const apply = host.querySelector<HTMLButtonElement>(
         "[data-calibrate-apply]"
       )!;
       const fit = fitOf();
-      const same = !!fit && close(now, fit);
+      const same = !!fit && !now.rough && close(now, fit);
       apply.disabled = !fit || same;
       apply.textContent = same ? t.applied : t.apply;
       const ink = (i: number): [string, string] =>
@@ -568,6 +599,17 @@ export function mountCalibrate(
       render();
     },
     refresh,
+    /** 欄を開き、映す図形を選んだ所から始める。 */
+    start(next: Pattern) {
+      pattern = next;
+      open = true;
+      host.replaceChildren();
+      if (target) seed(draftOf(target));
+      const m = currentMark();
+      if (m) guess(m);
+      render("summary");
+      host.scrollIntoView({ block: "start" });
+    },
     /** 模型で選んだ所 (ステージの座標) を、今の点にする。 */
     pickMatch(at: THREE.Vector3) {
       const m = currentMark();

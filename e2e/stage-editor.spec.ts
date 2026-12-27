@@ -105,7 +105,7 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
       await page.goto("/stages");
       const mark = page.locator(".bar-logo .logo-mark");
       const before = await mark.boundingBox();
-      await page.getByRole("link", { name: "ステージを作る" }).click();
+      await page.getByRole("link", { name: "自由に作る" }).click();
       await expect(page.locator('[data-part="app"]')).toBeVisible();
       await expect(page.locator(".site-header")).toHaveCount(0);
       await expect(page.locator(".bar-logo")).toHaveAttribute("href", "/");
@@ -1654,8 +1654,15 @@ test.describe("採寸点に合わせた位置と向き (#1132)", () => {
     await expect(value(app, "rz")).toHaveValue("90");
     // 傾きは数値でも直せる。
     await changeValue(app, "rx", "0");
-    await changeValue(app, "rz", "0");
-    await expect(value(app, "rx")).toHaveCount(0);
+    // 光の計算が終わると欄が作り直され、打っている途中の値が消えることがある。傾きが無くなると欄も消える。
+    await expect(async () => {
+      const last = value(app, "rz");
+      if ((await last.count()) > 0) {
+        await last.fill("0", { timeout: 1000 });
+        await page.keyboard.press("Tab");
+      }
+      await expect(value(app, "rx")).toHaveCount(0, { timeout: 1000 });
+    }).toPass();
   });
 });
 
@@ -2408,6 +2415,133 @@ test.describe("会場で合わせる (#1122)", () => {
     await page.reload();
     await expect(app).toHaveAttribute("data-ready", "true");
     expect((await savedStage(page)).scene).toEqual(scene);
+  });
+
+  test("実際の会場から、何も無い所で始めて、測った壁と箱にプロジェクタを合わせて保存できる (#1144)", async ({
+    page,
+  }) => {
+    test.slow();
+    await page.goto("/edit");
+    await login(page);
+    await page.goto("/stages");
+    await page.getByRole("link", { name: "実際の会場から作る" }).click();
+    const app = page.locator('[data-part="app"]');
+    await expect(app).toHaveAttribute("data-ready", "true");
+    const guide = part(app, "guide");
+    const step = (name: string) => guide.locator(`[data-step="${name}"]`);
+    const now = guide.locator('[aria-current="step"]');
+    // 仮の部屋もプロジェクタも無い。
+    await expect(part(app, "room-count")).toHaveText("0");
+    await expect(part(app, "solid-count")).toHaveText("0");
+    await expect(part(app, "projectors")).toContainText("まだありません");
+    await expect(step("match")).toBeDisabled();
+    await app.locator('[data-control="save"]').click();
+    await expect(part(app, "status")).toContainText("映す面がありません");
+
+    await expect(now).toContainText("プロジェクタを足す");
+    await now.click();
+    await expect(part(app, "settings")).toContainText("今の位置は仮のものです");
+    await expect(now).toContainText("基準点を足す");
+    for (const x of [-1.8, 1.5]) {
+      await step("points").click();
+      await changeValue(app, "px", String(x));
+      await changeValue(app, "pz", "-3");
+    }
+    // 基準点を、そのまま壁の角に使う。
+    await expect(now).toContainText("採寸から作る");
+    await now.click();
+    await part(app, "build").locator('[data-length="height"]').fill("1.4");
+    await app.locator("[data-build-create]").click();
+    await addItem(app, "box");
+    for (const [key, value] of [
+      ["w", "1.2"],
+      ["h", "1.2"],
+      ["px", "-0.75"],
+      ["py", "0.6"],
+      ["pz", "-1.45"],
+    ] as const)
+      await changeValue(app, key, value);
+
+    await expect(now).toContainText("プロジェクタを合わせる");
+    await expect(step("match")).toContainText("0/1");
+    await expect(step("check")).toBeDisabled();
+    await now.click();
+    // 角にした基準点を、座標を入れ直さずに順に合わせる。
+    const floor: Vec3[] = [
+      [-1.8, 0, -3],
+      [1.5, 0, -3],
+    ];
+    for (const [i, at] of floor.entries()) {
+      if (i) await panel(app).locator("[data-match-add]").click();
+      await expect(value(app, "mark-base")).toHaveValue("点" + (i + 1));
+      await aim(app, hit(at));
+      await panel(app).locator("[data-match-set]").click();
+    }
+    for (const at of [
+      [-1.8, 1.4, -3],
+      [1.5, 1.4, -3],
+      [-0.15, 1.2, -1.15],
+      [-1.35, 1.2, -1.15],
+      [-0.15, 0, -1.15],
+    ] as Vec3[]) {
+      await panel(app).locator("[data-match-add]").click();
+      await place(app, at);
+      await aim(app, hit(at));
+      await panel(app).locator("[data-match-set]").click();
+    }
+    await expect(outcome(app)).toContainText("ずれの RMS");
+    // 基準点を測り直しても、ほかの入力は残り、確かめる点が分かる。
+    await pointRow(app, 1).click();
+    await changeValue(app, "px", "-1.79");
+    await step("match").click();
+    await expect(row(app, 1)).toContainText("模型が変わった");
+    await expect(row(app, 2)).toContainText("ずれ");
+    await expect(row(app, 7)).toContainText("ずれ");
+    await expect(outcome(app)).toContainText("もう一度確かめて");
+    await pointRow(app, 1).click();
+    await changeValue(app, "px", "-1.8");
+    await step("match").click();
+    await expect(outcome(app)).not.toContainText("もう一度確かめて");
+
+    await apply(app).click();
+    await expect(part(app, "settings")).not.toContainText("仮のもの");
+    await expect(now).toContainText("輪郭で確かめる");
+    await expect(step("match")).toContainText("1/1");
+    await now.click();
+    await expect(value(app, "pattern")).toHaveValue("outline");
+    await app.locator('[data-control="save"]').click();
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+    const { scene } = await savedStage(page);
+    expect(scene.solids).toHaveLength(2);
+    expect(scene.projectors).toHaveLength(1);
+    expect(scene.projectors[0]).not.toHaveProperty("rough");
+    for (const [i, x] of scene.projectors[0].pos.entries())
+      expect(Math.abs(x - real.pos[i]!)).toBeLessThan(0.03);
+    await page.reload();
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await expect(part(app, "guide")).toBeHidden();
+    expect((await savedStage(page)).scene).toEqual(scene);
+  });
+
+  test("合わせていないプロジェクタは、保存して開き直しても仮のものと分かる (#1144)", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, false, {
+      ...exhibition,
+      projectors: exhibition.projectors.map((p, i) =>
+        i ? p : { ...p, rough: true }
+      ),
+    });
+    await expect(part(app, "guide")).toBeVisible();
+    await part(app, "tree").locator("button[data-projector]").first().click();
+    await part(app, "settings").locator("[data-keep]").click();
+    await expect(part(app, "settings")).not.toContainText("仮のもの");
+    // 位置は変わらないので、版は進まない。
+    await expect(part(app, "status")).toHaveAttribute("data-dirty", "look");
+    await page.goto(page.url().replace(/\/edit$/, ""));
+    await expect(page.locator("[data-stage-info]")).toContainText(
+      "会場で合わせていないプロジェクタ 1 台"
+    );
   });
 
   test("足りない・平らに偏る・取り違えたときは、直し方を示して設定を変えない", async ({

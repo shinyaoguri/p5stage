@@ -484,7 +484,7 @@ test.describe("英語を既定にした環境", () => {
     await login(page);
     await page.goto("/stages");
     expect(await untranslated(page)).toEqual([]);
-    await page.getByRole("link", { name: "Create a stage" }).click();
+    await page.getByRole("link", { name: "Start from scratch" }).click();
     const app = page.locator("[data-stage-editor]");
     await expect(app).toHaveAttribute("data-ready", "true");
     expect(await untranslated(page)).toEqual([]);

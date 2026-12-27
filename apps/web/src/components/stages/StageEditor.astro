@@ -10,8 +10,10 @@ import { castEntryOrigin } from "../../lib/cast/release";
 interface Props {
   stage: Stage | null;
   copy: boolean;
+  /** 実際の会場から作るか。部屋もプロジェクタも無い所から始める。 */
+  venue?: boolean;
 }
-const { stage, copy } = Astro.props;
+const { stage, copy, venue } = Astro.props;
 const { locale } = Astro.locals;
 const t = stageEditorMessages(locale);
 const backPath = stage ? "/stages/" + stage.id : "/stages";
@@ -42,6 +44,7 @@ const id = (name: string) => `stage-editor-${name}`;
   data-part="app"
   data-initial={JSON.stringify(stage)}
   data-copy={String(copy)}
+  data-venue={venue ? "" : undefined}
   data-cast={cast}
   aria-labelledby={id("title")}
 >
@@ -220,6 +223,7 @@ const id = (name: string) => `stage-editor-${name}`;
         <input type="file" data-model hidden accept=".glb,model/gltf-binary" />
       </div>
       <div class="se-tree" data-part="tree">
+        <details open data-part="guide" hidden></details>
         <details open>
           <summary>
             {t.rooms}
@@ -1239,6 +1243,38 @@ const id = (name: string) => `stage-editor-${name}`;
   .se-tree :global(ul) {
     padding: 0;
     list-style: none;
+  }
+
+  .se-tree :global(ol) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+  }
+
+  .se-tree :global([data-step])::before {
+    counter-increment: step;
+    content: counter(step);
+    color: var(--muted);
+  }
+
+  .se-tree :global([data-step][aria-current]) {
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  }
+
+  .se-tree :global([data-step]:disabled) {
+    color: var(--muted);
+    cursor: default;
+  }
+
+  .se-tree :global([data-step] small) {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .se-tree :global(li > .se-muted) {
+    padding: calc(var(--unit) / 2) var(--panel-inset);
   }
 
   .se-tree :global(button) {

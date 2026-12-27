@@ -38,6 +38,8 @@ import { disposeTag, makeTag } from "./markers";
 import { mountAlign } from "./align";
 import { mountBuild } from "./build-form";
 import { mountCalibrate, type Target } from "./calibrate-form";
+import { mountGuide, type Step } from "./guide";
+import { stageGuideMessages } from "../../lib/i18n/stage-guide";
 import { mountMeasure, spotsOf, type Subject } from "./measure";
 import { stageEditorMessages } from "../../lib/i18n/stage-editor";
 import { stageNames } from "../../lib/i18n/stage-names";
@@ -136,6 +138,7 @@ interface Projector extends Output {
   throwRatio: number;
   shiftV: number;
   mount: string;
+  rough: boolean;
   cam: THREE.PerspectiveCamera;
   group: THREE.Group;
   pickables: THREE.Object3D[];
@@ -172,6 +175,11 @@ const INCH = 0.0254;
 /** 実寸と解像度の縦横比が、この割合を超えて違えば知らせる。 */
 const ASPECT_GAP = 0.02;
 
+/** 実際の会場から作るときの始まり。測っていない物は置かない (ADR 1144)。 */
+export function emptyScene(): StageScene {
+  return { seat: [0.3, 0, 2.2], solids: [], rooms: [], projectors: [] };
+}
+
 export function newScene(): StageScene {
   // eslint-disable-next-line p5stage/both-languages -- 保存する識別子と既定の名前。見せるときに stage-names.ts で訳す
   const { room, solids } = newRoom("部屋");
@@ -204,6 +212,7 @@ function solid(
   return { code, name, kind, params, pos, rot };
 }
 
+const tg = stageGuideMessages(pageLocale());
 const esc = (s: string) =>
   s.replace(
     /[&<>"]/g,
@@ -958,6 +967,7 @@ export function mountStageEditor(
       throwRatio: def.throwRatio,
       shiftV: def.shiftV ?? 0,
       mount: def.mount,
+      rough: !!def.rough,
       cam: new THREE.PerspectiveCamera(30, def.width / def.height, NEAR, FAR),
       group: new THREE.Group(),
       pickables: [],
@@ -1604,8 +1614,9 @@ export function mountStageEditor(
     stop() {
       if (picking?.button === "data-pick-match") setPicking(null);
     },
-    apply({ key }, { pos, rot, throwRatio, shiftV }) {
+    apply({ key }, { pos, rot, throwRatio, shiftV, rough }) {
       const p = key as Projector;
+      p.rough = !!rough;
       p.group.position.set(...pos);
       p.group.rotation.set(...rot, "YXZ");
       p.throwRatio = throwRatio;
@@ -1625,6 +1636,7 @@ export function mountStageEditor(
       shiftV: p.shiftV,
       width: p.width,
       height: p.height,
+      rough: p.rough,
     }),
   });
 
@@ -1644,7 +1656,9 @@ export function mountStageEditor(
       return roomChanged();
     }
     renderInspectorValues();
-    markDirty("projection", changes(savedScene, snapshot()).projection);
+    const next = snapshot();
+    dirty.look = lookChanged(next);
+    markDirty("projection", changes(savedScene, next).projection);
     scheduleCoverage(0);
   }
 
@@ -1795,10 +1809,16 @@ export function mountStageEditor(
     pointChanged();
   }
 
-  /** 客席・基準点・立体の名前と、面に表れない部屋の寸法 */
+  /** 客席・基準点・立体の名前・仮の置き方の印と、面に表れない部屋の寸法 */
   function lookChanged(next: StageScene) {
     const look = (x: StageScene) =>
-      JSON.stringify([x.seat, x.rooms, x.points, x.solids.map((s) => s.name)]);
+      JSON.stringify([
+        x.seat,
+        x.rooms,
+        x.points,
+        x.solids.map((s) => s.name),
+        x.projectors.map((p) => !!p.rough),
+      ]);
     return look(savedScene) !== look(next);
   }
 
@@ -1922,6 +1942,7 @@ export function mountStageEditor(
         throwRatio: p.throwRatio,
         shiftV: p.shiftV,
         mount: p.mount,
+        ...(p.rough && { rough: true }),
       })),
       points: points.map(pointDef),
     };
@@ -2020,7 +2041,9 @@ export function mountStageEditor(
         <span class="se-nm se-muted">${esc(names.name(s.name))}</span>
       </button></li>`;
     });
-    part("projectors").innerHTML = [...projectorRows, ...displayRows].join("");
+    part("projectors").innerHTML =
+      [...projectorRows, ...displayRows].join("") ||
+      `<li class="se-empty">${t.noOutputs}</li>`;
     part("point-count").textContent = String(points.length);
     part("points").innerHTML =
       points
@@ -2046,7 +2069,37 @@ export function mountStageEditor(
         .querySelector<HTMLElement>(`[data-code="${CSS.escape(focus.code)}"]`)
         ?.focus({ preventScroll: true });
     renderSummary();
+    guide.render({
+      outputs: outputCount(),
+      points: points.length,
+      solids: solids.length - displays().length,
+      projectors: projectors.length,
+      rough: projectors.filter((p) => p.rough).length,
+    });
   }
+
+  /** 会場から作り始めたときと、合わせていないプロジェクタが残るステージで出す (ADR 1144)。 */
+  const guideEl = part("guide");
+  guideEl.hidden =
+    root.dataset.venue === undefined &&
+    !initial.projectors.some((p) => p.rough);
+  const guide = mountGuide(guideEl, (step) => {
+    const add: Partial<Record<Step, string>> = {
+      outputs: "projector",
+      points: "point",
+      solids: "build",
+    };
+    if (add[step]) return addItem(add[step]);
+    const projector =
+      step === "match"
+        ? (projectors.find((p) => p.rough) ?? projectors[0])
+        : sel?.type === "projector" && !sel.projector.rough
+          ? sel.projector
+          : projectors.find((p) => !p.rough);
+    if (!projector) return;
+    select({ type: "projector", projector });
+    calibration.start(step === "match" ? "cross" : "outline");
+  });
 
   on(treeEl, "click", (e) => {
     const target = e.target as HTMLElement;
@@ -2277,6 +2330,7 @@ export function mountStageEditor(
     insEl.innerHTML = `
       <div class="se-ins">
         <p class="se-muted" data-part="projector-meta">${esc(projectorMeta(p))}</p>
+        ${p.rough ? `<p class="se-callout">${tg.rough}</p><button type="button" class="button button-dense" data-keep>${tg.keep}</button>` : ""}
         ${position(g)}
         <div class="se-grp"><span>${t.rotation}<small>°</small></span><div class="se-r3">
           ${num("yaw", t.yaw, fmt(toDeg(g.rotation.y), 1), 1)}
@@ -2299,6 +2353,15 @@ export function mountStageEditor(
         </div>
       </details>`;
     syncResolution(p);
+    const keep = insEl.querySelector<HTMLElement>("[data-keep]");
+    if (keep)
+      on(keep, "click", () => {
+        p.rough = false;
+        markDirty("look", lookChanged(snapshot()));
+        renderTree();
+        renderInspector();
+        insEl.querySelector<HTMLElement>("input")?.focus();
+      });
   }
 
   function renderDisplay(s: Solid, title: HTMLElement) {
@@ -2757,6 +2820,7 @@ export function mountStageEditor(
     renderPviewButtons();
     const all = outputs();
     const p = all[panelProjector] ?? all[0];
+    pvStage.parentElement!.hidden = !p;
     if (!p) return;
     const wPx = Math.max(1, pvStage.clientWidth || 300);
     const hPx = Math.min(
@@ -3105,8 +3169,9 @@ export function mountStageEditor(
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>(
       "[data-add]"
     );
-    if (!b || b.disabled) return;
-    const kind = b.dataset.add;
+    if (b && !b.disabled) addItem(b.dataset.add);
+  });
+  function addItem(kind: string | undefined) {
     if (kind === "build") return setBuilding(true);
     if (kind === "projector") {
       if (outputCount() >= MAX_OUTPUTS) {
@@ -3122,6 +3187,7 @@ export function mountStageEditor(
         throwRatio: 1.4,
         // eslint-disable-next-line p5stage/both-languages -- 保存する識別子と既定の名前。見せるときに stage-names.ts で訳す
         mount: "新しい置き場所",
+        rough: !guideEl.hidden,
       });
       markDirty("projection");
       computeCoverage();
@@ -3216,7 +3282,7 @@ export function mountStageEditor(
     const s = addSolid(def);
     expanded.add(s.code);
     added(s);
-  });
+  }
 
   /* ---------- loop ---------- */
   let covTimer = 0;

@@ -33,6 +33,9 @@ export const stageCalibrateMessages = defineMessages(
     unset: "Not matched",
     noPlace: "Choose a point on the model",
     matched: "Matched",
+    stale: "Measured again",
+    recheck:
+      "The model changed at some points after you matched them. Check their corners and crosshairs again.",
     off: (px: string) => `Off by ${px} px`,
     add: "Add a point",
     remove: "Delete this point",
@@ -90,6 +93,9 @@ export const stageCalibrateMessages = defineMessages(
     set: "ここで合っている",
     unset: "合わせていない",
     noPlace: "模型の点を選ぶ",
+    stale: "模型が変わった",
+    recheck:
+      "合わせた後で模型が変わった点があります。角と十字をもう一度確かめてください。",
     matched: "合わせた",
     off: (px) => `ずれ ${px} px`,
     add: "点を足す",

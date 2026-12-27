@@ -22,7 +22,8 @@ export const stageCardMessages = defineMessages(
 export const stagePageMessages = defineMessages(
   {
     stages: "Stages",
-    create: "Create a stage",
+    create: "Start from scratch",
+    createVenue: "Start from a real venue",
     shown: "Stages to show",
     all: "All",
     mine: "My public stages",
@@ -64,7 +65,8 @@ export const stagePageMessages = defineMessages(
   },
   {
     stages: "ステージ",
-    create: "ステージを作る",
+    create: "自由に作る",
+    createVenue: "実際の会場から作る",
     shown: "表示するステージ",
     all: "すべて",
     mine: "自分の公開ステージ",
