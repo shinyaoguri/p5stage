@@ -71,6 +71,11 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # 本番と同じ手順で、空の D1 にマイグレーションが全部当たるか。E2E は起動を速くするため、
+      # 全部を 1 本の SQL にまとめて当てる (e2e/seed-state.ts / #1501)
+      - name: マイグレーションが空の D1 に全部当たるか確かめる
+        run: npx wrangler d1 migrations apply p5stage --local --persist-to .wrangler/ci-migrations
+        working-directory: apps/web
 
       # **PR では Cloudflare に版を上げない** (web は #347 / ADR 0088、preview は #1289 / ADR 1289)。
       # preview は上の build の中で `wrangler deploy --dry-run` まで通る。web はここで、アダプタが
