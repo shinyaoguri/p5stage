@@ -121,16 +121,16 @@ test.describe("サイト共通のヘッダー", () => {
   }) => {
     await page.goto("/");
     const header = siteHeader(page);
-    await expect(
-      header.getByRole("link", { name: "ステージを作る" })
-    ).toHaveCount(0);
+    await expect(header.getByRole("link", { name: "自由に作る" })).toHaveCount(
+      0
+    );
     await header.getByRole("link", { name: "スケッチを作る" }).press("Enter");
     await expect(page).toHaveURL("/edit");
     await page.goto("/");
     await header
       .getByRole("link", { name: "ステージ", exact: true })
       .press("Enter");
-    await page.getByRole("link", { name: "ステージを作る" }).press("Enter");
+    await page.getByRole("link", { name: "自由に作る" }).press("Enter");
     await expect(page).toHaveURL("/stages/new");
     await expect(
       header.getByRole("link", { name: "ステージ", exact: true })

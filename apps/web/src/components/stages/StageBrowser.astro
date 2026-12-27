@@ -1,5 +1,6 @@
 ---
 import { localePath } from "../../lib/i18n/locale";
+import { stageGuideMessages } from "../../lib/i18n/stage-guide";
 import { stageNames } from "../../lib/i18n/stage-names";
 import { stageCardMessages, stagePageMessages } from "../../lib/i18n/stages";
 import { betaUrl } from "../../lib/release/beta-url";
@@ -58,6 +59,8 @@ const { locale, localeBase } = Astro.locals;
 const card = stageCardMessages(locale);
 const t = stagePageMessages(locale);
 const names = stageNames(locale);
+const guide = stageGuideMessages(locale);
+const rough = stage?.scene.projectors.filter((p) => p.rough).length ?? 0;
 const views = [
   ["all", t.viewAll],
   ["audience", t.viewAudience],
@@ -71,9 +74,14 @@ const views = [
       <div class="heading">
         <h1>{t.stages}</h1>
         {create && (
-          <a class="button button-dense" href="/stages/new">
-            {t.create}
-          </a>
+          <div class="actions">
+            <a class="button button-dense" href="/stages/new">
+              {t.create}
+            </a>
+            <a class="button button-dense" href="/stages/new?start=venue">
+              {t.createVenue}
+            </a>
+          </div>
         )}
       </div>
       <div class="strip">
@@ -167,6 +175,7 @@ const views = [
               ))}
             </div>
           )}
+          {rough > 0 && <p class="key">{guide.unmatched(rough)}</p>}
           <p class="key">
             {t.revision(
               visibilityLabel(stage.visibility, locale),

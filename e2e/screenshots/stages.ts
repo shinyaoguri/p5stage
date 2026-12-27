@@ -21,7 +21,7 @@ const SHOTS = [
   },
   {
     file: "stage-nav.png",
-    caption: "390px でのナビと一覧の「ステージを作る」 #1106",
+    caption: "390px でのナビと一覧の「自由に作る」 #1106",
   },
   {
     file: "stage-entry.webp",
@@ -95,6 +95,15 @@ const SHOTS = [
   {
     file: "stage-editor-platform.png",
     caption: "6点の輪郭から作った L 字の台。上面は1つの投影面になる #1142",
+  },
+  {
+    file: "stage-venue-list.png",
+    caption: "一覧に並べた「自由に作る」と「実際の会場から作る」 #1144",
+  },
+  {
+    file: "stage-editor-venue.png",
+    caption:
+      "実際の会場から作る手順の案内。基準点から壁を作り、仮のプロジェクタをこれから合わせる #1144",
   },
   {
     file: "stage-editor-calibrate.png",
@@ -250,7 +259,7 @@ function scenes() {
         entry.locator("[data-stage-diagram]").first()
       ).toHaveAttribute("data-ready", "true");
       await entry.waitForTimeout(550);
-      await entry.getByRole("link", { name: "ステージを作る" }).click();
+      await entry.getByRole("link", { name: "自由に作る" }).click();
       await expect(entry.locator('[data-part="app"]')).toHaveAttribute(
         "data-ready",
         "true"
@@ -546,6 +555,30 @@ function scenes() {
     await panel.locator("[data-build-create]").click();
     await settle(page);
     await app.screenshot({ path: shotPath("stage-editor-platform.png") });
+  });
+
+  test("実際の会場からステージを作る @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/edit");
+    await login(page);
+    await page.goto("/stages");
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-list.png") });
+    await page.getByRole("link", { name: "実際の会場から作る" }).click();
+    const app = page.locator('[data-part="app"]');
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await app.locator('[data-step="outputs"]').click();
+    for (const x of ["-1.8", "1.5"]) {
+      await app.locator('[data-step="points"]').click();
+      await app.locator('input[data-k="px"]').fill(x);
+      await app.locator('input[data-k="pz"]').fill("-3");
+    }
+    await app.locator('[data-step="solids"]').click();
+    await app.locator('[data-length="height"]').fill("1.4");
+    await app.locator("[data-build-create]").click();
+    await app.locator("button[data-projector]").click();
+    await settle(page);
+    await app.screenshot({ path: shotPath("stage-editor-venue.png") });
   });
 
   test("会場でプロジェクタの設定を合わせる @shots", async ({ page }) => {

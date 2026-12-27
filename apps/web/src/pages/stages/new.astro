@@ -8,4 +8,7 @@ Astro.response.headers.set("Cache-Control", "private, no-store");
 Astro.response.status = props.status;
 ---
 
-<EditorPage {...props} />
+<EditorPage
+  {...props}
+  venue={!from && Astro.url.searchParams.get("start") === "venue"}
+/>

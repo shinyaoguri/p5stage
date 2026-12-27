@@ -11,8 +11,9 @@ interface Props {
   status: number;
   unavailable?: boolean;
   copy: boolean;
+  venue?: boolean;
 }
-const { status, stage, copy } = Astro.props;
+const { status, stage, copy, venue } = Astro.props;
 const beta = betaUrl(Astro.url.href);
 const t = stagePageMessages(Astro.locals.locale);
 const Layout = status === 200 ? BaseLayout : SiteLayout;
@@ -44,7 +45,7 @@ const Layout = status === 200 ? BaseLayout : SiteLayout;
         {beta && <a href={beta}>{t.openBeta}</a>}
       </p>
     ) : (
-      <StageEditor stage={stage} copy={copy} />
+      <StageEditor stage={stage} copy={copy} venue={venue} />
     )}
   </main>
 </Layout>

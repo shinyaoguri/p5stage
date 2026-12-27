@@ -57,6 +57,8 @@ export interface ProjectorDef {
   shiftV?: number;
   mount: string;
   rot?: Vec3;
+  /** 実物に合わせる前の、仮の位置とレンズか (ADR 1144)。 */
+  rough?: boolean;
 }
 /** 面の実体は solids に置き、faces はその識別子を指す (ADR 1124)。 */
 export interface RoomDef {
@@ -246,6 +248,7 @@ function projector(value: unknown, index: number): ProjectorDef {
     throwRatio: finite(p.throwRatio, 0.2, 100),
     shiftV: finite(p.shiftV ?? 0, -10, 10),
     mount: label(p.mount),
+    ...(p.rough === true && { rough: true }),
   };
 }
 function rooms(value: unknown, solids: SolidDef[]): RoomDef[] {
