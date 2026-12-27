@@ -22,8 +22,10 @@ import {
 import {
   aimedAt,
   displayThings,
+  facesIn,
   litOutline,
   marksFor,
+  outlineOf,
   placedIn,
   readVenue,
   solidsWith,
@@ -400,6 +402,25 @@ describe("会場に映す輪郭 (#1517)", () => {
       spot: { x: 0.3, z: 0.295, yaw: 0 },
     };
     expect(litOutline(eye, near, [floor, near])).toHaveLength(9);
+  });
+  it("物の面は、どれも辺で囲まれている", () => {
+    for (const thing of [wall, floor, crate]) {
+      const [key, lines] = [
+        (p: Vec3) => p.map((n) => n.toFixed(4)).join(),
+        outlineOf(thing),
+      ];
+      const known = new Set(
+        lines.flatMap(([a, b]) => [
+          `${key(a)}|${key(b)}`,
+          `${key(b)}|${key(a)}`,
+        ])
+      );
+      for (const face of facesIn(thing, [thing]))
+        for (const [i, p] of face.entries())
+          expect(known).toContain(
+            `${key(p)}|${key(face[(i + 1) % face.length]!)}`
+          );
+    }
   });
   it("直角の 2 面を手前から照らすと、7 本とも残る", () => {
     const piece: Piece = {

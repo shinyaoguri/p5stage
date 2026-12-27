@@ -227,19 +227,26 @@ export function thingsPicture(
       ? `<line class="${name}" x1="${from[0]}" y1="${from[1]}" x2="${to[0]}" y2="${to[1]}"/>`
       : "";
   };
-  // 名前は、プロジェクタの印とほかの名前に重ならなくなるまで上へ逃がす。
+  // 名前は、プロジェクタの印とほかの名前に重ならなくなるまで、物の上端から上へ逃がす。
   const taken = lamps.flatMap(({ optics }) => {
     const px = at(optics.pos);
     return px ? [{ x: px[0]!, y: px[1]!, w: 24, h: 24 }] : [];
   });
-  const text = (p: Vec3, words: string) => {
-    const px = at(p);
-    if (!px) return "";
+  const text = (corners: readonly Vec3[], words: string) => {
+    const seen = corners.flatMap((p) => {
+      const px = at(p);
+      return px ? [px] : [];
+    });
+    if (!seen.length) return "";
+    const [left, right] = [Math.min, Math.max].map((pick) =>
+      pick(...seen.map((px) => px[0]!))
+    );
+    const top = Math.min(...seen.map((px) => px[1]!));
     const w = [...words].reduce(
       (sum, c) => sum + (c.charCodeAt(0) > 255 ? 12 : 7.5),
       4
     );
-    const box = { x: px[0]!, y: px[1]! - 12, w, h: 15 };
+    const box = { x: (left! + right!) / 2, y: top - 12, w, h: 15 };
     const hit = () =>
       taken.some(
         (o) =>
@@ -286,11 +293,12 @@ export function thingsPicture(
       )
       .join("") +
     drawn
-      .map(({ thing, name }) => {
-        const at = cornersOf(thing.piece).map((c) => standing(thing.spot!, c));
-        const mid = (k: 0 | 2) => at.reduce((s, p) => s + p[k], 0) / at.length;
-        return text([mid(0), Math.max(...at.map((p) => p[1])), mid(2)], name);
-      })
+      .map(({ thing, name }) =>
+        text(
+          cornersOf(thing.piece).map((c) => standing(thing.spot!, c)),
+          name
+        )
+      )
       .join("");
   const lights = lamps
     .map(({ label, optics }) => {

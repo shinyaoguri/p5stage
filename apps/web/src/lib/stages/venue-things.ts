@@ -457,8 +457,8 @@ const facesOf = ({ kind }: Piece): number[][] => {
     ];
   if (kind === "floor")
     return [
-      [0, 1, 3, 2],
-      [2, 3, 5, 4],
+      [0, 1, 2, 3],
+      [3, 2, 4, 5],
     ];
   return [
     [0, 1, 2, 3],
