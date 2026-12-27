@@ -72,8 +72,14 @@ async function ogImage(page: Page): Promise<string | null> {
   );
 }
 
+/** 作品ページに新しいサムネイルが出るまでの上限。 */
+const THUMBNAIL_WAIT_MS = 30_000;
+
 /**
  * 撮影は保存の後を追いかけるので、出るまで開き直して待つ。
+ *
+ * 作者以外の画面に出るのは、編集の区切りが付いてから。待つぶんだけテストの枠も延ばす
+ * (`helpers.ts` の `waitForSeal` と同じ — #1389)。
  *
  * 待つ対象を「保存できた」ではなく **og:image が指す URL** にするのは、
  * 撮影 → 送信 → D1 → ページの表示までが揃って初めて意味を持つため。
@@ -82,6 +88,7 @@ async function waitForThumbnail(
   page: Page,
   previous: string | null = null
 ): Promise<string> {
+  test.setTimeout(test.info().timeout + THUMBNAIL_WAIT_MS);
   await expect
     .poll(
       async () => {
@@ -89,7 +96,10 @@ async function waitForThumbnail(
         const url = await ogImage(page);
         return url !== null && url !== previous ? url : null;
       },
-      { message: "サムネイルが作品ページに出ません", timeout: 30_000 }
+      {
+        message: "サムネイルが作品ページに出ません",
+        timeout: THUMBNAIL_WAIT_MS,
+      }
     )
     .not.toBeNull();
 

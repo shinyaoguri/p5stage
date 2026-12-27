@@ -374,8 +374,10 @@ test.describe("狭幅の道具", () => {
     await expect(last).toContainText("最後");
     await expect
       .poll(async () => {
-        const line = (await last.boundingBox())!;
-        const panel = (await page.locator("#inspector").boundingBox())!;
+        const line = await last.boundingBox();
+        const panel = await page.locator("#inspector").boundingBox();
+        // Monaco は行の要素を作り直すので、測る瞬間に無いことがある (#1389)。
+        if (line === null || panel === null) return false;
         return line.y + line.height <= panel.y;
       })
       .toBe(true);
