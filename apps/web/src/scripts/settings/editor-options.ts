@@ -33,13 +33,23 @@ export function editorOptionsFor(
     fontSize: settings.fontSize,
     fontWeight: `${settings.fontWeight}`,
     lineHeight: settings.lineHeight * settings.fontSize,
+    letterSpacing: settings.letterSpacing,
+    fontLigatures: settings.fontLigatures,
+    lineNumbers: settings.lineNumbers,
     wordWrap: settings.wordWrap,
+    wordWrapColumn: settings.wrapColumn,
+    wrappingIndent: settings.wrappingIndent,
     renderWhitespace: settings.renderWhitespace,
     cursorStyle: settings.cursorStyle,
     cursorBlinking: settings.cursorBlinking,
     // カーソルの幅は Monaco 側に持たせる (CSS で固定すると、ブロックや下線を
     // 選んでも線の幅に潰れる)。Monaco はカーソルが線のときだけこの値を使う。
     cursorWidth: settings.cursorWidth,
+    cursorSmoothCaretAnimation: settings.cursorSmoothMove ? "on" : "off",
+    cursorSurroundingLines: settings.cursorSurroundingLines,
+    // 色は editor-overlay.css が選択範囲と同じにする。
+    occurrencesHighlight: settings.highlightOccurrences ? "singleFile" : "off",
+    selectionHighlight: settings.highlightOccurrences,
     // 対応括弧の強調は既定 off。スケッチの上では、動く枠は文字より目に付く。
     matchBrackets: settings.bracketMatching ? "always" : "never",
     guides: {
@@ -50,6 +60,27 @@ export function editorOptionsFor(
     },
     smoothScrolling: settings.smoothScrolling,
     stickyScroll: { enabled: settings.stickyScroll },
+    scrollBeyondLastLine: settings.scrollBeyondLastLine,
+    scrollbar: {
+      vertical: settings.scrollbar ? "auto" : "hidden",
+      horizontal: settings.scrollbar ? "auto" : "hidden",
+      // 既定の 14px は作品を隠しすぎる。隠している間も幅は折り返しに効くので、既定のままにする。
+      verticalScrollbarSize: settings.scrollbar ? 8 : 14,
+      horizontalScrollbarSize: settings.scrollbar ? 8 : 12,
+    },
+    folding: settings.folding,
+    // `true` は文字列とコメントの中でも候補を出す意味になるので、Monaco の既定を書き下す。
+    quickSuggestions: settings.quickSuggestions
+      ? { other: true, comments: false, strings: false }
+      : false,
+    suggestOnTriggerCharacters: settings.quickSuggestions,
+    acceptSuggestionOnEnter: settings.acceptOnEnter ? "on" : "off",
+    parameterHints: { enabled: settings.parameterHints },
+    hover: { enabled: settings.hoverInfo ? "on" : "off" },
+    colorDecorators: settings.colorSwatches,
+    autoClosingBrackets: settings.autoClose ? "languageDefined" : "never",
+    autoClosingQuotes: settings.autoClose ? "languageDefined" : "never",
+    formatOnPaste: settings.formatOnPaste,
   };
 }
 
@@ -65,17 +96,17 @@ export function editorOptionsFor(
  * 自前で作ったモデル (code-editor.ts) には届かない — **エディタのオプションとしては
  * 無効になるのに括弧は色付いたまま**、という食い違いになる。
  *
- * 色分け自体を出さないのは、スケッチの上に文字を浮かせる構成 (要件 3.1) で
- * 文字以外の装飾を描かない方針に揃えるため。
+ * 色分けは既定では出さない。スケッチの上に文字を浮かせる構成 (要件 3.1) で、色の数を
+ * 増やさないため。
  */
 export function modelOptionsFor(
   settings: EditorSettings
 ): editor.ITextModelUpdateOptions {
   return {
     tabSize: settings.tabSize,
-    insertSpaces: true,
+    insertSpaces: !settings.tabIndent,
     bracketColorizationOptions: {
-      enabled: false,
+      enabled: settings.bracketColors,
       independentColorPoolPerBracketType: false,
     },
   };

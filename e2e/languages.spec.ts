@@ -48,6 +48,7 @@ function strayLinks(page: Page): Promise<string[]> {
 const WRITTEN_BY_AUTHORS = [
   ".card-title",
   ".card-author",
+  ".more-title",
   "a.chip",
   ".headline-title",
   ".activity a.work",
@@ -66,6 +67,8 @@ const WRITTEN_BY_AUTHORS = [
   ".template-line a",
   ".root-title",
   ".studio-submit-title",
+  // Cast の出力に添える、ステージで付けた機器の名前
+  '[data-part="output-size"]',
 ].join(",");
 
 /** 英語の画面に残った日本語。言語の切り替えのリンクと、作者が書いた文字を除く。 */
@@ -139,6 +142,22 @@ test.describe("英語を既定にした環境", () => {
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
       expect(await untranslated(page), path).toEqual([]);
     }
+  });
+
+  test("系譜のページは、作品名のほかは英語だけで出る", async ({ page }) => {
+    await page.goto("/@e2e-relay-4/E2ERelayNext0114/lineage");
+    const title = await page
+      .locator(".lineage-current > .lineage-work .card-title")
+      .innerText();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      `Lineage of ${title}`
+    );
+    const rest = (await untranslated(page)).map((text) =>
+      text.replaceAll(title, "")
+    );
+    expect(
+      rest.filter((text) => /[\u3040-\u30ff\u4e00-\u9fff]/.test(text))
+    ).toEqual([]);
   });
 
   test("規約・プライバシーポリシー・支援のページは、同じ版を両方の言語で出す", async ({

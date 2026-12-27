@@ -32,7 +32,12 @@ export function localizeTimes(
   for (const time of root.querySelectorAll<HTMLTimeElement>(
     LOCAL_TIME_SELECTOR
   )) {
-    const text = localizeDateTime(time.dateTime, timeZone, pageLocale());
+    const text = localizeDateTime(
+      time.dateTime,
+      timeZone,
+      pageLocale(),
+      time.dataset.localTime === "date"
+    );
     if (text === null || time.textContent === text) continue;
     time.textContent = text;
   }

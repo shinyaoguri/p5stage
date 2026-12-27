@@ -132,7 +132,7 @@ async function shelf(): Promise<[string, string[]][] | null> {
   return (
     rows?.map((row) => [
       row.original.id,
-      row.derivatives.map((card) => card.id),
+      row.derivatives.map(({ work }) => work.id),
     ]) ?? null
   );
 }
@@ -220,6 +220,32 @@ describe("並べ方", () => {
     insertOthers();
 
     expect(await originals()).toEqual(["mine4", "other2", "other1", "c"]);
+  });
+});
+
+describe("その先の派生", () => {
+  const nexts = async () =>
+    (await loadDerivativeShelf(db, NOW, null, true))
+      ?.find((row) => row.original.id === "target")
+      ?.derivatives.map(({ work, next }) => [work.id, next?.work.id ?? null]);
+
+  it("派生ごとに、ほかの人が続けた最新の 1 件を添える", async () => {
+    insertOthers();
+    insertOriginal("target", ORIGINAL_AUTHORS[0], [ANN, BEN]);
+    insert("old", { owner: CAT, from: "target-1", createdAt: NOW - 20 });
+    insert("new", { owner: DAN, from: "target-1", createdAt: NOW - 10 });
+    // 自分の作品の続きと、見えない続きは添えない。
+    insert("own", { owner: BEN, from: "target-2" });
+    insert("hidden", {
+      owner: CAT,
+      from: "target-2",
+      visibility: "unlisted",
+    });
+
+    expect(await nexts()).toEqual([
+      ["target-2", null],
+      ["target-1", "new"],
+    ]);
   });
 });
 
@@ -335,19 +361,19 @@ describe("読む量", () => {
       .map((row) => String(row.detail));
   }
 
-  it("2 回の問い合わせで引き、作品の表は索引の範囲でだけ読む", async () => {
+  it("3 回の問い合わせで引き、作品の表は索引の範囲でだけ読む", async () => {
     insertOriginal("a", ORIGINAL_AUTHORS[0], [ANN, BEN]);
     insertOthers();
     await shelf();
 
-    expect(prepared).toHaveLength(2);
+    expect(prepared).toHaveLength(3);
     expect(plan(0)).toContain(
       "SEARCH d USING INDEX sketches_public (visibility=? AND updated_at>?)"
     );
     expect(plan(1)).toContain(
       "SEARCH d USING INDEX sketches_forked_from (forked_from_sketch_id=? AND updated_at>?)"
     );
-    for (const index of [0, 1]) {
+    for (const index of [0, 1, 2]) {
       expect(plan(index).filter((line) => /^SCAN [dosu]\b/.test(line))).toEqual(
         []
       );

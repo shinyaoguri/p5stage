@@ -261,10 +261,8 @@ export class CodeEditor {
       // 設定で変わる見た目はここでまとめて当てる。以下は設定に出さない固定値
       // (スケッチの上に重ねる以上、選べても困るだけのもの)。
       ...editorOptionsFor(this.#settings, this.#ground.scheme),
-      lineNumbers: "on",
       lineNumbersMinChars: 3,
       minimap: { enabled: false },
-      scrollBeyondLastLine: false,
       automaticLayout: true,
       // 作品へポインタを動かすだけで色見本のパネルが開き、隣の実行面を覆うのを防ぐ。
       colorDecoratorsActivatedOn: "click",
@@ -272,17 +270,13 @@ export class CodeEditor {
       renderLineHighlight: "all",
       renderLineHighlightOnlyWhenFocus: false,
       // スケッチの上に重ねるので、文字以外の塗りはできるだけ描かない。
-      occurrencesHighlight: "off",
-      selectionHighlight: false,
-      folding: false,
       glyphMargin: false,
       lineDecorationsWidth: 10,
-      // 括弧の色分けはここでは切れない (エディタではなくモデルのオプション)。
-      // 切っているのは settings/editor-options.ts の modelOptionsFor。
+      // 括弧の色分けはここでは決まらない (エディタではなくモデルのオプション)。
+      // 決めているのは settings/editor-options.ts の modelOptionsFor。
       overviewRulerLanes: 0,
       hideCursorInOverviewRuler: true,
       overviewRulerBorder: false,
-      scrollbar: { vertical: "hidden", horizontal: "hidden" },
       contextmenu: false,
     });
 
@@ -357,12 +351,22 @@ export class CodeEditor {
     if (settings.semanticDiagnostics !== this.#settings.semanticDiagnostics) {
       configureJavaScriptDiagnostics(settings.semanticDiagnostics);
     }
+    const recolorBrackets =
+      settings.bracketColors !== this.#settings.bracketColors;
     this.#settings = settings;
     applySyntaxColors(settings, this.#ground);
     this.#editor.updateOptions(editorOptionsFor(settings, this.#ground.scheme));
     const modelOptions = modelOptionsFor(settings);
     for (const model of this.#models.values())
       model.updateOptions(modelOptions);
+    // 括弧の色分けを変えても、Monaco は出ている行を描き直さない。空の印を付けて外し、描き直させる。
+    if (recolorBrackets) {
+      this.#editor
+        .createDecorationsCollection([
+          { range: new monaco.Range(1, 1, 1, 1), options: {} },
+        ])
+        .clear();
+    }
   }
 
   /**

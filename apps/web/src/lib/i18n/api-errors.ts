@@ -84,7 +84,7 @@ const API_ERRORS: Readonly<Record<string, string>> = {
     "p5stage writes the license in a file with this name. Rename yours",
   revision_conflict: "This sketch was updated somewhere else",
   revision_required: "The editor is outdated. Reload it. Your draft is kept",
-  research_unavailable: "Research records aren't available here",
+  research_unavailable: "Usage data isn't available here",
   revision_unavailable: "This revision can't be opened now",
   save_rate_limit: "You've saved too often. Wait a moment and save again",
   save_unavailable: `Couldn't save. ${TRY_LATER}`,

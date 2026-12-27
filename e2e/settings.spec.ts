@@ -19,6 +19,7 @@ import {
   openInspector,
   openSettings,
   readStoredSettings,
+  replaceEditorContent,
   settingControl,
   settingsDrawer,
 } from "./helpers";
@@ -214,6 +215,90 @@ test.describe("エディタ設定", () => {
     await expect(settingsDrawer(page)).toBeHidden();
     // 閉じたドロワーは inert になる。中にフォーカスを取り残さない。
     await expect(accountMenuToggle(page)).toBeFocused();
+  });
+
+  test("右のパネルの「表示」からも開け、閉じるとその行へ戻る (#1376)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await openInspector(page, "view");
+    await page.locator("#more-settings").press("Enter");
+    await expect(settingsDrawer(page)).toBeVisible();
+    // キーボードのまま、開いた面の中へ進める。
+    await expect(settingsDrawer(page).locator(":focus")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(settingsDrawer(page)).toBeHidden();
+    await expect(page.locator("#more-settings")).toBeFocused();
+  });
+
+  test("足した項目は読み直さずに効き、既定に戻すと元の見え方になる (#1376)", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    const editor = page.locator("#editor");
+    const code = editor.locator(".view-lines");
+    const numbers = editor.locator(".margin-view-overlays .line-numbers");
+    const before = await editor.boundingBox();
+    await expect(numbers.first()).toBeVisible();
+
+    await openSettings(page);
+    await (await settingControl(page, "lineNumbers")).selectOption("off");
+    await expect(numbers).toHaveCount(0);
+    await (await settingControl(page, "codeOpacity")).fill("0.6");
+    await expect(code).toHaveCSS("opacity", "0.6");
+    await (await settingControl(page, "letterSpacing")).fill("2");
+    await expect(editor.locator(".view-line").first()).toHaveCSS(
+      "letter-spacing",
+      "2px"
+    );
+    await (await settingControl(page, "edgePadding")).fill("60");
+    await expect
+      .poll(async () => (await editor.boundingBox())!.x - before!.x)
+      .toBe(28);
+    await (await settingControl(page, "bracketColors")).check();
+    await expect(
+      editor.locator('[class*="bracket-highlighting-"]').first()
+    ).toBeVisible();
+    await (await settingControl(page, "scrollBeyondLastLine")).check();
+
+    await expect
+      .poll(async () => (await readStoredSettings(page)) as object)
+      .toMatchObject({ bracketColors: true, scrollBeyondLastLine: true });
+    await page.reload();
+    await expect(code).toHaveCSS("opacity", "0.6");
+    await expect(numbers).toHaveCount(0);
+
+    await openSettings(page);
+    await settingsDrawer(page).locator(".settings-panel-reset").click();
+    await expect(code).toHaveCSS("opacity", "1");
+    await expect(numbers.first()).toBeVisible();
+    await expect.poll(() => editor.boundingBox()).toEqual(before);
+  });
+
+  test("書くときの助けを、1 つずつ切れる (#1376)", async ({ page }) => {
+    await openEditor(page);
+    const suggest = page.locator("#editor .suggest-widget.visible");
+    await openSettings(page);
+    await (await settingControl(page, "quickSuggestions")).uncheck();
+    await (await settingControl(page, "autoClose")).uncheck();
+    await (await settingControl(page, "highlightOccurrences")).check();
+    await settingsDrawer(page).locator(".settings-panel-close").click();
+
+    await replaceEditorContent(page, "let tide = 1;\ncircle(tide, tide");
+    await expect(page.locator("#editor .view-lines")).toHaveText(
+      /circle\(tide,.tide$/
+    );
+    await expect(suggest).toHaveCount(0);
+    // カーソルを置いた名前の、ほかの場所にも印が付く (打っている間は付けない)。
+    await page.keyboard.press("ArrowLeft");
+    await expect(
+      page.locator("#editor :is(.wordHighlight, .wordHighlightText)")
+    ).not.toHaveCount(0);
+    // 切っていても、キーで呼べば出る。
+    await page.keyboard.press("End");
+    await page.keyboard.type(", crea");
+    await page.keyboard.press("Control+Space");
+    await expect(suggest).toBeVisible();
   });
 
   test("画面の右端に貼り付く全高の面として開く", async ({ page }) => {

@@ -26,6 +26,8 @@
  * にする理由が無いので、同じ「自分の持ち物」であるアカウントメニューへまとめる
  * (作品に属するものは帯の「情報」と「共有」が持つ、という #87 の分け方はそのまま)。
  * 開くボタンはメニューの共通の項目 (scripts/ui/menu.ts の `makeMenuItem`) で作る。
+ * 右のパネルの「表示」の末尾からも開ける (#1376)。画面を見ながら変える項目がそこに並ぶので、
+ * 残りがあることに気づけるようにする。
  */
 
 import { editorMessages } from "../../lib/i18n/editor";
@@ -69,6 +71,8 @@ export class SettingsPanel {
   readonly #controls = new Map<SettingKey, Control>();
   #settings: EditorSettings;
   #open = false;
+  /** 閉じたときにフォーカスを返す所。メニューから開いたときは null。 */
+  #opener: HTMLElement | null = null;
 
   constructor(settings: EditorSettings, options: SettingsPanelOptions) {
     this.#settings = settings;
@@ -139,8 +143,16 @@ export class SettingsPanel {
     return this.#toggle;
   }
 
+  /** 開いて中へフォーカスを移す。閉じたら `opener` へ返す。 */
+  openFrom(opener: HTMLElement): void {
+    this.open();
+    this.#opener = opener;
+    this.#body.querySelector<HTMLElement>("button")?.focus();
+  }
+
   open(): void {
     this.#open = true;
+    this.#opener = null;
     this.#renderChrome();
   }
 
@@ -150,7 +162,8 @@ export class SettingsPanel {
     // 項目はアカウントメニューの中にあり、閉じていれば押せない。そのときは
     // メニューの開閉ボタンへ返す (#87 の段階 5)。
     if (this.#body.contains(document.activeElement)) {
-      focusMenuOpener(this.#toggle);
+      if (this.#opener !== null) this.#opener.focus();
+      else focusMenuOpener(this.#toggle);
     }
     this.#open = false;
     this.#renderChrome();

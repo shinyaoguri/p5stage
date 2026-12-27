@@ -20,6 +20,8 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { lineageOf } from "./lineage-tree";
+
 import { completeLogin } from "./helpers";
 
 /** 立体のロゴの器。状態は `data-state`、いまの形は `data-form` に出る (scripts/home/start-logo.ts)。 */
@@ -233,83 +235,62 @@ test.describe("種類ごとの棚", () => {
 
 /**
  * 派生が続いている作品の棚 (#454 / ADR 0146)。種 (e2e/seed.sql の `E2ERelay…`) は、3 人が
- * 互いの作品を派生し合った 3 行で、棚が出るちょうど下限。数え方と並び、下限に足りなければ
+ * 互いの作品を派生し合った 3 件で、棚が出るちょうど下限。数え方と並び、下限に足りなければ
  * 出さないことは単体テスト (`derivative-shelf.test.ts`) が固定する。
  */
 test.describe("派生が続いている作品の棚", () => {
-  function row(page: Page, n: number) {
-    return page.locator(
+  const row = (page: Page, n: number) =>
+    page.locator(
       `section.derivative-shelf [data-derivative-row="E2ERelayOrigin0${n}"]`
     );
-  }
 
-  test("元の作品の隣に、ほかの人の新しい派生が並ぶ", async ({ page }) => {
+  test("元の作品から、新しい派生とその先が枝分かれする", async ({ page }) => {
     await page.goto("/");
     await expect(
       page.getByRole("heading", { level: 2, name: "派生が続いている作品" })
     ).toBeVisible();
 
-    for (const [n, others] of [
-      [1, [2, 3, 4]],
-      [2, [1, 3]],
-      [3, [1, 2]],
-    ] as const) {
-      await expect(
-        row(page, n).locator(".derivative-original").getByRole("link")
-      ).toHaveAttribute("href", `/@e2e-relay-${n}/E2ERelayOrigin0${n}`);
-      // 1 番の作品には限定公開の派生 (E2ERelayDerive11) もあるが、並ばない。
-      const derivatives = row(page, n)
-        .locator(".derivative-newest")
-        .getByRole("link");
-      expect(
-        await derivatives.evaluateAll((links) =>
-          links.map((link) => link.getAttribute("href"))
-        )
-      ).toEqual(
-        others.map((other) => `/@e2e-relay-${other}/E2ERelayDerive${n}${other}`)
-      );
-    }
+    // 1 番の作品には限定公開の派生 (E2ERelayDerive11) もあるが、並ばない。
+    expect(await lineageOf(row(page, 1))).toEqual([
+      "E2ERelayOrigin01",
+      ["E2ERelayDerive12", ["E2ERelayNext0123"]],
+      ["E2ERelayDerive13"],
+      ["E2ERelayDerive14"],
+    ]);
+    expect(await lineageOf(row(page, 2))).toEqual([
+      "E2ERelayOrigin02",
+      ["E2ERelayDerive21"],
+      ["E2ERelayDerive23"],
+    ]);
+    await expect(
+      row(page, 1).getByRole("link", { name: /^系譜を広げて見る/ })
+    ).toHaveAttribute("href", "/@e2e-relay-1/E2ERelayOrigin01/lineage");
     // 派生の数を見せない (ADR 0033 決定 6)。見出しの横に値を置いていない。
     await expect(
       page.locator("section.derivative-shelf .shelf-meta")
     ).toHaveCount(0);
   });
 
-  for (const [width, tiles] of [
-    [1440, 4],
-    [768, 4],
-    // 狭い画面では派生を 2 件までにして、次の段へ折り返さない。
-    [390, 3],
-  ] as const) {
-    test(`元の作品と派生のタイルは同じ大きさで 1 行に並ぶ (${width})`, async ({
-      page,
-    }) => {
+  for (const width of [1440, 768, 390]) {
+    test(`棚は画面からはみ出さない (${width})`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
       await expect(row(page, 1)).toBeVisible();
-
-      const boxes = await row(page, 1)
-        .locator(".thumb-box")
-        .evaluateAll((elements) =>
-          elements
-            .map((element) => {
-              const { top, width, height } = element.getBoundingClientRect();
-              return { top, width, height };
-            })
-            .filter((box) => box.width > 0)
-        );
-      expect(boxes).toHaveLength(tiles);
-      for (const box of boxes) {
-        expect(Math.abs(box.top - boxes[0]!.top)).toBeLessThan(0.5);
-        expect(Math.abs(box.width - boxes[0]!.width)).toBeLessThan(0.5);
-        expect(Math.abs(box.height - box.width)).toBeLessThan(0.5);
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        )
+      ).toBeLessThanOrEqual(0);
+      // 棚の中の木も、横に送らずに全部見える。
+      for (const tree of await page
+        .locator("section.derivative-shelf .lineage-scroll")
+        .all()) {
+        expect(
+          await tree.evaluate((e) => e.scrollWidth - e.clientWidth)
+        ).toBeLessThanOrEqual(0);
       }
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth
-      );
-      expect(overflow).toBeLessThanOrEqual(0);
     });
   }
 });

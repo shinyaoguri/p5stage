@@ -258,6 +258,15 @@ const views = [
         )}
       </datalist>
       <div class="inspect-links inspect-code-tools">
+        <button
+          type="button"
+          class="menu-item"
+          id="more-settings"
+          aria-controls="settings-panel-body"
+        >
+          <span class="menu-item-label">{t.moreSettings}</span>
+          <span aria-hidden="true">›</span>
+        </button>
         <button type="button" class="menu-item" id="format-code">
           <span class="menu-item-label">{t.formatCode}</span>
           <kbd data-shortcut="format"></kbd>

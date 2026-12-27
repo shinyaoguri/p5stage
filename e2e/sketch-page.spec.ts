@@ -168,7 +168,7 @@ test.describe("作品ページ", () => {
  *
  * どの棚も公開作品だけを出すこと・同じ作品を 2 つの棚に出さないことの細部は
  * 単体テスト (`related-sketches.test.ts`) が固定する。ここで見るのは、作品ページに
- * 3 つの棚が描かれ、限定公開が混ざらないことと、幅に応じた配置。
+ * 系譜と 2 つの棚が描かれ、限定公開が混ざらないことと、幅に応じた配置。
  */
 /** 実行面の中央に何があるか (重ねたコードが素通しなら実行 iframe)。 */
 async function topAtStageCenter(page: Page): Promise<string> {
@@ -794,22 +794,22 @@ test.describe("作品ページの帯と「情報」 (#466 / #712)", () => {
  *
  * どの棚も公開作品だけを出すこと・同じ作品を 2 つの棚に出さないことの細部は
  * 単体テスト (`related-sketches.test.ts`) が固定する。ここで見るのは、ドロワーに
- * 3 つの棚が描かれ、限定公開が混ざらないこと。
+ * 系譜と 2 つの棚が描かれ、限定公開が混ざらないこと。
  */
 test.describe("作品ページの関連作品", () => {
   const shelf = (page: Page, kind: string) =>
     page.locator(`.related-shelf[data-related="${kind}"]`);
 
-  test("この作品の派生が並び、限定公開の派生は出ない", async ({ page }) => {
+  test("派生の系譜が並び、限定公開の派生は出ない", async ({ page }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);
     await openSideDrawer(page, "related");
 
-    const derivatives = shelf(page, "derivatives");
-    await expect(derivatives.locator(".related-shelf-heading")).toHaveText(
-      "この作品の派生"
+    const lineage = shelf(page, "lineage");
+    await expect(lineage.locator(".related-shelf-heading")).toHaveText(
+      "派生の系譜"
     );
     await expect(
-      derivatives.getByRole("link", { name: /E2E 関連の派生/ })
+      lineage.getByRole("link", { name: /E2E 関連の派生/ })
     ).toHaveAttribute("href", "/@e2e-kin/E2EKinDerived001");
     await expect(page.getByText("E2E 関連の限定派生")).toHaveCount(0);
   });
@@ -831,7 +831,7 @@ test.describe("作品ページの関連作品", () => {
     await expect(page.getByText("E2E 限定公開スケッチ")).toHaveCount(0);
   });
 
-  test("タグが同じ、他の作者の作品が並ぶ (派生は派生の棚にだけ出る)", async ({
+  test("タグが同じ、他の作者の作品が並ぶ (派生は系譜にだけ出る)", async ({
     page,
   }) => {
     await page.goto(`/@${AUTHOR}/${PUBLIC_ID}`);

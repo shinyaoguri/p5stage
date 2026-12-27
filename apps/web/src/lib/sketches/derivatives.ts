@@ -1,7 +1,7 @@
 /**
  * 作品をまたいで、派生が続いている作品を引く (#454 / ADR 0146)。
  *
- * 1 作品の派生の一覧は `store.ts` の `listPublicDerivatives`。こちらはサイト全体から
+ * 1 作品の派生の一覧は `lineage.ts` の `loadSketchLineage`。こちらはサイト全体から
  * 「いろいろな人に派生されている作品」を選び、その新しい派生を引く 2 つの問い合わせで、
  * トップの棚 (`lib/home/derivative-shelf.ts`) だけが使う。
  *

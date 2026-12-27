@@ -22,8 +22,6 @@ export const browseMessages = defineMessages(
     seeLatest: "See new sketches",
     sketchCount: "Sketches",
     // 派生の棚
-    original: "Original",
-    newRemixes: "New remixes",
     // タグ
     filterByTag: "Filter by tag",
     all: "All",
@@ -92,8 +90,6 @@ export const browseMessages = defineMessages(
     noPublicSketches: "公開された作品はまだありません。",
     seeLatest: "新着の作品を見る",
     sketchCount: "作品",
-    original: "元の作品",
-    newRemixes: "新しい派生",
     filterByTag: "タグで絞り込む",
     all: "すべて",
     tag: "タグ",

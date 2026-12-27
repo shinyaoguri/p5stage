@@ -1,0 +1,222 @@
+---
+/**
+ * 作品の系譜の木 (#1372 / ADR 0146 の改訂)。左から右へ世代が進み、派生を線でつなぐ。
+ * 線の下には派生した日を置く。幅が足りない所 (ドロワー・スマートフォン) では、同じ木を
+ * 縦に並べる。切り替えは置かれた場所の幅だけで決め、スクリプトは使わない。
+ *
+ * 作品のカードは一覧と同じもの (`SketchGrid` の `shelf`)。入れ子のリストなので、読み上げでも
+ * どの作品から派生したかが分かる。件数は出さない (ADR 0033 決定 6)。
+ */
+import { sketchMessages } from "../lib/i18n/sketch";
+import type { LineageBranch } from "../lib/sketches/lineage";
+import LineageNode from "./LineageNode.astro";
+
+interface Props {
+  root: LineageBranch;
+  /** 見ている作品。枠を付けて示す。トップの棚では渡さない。 */
+  currentId?: string | null;
+  fromHidden?: boolean;
+  truncated?: boolean;
+}
+
+const {
+  root,
+  currentId = null,
+  fromHidden = false,
+  truncated = false,
+} = Astro.props;
+const t = sketchMessages(Astro.locals.locale);
+---
+
+<div class="lineage-tree">
+  {fromHidden && <p class="lineage-note">{t.lineageFromHidden}</p>}
+  {/* 世代の多い木は横に送る。キーボードでも送れるよう、作品のリンクへの移動に任せる。 */}
+  <div class="lineage-scroll">
+    <ul class="lineage-list lineage-root">
+      <LineageNode branch={root} currentId={currentId} />
+    </ul>
+  </div>
+  {truncated && <p class="lineage-note">{t.lineageTruncated}</p>}
+</div>
+
+<style is:global>
+  /* 節 (LineageNode) を入れ子にするので、閉じ込めずに `.lineage-tree` の下へ当てる。 */
+  .lineage-tree {
+    --lineage-tile: 128px;
+    --lineage-line: var(--fg);
+
+    container-type: inline-size;
+  }
+
+  .lineage-scroll {
+    overflow-x: auto;
+
+    /* 見ている作品の枠と、フォーカスの輪を切らない。 */
+    padding: 6px;
+    margin: -6px;
+  }
+
+  .lineage-note {
+    margin: 0 0 var(--unit);
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .lineage-scroll + .lineage-note {
+    margin: var(--unit) 0 0;
+  }
+
+  .lineage-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .lineage-item {
+    position: relative;
+  }
+
+  .lineage-work {
+    --shelf-columns: 1;
+
+    position: relative;
+    flex: none;
+    width: var(--lineage-tile);
+  }
+
+  .lineage-current > .lineage-work > .sketch-list {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .lineage-meta {
+    position: absolute;
+    top: 0;
+    left: calc(100% + var(--unit) * 1.5);
+    display: grid;
+    align-content: center;
+    height: 100%;
+    color: var(--muted);
+    font-size: var(--text-label);
+    white-space: nowrap;
+  }
+
+  /* ---- 縦 (狭い場所) ---- */
+
+  .lineage-list .lineage-list {
+    --lineage-indent: 24px;
+
+    padding-left: var(--lineage-indent);
+  }
+
+  .lineage-list .lineage-list > .lineage-item {
+    padding-top: calc(var(--unit) * 2);
+  }
+
+  .lineage-list .lineage-list > .lineage-item::before,
+  .lineage-list .lineage-list > .lineage-item::after {
+    content: "";
+    position: absolute;
+    left: calc(var(--lineage-indent) / -2);
+    background: var(--lineage-line);
+  }
+
+  /* 節へ入る横の線。 */
+  .lineage-list .lineage-list > .lineage-item::before {
+    top: calc(var(--unit) * 2 + var(--lineage-tile) / 2);
+    width: calc(var(--lineage-indent) / 2);
+    height: 2px;
+  }
+
+  /* 兄弟をつなぐ縦の線。最後の節では、横の線の所で止める。 */
+  .lineage-list .lineage-list > .lineage-item::after {
+    top: 0;
+    bottom: 0;
+    width: 2px;
+  }
+
+  .lineage-list .lineage-list > .lineage-item:last-child::after {
+    bottom: auto;
+    height: calc(var(--unit) * 2 + var(--lineage-tile) / 2 + 2px);
+  }
+
+  /* ---- 横 (広い場所) ---- */
+
+  @container (width >= 32rem) {
+    .lineage-tree .lineage-scroll {
+      --lineage-tile: 104px;
+    }
+
+    .lineage-list {
+      --lineage-gap: 96px;
+      --lineage-stub: 12px;
+      --lineage-between: calc(var(--unit) * 2);
+    }
+
+    .lineage-item {
+      display: flex;
+      align-items: flex-start;
+    }
+
+    .lineage-list .lineage-list {
+      position: relative;
+      margin-left: var(--lineage-gap);
+      padding-left: 0;
+    }
+
+    .lineage-list .lineage-list > .lineage-item {
+      padding-top: 0;
+    }
+
+    .lineage-list .lineage-list > .lineage-item + .lineage-item {
+      margin-top: var(--lineage-between);
+    }
+
+    /* 親から出る短い線。 */
+    .lineage-list .lineage-list::before {
+      content: "";
+      position: absolute;
+      top: calc(var(--lineage-tile) / 2);
+      left: calc(-1 * var(--lineage-gap));
+      width: var(--lineage-stub);
+      height: 2px;
+      background: var(--lineage-line);
+    }
+
+    .lineage-list .lineage-list > .lineage-item::before {
+      top: calc(var(--lineage-tile) / 2);
+      left: calc(var(--lineage-stub) - var(--lineage-gap));
+      width: calc(var(--lineage-gap) - var(--lineage-stub));
+    }
+
+    /* 次の兄弟の線の高さまで下ろす。 */
+    .lineage-list .lineage-list > .lineage-item::after {
+      top: calc(var(--lineage-tile) / 2);
+      bottom: calc(
+        -1 * (var(--lineage-between) + var(--lineage-tile) / 2 + 2px)
+      );
+      left: calc(var(--lineage-stub) - var(--lineage-gap));
+    }
+
+    .lineage-list .lineage-list > .lineage-item:last-child::after {
+      display: none;
+    }
+
+    .lineage-meta {
+      top: calc(var(--lineage-tile) / 2 + 6px);
+      left: calc(var(--lineage-stub) - var(--lineage-gap) + 8px);
+      height: auto;
+    }
+  }
+
+  @container (width >= 60rem) {
+    .lineage-tree .lineage-scroll {
+      --lineage-tile: 136px;
+    }
+
+    .lineage-list {
+      --lineage-gap: 136px;
+      --lineage-between: 22px;
+    }
+  }
+</style>

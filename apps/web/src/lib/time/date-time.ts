@@ -33,16 +33,17 @@ const DATE_TIME_FORMATS = {
 export function formatDateTime(
   epochMs: number,
   timeZone: string,
-  locale: Locale
+  locale: Locale,
+  dateOnly = false
 ): string {
   const { tag, month } = DATE_TIME_FORMATS[locale];
   return new Date(epochMs).toLocaleString(tag, {
     year: "numeric",
     month,
     day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
+    ...(dateOnly
+      ? {}
+      : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
     timeZone,
   });
 }
@@ -64,9 +65,10 @@ export function formatMonth(epochMs: number, locale: Locale): string {
 export function localizeDateTime(
   datetime: string,
   timeZone: string,
-  locale: Locale
+  locale: Locale,
+  dateOnly = false
 ): string | null {
   const epochMs = Date.parse(datetime);
   if (Number.isNaN(epochMs)) return null;
-  return formatDateTime(epochMs, timeZone, locale);
+  return formatDateTime(epochMs, timeZone, locale, dateOnly);
 }

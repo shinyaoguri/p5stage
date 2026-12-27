@@ -22,7 +22,7 @@
 | [メニュー](https://github.com/shinyaoguri/p5stage/issues/402#issuecomment-7799129734) | 右上から外枠を描く。外枠の十字は外し、項目の L 字は残す | 採用（[ADR 0154](decisions/0154-menus-as-one-popover-component.md)） |
 | [作品一覧](https://github.com/shinyaoguri/p5stage/issues/984) | 交点の十字を外す。作品名と作者は左下の札を維持 | 採用。札は案 A、交点の十字なし |
 | [作品のホバー](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7812729163) | カーソルが画像に入った点から太い白枠を両方向に伸ばす | 採用。8px・200ms（[ADR 0159](decisions/0159-grid-entry-frame.md)） |
-| [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 採用（[ADR 0155](decisions/0155-home-shelves-and-site-nav.md)）。派生の棚は #1372 で系譜に改める。個人の公開コレクションは後続 |
+| [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 採用（[ADR 0155](decisions/0155-home-shelves-and-site-nav.md)）。派生の棚は系譜の木で、[ADR 0146](decisions/0146-derivative-shelf.md) の試行。個人の公開コレクションは後続 |
 | [ステージエディタ](https://github.com/shinyaoguri/p5stage/issues/906) | 3D 案 C。模型、一致するシーンの一覧、選択した物と出力を並べる | 採用（[ADR 0906](decisions/0906-stage-editor-viewport.md)） |
 | [ステージ一覧と詳細](https://github.com/shinyaoguri/p5stage/issues/1096) | 一覧は案 A の模型を並べ、詳細は案 B の模型の横に持ち主と操作を置く | 採用（[ADR 1096](decisions/1096-stage-list-and-detail.md)） |
 | [作品ページの全画面](https://github.com/shinyaoguri/p5stage/issues/1266) | 「この画面に映す」と名乗り、見る人の画面が既定のステージだと示す | [ADR 1266](decisions/1266-this-screen-on-sketch-page.md) の試行 |

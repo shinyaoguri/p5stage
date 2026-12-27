@@ -34,6 +34,7 @@ import {
   heldFromListing,
   LISTED_SKETCH,
   LISTED_SKETCH_WITHOUT_VISIBILITY_INDEX,
+  openPublicSketch,
   OWN_UNLISTED_SKETCH,
 } from "./listed";
 import { type Page, type PageCursor, toPage } from "./page-cursor";
@@ -1629,46 +1630,37 @@ export async function listPublicSketchesByTag(
   );
 }
 
-/**
- * 作品ページの関連作品 (UI 刷新 U-5) の 3 つの棚を引く。
- *
- * どの棚も選定は `listPublicSketches` と同じ 3 条件 (公開・書き出し済み・凍結して
- * いない)。**限定公開は出さない** — 作品ページは公開作品なら共有キャッシュで全員に
- * 配る HTML で、限定公開の作品を並べれば「URL を知る人だけ」の前提が崩れる。
- *
- * 3 つの棚に同じ作品が 2 度出ないよう、**下の棚は上の棚に出うる作品を SQL で除く**:
- *
- * 1. 派生 — この作品から派生した作品 (`sketches_forked_from` 索引)
- * 2. 同じ作者 — 自分と、自分の派生 (= 作者が自分の作品から作ったコピー) を除く
- * 3. 同じタグ — 自分・同じ作者・自分の派生を除く。派生はタグを引き継ぐ (`copyTags`)
- *    ので、除かないと派生の棚と同じ作品が並ぶ
- *
- * 件数で切ったせいで派生の棚からあふれた派生も、下の棚には出ない (派生であることが
- * 関係の本体なので、別の理由で並べ直さない)。
- */
-export async function listPublicDerivatives(
+/** 誰でも開ける公開の作品だけを引く (作品の系譜のページ — #1372)。それ以外は null。 */
+export async function getOpenPublicSketch(
   db: D1Database,
-  sketchId: string,
-  limit: number
-): Promise<SketchWithOwner[]> {
-  const { results } = await db
+  sketchId: string
+): Promise<SketchWithOwner | null> {
+  const row = await db
     .prepare(
       `SELECT ${SKETCH_COLUMNS},
               u.login AS owner_login, u.avatar_url AS owner_avatar_url
          FROM sketches s
          JOIN users u ON u.id = s.owner_id
-        WHERE s.forked_from_sketch_id = ?
-          AND ${LISTED_SKETCH}
-        ORDER BY s.updated_at DESC, s.id DESC
-        LIMIT ?`
+        WHERE s.id = ? AND ${openPublicSketch("s")}`
     )
-    .bind(sketchId, limit)
-    .all<SketchWithOwnerRow>();
-
-  return results.map(toSketchWithOwner);
+    .bind(sketchId)
+    .first<SketchWithOwnerRow>();
+  return row === null ? null : toSketchWithOwner(row);
 }
 
-/** 同じ作者の他の公開作品 (関連作品の 2 つ目の棚)。除くものは `listPublicDerivatives` を参照。 */
+/**
+ * 同じ作者の他の公開作品 (作品ページの関連作品の 1 つ目の棚 — UI 刷新 U-5)。
+ *
+ * 関連作品の選定は `listPublicSketches` と同じ 3 条件 (公開・書き出し済み・凍結して
+ * いない)。**限定公開は出さない** — 作品ページは公開作品なら共有キャッシュで全員に
+ * 配る HTML で、限定公開の作品を並べれば「URL を知る人だけ」の前提が崩れる。
+ *
+ * 同じ作品が 2 度出ないよう、**上に出うる作品を SQL で除く**:
+ *
+ * 1. 同じ作者 — 自分と、自分の派生 (系譜の木に出る — `lineage.ts`) を除く
+ * 2. 同じタグ — 自分・同じ作者・自分の派生を除く。派生はタグを引き継ぐ (`copyTags`)
+ *    ので、除かないと系譜と同じ作品が並ぶ
+ */
 export async function listOtherPublicSketchesByOwner(
   db: D1Database,
   ownerId: number,
@@ -1695,8 +1687,8 @@ export async function listOtherPublicSketchesByOwner(
 }
 
 /**
- * 自分のタグのどれかが付いた、他の作者の公開作品 (関連作品の 3 つ目の棚)。
- * 除くものは `listPublicDerivatives` を参照。
+ * 自分のタグのどれかが付いた、他の作者の公開作品 (関連作品の 2 つ目の棚)。
+ * 除くものは `listOtherPublicSketchesByOwner` を参照。
  *
  * タグは作品ページに出ている全部を使う (どれか 1 つでも同じなら並べる)。**数えるのは
  * 自分のタグだけ**で、自分が限定公開でもタグは作品ページに出ている値なので漏れはない。

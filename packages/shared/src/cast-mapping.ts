@@ -7,7 +7,7 @@
  * 座標は 2 つの空間に分かれる。どちらも画素で、左上が原点。
  *
  * - **仮想キャンバス**: 作品の座標。大きさは `windowWidth` / `windowHeight` として作品に渡る
- * - **出力**: ステージのプロジェクタ 1 台ぶんの画面
+ * - **出力**: ステージのプロジェクタかディスプレイ 1 台ぶんの画面
  */
 
 import {
@@ -57,8 +57,16 @@ export interface CastFace {
 /** マスク: 出力の上を黒で塗る多角形の頂点。面より常に前に描く。 */
 export type CastMask = readonly Point[];
 
+/** 出力の識別子の長さの上限。 */
+const MAX_OUTPUT_CODE = 100;
+
 /** 出力 1 つぶんの合わせ込み。 */
 export interface CastOutput {
+  /**
+   * ステージの、どの機器か (ADR 1149)。機器を足し引きして並びが変わっても、同じ機器の形を選び直す。
+   * 無いのは、ステージを選んでいないときと、識別子を持たない前の形。
+   */
+  readonly code?: string;
   readonly size: Size;
   /** 並びが重なり順 (後ろほど前に描く)。 */
   readonly faces: readonly CastFace[];
@@ -71,7 +79,7 @@ export interface CastMapping {
   readonly canvas: Size;
   /** 作品のキャンバスが仮想キャンバスと違う大きさのときの合わせ方 (ADR 0119 決定 4)。 */
   readonly fit: CastFitMode;
-  /** ステージのプロジェクタと同じ並び。 */
+  /** ステージの出力と同じ並び。 */
   readonly outputs: readonly CastOutput[];
 }
 
@@ -185,7 +193,15 @@ function readOutput(value: unknown, canvas: Size): CastOutput | null {
       readPoint(point, size)
     )
   );
-  return faces === null || masks === null ? null : { size, faces, masks };
+  const { code } = value;
+  if (
+    code !== undefined &&
+    (typeof code !== "string" || code === "" || code.length > MAX_OUTPUT_CODE)
+  )
+    return null;
+  return faces === null || masks === null
+    ? null
+    : { ...(code !== undefined && { code }), size, faces, masks };
 }
 
 /** 設定を検証して読む。知らない版・範囲の外・映せない四隅があれば null。 */

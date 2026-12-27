@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { assetUsage } from "../src/lib/assets/store";
-import { parseStage, type StageInput } from "../src/lib/stages/model";
+import {
+  outputsOf,
+  parseStage,
+  type StageInput,
+} from "../src/lib/stages/model";
 import {
   createStage,
   updateStage,
@@ -98,6 +102,57 @@ it("プロジェクタは1〜16台、一辺は1〜8192px、有限の立体のみ
     parse([projector], [{ ...box, pos: [0, 0, Infinity] }])
   ).toThrow();
   expect(() => parseStage({ ...data, visibility: "secret" })).toThrow();
+});
+it("ディスプレイだけのステージも保存でき、出力はプロジェクタの後に続けて数える", async () => {
+  const display = {
+    code: "DP1",
+    name: "左の画面",
+    kind: "display",
+    params: { w: 0.7, h: 1.2 },
+    pos: [0, 1, 0],
+    pixels: [1080, 1920],
+  };
+  const parse = (projectors: unknown[], solids: unknown[]) =>
+    parseStage({ ...data, scene: { ...data.scene, projectors, solids } });
+  const alone = parse([], [display]);
+  expect(outputsOf(alone.scene)).toEqual([
+    { code: "DP1", name: "左の画面", width: 1080, height: 1920 },
+  ]);
+  const { id } = await createStage(db, 1, alone);
+  expect((await getStage(db, id))!.scene).toEqual(alone.scene);
+  // 送る映像の大きさは合わせ込みの版だけを、置き場所は形の版も進める。
+  alone.scene.solids[0]!.pixels = [2160, 3840];
+  expect(await updateStage(db, 1, id, 1, alone)).toMatchObject({
+    version: 2,
+    shapeVersion: 1,
+  });
+  alone.scene.solids[0]!.name = "右の画面";
+  expect(await updateStage(db, 1, id, 2, alone)).toMatchObject({ version: 2 });
+  alone.scene.solids[0]!.pos[0] = 1;
+  expect(await updateStage(db, 1, id, 3, alone)).toMatchObject({
+    version: 3,
+    shapeVersion: 2,
+  });
+
+  // 識別子の無いプロジェクタは、並び順で呼ぶ。
+  const mixed = parse([projector, projector], [box, display]);
+  expect(outputsOf(mixed.scene).map(({ code }) => code)).toEqual([
+    "PJ1",
+    "PJ2",
+    "DP1",
+  ]);
+  const many = Array.from({ length: 16 }, (_, i) => ({
+    ...display,
+    code: "DP" + i,
+  }));
+  expect(outputsOf(parse([], many).scene)).toHaveLength(16);
+  expect(() => parse([projector], many)).toThrow("合わせて1〜16台");
+  expect(() => parse([], [box])).toThrow("合わせて1〜16台");
+  expect(() => parse([], [{ ...display, pixels: [1920] }])).toThrow();
+  expect(() => parse([], [{ ...display, pixels: [0, 1080] }])).toThrow();
+  expect(() => parse([{ ...projector, code: "DP1" }], [display])).toThrow(
+    "出力の識別子が重複しています"
+  );
 });
 it("GLB の存在と所有者を調べ、同じ模型の容量は一度だけ数える", async () => {
   const hash = "a".repeat(64);

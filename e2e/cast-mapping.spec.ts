@@ -403,9 +403,9 @@ test("ステージのプロジェクタごとに出力を持ち、別々に合�
   const first = await startInNewOutput(page);
   await page.locator('[data-panel-toggle="output"]').click();
   await expect(page.locator('[data-part="output-size"]')).toHaveText([
-    "1920×1080",
-    "1920×1080",
-    "1280×800",
+    "天井・左前 · 1920×1080",
+    "天井・右前 · 1920×1080",
+    "天井・真上 (床用) · 1280×800",
   ]);
   // 作品を読み込んでいる最中に窓を開くと、Playwright が窓へつなぐ間に作品のプロセスごと止まることが
   // ある (つながない素の Chrome では起きない)。
@@ -544,4 +544,62 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
   );
   await point(page, "左上").focus();
   await expect(tool(page, "point-x")).toHaveValue("0");
+});
+
+test("作品を映さなくても、出力の番号と上向きの矢印を映して画面を見分けられる (#1373)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const display = {
+    code: "DP1",
+    name: "縦の画面",
+    kind: "display" as const,
+    params: { w: 0.7, h: 1.24 },
+    pos: [0, 1, 0] as [number, number, number],
+    pixels: [1080, 1920] as [number, number],
+  };
+  const stage = await createStage(page, "画面だけの展示", {
+    seat: [0, 0, 2],
+    solids: [display, { ...display, code: "DP2", name: "右の画面" }],
+    projectors: [],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await expect(page.locator('[data-part="output-count"]')).toHaveText("0/2");
+  await page.locator('[data-panel-toggle="output"]').click();
+  await expect(page.locator('[data-part="output-size"]')).toHaveText([
+    "縦の画面 · 1080×1920",
+    "右の画面 · 1080×1920",
+  ]);
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "出力 2を開く" }).click();
+  const output = await popup;
+  await output.setViewportSize({ width: 540, height: 960 });
+  const mark = page.locator('[data-control="mark"]');
+  await mark.click();
+  await expect(mark).toHaveAttribute("aria-pressed", "true");
+  await expect(output.locator(".cast-mark")).toHaveAttribute("width", "1080");
+  // 四隅は明るく、辺の中ほどは暗い。矢印は上半分にだけある。
+  const near: Spot[] = [
+    [0.004, 0.002],
+    [0.996, 0.002],
+    [0.996, 0.998],
+    [0.004, 0.998],
+  ];
+  await expectColors(output, near, Array(4).fill("255,255,255"));
+  const arrow: Spot[] = [
+    [0.5, 0.36],
+    [0.5, 0.7],
+    [0.004, 0.5],
+  ];
+  await expectColors(output, arrow, ["255,255,255", BLACK, BLACK]);
+  // 印を出したまま暗くでき、消すと元の黒に戻る。
+  await page.keyboard.press("b");
+  await expectColors(output, near, Array(4).fill(BLACK));
+  await page.keyboard.press("b");
+  await expectColors(output, near, Array(4).fill("255,255,255"));
+  await mark.click();
+  await expect(output.locator(".cast-mark")).toHaveCount(0);
+  await expectColors(output, near, Array(4).fill(BLACK));
 });

@@ -50,7 +50,7 @@ function codeTextFor(theme: string): "--fg" | "--paper" {
 }
 
 /**
- * カーソルと現在行の色。**既定のまま (白) ならコードの文字色に合わせる** (ADR 0070)。
+ * カーソル・選択範囲・現在行の色。**既定のまま (白) ならコードの文字色に合わせる** (ADR 0070)。
  * 明のときに白のカーソルが明るい作品の上で消えないようにする。手で選んだ色はそのまま使う。
  */
 function codeColor(
@@ -87,7 +87,13 @@ export function cssVariablesFor(
       token,
       settings.currentLineOpacity
     );
-  const selection = (token: string) => mixVar(token, settings.selectionOpacity);
+  const selection = (token: string) =>
+    codeColor(
+      settings.selectionColor,
+      SETTING_DEFS.selectionColor.default,
+      token,
+      settings.selectionOpacity
+    );
 
   return {
     /*
@@ -109,6 +115,11 @@ export function cssVariablesFor(
       shadowBaseFor(settings.editorTheme),
       settings.textShadowBlur
     ),
+
+    "--editor-code-opacity": `${settings.codeOpacity}`,
+    "--editor-line-number-opacity": `${settings.lineNumberOpacity}`,
+    // 狭い画面では使わない (editor-chrome.css)。
+    "--editor-edge-padding": `${settings.edgePadding}px`,
 
     // カーソルの幅は CSS に出さない (Monaco 側のオプションで持つ)。
     "--editor-cursor-bg": cursor(text),

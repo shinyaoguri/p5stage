@@ -18,6 +18,9 @@
   /* 文字の影。ぼかしは設定の「影のぼかし」(既定は 0 で、影なし) */
   --editor-text-shadow: none;
 
+  --editor-code-opacity: 1;
+  --editor-line-number-opacity: 1;
+
   --editor-cursor-bg: color-mix(in srgb, var(--fg) 80%, transparent);
 
   --editor-selection-bg: color-mix(in srgb, var(--fg) 15%, transparent);
@@ -58,6 +61,7 @@
    付ける。`.monaco-editor .line-numbers` と同一セレクタにすると CSS のミニファイアに
    元の規則とマージされて消えるため、間に一段挟む。 */
 .monaco-editor .margin-view-overlays .line-numbers {
+  opacity: var(--editor-line-number-opacity);
   text-shadow: var(--editor-text-shadow);
 }
 
@@ -77,6 +81,7 @@
 
 /* 文字の影 (選んだ人だけ)。`text-shadow` は継承されるので行の層に 1 回だけ付ける。 */
 .monaco-editor .view-lines {
+  opacity: var(--editor-code-opacity);
   text-shadow: var(--editor-text-shadow);
 }
 
@@ -98,15 +103,21 @@
   border: none !important;
 }
 
-.monaco-editor .wordHighlight,
-.monaco-editor .wordHighlightStrong,
-.monaco-editor .wordHighlightText,
-.monaco-editor .selectionHighlight,
 .monaco-editor .line-decoration,
 .monaco-editor .rangeHighlight,
 .monaco-editor .lineHighlight {
   border: none !important;
   background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 同じ名前 (選んだ人だけ)。選択範囲と同じ色にする。 */
+.monaco-editor .wordHighlight,
+.monaco-editor .wordHighlightStrong,
+.monaco-editor .wordHighlightText,
+.monaco-editor .selectionHighlight {
+  border: none !important;
+  background: var(--editor-selection-bg) !important;
   box-shadow: none !important;
 }
 

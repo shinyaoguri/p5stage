@@ -55,6 +55,16 @@ export const prerender = false;
     border: none;
   }
 
+  /* 出力を見分ける印。窓の縦横比が違えば、作品と同じく余りを黒にする */
+  .cast-mark {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: var(--projection-black);
+  }
+
   /* 暗転。作品のプロセスが止まっていても、この文書の描画だけで黒になる */
   html[data-black]::after {
     content: "";
