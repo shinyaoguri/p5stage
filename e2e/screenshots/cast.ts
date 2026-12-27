@@ -24,6 +24,10 @@ const SHOTS = [
     caption: "Cast — 同じ作品を映している出力窓 (文字を重ねない) #1213",
   },
   {
+    file: "cast-checks.png",
+    caption: "Cast — 出力の編集面の環境チェック。バーに警告の数が出る #1334",
+  },
+  {
     file: "cast-refused.png",
     caption: "Cast — 差し替えを断られ、理由を帯に出して今の映像を続ける #1213",
   },
@@ -114,6 +118,12 @@ function scenes(): void {
       await settle(page);
       await page.screenshot({ path: shotPath("cast-playing.png") });
       await output.screenshot({ path: shotPath("cast-output.png") });
+
+      await page.locator('[data-panel-toggle="output"]').click();
+      await expect(page.locator('[data-part="output-checks"]')).toContainText(
+        "fps"
+      );
+      await page.screenshot({ path: shotPath("cast-checks.png") });
 
       closed = true;
       await page.locator('[data-panel-toggle="works"]').click();

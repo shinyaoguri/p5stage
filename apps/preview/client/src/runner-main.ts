@@ -13,6 +13,7 @@ import {
   envelope,
   getTransition,
   parseCaptureMedia,
+  parseFixedCanvasSetting,
   parseGatedFeatures,
   parseHostMessage,
   shortcutAction,
@@ -36,6 +37,7 @@ import {
   fileLoaderBridgeScript,
   mediaUseBridgeScript,
   permissionBridgeScript,
+  projectionBridgeScript,
   shortcutBridgeScript,
 } from "./bridge-scripts";
 import {
@@ -198,7 +200,8 @@ function main(): void {
     generation: number,
     files: SketchFiles,
     assets: AssetUrls,
-    transition: TransitionRequest | null
+    transition: TransitionRequest | null,
+    projected: boolean
   ): Promise<void> => {
     const server = await fileServer;
     let prepared: PreparedFiles;
@@ -240,6 +243,10 @@ function main(): void {
           permissionBridgeScript(window.location.origin),
           // カメラ・マイクを使ったことも同じく先に包んで聞く (#1042)。
           mediaUseBridgeScript(window.location.origin),
+          // 上演の固定 (#1334)。作品と p5 が canvas を作る前に効かせる。
+          ...(projected
+            ? [projectionBridgeScript(window.location.origin)]
+            : []),
           consoleBridgeScript(window.location.origin, language),
           fileLoaderBridgeScript(buildRuntimeUrlMap(servedUrls, baseUrl)),
         ],
@@ -302,6 +309,7 @@ function main(): void {
         message?: unknown;
         timestamp?: unknown;
         features?: unknown;
+        setting?: unknown;
       };
       if (data?.source !== "p5stage-sketch") return;
       // 見る人の手の知らせ (#505)。中身は持たない。
@@ -319,6 +327,12 @@ function main(): void {
       if (data.kind === "permission-blocked") {
         const features = parseGatedFeatures(data.features);
         if (features !== null) reportBlocked(features);
+        return;
+      }
+      // 上演の固定と違う指定をした (#1334)。
+      if (data.kind === "canvas-fixed") {
+        const setting = parseFixedCanvasSetting(data.setting);
+        if (setting !== null) toHost({ type: "canvas-fixed", setting });
         return;
       }
       // ショートカットの中継 (ADR 0031)。知っている動作だけを本体の言葉に直して送る。
@@ -358,7 +372,8 @@ function main(): void {
           message.gen,
           message.files,
           message.assets,
-          message.transition
+          message.transition,
+          message.projected === true
         );
         return;
       case "stop":

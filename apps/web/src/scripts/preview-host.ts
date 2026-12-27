@@ -17,6 +17,7 @@ import {
   type AssetUrls,
   type CaptureMedia,
   type ConsoleLevel,
+  type FixedCanvasSetting,
   type GatedFeature,
   type HostMessage,
   type RunnerShortcut,
@@ -96,6 +97,13 @@ export interface PreviewHostOptions {
    * `ping` を知らない古いランナー (版 10 まで) には尋ねないので、知らせも来ない。
    */
   onStalled?(stalled: boolean): void;
+  /**
+   * cast の上演として動かす (#1334)。canvas の画素密度と描画バッファを実行環境が固定する。
+   * 古いランナー (版 13 まで) では固定されず、そのまま動く。
+   */
+  readonly projected?: boolean;
+  /** 上演の固定と違う値を作品が指定した。指定は効いていない。 */
+  onCanvasFixed?(setting: FixedCanvasSetting): void;
 }
 
 /** ランナーのパス。 */
@@ -228,6 +236,7 @@ export class PreviewHost {
       files,
       assets,
       transition,
+      ...(this.#options.projected === true && { projected: true }),
     });
   }
 
@@ -575,6 +584,9 @@ export class PreviewHost {
         return;
       case "permission-blocked":
         this.#options.onPermissionBlocked?.(message.features);
+        return;
+      case "canvas-fixed":
+        this.#options.onCanvasFixed?.(message.setting);
         return;
     }
   };

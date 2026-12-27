@@ -604,3 +604,27 @@ describe("parseGatedFeatures", () => {
     expect(parseGatedFeatures(["midi"])).toEqual(["midi"]);
   });
 });
+
+describe("上演の固定 (#1334)", () => {
+  const files = { "index.html": "" };
+  const run = (projected: unknown) =>
+    parseHostMessage(envelope({ type: "run", gen: 1, files, projected }));
+
+  it("上演の印は true のときだけ読む", () => {
+    expect(run(true)).toHaveProperty("projected", true);
+    for (const value of [undefined, false, "true", 1]) {
+      expect(run(value)).not.toHaveProperty("projected");
+    }
+  });
+
+  it("効かなかった指定は、知っている名前だけを読む", () => {
+    const read = (setting: unknown) =>
+      parseRunnerMessage(envelope({ type: "canvas-fixed", setting }));
+    expect(read("pixelDensity")).toEqual({
+      type: "canvas-fixed",
+      setting: "pixelDensity",
+    });
+    expect(read("<b>")).toBeNull();
+    expect(read(undefined)).toBeNull();
+  });
+});

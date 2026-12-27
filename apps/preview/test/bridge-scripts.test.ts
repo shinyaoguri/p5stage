@@ -9,6 +9,7 @@ import {
   mediaUseBridgeScript,
   modelFormatNoticeScript,
   permissionBridgeScript,
+  projectionBridgeScript,
   serializeForScript,
   shortcutBridgeScript,
 } from "../client/src/bridge-scripts";
@@ -1007,5 +1008,91 @@ describe("mediaUseBridgeScript (実行) — #1042", () => {
     );
     expect(bridge.posted).toEqual([used(["camera"])]);
     expect(bridge.calls).toHaveLength(1);
+  });
+});
+
+describe("projectionBridgeScript (実行) — #1334", () => {
+  function runBridge() {
+    const calls: unknown[][] = [];
+    const settings: string[] = [];
+    const listeners: (() => void)[] = [];
+    const listen = (_type: string, run: () => void) => listeners.push(run);
+    class Canvas {
+      getContext(...args: unknown[]) {
+        calls.push(args);
+        return this;
+      }
+    }
+    const win = {
+      devicePixelRatio: 2,
+      p5: undefined as unknown,
+      addEventListener: listen,
+      parent: {
+        postMessage: ({ setting }: { setting: string }, target: string) => {
+          expect(target).toBe("https://c-key.example");
+          settings.push(setting);
+        },
+      },
+    };
+    new Function(
+      "window",
+      "document",
+      "HTMLCanvasElement",
+      scriptBody(projectionBridgeScript("https://c-key.example"))
+    )(win, { addEventListener: listen }, Canvas);
+    return {
+      win,
+      canvas: new Canvas(),
+      calls,
+      settings,
+      loaded: () => listeners.forEach((run) => run()),
+    };
+  }
+
+  it("WebGL の preserveDrawingBuffer を true にし、false の指定を 1 度だけ知らせる", () => {
+    const { canvas, calls, settings } = runBridge();
+    expect(canvas.getContext("webgl2", { alpha: false })).toBe(canvas);
+    expect(settings).toEqual([]);
+    canvas.getContext("webgl", { preserveDrawingBuffer: false });
+    canvas.getContext("webgl2", { preserveDrawingBuffer: false });
+    expect(calls).toEqual([
+      ["webgl2", { alpha: false, preserveDrawingBuffer: true }],
+      ["webgl", { preserveDrawingBuffer: true }],
+      ["webgl2", { preserveDrawingBuffer: true }],
+    ]);
+    expect(settings).toEqual(["preserveDrawingBuffer"]);
+  });
+
+  it("2D の canvas には触らない", () => {
+    const { canvas, calls } = runBridge();
+    const options = { willReadFrequently: true };
+    canvas.getContext("2d", options);
+    expect(calls).toEqual([["2d", options]]);
+    expect(calls[0]![1]).toBe(options);
+  });
+
+  it("画素密度を 1 に見せ、作品の pixelDensity(値) は 1 で呼ぶ", () => {
+    const { win, settings, loaded } = runBridge();
+    expect(win.devicePixelRatio).toBe(1);
+
+    const densities: unknown[] = [];
+    class P5 {
+      pixelDensity(...args: unknown[]) {
+        densities.push(...args);
+        return args.length === 0 ? "読む" : this;
+      }
+    }
+    win.p5 = P5;
+    loaded();
+    loaded();
+    const sketch = new P5();
+    expect(sketch.pixelDensity()).toBe("読む");
+    expect(sketch.pixelDensity(1)).toBe(sketch);
+    expect(settings).toEqual([]);
+    sketch.pixelDensity(2);
+    expect(settings).toEqual(["pixelDensity"]);
+    // `createGraphics` の canvas は p5 のインスタンスではない。そのまま通す。
+    P5.prototype.pixelDensity.call({} as P5, 3);
+    expect(densities).toEqual([1, 1, 3]);
   });
 });

@@ -40,8 +40,10 @@ import { GATED_FEATURES, type GatedFeature } from "./embedding";
  * 12: 撮影の答えに、表示中の作品がカメラ・マイクを使ったかを足した (`thumbnail` の `media` —
  *     #447 の段 2 / #1042)。
  * 13: 録画の答えにも、同じく使った入力を足した (`motion` の `media` — #1047)。
+ * 14: 上演として動かす指示 (`run` の `projected`) と、そのために効かなくなった作品の指定の
+ *     知らせ (`canvas-fixed`) を足した (#1334)。
  */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -129,6 +131,19 @@ export const CAPTURE_MEDIA = ["camera", "microphone"] as const;
 
 export type CaptureMedia = (typeof CAPTURE_MEDIA)[number];
 
+/**
+ * 上演 (`run` の `projected`) で実行環境が固定する、canvas の指定 (ADR 0081 決定 7)。
+ *
+ * - `pixelDensity` 1 に固定する。操作する画面の画素密度で、会場の映像の画素が変わらないように
+ * - `preserveDrawingBuffer` `true` に固定する。`false` の WebGL の canvas は、出力窓から黒く読める
+ */
+export const FIXED_CANVAS_SETTINGS = [
+  "pixelDensity",
+  "preserveDrawingBuffer",
+] as const;
+
+export type FixedCanvasSetting = (typeof FIXED_CANVAS_SETTINGS)[number];
+
 /** 本体 → ランナー。 */
 export type HostMessage =
   | {
@@ -139,6 +154,8 @@ export type HostMessage =
       readonly assets: AssetUrls;
       /** null なら即時切替。 */
       readonly transition: TransitionRequest | null;
+      /** cast の上演として動かす。{@link FIXED_CANVAS_SETTINGS} を固定する。 */
+      readonly projected?: true;
     }
   | { readonly type: "stop"; readonly gen: number }
   /**
@@ -289,6 +306,14 @@ export type RunnerMessage =
   | {
       readonly type: "permission-blocked";
       readonly features: readonly GatedFeature[];
+    }
+  /**
+   * 上演の固定 (`run` の `projected`) と違う値を作品が指定した (#1334)。指定は効いていない。
+   * 作品が自分で送ることもできるが、できるのは操作する人への知らせを出すことだけ。
+   */
+  | {
+      readonly type: "canvas-fixed";
+      readonly setting: FixedCanvasSetting;
     };
 
 /** postMessage に載せる封筒。中身だけでは自分宛てか判別できない。 */
@@ -416,7 +441,15 @@ export function parseHostMessage(value: unknown): HostMessage | null {
       const transition = parseTransition(
         (message as { transition?: unknown }).transition
       );
-      return { type: "run", gen, files, assets, transition };
+      const projected = (message as { projected?: unknown }).projected === true;
+      return {
+        type: "run",
+        gen,
+        files,
+        assets,
+        transition,
+        ...(projected && { projected }),
+      };
     }
     case "stop":
       return { type: "stop", gen };
@@ -484,6 +517,13 @@ export function parseCaptureMedia(
   return CAPTURE_MEDIA.filter((media) => value.includes(media));
 }
 
+/** 固定した指定の名前を読む (#1334)。知らない名前は null。 */
+export function parseFixedCanvasSetting(
+  value: unknown
+): FixedCanvasSetting | null {
+  return FIXED_CANVAS_SETTINGS.find((setting) => setting === value) ?? null;
+}
+
 /** 受信データをランナー → 本体のメッセージとして読み取る。妥当でなければ null。 */
 export function parseRunnerMessage(value: unknown): RunnerMessage | null {
   const message = unwrap(value);
@@ -541,6 +581,10 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
       return features === null
         ? null
         : { type: "permission-blocked", features };
+    }
+    case "canvas-fixed": {
+      const setting = parseFixedCanvasSetting(record.setting);
+      return setting === null ? null : { type: "canvas-fixed", setting };
     }
     case "shortcut":
       return typeof record.action === "string" &&

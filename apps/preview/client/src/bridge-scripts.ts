@@ -616,3 +616,80 @@ export function mediaUseBridgeScript(runnerOrigin: string): string {
 })();
 </script>`;
 }
+
+/**
+ * 上演で canvas の指定を固定し、違う値を指定した作品があれば親 (ランナー) へ知らせる
+ * (#1334 / ADR 0081 決定 7)。cast の上演でだけ差し込む。
+ *
+ * - **画素密度を 1 にする。** `devicePixelRatio` を 1 に見せ、p5 の `pixelDensity(値)` は 1 で
+ *   呼ぶ。仮想キャンバスと canvas の画素が、操作する画面によらず一致する。`createGraphics` の
+ *   canvas は作品の中で使う絵なので触らない
+ * - **WebGL の `preserveDrawingBuffer` を `true` にする。** `false` の canvas は、描いた直後の
+ *   ほかの窓からは黒く読める (#521)
+ *
+ * p5 が現れるのを待つ形は {@link modelFormatNoticeScript} と同じ。ES module の p5 は
+ * `window.p5` を置かないので、`pixelDensity(値)` の呼び出しは固定できない。画素が増えるだけで、
+ * 映像は合わせ方のとおりに映る。
+ */
+export function projectionBridgeScript(runnerOrigin: string): string {
+  return `<script>
+(function () {
+  var TARGET = ${serializeForScript(runnerOrigin)};
+  var reported = {};
+
+  function report(setting) {
+    if (reported[setting]) return;
+    reported[setting] = true;
+    try {
+      window.parent.postMessage(
+        { source: "p5stage-sketch", kind: "canvas-fixed", setting: setting },
+        TARGET
+      );
+    } catch (e) {
+      /* 知らせが届かなくても、固定は効いている */
+    }
+  }
+
+  Object.defineProperty(window, "devicePixelRatio", {
+    configurable: true,
+    get: function () { return 1; },
+  });
+
+  var getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, attributes) {
+    if (!/^(experimental-)?webgl2?$/.test(type)) {
+      return getContext.apply(this, arguments);
+    }
+    if (attributes && attributes.preserveDrawingBuffer === false) {
+      report("preserveDrawingBuffer");
+    }
+    return getContext.call(
+      this,
+      type,
+      Object.assign({}, attributes, { preserveDrawingBuffer: true })
+    );
+  };
+
+  var wrapped = null;
+  function wrap() {
+    var prototype = typeof window.p5 === "function" ? window.p5.prototype : null;
+    if (!prototype || prototype === wrapped) return;
+    var original = prototype.pixelDensity;
+    if (typeof original !== "function") return;
+    var p5 = window.p5;
+    wrapped = prototype;
+    prototype.pixelDensity = function (density) {
+      if (typeof density !== "number" || !(this instanceof p5)) {
+        return original.apply(this, arguments);
+      }
+      if (density !== 1) report("pixelDensity");
+      return original.call(this, 1);
+    };
+  }
+
+  document.addEventListener("load", wrap, true);
+  window.addEventListener("load", wrap);
+  window.addEventListener("p5Ready", wrap);
+})();
+</script>`;
+}
