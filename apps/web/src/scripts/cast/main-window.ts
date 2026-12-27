@@ -9,6 +9,7 @@ import {
   SKETCH_ALLOW,
   SKETCH_VIEW_ALLOW,
   type FixedCanvasSetting,
+  type SketchKey,
 } from "@p5stage/shared";
 
 import { PreviewHost } from "../preview-host";
@@ -74,6 +75,10 @@ export class MainWindow {
       onError: this.#events.onError,
     });
     this.#host.run(program.files, program.assets);
+  }
+
+  sendKey(phase: "down" | "up", key: SketchKey): void {
+    this.#host?.sendKey(phase, key);
   }
 
   clear(): void {

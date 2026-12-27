@@ -36,6 +36,7 @@ const t = castMessages(Astro.locals.locale);
 <div
   class="cast-console"
   id="cast-console"
+  tabindex="-1"
   data-web-origin={origins.web}
   data-login-href={loginHref}
   data-run-template={JSON.stringify(origins.runTemplate)}
@@ -180,6 +181,7 @@ const t = castMessages(Astro.locals.locale);
           >
             {t.start}
           </button>
+          <p class="cast-meta">{t.keysNote}</p>
         </div>
         <h3 class="cast-cap">{t.ownWorks}</h3>
         <ul class="cast-works" data-part="works"></ul>
@@ -241,6 +243,8 @@ const t = castMessages(Astro.locals.locale);
     font-size: var(--text-meta);
     line-height: 1.5;
     container: cast-console / inline-size;
+    /* フォーカスを作品から取り戻すときの受け皿。枠は出さない */
+    outline: none;
   }
 
   .cast-console p {

@@ -9,7 +9,6 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { MappingEditor } from "../src/scripts/cast/mapping";
-import { mappingNudge } from "../src/scripts/cast/shortcut";
 
 const HD = { width: 1920, height: 1080 };
 const setUp = (sizes = [HD]) => {
@@ -166,26 +165,5 @@ describe("出力", () => {
     editor.setFit("cover");
     expect(editor.layout(0).fit).toBe("cover");
     expect(editor.layout(1).fit).toBe("cover");
-  });
-});
-
-describe("矢印キー", () => {
-  const key = (change: object) =>
-    mappingNudge({
-      key: "ArrowUp",
-      altKey: false,
-      ctrlKey: false,
-      metaKey: false,
-      shiftKey: false,
-      isComposing: false,
-      target: { closest: () => null },
-      ...change,
-    });
-
-  it("修飾キー付きと入力欄の中では動かさない", () => {
-    expect(key({})).toEqual({ x: 0, y: -1 });
-    expect(key({ key: "a" })).toBeNull();
-    expect(key({ metaKey: true })).toBeNull();
-    expect(key({ target: { closest: () => ({}) } })).toBeNull();
   });
 });
