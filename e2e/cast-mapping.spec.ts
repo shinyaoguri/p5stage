@@ -898,8 +898,7 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
       [RED, YELLOW]
     );
   }
-  await page.screenshot({
-  });
+  await page.screenshot({});
   const number = (kind: string, key: string) =>
     page.locator(`[data-number="${kind}"][data-key="${key}"]`);
   const set = async (kind: string, key: string, value: string) => {
