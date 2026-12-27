@@ -162,3 +162,112 @@
 .monaco-editor .suggest-widget .details .body {
   color: var(--fg) !important;
 }
+
+/*
+ * 検索欄 (#1295)。Monaco はコードの欄の右端に出すが、そこには右のパネルが重なる。パネルを
+ * 開いている間だけ、上端をそろえてパネルの左隣へ寄せる。コードの欄の幅は変えない
+ * (変えると、折り返しと作品へのポインタの中継がパネルの開閉で変わる)。
+ */
+#editor-root {
+  /* 画面の右端から、コードの欄の右端まで。 */
+  --code-right: max(0.5rem, var(--editor-padding));
+  --find-right: 14px;
+}
+html[data-layout="split"] #editor-root {
+  --code-right: calc(
+    (1 - var(--split-ratio)) * 100vw + max(0.5rem, var(--editor-padding))
+  );
+}
+@media (width > 540px) {
+  #editor-root:has(.editor-tool:not([hidden], [data-left])) {
+    --find-right: max(
+      14px,
+      var(--inspector-width) + var(--inspect-inset) + 12px - var(--code-right)
+    );
+  }
+}
+/* 上下に分けたときは、パネルは作品の側に収まり、コードに重ならない。 */
+@media (width <= 600px) {
+  html[data-layout="split"] #editor-root {
+    --find-right: 14px;
+  }
+}
+#editor .find-widget {
+  right: var(--find-right) !important;
+  max-width: calc(100% - var(--find-right)) !important;
+  margin-top: 0;
+  border: var(--stroke-rule) solid var(--rule);
+  border-radius: 0;
+  background: var(--bg);
+  box-shadow: none;
+  color: var(--fg);
+}
+#editor .find-widget .monaco-sash {
+  display: none;
+}
+#editor .find-widget .monaco-findInput {
+  min-width: 0;
+}
+#editor .find-widget .monaco-inputbox {
+  border: none !important;
+  border-bottom: var(--stroke-rule) solid var(--muted) !important;
+  border-radius: 0;
+  background: transparent !important;
+  outline: none !important;
+}
+#editor .find-widget .monaco-inputbox.synthetic-focus {
+  border-bottom-color: var(--accent) !important;
+}
+#editor .find-widget .monaco-inputbox .input {
+  color: var(--fg);
+  caret-color: var(--accent) !important;
+}
+#editor .find-widget .monaco-inputbox .input::placeholder {
+  color: var(--muted);
+}
+/* 部品の class 名 (`.button`) がサイトのボタンと同じなので、枠・高さ・四隅の線を外す。 */
+#editor .find-widget :is(.button, .monaco-custom-toggle) {
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  color: var(--muted);
+}
+#editor .find-widget :is(.button, .monaco-custom-toggle)::after {
+  content: none;
+}
+#editor
+  .find-widget
+  :is(.button, .monaco-custom-toggle):not(.disabled):is(:hover, .checked) {
+  background-color: transparent !important;
+  color: var(--accent);
+}
+#editor .find-widget .button.disabled {
+  opacity: 0.4;
+}
+#editor .find-widget .button.toggle {
+  width: 20px;
+  height: 100%;
+}
+#editor .find-widget :is(.button, .monaco-custom-toggle):focus-visible {
+  outline: var(--stroke-rule) solid var(--accent) !important;
+  outline-offset: -1px !important;
+}
+#editor .find-widget > :is(.find-part, .replace-part) {
+  margin-left: 20px;
+  align-items: center;
+}
+/* 狭いときは件数を畳み、入力欄と前後・閉じるを残す。 */
+@media (540px < width <= 760px) {
+  html:not([data-layout="split"])
+    #editor-root:has(.editor-tool:not([hidden], [data-left]))
+    .find-widget
+    .matchesCount {
+    display: none;
+  }
+}
