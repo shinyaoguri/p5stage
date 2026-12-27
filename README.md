@@ -36,6 +36,7 @@ npm run dev:preview   # 実行環境 (エディタを使うときは両方起動
 
 ## ドキュメント
 
+- [3 つの環境の使い分け](docs/environments.md) — 本番・Beta・Dev の違い、作品の保存先、版の確かめ方
 - [開発ガイド](docs/development.md) — セットアップ・コマンド・E2E・マージ運用
 - [デプロイと運用](docs/operations.md) — デプロイ・Worker の secret・頻度の上限
 - [要件](docs/requirements.md) / [ロードマップ](docs/roadmap.md) / [設計判断 (ADR)](docs/decisions/)
