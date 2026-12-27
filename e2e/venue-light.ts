@@ -113,7 +113,14 @@ export async function match(page: Page, corner: number, [x, y]: Pixel) {
   // 位置が求まると、まだ合わせていない角の番号が動く。落ち着いてから引く。
   await expect(page.locator("[data-result]")).not.toHaveAttribute("data-busy");
   await page.locator(`[data-corner="${corner}"]`).click();
-  const frame = (await page.locator("[data-picture] svg").boundingBox())!;
+  // 疑わしい角を探した答えは、位置が求まった後に届いて絵を描き直す。その間は `boundingBox` が null になるので、
+  // 絵を探すのと測るのを、ページの中で一度に済ませる。
+  const frame = await page.locator("[data-picture]").evaluate((picture) => {
+    const { x, y, width, height } = picture
+      .querySelector("svg")!
+      .getBoundingClientRect();
+    return { x, y, width, height };
+  });
   const [a, b] = await markAt(page);
   const at = (px: number, py: number) =>
     [
