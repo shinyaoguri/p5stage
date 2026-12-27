@@ -228,7 +228,6 @@ const kinds = [
       >
         {l.next}
       </button>
-      <p class="vs-note">{l.notThere}</p>
       <p class="vs-note">
         {l.curved}
         <button type="button" class="vs-link" data-go="shapes">
@@ -299,20 +298,23 @@ const kinds = [
     <aside class="vs-side" data-only="align">
       <h2>{l.stepAlign}</h2>
       <p>{l.alignNote}</p>
-      <ol class="vs-panels" data-things aria-label={l.things}></ol>
-      <div class="vs-add" data-add>
-        {shapes.map(([kind, words, path]) => (
-          <button
-            type="button"
-            class="button button-dense"
-            data-add-kind={kind}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d={path} />
-            </svg>
-            {words}
-          </button>
-        ))}
+      <div class="vs-things" data-things>
+        <ol class="vs-panels" data-own aria-label={l.things}></ol>
+        <div class="vs-add" data-add>
+          {shapes.map(([kind, words, path]) => (
+            <button
+              type="button"
+              class="button button-dense"
+              data-add-kind={kind}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d={path} />
+              </svg>
+              {words}
+            </button>
+          ))}
+        </div>
+        <ol class="vs-panels" data-near aria-label={l.screens}></ol>
       </div>
       <details>
         <summary>{l.lens}</summary>
@@ -899,6 +901,38 @@ const kinds = [
     fill: none;
     stroke: currentcolor;
     stroke-width: 1.5;
+  }
+
+  /* まだ何も置いていなければ、形の絵から選んで始める (#1518)。 */
+  .vs-add[data-first] {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .vs-add[data-first] button {
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: calc(var(--unit) * 1.5) var(--unit);
+  }
+
+  .vs-add[data-first] svg {
+    width: 56px;
+    height: 56px;
+  }
+
+  .vs-things {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 1.5);
+  }
+
+  .vs-things ol:empty {
+    display: none;
+  }
+
+  /* 会場に映っていない絵は、薄くする (#1516)。 */
+  .vs-picture[data-dark] :global(svg) {
+    opacity: 0.45;
   }
 
   .vs-model {

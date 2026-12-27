@@ -13,8 +13,7 @@ export const venueLightMessages = defineMessages(
     keystone: "Turn off automatic keystone correction",
     still: "Set the zoom and position, then don't move it",
     fullscreen: "Double-click the window to fill the screen",
-    notThere:
-      "Not at the venue? Go on and enter the sizes of walls and boxes first. You can match the light later.",
+    sizesFirst: "Enter sizes first",
     readScreens: "Choose from connected screens",
     readNote: "Your browser will ask to see your screens.",
     readNone:
@@ -37,6 +36,7 @@ export const venueLightMessages = defineMessages(
     picture: "Picture being projected",
     model: "Positions so far",
     things: "What you light",
+    screens: "Displays and pictures on flat surfaces",
     addCorner:
       "If two surfaces meet at a right angle, like a corner of a room, start there. It's the easiest.",
     addCornerButton: "Add a right-angle corner",
@@ -118,8 +118,7 @@ export const venueLightMessages = defineMessages(
     keystone: "自動台形補正を切る",
     still: "ズームと置き場所を決めて、動かさない",
     fullscreen: "窓をダブルクリックして、画面いっぱいにする",
-    notThere:
-      "会場にいないときは、このまま進んで壁や箱の大きさを先に入れられます。光は後で合わせます。",
+    sizesFirst: "大きさだけ先に入れる",
     readScreens: "つないだ画面から選ぶ",
     readNote: "ブラウザが、画面の一覧を見てよいか尋ねます。",
     readNone:
@@ -143,6 +142,7 @@ export const venueLightMessages = defineMessages(
     picture: "映している絵",
     model: "今の配置",
     things: "映す物",
+    screens: "ディスプレイと平らな面の画面",
     addCorner:
       "部屋の隅のように 2 面が直角に合わさる所があれば、そこから始めるのがいちばん簡単です。",
     addCornerButton: "直角の 2 面を足す",
