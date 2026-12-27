@@ -5,6 +5,8 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { rectQuad } from "../packages/shared/src/cast-geometry";
+import { defaultCastMapping } from "../packages/shared/src/cast-mapping";
 import {
   createStage,
   createWork,
@@ -12,8 +14,9 @@ import {
   relayCastApi,
   saveWork,
   shownColor,
+  shownColors,
 } from "./cast-stage";
-import { WEB_ORIGIN } from "./origins";
+import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
 import { exhibition } from "./stage-example";
 import {
   addCollection,
@@ -25,6 +28,7 @@ import {
 const RED = "255,0,0";
 const GREEN = "0,255,0";
 const BLUE = "0,0,255";
+const BLACK = "0,0,0";
 
 const expectColor = (output: Page, color: string) =>
   expect.poll(() => shownColor(output), { timeout: 15_000 }).toBe(color);
@@ -119,4 +123,93 @@ test("映している間に替わるのは、作品ごとの長さが過ぎた�
   await page.getByRole("button", { name: "順に映す" }).click();
   const output = await popup;
   for (const color of [RED, BLUE, RED]) await expectColor(output, color);
+});
+
+test("作品ごとに選んだマッピングが、作品と一緒に替わる (#1439)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await createStudioAsHost(page, { title: `E2E 上演 ${Date.now()}` });
+  const stage = await createStage(page, "教室の壁", exhibition);
+  await addCollection(page, {
+    title: "展示",
+    playSeconds: 600,
+    stage: `${WEB_ORIGIN}/stages/${stage}`,
+  });
+  for (const [title, color] of [
+    ["赤", "rgb(255,0,0)"],
+    ["青", "rgb(0,0,255)"],
+  ] as const) {
+    await enter(page, await createWork(page, title, "public", paint(color)));
+  }
+  const canvas = { width: 1920, height: 1080 };
+  const outputs = exhibition.projectors.map(({ width, height }) => ({
+    width,
+    height,
+  }));
+  const whole = defaultCastMapping(canvas, outputs);
+  // 出力 1 の左半分にだけ映す形。先に保存し、開いたときに選ばれるほうを「全面」にする。
+  const { width, height } = outputs[0]!;
+  const half = {
+    ...whole,
+    outputs: whole.outputs.map((output, index) =>
+      index > 0
+        ? output
+        : {
+            ...output,
+            faces: [
+              {
+                source: { x: 0, y: 0, ...canvas },
+                quad: rectQuad({ x: 0, y: 0, width: width / 2, height }),
+              },
+            ],
+          }
+    ),
+  };
+  for (const [name, mapping] of [
+    ["左半分", half],
+    ["全面", whole],
+  ] as const) {
+    const saved = await page.request.post(
+      `${WEB_ORIGIN}/api/cast/mappings?stage=${stage}`,
+      {
+        headers: { Origin: CAST_ORIGIN, "Sec-Fetch-Site": "same-site" },
+        data: { name, stageVersion: 1, stageShapeVersion: 1, mapping },
+      }
+    );
+    expect(saved.status()).toBe(201);
+  }
+
+  await relayCastApi(page);
+  await collection(page, "展示")
+    .getByRole("link", { name: "Cast で開く" })
+    .click();
+  await expect(page.locator('[data-map="save-list"] option')).toHaveCount(2);
+  const programs = page.locator('[data-part="programs"] li');
+  await programs.nth(1).getByRole("button").click();
+  const chosen = page.locator('[data-control="work-mapping"]');
+  await chosen.selectOption({ label: "左半分" });
+  await expect(programs.nth(1)).toContainText("左半分 · 600 秒");
+  await expect(programs.first()).not.toContainText("左半分");
+
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "順に映す" }).click();
+  const output = await popup;
+  const sides = () =>
+    shownColors(output, [
+      [0.25, 0.5],
+      [0.75, 0.5],
+    ]);
+  await expect.poll(sides, { timeout: 15_000 }).toEqual([RED, RED]);
+  await page.getByRole("button", { name: "次へ" }).click();
+  await expect.poll(sides, { timeout: 15_000 }).toEqual([BLUE, BLACK]);
+  await page.getByRole("button", { name: "前へ" }).click();
+  await expect.poll(sides, { timeout: 15_000 }).toEqual([RED, RED]);
+
+  // 映している作品の選択は、その場で効く。全部に使うと、赤にも効く。
+  await page.getByRole("button", { name: "全部の作品に使う" }).click();
+  await expect(programs.first()).toContainText("左半分");
+  await expect.poll(sides, { timeout: 15_000 }).toEqual([RED, BLACK]);
+  await page.reload();
+  await expect(programs.first()).toContainText("左半分 · 600 秒");
 });

@@ -96,6 +96,8 @@ const without = <T>(list: readonly T[], index: number): T[] =>
 export class MappingEditor {
   readonly #onChange: () => void;
   #mapping: CastMapping;
+  /** 映している作品だけの、大きさの合わせ方 (#1439)。保存する設定には入れない。 */
+  #ownFit: CastFitMode | null = null;
   #venue: Venue | null = null;
   #selection: MappingSelection = { output: 0, ...FIRST_FACE };
   /** 選んでいる投影面と、その上の配置。配置は、置いていない面を選んだときと、選んでいないときは無い。 */
@@ -113,6 +115,22 @@ export class MappingEditor {
 
   get mapping(): CastMapping {
     return this.#mapping;
+  }
+
+  /** いま効いている、大きさの合わせ方。 */
+  get fit(): CastFitMode {
+    return this.#ownFit ?? this.#mapping.fit;
+  }
+
+  /** 映している作品だけの合わせ方。null は設定に従う。 */
+  get ownFit(): CastFitMode | null {
+    return this.#ownFit;
+  }
+
+  overrideFit(fit: CastFitMode | null): void {
+    if (fit === this.#ownFit) return;
+    this.#ownFit = fit;
+    this.#onChange();
   }
 
   get selection(): MappingSelection {
@@ -181,8 +199,8 @@ export class MappingEditor {
 
   /** 出力 1 つの受け側に渡す分。 */
   layout(output: number): OutputLayout {
-    const { canvas, fit, outputs } = this.#mapping;
-    const layout = { canvas, fit, output: outputs[output]! };
+    const { canvas, outputs } = this.#mapping;
+    const layout = { canvas, fit: this.fit, output: outputs[output]! };
     if (this.#mapping.placements === undefined) return layout;
     const view = this.#venue && outputView(this.#venue, this.#mapping, output);
     return { ...layout, view: view ?? DARK };

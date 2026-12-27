@@ -150,6 +150,7 @@ export class SurfacePanel {
     }
 
     this.#head<HTMLSelectElement>("fit").value = mapping.fit;
+    this.#head("fit-note").hidden = editor.ownFit === null;
     const way = this.#head<HTMLSelectElement>("way");
     way.value = onSurfaces ? "surface" : "hand";
     way.disabled = this.#seat === null && !onSurfaces;
@@ -673,7 +674,8 @@ export class SurfacePanel {
     // 最小化している間は、作品の取り込みも止める。
     if (!this.#panes.isOpen(name)) this.#drop(name);
     if (this.#runOrigin === null || !this.#panes.isOpen(name)) return;
-    const { canvas, fit } = this.#editor.mapping;
+    const { fit } = this.#editor;
+    const { canvas } = this.#editor.mapping;
     const layout: OutputLayout = {
       canvas,
       fit,

@@ -2,6 +2,7 @@
 
 import {
   castRunOrigin,
+  type CastFitMode,
   type FixedCanvasSetting,
   type OutputLayout,
   type ReceiverState,
@@ -15,8 +16,17 @@ import { outputsOf, type Stage } from "../../lib/stages/model";
 import { apiMessage, pageLocale } from "../ui/page-locale";
 import { LiveClient, type LiveState } from "../sketch/live-client";
 import { watchRevision } from "../ui/revision-watch";
-import type { CastProgram } from "../../lib/cast/collection";
-import { CastApi, readWorkReference, type CastWork } from "./cast-api";
+import type {
+  CastCollection,
+  CastProgram,
+  ShowingChange,
+} from "../../lib/cast/collection";
+import {
+  CastApi,
+  readWorkReference,
+  type Answer,
+  type CastWork,
+} from "./cast-api";
 import { readCue, type Cue } from "./cue";
 import {
   outputChecks,
@@ -82,6 +92,9 @@ export function setUpConsole(root: HTMLElement): void {
   /** 開いたコレクション (#1437) と、その作品。 */
   const collection = root.dataset.collection ?? null;
   let playlist: Playlist | null = null;
+  let programs: CastCollection | null = null;
+  /** 次の作品と一緒に替える、マッピングと合わせ方 (#1439)。 */
+  let applyShowing: () => void = () => undefined;
   /** 選んでいる作品が、コレクションの演目から選んだものか。 */
   let selectedFrom: string | null = null;
   let rendered = false;
@@ -229,13 +242,16 @@ export function setUpConsole(root: HTMLElement): void {
   const performance = new Performance(
     (id, signal, from) => api.perform(id, signal, from),
     {
-      async prepare(program, signal) {
+      async prepare(program, signal, from) {
         if (runTemplate === null) {
           return { kind: "work", message: t.noRunOrigin };
         }
         // 読み込むたびに使い捨てのオリジンを替える。前の作品が止まらなくなっていても道連れに
         // ならず、前の作品が置いたデータも読めない (ADR 0081 決定 5)。
         nextOrigin = castRunOrigin(runTemplate);
+        const showing = await prepareShowing(program.work.id, from, signal);
+        if (!showing.ok) return showing.refusal;
+        applyShowing = showing.value;
         return (await main.prepare(program, nextOrigin, signal))
           ? null
           : { kind: "offline", message: t.notConnected };
@@ -247,6 +263,7 @@ export function setUpConsole(root: HTMLElement): void {
         forgetFindings();
         // 前の作品の知らせを残さない。出力窓を開けなかった知らせは、開くまで残す。
         if (openOutputs().length > 0) warning = "";
+        applyShowing();
         main.start(program);
         showOn(nextOrigin);
       },
@@ -277,6 +294,28 @@ export function setUpConsole(root: HTMLElement): void {
       render();
     }
   );
+
+  /** 作品に決めた映し方に替える用意をする。`value` を呼ぶと替わる。 */
+  async function prepareShowing(
+    id: string,
+    from: string | null,
+    signal?: AbortSignal
+  ): Promise<Answer<() => void>> {
+    const work =
+      from === null ? undefined : programs?.works.find((one) => one.id === id);
+    // 別のステージで開いているなら、そのコレクションのマッピングは使えない。
+    const chosen =
+      programs?.stageId === saves.stageId ? (work?.mapping?.id ?? null) : null;
+    const mapping = await saves.prepare(chosen, signal);
+    if (!mapping.ok) return mapping;
+    return {
+      ok: true,
+      value: () => {
+        editor.overrideFit(work?.fit ?? null);
+        mapping.value();
+      },
+    };
+  }
 
   /** いま出力に出す演出。無ければ null。 */
   const shownCue = () => (editorHidden || tryingCue ? cue : null);
@@ -367,6 +406,7 @@ export function setUpConsole(root: HTMLElement): void {
       (playing?.own && from === null)
     );
     renderPlaylist();
+    renderShowing();
     setText(
       part("follow-state"),
       follower === null || followState === "live"
@@ -411,6 +451,41 @@ export function setUpConsole(root: HTMLElement): void {
     });
   }
 
+  /** 選んでいる演目の映し方の欄。主催が、コレクションのステージを開いているときだけ。 */
+  function renderShowing(): void {
+    if (collection === null) return;
+    const work = programs?.works.find(({ id }) => id === selected?.id);
+    const shown =
+      work !== undefined &&
+      selectedFrom !== null &&
+      programs?.host === true &&
+      programs.stageId !== null &&
+      programs.stageId === saves.stageId;
+    part("showing").hidden = !shown;
+    if (!shown) return;
+    const list = find<HTMLSelectElement>('[data-control="work-mapping"]');
+    const { mapping } = work;
+    const known = new Map(
+      [...saves.choices, ...(mapping ? [mapping] : [])].map((one) => [
+        one.id,
+        saves.choices.some(({ id }) => id === one.id)
+          ? one.name
+          : t.mappingBy(one.name, one.owner),
+      ])
+    );
+    const options = [["", t.openedMapping] as const, ...known];
+    const key = JSON.stringify(options);
+    // 開いている途中の選択肢を作り直さない。
+    if (list.dataset.key !== key) {
+      list.replaceChildren(
+        ...options.map(([value, text]) => new Option(text, value))
+      );
+      list.dataset.key = key;
+    }
+    list.value = mapping?.id ?? "";
+    find<HTMLSelectElement>('[data-control="work-fit"]').value = work.fit ?? "";
+  }
+
   /** 環境チェックの行を書き、警告の数を返す。 */
   function renderChecks(list: Element, checks: readonly Check[]): number {
     // 毎秒届く値で、変わらない行まで作り直さない。
@@ -427,7 +502,8 @@ export function setUpConsole(root: HTMLElement): void {
 
   /** 出力の一覧と環境チェックを書き、警告の数を返す。 */
   function renderOutputs(): number {
-    const { canvas, fit } = editor.mapping;
+    const { fit } = editor;
+    const { canvas } = editor.mapping;
     let warnings = renderChecks(
       part("checks"),
       performanceChecks(
@@ -629,6 +705,26 @@ export function setUpConsole(root: HTMLElement): void {
       else if (from !== null || starting !== null || readyToStart())
         playlist.play();
     });
+    const showing = () => {
+      const value = (name: string) =>
+        find<HTMLSelectElement>(`[data-control="${name}"]`).value || null;
+      return {
+        mapping: value("work-mapping"),
+        fit: value("work-fit") as CastFitMode | null,
+      };
+    };
+    const chooseFor = (ids: readonly string[]) => {
+      const works = Object.fromEntries(ids.map((id) => [id, showing()]));
+      void chooseShowings(collection, works);
+    };
+    for (const name of ["work-mapping", "work-fit"]) {
+      find(`[data-control="${name}"]`).addEventListener("change", () => {
+        if (selected !== null) chooseFor([selected.id]);
+      });
+    }
+    control("use-for-all").addEventListener("click", () =>
+      chooseFor(programs?.works.map(({ id }) => id) ?? [])
+    );
     control("previous").addEventListener("click", () => {
       void playlist?.step(-1);
     });
@@ -755,21 +851,7 @@ export function setUpConsole(root: HTMLElement): void {
     }
     const { title, works } = answer.value;
     part("programs-title").textContent = title;
-    const choose = (work: CastProgram) => () => {
-      setText(part("select-error"), "");
-      selected = work;
-      selectedFrom = ref;
-      render();
-    };
-    part("programs").replaceChildren(
-      ...works.map((work) =>
-        workRow(
-          `${work.title} · ${work.author}`,
-          work.performable ? t.seconds(work.seconds) : t.notPerformable,
-          work.performable ? choose(work) : null
-        )
-      )
-    );
+    showPrograms(ref, answer.value);
     playlist = new Playlist(
       works,
       (id) => performance.start(id, ref),
@@ -785,6 +867,50 @@ export function setUpConsole(root: HTMLElement): void {
           : t.nothingPerformable
     );
     part("transport").hidden = false;
+    render();
+  }
+
+  /** 演目の一覧を書く。 */
+  function showPrograms(ref: string, next: CastCollection): void {
+    programs = next;
+    const choose = (work: CastProgram) => () => {
+      setText(part("select-error"), "");
+      selected = work;
+      selectedFrom = ref;
+      render();
+    };
+    part("programs").replaceChildren(
+      ...next.works.map((work) =>
+        workRow(
+          `${work.title} · ${work.author}`,
+          !work.performable
+            ? t.notPerformable
+            : work.mappingLost
+              ? t.mappingLost
+              : [work.mapping?.name, t.seconds(work.seconds)]
+                  .filter(Boolean)
+                  .join(" · "),
+          work.performable ? choose(work) : null
+        )
+      )
+    );
+  }
+
+  /** 作品ごとの映し方を変える (#1439)。映している作品なら、すぐ替える。 */
+  async function chooseShowings(
+    ref: string,
+    works: ShowingChange["works"]
+  ): Promise<void> {
+    const answer = await api.chooseShowings(ref, works);
+    if (answer.ok) showPrograms(ref, answer.value);
+    setText(part("programs-note"), answer.ok ? "" : answer.refusal.message);
+    render();
+    const { playing, from } = performance.state;
+    if (!answer.ok || playing === null || from === null) return;
+    if (works[playing.id] === undefined) return;
+    const showing = await prepareShowing(playing.id, from);
+    // 待つ間に作品が替わっていれば、その作品の映し方になっている。
+    if (showing.ok && performance.state.playing === playing) showing.value();
     render();
   }
 
@@ -820,7 +946,7 @@ export function setUpConsole(root: HTMLElement): void {
       mapping.openStage(stage.scene.seat, outputNames);
       render();
       status.textContent = t.stage(stage.name, stage.version, targets.length);
-      void saves.start(stage);
+      void saves.start(stage).then(() => render());
     } catch {
       status.textContent = missing;
     }

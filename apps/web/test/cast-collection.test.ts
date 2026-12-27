@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CastCollection } from "../src/lib/cast/collection";
 import * as phases from "../src/lib/release/stages";
-import { GET as list } from "../src/pages/api/cast/collections/[ref]";
+import {
+  GET as list,
+  PUT as choose,
+} from "../src/pages/api/cast/collections/[ref]";
 import { POST as perform } from "../src/pages/api/cast/works/[id]/perform";
 import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
 
@@ -16,6 +19,7 @@ const env = vi.hoisted((): Record<string, unknown> => ({}));
 vi.mock("cloudflare:workers", () => ({ env, waitUntil: () => undefined }));
 let viewer = 0;
 vi.mock("../src/lib/session/context", () => ({
+  AuthConfigError: class extends Error {},
   currentSession: async () => (viewer ? { user: { id: viewer } } : null),
 }));
 /** 版ごとのコピー。渡った版の名前を中身にして返す。 */
@@ -36,6 +40,11 @@ const UNLISTED = "StudentUnlisted0";
 const CONCEALED = "HostHiddenCode00";
 const FIRST = "a".repeat(40);
 const LATER = "b".repeat(40);
+const WALL = "11111111-1111-4111-8111-111111111111";
+const ELSEWHERE = "22222222-2222-4222-8222-222222222222";
+/** マッピングの ID。 */
+const TOWER = "tower";
+const OTHER_WALL = "other-wall";
 
 let sql: ReturnType<typeof migratedSqlite>;
 beforeEach(() => {
@@ -198,5 +207,116 @@ describe("コレクションから映す", () => {
   it("出された版の中身が無ければ断る", async () => {
     copies.delete(FIRST);
     expect(await errorOf(await play(PUBLIC))).toEqual([409, "work_not_ready"]);
+  });
+});
+
+describe("作品ごとの映し方 (#1439)", () => {
+  beforeEach(() => {
+    for (const [stage, mapping] of [
+      [WALL, TOWER],
+      [ELSEWHERE, OTHER_WALL],
+    ] as const) {
+      sql.exec(
+        `INSERT INTO stages (id, owner_id, name, visibility, scene, created_at, updated_at)
+           VALUES ('${stage}', ${HOST}, '壁', 'unlisted', '{}', 0, 0);
+         INSERT INTO cast_mappings (id, owner_id, stage_id, stage_version,
+           stage_shape_version, name, mapping, created_at, updated_at)
+           VALUES ('${mapping}', ${HOST}, '${stage}', 1, 1, '塔', '{}', 0, 0)`
+      );
+    }
+    sql.exec(`UPDATE studio_collections SET stage_id='${WALL}'`);
+  });
+
+  const put = async (works: unknown, origin?: string) => {
+    const ref = `${STUDIO}.${OPEN}`;
+    const url = new URL(
+      `/api/cast/collections/${ref}`,
+      String(env.PUBLIC_WEB_ORIGIN)
+    );
+    const request = new Request(url, {
+      method: "PUT",
+      headers: {
+        Origin: origin ?? String(env.PUBLIC_CAST_ORIGIN),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ works }),
+    });
+    return choose({ request, url, params: { ref } } as unknown as Parameters<
+      typeof choose
+    >[0]) as Promise<Response>;
+  };
+  const rows = async (response: Response) =>
+    Object.fromEntries(
+      ((await response.json()) as CastCollection).works.map(
+        ({ id, mapping, mappingLost, fit }) => [
+          id,
+          [mapping?.name ?? null, mappingLost, fit],
+        ]
+      )
+    );
+  const NONE = [null, false, null];
+
+  it("主催が選ぶと、挙げた作品だけが変わる。外すと戻る", async () => {
+    const chosen = await put({
+      [PUBLIC]: { mapping: TOWER, fit: "cover" },
+      [UNLISTED]: { mapping: null, fit: "stretch" },
+    });
+    expect(await rows(chosen)).toEqual({
+      [PUBLIC]: ["塔", false, "cover"],
+      [UNLISTED]: [null, false, "stretch"],
+      [CONCEALED]: NONE,
+    });
+    expect(
+      await rows(await put({ [PUBLIC]: { mapping: null, fit: null } }))
+    ).toMatchObject({
+      [PUBLIC]: NONE,
+      [UNLISTED]: [null, false, "stretch"],
+    });
+  });
+
+  it("別のステージのマッピングが 1 つでもあれば、どれも変えない", async () => {
+    const mixed = await put({
+      [PUBLIC]: { mapping: TOWER, fit: null },
+      [CONCEALED]: { mapping: OTHER_WALL, fit: null },
+    });
+    expect(await errorOf(mixed)).toEqual([400, "invalid_input"]);
+    expect((await rows(await open()))[PUBLIC]).toEqual(NONE);
+  });
+
+  it("壊れた本文・ここに無い作品・別のサイトからの要求は断る", async () => {
+    for (const works of [
+      null,
+      [],
+      {},
+      { [PUBLIC]: { mapping: TOWER } },
+      { [PUBLIC]: { mapping: TOWER, fit: "zoom" } },
+      { [PUBLIC]: { mapping: 1, fit: null } },
+      { NoSuchSketch0000: { mapping: TOWER, fit: null } },
+    ])
+      expect((await put(works)).status, JSON.stringify(works)).toBe(400);
+    const works = { [PUBLIC]: { mapping: TOWER, fit: null } };
+    expect((await put(works, "https://example.com")).status).toBe(403);
+  });
+
+  it("主催でない人は変えられない", async () => {
+    for (const other of [STUDENT, OUTSIDER]) {
+      viewer = other;
+      const refused = await put({ [PUBLIC]: { mapping: TOWER, fit: null } });
+      expect(await errorOf(refused)).toEqual([404, "not_found"]);
+    }
+  });
+
+  it("使えなくなったマッピングは印を付ける。限定公開のステージは外の人に出さない", async () => {
+    await put({ [PUBLIC]: { mapping: TOWER, fit: null } });
+    viewer = OUTSIDER;
+    const outside = await (await open()).text();
+    expect(outside).not.toContain(TOWER);
+    expect(outside).not.toContain(WALL);
+    viewer = STUDENT;
+    expect((await rows(await open()))[PUBLIC]).toEqual(["塔", false, null]);
+    sql.exec(`UPDATE studio_collections SET stage_id='${ELSEWHERE}'`);
+    expect((await rows(await open()))[PUBLIC]).toEqual([null, true, null]);
+    sql.exec(`UPDATE studio_collections SET stage_id=NULL`);
+    expect((await rows(await open()))[PUBLIC]).toEqual(NONE);
   });
 });

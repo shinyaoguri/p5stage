@@ -75,6 +75,12 @@ export const castMessages = defineMessages(
     programs: "Program",
     seconds: (count: number) => `${count} s`,
     notPerformable: "Not public",
+    mappingLost: "Mapping missing",
+    workMapping: "Mapping",
+    openedMapping: "The one you have open",
+    workFit: "Sketch size",
+    mappingFit: "As in the mapping",
+    useForAll: "Use for all sketches",
     noPrograms: "This collection has no sketches yet.",
     nothingPerformable: "None of these sketches can be projected.",
     ownWorks: "Your sketches",
@@ -138,6 +144,9 @@ export const castMessages = defineMessages(
     externalHosts: (hosts: string) =>
       `The sketch talks to ${hosts}. If the connection drops, it may not keep working`,
     // マッピング
+    ownFitNote: "The current sketch uses its own size setting.",
+    mappingKept:
+      "You have unsaved changes, so the mapping chosen for this sketch wasn't applied",
     outputOf: "Output",
     fit: "Sketch size",
     contain: "Fit",
@@ -246,6 +255,12 @@ export const castMessages = defineMessages(
     programs: "演目",
     seconds: (count) => `${count} 秒`,
     notPerformable: "公開されていません",
+    mappingLost: "マッピングが使えません",
+    workMapping: "マッピング",
+    openedMapping: "開いているもの",
+    workFit: "作品の大きさ",
+    mappingFit: "マッピングの設定",
+    useForAll: "全部の作品に使う",
     noPrograms: "このコレクションには、まだ作品がありません。",
     nothingPerformable: "映せる作品がありません。",
     ownWorks: "自分の作品",
@@ -306,6 +321,9 @@ export const castMessages = defineMessages(
       `素材 ${count} 件を、上演の前に揃えられませんでした。もう一度映すと、読み直します`,
     externalHosts: (hosts) =>
       `作品が ${hosts} と通信しています。通信が切れると、続けられないことがあります`,
+    ownFitNote: "いまの作品は、作品ごとに決めた大きさで映しています。",
+    mappingKept:
+      "保存していない変更があるので、この作品に決めたマッピングには替えていません",
     outputOf: "出力",
     fit: "作品の大きさ",
     contain: "収める",

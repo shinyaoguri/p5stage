@@ -303,7 +303,7 @@ describe("duplicateStudio", () => {
       pick("Pick000000000001", CREATED, { position: 2 });
       pick("Pick000000000002", CREATED + 1, { position: 0 });
       sqlite.exec(
-        "UPDATE studio_entries SET play_seconds = 40 WHERE sketch_id = 'Pick000000000001'"
+        "UPDATE studio_entries SET play_seconds = 40, mapping_id = 'tower', fit = 'cover' WHERE sketch_id = 'Pick000000000001'"
       );
       const created = await duplicateStudio(db, SOURCE, HOST, INPUT, NOW);
       const id = created?.studio.id ?? "";
@@ -311,15 +311,18 @@ describe("duplicateStudio", () => {
         "Pick000000000002",
         "Pick000000000001",
       ]);
-      // 作品ごとの長さ (#1435) も写す。
+      // 作品ごとの長さ (#1435) と映し方 (#1439) も写す。
       expect(
         rows(
-          `SELECT e.play_seconds AS seconds FROM studio_entries e
+          `SELECT e.play_seconds AS seconds, e.mapping_id AS mapping, e.fit FROM studio_entries e
              JOIN studio_collections c ON c.id = e.collection_id
             WHERE c.studio_id = ? ORDER BY e.position`,
           id
         )
-      ).toEqual([{ seconds: null }, { seconds: 40 }]);
+      ).toEqual([
+        { seconds: null, mapping: null, fit: null },
+        { seconds: 40, mapping: "tower", fit: "cover" },
+      ]);
     });
 
     it("削除した作品は写さず、外に出していなかった限定公開の作品は出さないまま写す", async () => {

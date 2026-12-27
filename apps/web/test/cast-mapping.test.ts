@@ -204,3 +204,19 @@ describe("出力", () => {
     expect(editor.layout(1).fit).toBe("cover");
   });
 });
+
+describe("作品だけの大きさの合わせ方 (#1439)", () => {
+  it("映し方だけを替え、保存する設定と、元に戻す履歴には入れない", () => {
+    const { editor, onChange } = setUp();
+    const before = editor.mapping;
+    editor.overrideFit("cover");
+    expect(editor.layout(0).fit).toBe("cover");
+    expect(editor.mapping).toBe(before);
+    expect(editor.canUndo).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    editor.setFit("stretch");
+    expect(editor.fit).toBe("cover");
+    editor.overrideFit(null);
+    expect(editor.layout(0).fit).toBe("stretch");
+  });
+});

@@ -355,6 +355,9 @@ function scenes(): void {
       "映しています"
     );
     await page.waitForTimeout(1500);
+    await page.locator('[data-part="programs"] button').nth(1).click();
+    await page.locator('[data-control="work-fit"]').selectOption("cover");
+    await settle(page);
     await page.screenshot({ path: shotPath("cast-collection.png") });
     await page.setViewportSize({ width: 640, height: 800 });
     await page.locator('[data-control="close-surface"]').click();
