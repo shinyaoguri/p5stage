@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Agent, get } from "node:http";
+import { FAKE_VIEWER } from "./fake-github/viewer";
 import { WEB_ORIGIN, ASSETS_ORIGIN } from "./origins";
 import {
   login,
@@ -9,6 +10,13 @@ import {
   startLive,
   typeIntoEditor,
 } from "./helpers";
+
+/**
+ * 1 作品の購読の上限と、超えたときの close code。`lib/live/presence.ts`・`message.ts` の値と組
+ * (Worker の型に頼るファイルなので、ここからは読まない)。
+ */
+const MAX_SUBSCRIBERS = 1000;
+const LIVE_BUSY_CODE = 4001;
 
 const id = "E2EPublicSketch0";
 const rev = "e2e1111111111111111111111111111111111111";
@@ -24,7 +32,13 @@ const asset =
   ASSETS_ORIGIN +
   "/a/7c12c1f9323964065d6b659ec1fe67544707644bf1ce287b9b1c195250adfdfe/cat.png";
 const revision = "/api/sketches/" + id + "/revisions/" + rev;
-type Counts = { reads: number; rows: number; tags: number; gets: number };
+type Counts = {
+  reads: number;
+  rows: number;
+  tags: number;
+  gets: number;
+  ms: number;
+};
 
 function read(url: URL, agent: Agent, bot = false) {
   return new Promise<{
@@ -72,7 +86,7 @@ async function burst(
   connect = false
 ) {
   const times: number[] = [];
-  const total: Counts = { reads: 0, rows: 0, tags: 0, gets: 0 };
+  const total: Counts = { reads: 0, rows: 0, tags: 0, gets: 0, ms: 0 };
   const agents = Array.from(
     { length: n + bots },
     () => new Agent({ keepAlive: true })
@@ -99,7 +113,13 @@ async function burst(
         const { body, counts } = r;
         if (bot) {
           expect(r.status).toBe(403);
-          expect(counts).toEqual({ reads: 0, rows: 0, tags: 0, gets: 0 });
+          expect(counts).toEqual({
+            reads: 0,
+            rows: 0,
+            tags: 0,
+            gets: 0,
+            ms: 0,
+          });
           return;
         }
         times.push(performance.now() - start);
@@ -122,7 +142,7 @@ async function burst(
         name,
         n,
         bots,
-        ms: Math.ceil(performance.now() - started),
+        elapsed: Math.ceil(performance.now() - started),
         p50: pct(0.5),
         p95: pct(0.95),
         p99: pct(0.99),
@@ -300,5 +320,86 @@ test("授業中の一斉更新を 500 購読すべてで取得できる", async 
     );
   } finally {
     await Promise.all(contexts.map((c) => c.close()));
+  }
+});
+
+/** 作品ページと同じ購読を 1 本つなぐ。断られたら close code を、つながったら null を返す。 */
+function subscribe(sketch: string, sockets: WebSocket[]) {
+  return new Promise<number | null>((resolve, reject) => {
+    const socket = new WebSocket(
+      WEB_ORIGIN.replace(/^http/, "ws") + "/api/sketches/" + sketch + "/live",
+      // Node の WebSocket は 2 つ目の引数で追加のヘッダーを受け取る。
+      { headers: { Origin: WEB_ORIGIN } } as unknown as string[]
+    );
+    sockets.push(socket);
+    socket.onerror = () => reject(new Error("connect failed"));
+    socket.onclose = (event) => resolve(event.code);
+    // つないだ直後の最初の知らせまで待つ。断られるときは知らせの前に閉じられる。
+    socket.onmessage = () => resolve(null);
+  });
+}
+
+test("購読が上限まで埋まっても、作者は配信でき、作品は普通に開ける", async ({
+  page,
+  browser,
+}) => {
+  test.skip(process.env.CLASSROOM !== "1", "偽 GitHub とローカルの DO 専用");
+  // 手元の workerd は、前のテストの接続が残る間、断った閉じを届けるまでに 2 分ほどかかる。
+  test.setTimeout(420000);
+  await openEditor(page);
+  await login(page);
+  await typeIntoEditor(
+    page,
+    "function setup(){ createCanvas(120,120); background(20); }"
+  );
+  const sketch = await saveNewSketch(page, "Full class", "public");
+  const sockets: WebSocket[] = [];
+  try {
+    for (let i = 0; i < MAX_SUBSCRIBERS; i += 50) {
+      const codes = await Promise.all(
+        Array.from({ length: 50 }, () => subscribe(sketch, sockets))
+      );
+      expect(codes.filter((code) => code !== null)).toEqual([]);
+    }
+    expect(await subscribe(sketch, sockets)).toBe(LIVE_BUSY_CODE);
+
+    // 作者の枠は別に数えるので、閲覧者で埋まった後でもライブを始められる。
+    await startLive(page);
+
+    // 断られた人にも作品は見える。繋ぎ直しは続けない。
+    const context = await browser.newContext();
+    const viewer = await context.newPage();
+    const url = "/@" + FAKE_VIEWER.login + "/" + sketch;
+    const response = await viewer.goto(WEB_ORIGIN + url);
+    expect(response?.status()).toBe(200);
+    await expect(viewer.locator("[data-live-state]").first()).toHaveAttribute(
+      "data-live-state",
+      "off"
+    );
+    await expect(viewer.locator("iframe").first()).toBeVisible();
+
+    // 保存した版は、つながっている 1,000 人の全員に届く。
+    const updates = sockets.slice(0, MAX_SUBSCRIBERS).map(
+      (socket) =>
+        new Promise<string>((resolve, reject) => {
+          socket.onclose = () => reject(new Error("disconnected"));
+          socket.onmessage = (event) => {
+            const message = JSON.parse(String(event.data)) as {
+              type: string;
+              revision?: string;
+            };
+            if (message.type === "revision") resolve(message.revision!);
+          };
+        })
+    );
+    await typeIntoEditor(
+      page,
+      "function setup(){ createCanvas(120,120); background(99); }"
+    );
+    await saveAgain(page);
+    expect(new Set(await Promise.all(updates)).size).toBe(1);
+    await context.close();
+  } finally {
+    for (const socket of sockets) socket.close();
   }
 });
