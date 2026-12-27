@@ -42,12 +42,14 @@ import {
   userPath,
 } from "../../lib/sketches/content";
 import {
+  readFaceCopy,
   resolveRevisionContent,
   resolveSketchContent,
 } from "../../lib/sketches/delivery";
 import { LIVE_HIDDEN, withoutLive } from "../../lib/sketches/edit-visibility";
 import { siteMessages } from "../../lib/i18n/site";
 import { sketchMessages } from "../../lib/i18n/sketch";
+import { renderMarkdown } from "../../lib/markdown/render";
 import { isSketchId } from "../../lib/sketches/id";
 import { loadSketchLineage } from "../../lib/sketches/lineage";
 import { historySubject } from "../../lib/sketches/older-revisions";
@@ -55,6 +57,7 @@ import {
   loadRelatedShelves,
   type RelatedShelfKind,
 } from "../../lib/sketches/related";
+import { readmeText } from "../../lib/sketches/readme";
 import { cachedData } from "../../lib/http/read-cache";
 import { readPrivacyVersion } from "../../lib/legal/config";
 import { listRevisions, shownAt } from "../../lib/sketches/revision-log";
@@ -243,6 +246,18 @@ const parent =
   sketch.forkedFromSketchId === null
     ? null
     : await getSketchWithOwner(env.DB, sketch.forkedFromSketchId);
+
+/**
+ * 解説 (#1403)。スケッチの README.md。見える範囲はコードと同じ (同じ版の中身から取る)。
+ *
+ * 派生は中身を丸ごと写すので、手を入れていなければ元の作者が書いた文章になる。今の元の作品と
+ * 同じ文章なら、そのことを添える。確かめられないときは添えない。
+ */
+const readme = files === null ? null : readmeText(files);
+const parentFiles =
+  readme === null || parent === null ? null : await readFaceCopy(parent);
+const readmeFromParent =
+  parentFiles !== null && readmeText(parentFiles) === readme;
 
 /**
  * タグ (Phase 5)。**限定公開の作品にも出す** — タグはこのページの中身の一部で、
@@ -573,6 +588,25 @@ const notice = (() => {
       </div>
 
       <div class="sketch-bar-end">
+        {/* 解説 (#1403)。ある作品にだけ出す。無い作品にも器は置く — 作者の保存に追従して
+                増えることがある (scripts/sketch/readme-pane.ts)。 */}
+        {viewable && (
+          <button
+            type="button"
+            class="toolbar-btn"
+            id="sketch-readme-toggle"
+            title={t.readme}
+            aria-label={t.readme}
+            aria-expanded="false"
+            aria-controls="sketch-readme"
+            hidden={readme === null}
+          >
+            <Fragment set:html={ICONS.readme} />
+            <span class="toolbar-btn-text" aria-hidden="true">
+              {t.readme}
+            </span>
+          </button>
+        )}
         {/* 情報 (#712 / ADR 0110 決定 3)。説明・作者・データと、履歴・関連作品・Gist・削除 /
                 通報への入口。ネイティブの popover なので JS 無しでも開く。作者・ログインしている
                 人にだけ出すものは JS が足す。エディタと同じ位置・同じ部品。 */}
@@ -610,6 +644,58 @@ const notice = (() => {
         <BarMenu />
       </div>
     </header>
+
+    {/* 解説の欄。閉じて描き、ボタンが開く。JS が無ければ最初から開いておく。 */}
+    {viewable && (
+      <section
+        class="sketch-readme"
+        id="sketch-readme"
+        aria-labelledby="sketch-readme-heading"
+        tabindex="0"
+        hidden
+      >
+        <h2 class="sketch-readme-heading" id="sketch-readme-heading">
+          {t.readme}
+        </h2>
+        {readmeFromParent && (
+          <p class="sketch-readme-origin" id="sketch-readme-origin">
+            {t.readmeFromParent}
+          </p>
+        )}
+        <div
+          class="markdown"
+          id="sketch-readme-body"
+          set:html={
+            readme === null ? "" : renderMarkdown(readme, { headingBase: 2 })
+          }
+        />
+      </section>
+    )}
+    {readme !== null && (
+      <noscript>
+        <style is:inline>
+          .sketch-readme[hidden] {
+            display: block;
+          }
+          .sketch-page {
+            --readme-height: 55%;
+          }
+          .sketch-page .sketch-view {
+            bottom: var(--readme-height);
+            left: var(--readme-width);
+          }
+          @media (width >= 48rem) {
+            .sketch-page {
+              --readme-width: clamp(20rem, 36%, 34rem);
+              --readme-height: 0px;
+            }
+          }
+          #sketch-readme-toggle {
+            display: none;
+          }
+        </style>
+      </noscript>
+    )}
 
     {/* 実行面とコードの器 (#321 → ADR 0079)。表示モード (`data-view` の 作品 / 重ね / 分ける
           — 「コード」と「分ける」のボタンの組み合わせ。ADR 0099 決定 4) は
@@ -799,11 +885,14 @@ const notice = (() => {
   import "../../styles/drawer.css";
   import "../../styles/sketch-drawer.css";
   import "../../styles/sketch-view.css";
+  import "../../styles/markdown.css";
+  import "../../styles/sketch-readme.css";
 
   import {
     InfoPopover,
     openDrawerFromHash,
   } from "../../scripts/sketch/info-popover";
+  import { ReadmePane } from "../../scripts/sketch/readme-pane";
   import { SketchActions } from "../../scripts/sketch/sketch-actions";
   import { SketchShare } from "../../scripts/sketch/sketch-share";
   import { startResearchPage } from "../../scripts/sketch/research-page";
@@ -850,14 +939,23 @@ const notice = (() => {
     // 表示モード。`?view=` を当てるのは実行と独立。作品の顔がまだ無いページ (#718) では、
     // 中身が届いてから当てる (届かない閲覧者に空のコード欄を出さない)。
     const awaiting = root.dataset.awaiting !== undefined;
+    const readme =
+      root.querySelector("#sketch-readme") === null
+        ? null
+        : new ReadmePane(
+            root,
+            collectFiles(root.querySelectorAll<HTMLElement>("pre.sketch-file"))
+          );
     new SketchView(root, {
       onRendered: () => {
         beacon?.rendered();
         stats?.rendered();
         log.rendered();
       },
+      onFiles: (files) => readme?.update(files),
       onReveal: () => {
         mountSketchViewMode(root, viewModeHooks);
+        readme?.joinViewMenu();
         revealed();
       },
       onRevisionsAvailable: () => process?.available("revision"),
@@ -868,6 +966,7 @@ const notice = (() => {
     });
     if (!awaiting) {
       mountSketchViewMode(root, viewModeHooks);
+      readme?.joinViewMenu();
       revealed();
     }
 

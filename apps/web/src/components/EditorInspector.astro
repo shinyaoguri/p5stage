@@ -1,6 +1,6 @@
 ---
 /**
- * エディタの右のパネル (ADR 0123)。「作品・表示・アセット・資料」を 1 枚の中のタブで切り替える
+ * エディタの右のパネル (ADR 0123)。「作品・表示・アセット・資料・解説」を 1 枚の中のタブで切り替える
  * (#1275)。保存と版・作品ページへの出口・全画面は、どのタブでも見える所に置く。
  */
 import { editorMessages } from "../lib/i18n/editor";
@@ -17,6 +17,7 @@ import {
   EDITOR_FONTS,
   familyOf,
 } from "../scripts/settings/fonts";
+import "../styles/markdown.css";
 import "../styles/segmented-switch.css";
 import "../styles/toolbar-button.css";
 import "../styles/button.css";
@@ -35,6 +36,7 @@ const tabs = [
   ["view", t.tabView],
   ["assets", t.tabAssets],
   ["reference", t.reference],
+  ["readme", t.readme],
 ] as const;
 const sliders = [
   ["fontSize", t.fontSize, "px"],
@@ -322,6 +324,32 @@ const views = [
   ></section>
 
   <EditorReference />
+
+  {/* 解説 (#1403)。README.md を読む側の見た目で出す。中身は readme-panel.ts が描く。 */}
+  <section
+    id="inspect-readme"
+    class="inspect-panel"
+    role="tabpanel"
+    aria-labelledby="inspect-tab-readme"
+    hidden
+  >
+    <button
+      type="button"
+      class="menu-item"
+      id="readme-edit"
+      data-tool-actions
+      hidden
+    >
+      <span class="menu-item-label">{t.readmeEdit}</span>
+    </button>
+    <div id="readme-body" class="markdown" hidden></div>
+    <div id="readme-empty" hidden>
+      <p>{t.readmeEmpty}</p>
+      <button type="button" class="button button-dense" id="readme-start">
+        {t.readmeStart}
+      </button>
+    </div>
+  </section>
 
   <div class="inspector-foot">
     <a id="sketch-page-exit" hidden title={t.sketchPageNote}>

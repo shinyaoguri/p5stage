@@ -1,0 +1,130 @@
+/*
+ * 作品ページの解説の欄 (#1403)。作品の横に列を取り、作品には重ねない。広い画面では左、狭い画面
+ * では下。作品とコード (重ねる・分ける) は、残りの幅の中で今までどおり動く。
+ *
+ * 幅と高さはこの 2 つの変数だけで決め、作品・左上の札・版のシークバーがそれを避ける。
+ */
+
+.sketch-page {
+  --readme-width: 0px;
+  --readme-height: 0px;
+}
+
+.sketch-readme {
+  position: absolute;
+  z-index: 2;
+  top: var(--sketch-top);
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: var(--readme-width);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(var(--unit) * 3);
+  border-right: var(--stroke-rule) solid var(--rule);
+  background: var(--bg);
+  color: var(--fg);
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+}
+
+.sketch-readme[hidden] {
+  display: none;
+}
+
+.sketch-readme:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+/* 読み上げの見出し。目で見る人には、押したボタンが言っている。 */
+.sketch-readme-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sketch-readme-origin {
+  margin: 0 0 calc(var(--unit) * 2);
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+
+.sketch-readme .markdown {
+  line-height: 1.8;
+}
+
+.sketch-readme .markdown > h2:first-child {
+  font-size: 1.5rem;
+}
+
+.sketch-page[data-readme="open"] .sketch-view {
+  right: 0;
+  bottom: var(--readme-height);
+  left: var(--readme-width);
+}
+
+.sketch-page[data-readme="open"] .sketch-states {
+  left: calc(var(--readme-width) + var(--unit));
+  max-width: calc(100% - var(--readme-width) - var(--unit) * 2);
+}
+
+@media (width >= 48rem) {
+  .sketch-page[data-readme="open"] {
+    --readme-width: clamp(20rem, 36%, 34rem);
+  }
+
+  .sketch-page[data-readme="open"] .sketch-scrub {
+    left: calc(var(--readme-width) + var(--unit));
+    width: min(28rem, calc(100% - var(--readme-width) - var(--unit) * 2));
+  }
+
+  /* 分けているときは、残りの幅の右半分 (作品の欄) の左下。 */
+  .sketch-page[data-readme="open"][data-view="split"] .sketch-scrub {
+    left: calc(50% + var(--readme-width) / 2 + var(--unit));
+    width: min(28rem, calc(50% - var(--readme-width) / 2 - var(--unit) * 2));
+  }
+}
+
+/* 狭い画面は作品を上に残し、下で読む。名札と版の札は作品の側の下端に付ける。 */
+@media (width < 48rem) {
+  .sketch-page[data-readme="open"] {
+    --readme-width: 0px;
+    --readme-height: 55%;
+  }
+
+  .sketch-readme {
+    top: auto;
+    right: 0;
+    width: auto;
+    height: var(--readme-height);
+    padding: calc(var(--unit) * 2);
+    border-top: var(--stroke-rule) solid var(--rule);
+    border-right: none;
+  }
+
+  .sketch-page[data-readme="open"]
+    :is(.sketch-bar-work, .sketch-scrub, .sketch-reactions) {
+    display: none;
+  }
+}
+
+/* 帯にもう 1 つ置けない幅では、「表示」のメニューの項目が代わる。メニューが無い (実行面の無い
+   作品) ときは帯に残す。 */
+#view-menu-readme {
+  display: none;
+}
+
+@media (width < 24rem) {
+  .sketch-bar:has(.view-menu) #sketch-readme-toggle {
+    display: none;
+  }
+
+  #view-menu-readme:not([hidden]) {
+    display: flex;
+  }
+}

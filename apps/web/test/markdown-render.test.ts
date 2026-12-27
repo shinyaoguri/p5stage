@@ -7,14 +7,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import {
-  embedOf,
-  LINK_REL,
-  renderDescription,
-} from "../src/lib/studios/markdown";
+import { embedOf, LINK_REL, renderMarkdown } from "../src/lib/markdown/render";
 
 const render = (text: string, headingBase = 3): string =>
-  renderDescription(text, { headingBase });
+  renderMarkdown(text, { headingBase });
 
 /** 描いた HTML を DOM にせず、出てきた開きタグの名前だけを取り出す。 */
 function tagsOf(html: string): string[] {

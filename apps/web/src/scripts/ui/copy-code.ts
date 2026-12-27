@@ -24,7 +24,9 @@ const MESSAGES = {
 /** 結果を見せておく時間 (ms)。過ぎたら元の「コピー」に戻す。 */
 const RESULT_MS = 2_000;
 
-export function startCopyCode(root: ParentNode): void {
+export function startCopyCode(
+  root: Pick<ParentNode, "querySelectorAll">
+): void {
   const t = MESSAGES[pageLocale()];
   for (const pre of root.querySelectorAll<HTMLPreElement>(".markdown pre")) {
     // 2 度呼ばれても 1 つだけ付ける。

@@ -51,6 +51,7 @@ export const ICONS = {
   split: decorative(lucide.Columns2),
   tag: decorative(lucide.Tag),
   info: decorative(lucide.Info),
+  readme: decorative(lucide.BookOpen),
   history: decorative(lucide.History),
   share: decorative(lucide.Share2),
   lock: decorative(lucide.Lock),

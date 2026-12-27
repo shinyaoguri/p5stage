@@ -10,9 +10,11 @@ import {
   openEditor,
   openShareMenu,
   openInfoPanel,
+  openInspector,
   openSideDrawer,
   openSketchGistId,
   openEditDrawer,
+  replaceEditorContent,
   saveAgain,
   saveNewSketch,
   typeIntoEditor,
@@ -26,6 +28,7 @@ import {
   SEED_SKETCH,
   FOREIGN_SKETCH,
   MOTION_VIEWPORT,
+  README_SAMPLE,
   settle,
   holdSketchCards,
   type ShotArea,
@@ -37,6 +40,14 @@ const SHOTS = [
     file: "sketch-page.png",
     caption:
       "作品ページ (1440 — 作品を全面に描き、上端の帯に題・作者・いいね・派生と表示モード・情報・全画面。左下に版の札、右下に反応 #466)",
+  },
+  {
+    file: "sketch-readme.png",
+    caption: "作品ページの「解説」(1280 — 作品の左に開く ADR 1403)",
+  },
+  {
+    file: "sketch-readme-narrow.png",
+    caption: "作品ページの「解説」(390 — 作品の下に開く ADR 1403)",
   },
   {
     file: "sketch-info.png",
@@ -250,6 +261,32 @@ function scenes(): void {
     await openInfoPanel(page);
     await settle(page);
     await page.screenshot({ path: shotPath("sketch-page-info-narrow.png") });
+  });
+
+  test("作品ページの解説 @shots", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    await typeIntoEditor(
+      page,
+      "function setup(){createCanvas(windowWidth,windowHeight);noStroke();for(let y=0;y<height;y+=8)for(let x=0;x<width;x+=8){fill((x*255)/width,(y*255)/height,60);rect(x,y,8)}}"
+    );
+    await openInspector(page, "readme");
+    await page.locator("#readme-start").click();
+    await replaceEditorContent(page, README_SAMPLE);
+    const id = await saveNewSketch(page, "潮目の観測", "public");
+    await waitForSeal(page, id);
+    for (const [width, height, file] of [
+      [1280, 720, "sketch-readme.png"],
+      [390, 844, "sketch-readme-narrow.png"],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      // 同じ URL の `#` だけが違う移動では読み直されず、作品が前の大きさのまま残る。
+      await page.goto("about:blank");
+      await page.goto(`/@${FAKE_VIEWER.login}/${id}#readme`);
+      await expect(page.locator("#sketch-readme")).toBeVisible();
+      await settle(page);
+      await page.screenshot({ path: shotPath(file) });
+    }
   });
 
   test("作品ページの版のシークバー @shots", async ({ page }) => {

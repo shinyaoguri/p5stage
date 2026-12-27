@@ -1,7 +1,8 @@
 /*
- * Markdown で書いた説明 (#274 / ADR 0056)。スタジオとコレクションの説明が使う。
+ * Markdown で書いた文章。スタジオとコレクションの説明 (#274 / ADR 0056) と、スケッチの解説
+ * (#1403) が使う。
  *
- * 中身は `lib/studios/markdown.ts` がサーバで描いた HTML (`set:html`) なので、
+ * 中身は `lib/markdown/render.ts` がサーバで描いた HTML (`set:html`) なので、
  * コンポーネントの scoped な style は届かない。ここで `.markdown` の下に置く。
  */
 
@@ -25,6 +26,13 @@
 .markdown :is(h3, h4, h5, h6) {
   margin: 1.25rem 0 0.5rem;
   font-size: 1rem;
+  line-height: 1.4;
+}
+
+/* いちばん上の段は解説だけが使う (説明の `#` は h3 から始まる)。 */
+.markdown h2 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.25rem;
   line-height: 1.4;
 }
 

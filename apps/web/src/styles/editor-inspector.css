@@ -2,7 +2,7 @@
  * エディタの右のパネル (components/EditorInspector.astro、ADR 0123)。地・枠・減光は editor-tools.css。
  *
  * 右端に固定し、作品の上に重ねる。開閉もタブの切り替えも、作品の大きさを変えない。高さは中身に
- * 合わせ (資料だけは、説明の長さで揺れないよう固定する)、収まらないときだけタブの中を流す。
+ * 合わせ (資料と解説は、中身の長さで揺れないよう固定する)、収まらないときだけタブの中を流す。
  */
 
 html {
@@ -68,7 +68,7 @@ html[data-layout="split"] #editor-root {
   color: var(--fg);
   font: var(--text-meta)/1.5 var(--ui-font-family);
 }
-#editor-root .editor-tool[data-tab="reference"] {
+#editor-root .editor-tool:is([data-tab="reference"], [data-tab="readme"]) {
   height: min(560px, var(--inspect-height));
 }
 #editor-root .editor-tool[hidden],
@@ -496,6 +496,29 @@ html[data-layout="split"] #editor-root {
   font-family: var(--editor-font-family);
 }
 
+/* ---- 解説 ---- */
+
+/* 下見なので、見出しも本文もパネルの文字の大きさに合わせて一段ずつ小さくする。 */
+#readme-body {
+  font-size: 0.8125rem;
+  line-height: 1.7;
+}
+#readme-body h2 {
+  font-size: 1rem;
+}
+#readme-body :is(h3, h4, h5, h6) {
+  font-size: 0.875rem;
+}
+#readme-body pre code {
+  font-size: 0.75rem;
+}
+#readme-edit {
+  margin-bottom: 6px;
+}
+#readme-empty p {
+  margin: 0 0 12px;
+}
+
 /* ---- 閉じている間の入口 ---- */
 
 #inspect-open {
@@ -540,7 +563,7 @@ html[data-layout="split"] #editor-root {
     --editor-bottom: calc(var(--inspect-height) + 24px);
   }
   #editor-root .editor-tool,
-  #editor-root .editor-tool[data-tab="reference"] {
+  #editor-root .editor-tool:is([data-tab="reference"], [data-tab="readme"]) {
     --inspect-pad: 12px;
 
     top: auto;

@@ -7,7 +7,7 @@ import {
   tokenizeJavaScript,
   type TokenKind,
 } from "../src/lib/markdown/highlight";
-import { renderDescription } from "../src/lib/studios/markdown";
+import { renderMarkdown } from "../src/lib/markdown/render";
 
 const of = (code: string, kind: TokenKind): string[] =>
   tokenizeJavaScript(code)
@@ -81,13 +81,13 @@ describe("highlightCode", () => {
 describe("説明の中のコード例", () => {
   it("js と書いたコードに色が付き、書かなければ文字のまま出る", () => {
     expect(
-      renderDescription("```js\nlet s = '<script>';\n```", { headingBase: 3 })
+      renderMarkdown("```js\nlet s = '<script>';\n```", { headingBase: 3 })
     ).toBe(
       '<pre><code class="language-js"><span data-token="keyword">let</span> s = ' +
         "<span data-token=\"string\">'&lt;script&gt;'</span>;\n</code></pre>\n"
     );
-    expect(
-      renderDescription("```\nlet s\n```", { headingBase: 3 })
-    ).not.toContain("data-token");
+    expect(renderMarkdown("```\nlet s\n```", { headingBase: 3 })).not.toContain(
+      "data-token"
+    );
   });
 });
