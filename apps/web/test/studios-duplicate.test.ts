@@ -104,6 +104,7 @@ describe("duplicateCollections", () => {
             entryLimit: 1,
             publicOnly: false,
             shareWork: true,
+            stageId: "stage-1",
           }),
           collection({
             position: 1,
@@ -129,6 +130,7 @@ describe("duplicateCollections", () => {
         entryLimit: 1,
         publicOnly: false,
         shareWork: true,
+        stageId: "stage-1",
       },
       {
         title: "準備中の回",
@@ -143,6 +145,7 @@ describe("duplicateCollections", () => {
         entryLimit: null,
         publicOnly: false,
         shareWork: false,
+        stageId: null,
       },
     ]);
   });
