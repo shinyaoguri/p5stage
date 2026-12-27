@@ -68,7 +68,7 @@ export default {
       },
     },
     {
-      // エディタのコードの文字だけは影で作品に重ねる (ADR 0076)。値は設定から組む
+      // 作品に重ねる文字だけは影と縁を付けてよい (ADR 0076 / ADR 1276)。値は設定から組む
       // CSS 変数 1 つに限り、ほかの影は引き続き使わない。ファイルのタブもコードの欄の
       // 上端で作品に重なるので同じ影を引く (ADR 0099 決定 4)。枠も地も無いログも同じ
       // (ADR 0069 の #1293 の追記)
@@ -87,7 +87,7 @@ export default {
       },
     },
     {
-      // 作品ページの「重ね」のコードも、エディタと同じく影で作品に重ねる (ADR 0076 /
+      // 作品ページの「重ね」のコードも、エディタと同じ変数を引く (ADR 1276 /
       // ADR 0079)。値はファイルの中で組む CSS 変数 1 つに限る
       files: ["apps/web/src/styles/sketch-view.css"],
       rules: {
@@ -95,7 +95,7 @@ export default {
           "/^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$/":
             ["0"],
           "box-shadow": ["none", "inherit", "/^inset\\b/"],
-          "text-shadow": ["none", "inherit", "var(--sketch-code-shadow)"],
+          "text-shadow": ["none", "inherit", "var(--editor-text-shadow, none)"],
         },
       },
     },

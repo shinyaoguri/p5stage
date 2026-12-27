@@ -7,9 +7,8 @@
  * 影の色は暗のとき墨 (`--bg`)、明のとき紙 (`--paper` と同じ値) で、構文色は明なら
  * `PAPER_PALETTE` になる。
  *
- * 作品そのものに対するコントラストは保証しない。真っ白 (明なら真っ黒) な作品の上では
- * 影の外側から作品の色が迫るので、札を敷いていた頃 (ADR 0069) より読みにくくなる。
- * 作品の見え方を優先した判断 (ADR 0076)。
+ * これは作品の明るさに合わせないとき (設定で切る・並べた表示) の話。合わせるときの両側の色は
+ * test/art-ink.test.ts が見る (ADR 1276)。
  */
 
 import { readFileSync } from "node:fs";
@@ -56,9 +55,9 @@ function contrast(a: string, b: string): number {
 }
 
 describe("コードの文字と影", () => {
-  it("影のぼかしは 0 (影なし) から選べ、既定は影が付く", () => {
+  it("影のぼかしの既定は 0 (影なし)", () => {
     expect(SETTING_DEFS.textShadowBlur.min).toBe(0);
-    expect(SETTING_DEFS.textShadowBlur.default).toBeGreaterThan(0);
+    expect(SETTING_DEFS.textShadowBlur.default).toBe(0);
   });
 
   it.each(Object.entries(INK_PALETTE))(

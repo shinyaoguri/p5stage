@@ -199,6 +199,20 @@ export function shadowBaseFor(name: string): "--bg" | "--ink" {
   return name === DEFAULT_THEME_NAME ? "--bg" : "--ink";
 }
 
+/**
+ * コードの配色が前提にしている地と本文の色 (ADR 1276)。`shadowBaseFor` と同じ決め方で、
+ * 既定テーマはサイトの地、ほかは墨の地にする。
+ */
+export function codeGroundFor(name: string, site: Ground): Ground {
+  return name === DEFAULT_THEME_NAME
+    ? site
+    : {
+        scheme: "dark",
+        bg: "#0b0b0c",
+        fg: `#${(PALETTES[name]?.foreground ?? "F8F8F2").toLowerCase()}`,
+      };
+}
+
 /** テーマ名 → パレット。設定パネル (1-5) はここを一覧の元にする。 */
 export const PALETTES: Readonly<Record<string, ThemePalette>> = {
   monokai: {

@@ -153,6 +153,8 @@ const presencePingMs = presenceTiming(
   import { REOPENED_READY_MS } from "../lib/sketches/reopen-wait";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import { THEME_CHANGE_EVENT } from "../lib/theme";
+  import { codeGroundFor } from "../scripts/editor/themes";
+  import { ArtInk, textPieces } from "../scripts/ui/art-ink";
   import { currentGround } from "../scripts/ui/page-theme";
   import {
     createNewDraftId,
@@ -601,6 +603,7 @@ const presencePingMs = presenceTiming(
       onRendered: (gen) => {
         projectBar.setGeneration(gen);
       },
+      onLuma: (luma) => artInk.answer(luma),
       // 実行環境と噛み合っていない = 直すまで動かない。次の実行で消える知らせに
       // すると、動かない理由が分からないまま書き続けることになる。
       onError: (message) => warnings.set("runtime", message),
@@ -668,10 +671,44 @@ const presencePingMs = presenceTiming(
       selectView
     );
 
+    // 作品に重ねた文字の色を、作品の明るさに合わせる (#1276 / ADR 1276)。
+    const artInk = new ArtInk({
+      stage,
+      request: () => host.requestLuma(),
+      roots: [editorHost, tabsHost, consoleHost],
+      *pieces() {
+        for (const line of editorHost.querySelectorAll(
+          ".view-line, .margin-view-overlays .line-numbers"
+        )) {
+          yield* textPieces(line);
+        }
+      },
+      *parts() {
+        yield* document.querySelectorAll<HTMLElement>(
+          "#file-tabs > *, #console .console-panel-head, #console .console-line, #console .console-pinned, #editor .cursor, #editor .selected-text, #editor .current-line"
+        );
+      },
+    });
+
+    /** 重ねている間だけ合わせる。並べた表示では、文字の下は作品ではなくページの地になる。 */
+    function syncInk(): void {
+      const overlaid = effectiveLayout(currentView()) === "overlay";
+      artInk.set(
+        settings.adaptTextColor && overlaid
+          ? {
+              name: settings.editorTheme,
+              ground: codeGroundFor(settings.editorTheme, currentGround()),
+              blur: settings.textShadowBlur,
+            }
+          : null
+      );
+    }
+
     /** 今の見え方を画面に写す (並べ方の CSS と、切り替えの押下表示)。 */
     function syncView(): void {
       const view = currentView();
       splitView.apply({ ...settings, layout: effectiveLayout(view) });
+      syncInk();
       inspector.sync(settings, view);
     }
 
@@ -1028,9 +1065,11 @@ const presencePingMs = presenceTiming(
 
     // サイトのテーマが変わったら Monaco の配色を当て直す (CSS 変数を読めないため)。影の色は
     // `--bg` から引くので CSS だけで追従する。
-    window.addEventListener(THEME_CHANGE_EVENT, () =>
-      editor.setGround(currentGround())
-    );
+    window.addEventListener(THEME_CHANGE_EVENT, () => {
+      editor.setGround(currentGround());
+      syncInk();
+    });
+    syncInk();
 
     // サムネイル (Phase 4-4、登録式は #891 / ADR 0134)。画素に触れるのは実行環境で、
     // ここは「撮ってくれ」と頼んで受け取った PNG を送るだけ。保存の着地で自動で撮るのは
@@ -2172,9 +2211,10 @@ const presencePingMs = presenceTiming(
     function applySettings(next: EditorSettings): void {
       settings = next;
       applyCssVariables(next);
-      // 並べ方はコードを出している間だけ画面に当たる (syncView)。
-      syncView();
       editor.applySettings(next);
+      // 並べ方はコードを出している間だけ画面に当たる (syncView)。文字の色は Monaco の配色から
+      // 読むので、配色を当てた後にする。
+      syncView();
       settingsSaver.save(next);
     }
 

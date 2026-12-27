@@ -89,6 +89,13 @@ export {
   type GatedFeature,
 } from "./embedding";
 
+export {
+  LUMA_CELLS,
+  LUMA_COLUMNS,
+  LUMA_ROWS,
+  decodeLuma,
+  encodeLuma,
+} from "./luma";
 export { shortcutAction } from "./shortcuts";
 export type { ShortcutAction, ShortcutEvent } from "./shortcuts";
 
@@ -99,6 +106,7 @@ export {
   ACTIVITY_INTERVAL_MS,
   MIN_RUNNER_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
+  answersLuma,
   answersPing,
   envelope,
   isSupportedRunnerVersion,

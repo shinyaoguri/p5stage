@@ -7,20 +7,17 @@
  * 書き換える。**`:root` の値は設定が当たるまでの一瞬に効くだけ**で、既定値の正本は
  * scripts/settings/definitions.ts (両者がずれても見えるのは初回描画の数フレーム)。
  *
- * 作品の上で文字を読ませるのは**文字に付けた影**だけで、コードの下に地や枠を敷かない
- * (ADR 0076)。行ごとに墨の札を敷いていた頃 (ADR 0069) は、行の長さで凸凹した色の帯が
- * 作品を隠していた。真っ白 (明なら真っ黒) な作品の上では札ほどの濃さは出ないが、
- * 作品の見え方を優先する。ぼかし (`backdrop-filter`) は使わない。
+ * コードの下に地や枠を敷かない (ADR 0076)。文字は、下に見えている作品の明るさに合わせて
+ * 明るい色か暗い色で塗る (ADR 1276。scripts/ui/art-ink.ts)。ぼかし
+ * (`backdrop-filter`) は使わない。
  *
- * 文字の色はテーマ (scripts/editor/themes.ts) が持つ。影の色は文字の反対側で、既定テーマは
- * サイトの `--bg` (明なら紙、暗なら墨 — ADR 0070)、ほかのテーマは墨 (`--ink`)
- * (css-variables.ts)。
+ * 元の色はテーマ (scripts/editor/themes.ts) が持つ。ここの影は、合わせるのを設定で切ったときと
+ * 並べた表示のときに、選んだ人にだけ付く。
  */
 
 :root {
-  /* 文字の影。ぼかしは設定の「影のぼかし」(既定 3px)。手前の縁は明のときだけ入る (#598) */
-  --editor-text-shadow:
-    var(--code-shadow-edge), 0 0 3px var(--bg), 0 0 3px var(--bg);
+  /* 文字の影。ぼかしは設定の「影のぼかし」(既定は 0 で、影なし) */
+  --editor-text-shadow: none;
 
   --editor-cursor-bg: color-mix(in srgb, var(--fg) 80%, transparent);
 
@@ -79,8 +76,7 @@
   caret-color: transparent !important;
 }
 
-/* 文字。地を敷かず、文字の反対側の色の影で輪郭を残す。影は 2 重に重ねて、ぼかしを
-   広げずに濃さだけを足す (`text-shadow` は継承されるので行の層に 1 回だけ付ける)。 */
+/* 文字の影 (選んだ人だけ)。`text-shadow` は継承されるので行の層に 1 回だけ付ける。 */
 .monaco-editor .view-lines {
   text-shadow: var(--editor-text-shadow);
 }

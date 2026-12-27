@@ -15,7 +15,6 @@
   flex-direction: column;
   color: var(--fg);
   font: 11px/16px var(--editor-font-family);
-  /* 影はコードと同じ。#1276 で文字の色を作品の明るさに合わせたら、コードと一緒に無くなる。 */
   text-shadow: var(--editor-text-shadow);
   pointer-events: none;
 }

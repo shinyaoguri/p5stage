@@ -46,6 +46,7 @@ import {
   type FileServer,
   type PreparedFiles,
 } from "./file-server";
+import { LumaReader } from "./luma-reader";
 import { recordSketch } from "./record";
 import { readParentOrigin } from "./parent-origin";
 import { relayKey } from "./key-relay";
@@ -204,6 +205,7 @@ function main(): void {
     language,
   });
   const pointer = new PointerRelay();
+  const lumaReader = new LumaReader();
   /** ⌘/Ctrl + S を保存として本体へ中継するか (#1296)。最後の実行の指示に従う。 */
   let relaySave = false;
 
@@ -416,6 +418,12 @@ function main(): void {
       case "ping":
         // 届いた時点で答える。作品の実行や撮影の状態には依らない (#586)。
         toHost({ type: "pong" });
+        return;
+      case "luma":
+        lumaReader.request(
+          () => stage.activeDocument(),
+          (luma) => toHost({ type: "luma", luma })
+        );
         return;
       case "capture": {
         // 撮れなくても答える。返事をしないと、本体はサムネイルを知らない

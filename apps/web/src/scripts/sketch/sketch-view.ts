@@ -40,7 +40,10 @@ import {
   type ScrubEntry,
 } from "../../lib/sketches/revision-scrub";
 import { REVISION_LIST_LIMIT } from "../../lib/sketches/revision-view";
+import { THEME_CHANGE_EVENT } from "../../lib/theme";
 import { PreviewHost } from "../preview-host";
+import { ArtInk, visibleLines } from "../ui/art-ink";
+import { currentGround } from "../ui/page-theme";
 
 import { HistoryList } from "./history-list";
 import {
@@ -192,6 +195,7 @@ export class SketchView {
   #blocks: HTMLElement[];
   #active: string | null;
   #host: PreviewHost | null = null;
+  #ink: ArtInk | null = null;
   #live: LiveClient | null = null;
 
   /** 取った版の中身 (ADR 0062)。追従もシークバーも同じものを引く。 */
@@ -294,11 +298,40 @@ export class SketchView {
       // カメラ・マイク・MIDI は閲覧者が許すまで委譲しない (#627)。
       allow: SKETCH_VIEW_ALLOW,
       onRendered: () => this.#options.onRendered?.(),
+      onLuma: (luma) => this.#ink?.answer(luma),
       // 作品の上で手が動いた (#505)。古いランナーからは来ず、帯や札の上の動きだけで出る。
       onActivity: () => this.#cards.sketchActivity(),
       onPermissionBlocked: (features) => this.#offerPermission(stage, features),
     });
+    this.#ink = this.#adaptCode(stage, this.#host);
     return this.#host;
+  }
+
+  /** 作品に重ねたコードの色を、作品の明るさに合わせる (#1276)。重ねている間だけ動く。 */
+  #adaptCode(stage: HTMLElement, host: PreviewHost): ArtInk | null {
+    const code = this.#codeHost;
+    if (code === null) return null;
+    const blocks = () => this.#blocks;
+    const ink = new ArtInk({
+      stage,
+      request: () => host.requestLuma(),
+      roots: [code],
+      *pieces() {
+        for (const block of blocks()) yield* visibleLines(block);
+      },
+    });
+    const sync = () =>
+      ink.set(
+        this.#root.dataset.view === "overlay"
+          ? { name: "", ground: currentGround(), blur: 0 }
+          : null
+      );
+    new MutationObserver(sync).observe(this.#root, {
+      attributeFilter: ["data-view"],
+    });
+    window.addEventListener(THEME_CHANGE_EVENT, sync);
+    sync();
+    return ink;
   }
 
   /**
