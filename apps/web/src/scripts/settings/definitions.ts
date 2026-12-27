@@ -164,9 +164,20 @@ export const SETTING_DEFS = {
   },
 
   /*
+   * 重ねた文字の色を、下に見えている作品の明るさに合わせる (ADR 1276)。切ると配色の色の
+   * まま重ね、作品の明るさも読まない。
+   */
+  adaptTextColor: {
+    kind: "boolean",
+    label: {
+      en: "Match text color to the sketch's brightness",
+      ja: "文字の色を作品の明るさに合わせる",
+    },
+    default: true,
+  },
+  /*
    * 作品の上のコードの文字に付ける影のぼかし (px — ADR 0076)。影の色は文字の反対側で
-   * テーマとサイトの明暗から決まる (css-variables.ts) ので、設定はぼかしだけ。
-   * 0 にすると影が消え、文字だけが作品に載る。
+   * 決まるので、設定はぼかしだけ。既定は 0 で、影を付けない (ADR 1276)。
    */
   textShadowBlur: {
     kind: "number",
@@ -174,7 +185,7 @@ export const SETTING_DEFS = {
     min: 0,
     max: 8,
     step: 1,
-    default: 3,
+    default: 0,
   },
 
   cursorColor: {
@@ -500,8 +511,8 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
         defaultOpen: true,
       },
       {
-        title: { en: "Code shadow", ja: "コードの影" },
-        keys: ["textShadowBlur"],
+        title: { en: "Text over the sketch", ja: "作品に重ねた文字" },
+        keys: ["adaptTextColor", "textShadowBlur"],
       },
       {
         title: { en: "Cursor", ja: "カーソル" },

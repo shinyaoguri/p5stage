@@ -93,10 +93,11 @@ test("文字の無い所のクリックはコードへ通り、最終行は出�
   expect(blank).toBe(true);
 
   await page.mouse.move(200, 300);
-  await page.mouse.wheel(0, 5000);
+  // 出力の高さが決まる前に送ると端まで届かないので、測るたびに送る。
   await expect
-    .poll(() =>
-      page.evaluate(() => {
+    .poll(async () => {
+      await page.mouse.wheel(0, 5000);
+      return page.evaluate(() => {
         const bottoms = [
           ...document.querySelectorAll("#editor .view-lines .view-line"),
         ].map((el) => el.getBoundingClientRect().bottom);
@@ -104,8 +105,8 @@ test("文字の無い所のクリックはコードへ通り、最終行は出�
           document.querySelector("#console")!.getBoundingClientRect().top -
           Math.max(...bottoms)
         );
-      })
-    )
+      });
+    })
     .toBeGreaterThanOrEqual(0);
 });
 

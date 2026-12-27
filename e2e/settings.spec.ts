@@ -110,6 +110,8 @@ test.describe("エディタ設定", () => {
       )
       .toBe("var(--code-shadow-edge), 0 0 5px var(--bg), 0 0 5px var(--bg)");
     // 影は行の層から文字へ継承される。地は敷かない (札をやめた — ADR 0076)。
+    // 作品の明るさに合わせている間は、塗るほうが影も持つ (ADR 1276)。
+    await (await settingControl(page, "adaptTextColor")).uncheck();
     const line = page.locator("#editor .view-line > span").first();
     await expect(line).toHaveCSS("text-shadow", /5px/);
     await expect(line).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -123,6 +125,9 @@ test.describe("エディタ設定", () => {
     const line = page.locator("#editor .view-line > span").first();
     await setTheme(page, "light");
     await openEditor(page);
+    await openSettings(page);
+    await (await settingControl(page, "adaptTextColor")).uncheck();
+    await (await settingControl(page, "textShadowBlur")).fill("3");
     await expect(line).toHaveCSS(
       "text-shadow",
       /^rgb\(246, 246, 241\) 0px 0px 1px, (rgb\(246, 246, 241\) 0px 0px 1px, ){2}/

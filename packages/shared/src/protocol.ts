@@ -19,6 +19,7 @@ import {
   type ThumbnailLayout,
 } from "./thumbnails";
 import { baseMime, isMotionMime, MAX_MOTION_BYTES } from "./motion";
+import { LUMA_CELLS } from "./luma";
 import { clampTransitionMs, isTransitionId } from "./transitions";
 import { GATED_FEATURES, type GatedFeature } from "./embedding";
 
@@ -45,8 +46,9 @@ import { GATED_FEATURES, type GatedFeature } from "./embedding";
  *     知らせ (`canvas-fixed`) を足した (#1334)。
  * 16: cast の画面が受けたキーを作品へ渡す経路を足した (`key` — #873)。
  * 17: エラーの短い文と起きた場所を足した (`console` の `error` — #1294)。
+ * 18: 作品の明るさの問い合わせを足した (`luma` — #1276)。
  */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -73,6 +75,14 @@ export const MIN_RUNNER_PROTOCOL_VERSION = 2;
  */
 export function isSupportedRunnerVersion(version: number): boolean {
   return Number.isInteger(version) && version >= MIN_RUNNER_PROTOCOL_VERSION;
+}
+
+/** `luma` に答えるようになったランナーの版 (#1276)。 */
+const LUMA_PROTOCOL_VERSION = 18;
+
+/** そのランナーが `luma` に答えるか。 */
+export function answersLuma(version: number): boolean {
+  return Number.isInteger(version) && version >= LUMA_PROTOCOL_VERSION;
 }
 
 /** `ping` に答えるようになったランナーの版 (#586)。 */
@@ -215,6 +225,11 @@ export type HostMessage =
       readonly key: SketchKey;
     }
   /**
+   * 今見えている作品の明るさをくれ (#1276)。文字の色を決めるのに使う。届いた時点の表示に
+   * ついて答えればよいので、世代は持たない。
+   */
+  | { readonly type: "luma" }
+  /**
    * 応えられるか (#586)。ランナーは作品と同じイベントループで動くので、作品が無限ループに
    * 入ると `pong` が返らなくなる。尋ねているのは実行ではなくイベントループなので、世代は
    * 持たない。
@@ -282,6 +297,8 @@ export type RunnerMessage =
       /** 作品のエラーを捕まえたときだけ付く。 */
       readonly error?: ConsoleErrorInfo;
     }
+  /** `luma` の答え (`luma.ts` の並び)。読めなければ null。 */
+  | { readonly type: "luma"; readonly luma: Uint8Array | null }
   /**
    * `capture` の答え。撮れなければ `image` は null で、`reason` に理由が入る。
    *
@@ -488,6 +505,7 @@ export function parseHostMessage(value: unknown): HostMessage | null {
   // 世代を持たない指示。下の世代の検証より先に読む。
   if (type === "focus") return { type: "focus" };
   if (type === "ping") return { type: "ping" };
+  if (type === "luma") return { type: "luma" };
   if (type === "pointer") {
     const { x, y } = message as { x?: unknown; y?: unknown };
     if (!isPointerCoordinate(x) || !isPointerCoordinate(y)) return null;
@@ -668,6 +686,14 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
       return { type: "activity" };
     case "pong":
       return { type: "pong" };
+    case "luma":
+      return {
+        type: "luma",
+        luma:
+          record.luma instanceof Uint8Array && record.luma.length === LUMA_CELLS
+            ? record.luma
+            : null,
+      };
     case "permission-blocked": {
       const features = parseGatedFeatures(record.features);
       return features === null
