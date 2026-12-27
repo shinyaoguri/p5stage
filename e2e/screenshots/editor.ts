@@ -225,12 +225,16 @@ function scenes(): void {
       );
       const from = (Date.now() - startedAt) / 1000;
       await openInspector(page, "reference");
-      await expect(page.locator("#reference-description")).toContainText(
-        "Creates a canvas"
+      const reference = page.locator("#reference");
+      await reference.getByRole("button", { name: /^数学/ }).click();
+      await page.waitForTimeout(500);
+      await reference
+        .getByRole("button", { name: "lerp", exact: true })
+        .click();
+      await expect(page.locator("#reference-description pre")).not.toHaveCount(
+        0
       );
-      await page
-        .locator("#reference-query")
-        .pressSequentially("sin", { delay: 240 });
+      await page.waitForTimeout(500);
       await page.locator("#reference-pin").click();
       await page.waitForTimeout(550);
       await input.evaluate((el) => el.focus());
@@ -264,7 +268,8 @@ function scenes(): void {
     );
     await openInspector(page, "reference");
     await page.locator("#reference-query").fill("circle");
-    await expect(page.locator("#reference-description")).toContainText(
+    await page.locator("#reference-query").press("Enter");
+    await expect(page.locator("#reference-summary")).toContainText(
       "Draws a circle"
     );
     await page.locator("#reference-pin").click();
@@ -404,7 +409,9 @@ function scenes(): void {
       await setTheme(page, scheme);
       await openInspector(page, tab);
       if (tab === "reference")
-        await expect(page.locator("#reference h2")).not.toBeEmpty();
+        await expect(
+          page.locator("#reference-browse .menu-item").first()
+        ).toBeVisible();
       await page.locator("#inspect-close").focus();
       await settle(page);
       await page.screenshot({ path: shotPath(`inspector-${tab}.png`) });

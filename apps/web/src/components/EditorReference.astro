@@ -1,6 +1,11 @@
 ---
+/**
+ * p5.js の資料 (ADR 0123)。分類 → 関数の一覧 → 説明の順に、同じ場所で入れ替わる (#1378)。
+ * 中身は scripts/editor/p5-reference-panel.ts が組む。
+ */
 import { editorMessages } from "../lib/i18n/editor";
 import { P5_VERSION } from "@p5stage/shared";
+import "../styles/editor-reference.css";
 
 const t = editorMessages(Astro.locals.locale);
 ---
@@ -12,7 +17,7 @@ const t = editorMessages(Astro.locals.locale);
   aria-labelledby="inspect-tab-reference"
   hidden
 >
-  <div class="lookup" data-tool-actions>
+  <div class="reference-lookup" data-tool-actions>
     <input
       id="reference-query"
       type="search"
@@ -31,17 +36,38 @@ const t = editorMessages(Astro.locals.locale);
     >
       {t.pin}
     </button>
-    <select
-      id="reference-results"
-      aria-label={t.matchingFunctions}
-      hidden
-    ></select>
   </div>
+  <button
+    type="button"
+    class="menu-item"
+    id="reference-back"
+    data-tool-actions
+    hidden
+  >
+    <span aria-hidden="true">‹</span>
+    <span class="menu-item-label"></span>
+  </button>
   <div id="reference-body">
     <p id="reference-status" role="status"></p>
+    <div
+      id="reference-browse"
+      role="group"
+      aria-label={t.browseFunctions}
+      hidden
+    ></div>
     <article hidden>
       <h2></h2>
+      <div id="reference-summary"></div>
+      <h3>{t.syntax}</h3>
       <div id="reference-signatures"></div>
+      <div id="reference-parameters">
+        <h3>{t.parameters}</h3>
+        <dl></dl>
+      </div>
+      <div id="reference-returns">
+        <h3>{t.returns}</h3>
+        <p></p>
+      </div>
       <div id="reference-description"></div>
       <button
         type="button"
@@ -73,94 +99,3 @@ const t = editorMessages(Astro.locals.locale);
     </a>
   </footer>
 </section>
-<style>
-  #reference:not([hidden]) {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    overflow: hidden;
-    padding: 0;
-  }
-  #reference-body {
-    overflow: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--muted) transparent;
-    padding: var(--unit) var(--inspect-pad);
-    overflow-wrap: anywhere;
-    font-size: 0.8125rem;
-    line-height: 1.55;
-  }
-  .lookup {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px var(--unit);
-    padding: var(--unit) var(--inspect-pad) 0;
-  }
-  #reference-results {
-    grid-column: 1/-1;
-  }
-  /* 高さが無いときは、検索の欄を 1 段にして欄ごと流し、本文に高さを渡す。 */
-  @media (width <= 540px) and (height <= 520px) {
-    #reference:not([hidden]) {
-      display: block;
-      overflow-y: auto;
-    }
-    .lookup {
-      grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
-    }
-    #reference-results {
-      grid-area: 1/2;
-    }
-  }
-  #reference-status {
-    margin: var(--unit) 0 0;
-    color: var(--muted);
-    font-size: var(--text-label);
-  }
-  #reference-status:empty {
-    display: none;
-  }
-  h2,
-  #reference-signatures :global(code) {
-    font-family: var(--editor-font-family);
-  }
-  h2 {
-    font-size: 1rem;
-    margin: 0 0 var(--unit);
-  }
-  #reference-signatures :global(code) {
-    display: block;
-    font-size: 0.75rem;
-    padding-block: var(--unit);
-    border-bottom: var(--stroke-rule) solid var(--rule);
-  }
-  #reference-description {
-    white-space: pre-line;
-    margin: calc(2 * var(--unit)) 0;
-  }
-  #reference-description :global(pre),
-  #reference-description :global(code) {
-    font: 0.75rem/1.6 var(--editor-font-family);
-  }
-  #reference-description :global(pre) {
-    white-space: pre-wrap;
-    padding: var(--unit);
-    border-left: var(--stroke) solid var(--rule);
-  }
-  footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 4px var(--inspect-pad);
-    font-size: var(--text-label);
-    border-top: var(--stroke-rule) solid var(--rule);
-  }
-  #reference :global(a) {
-    color: inherit;
-    text-underline-offset: 0.2em;
-  }
-  #reference-pin[aria-pressed="true"] {
-    background: var(--fg);
-    color: var(--bg);
-  }
-</style>

@@ -1,8 +1,16 @@
+/** 呼び方 1 つ。引数の名前は、省けるものに `?`、いくつでも渡せるものに `...` が付く。 */
+export type Signature = [
+  parameters: [name: string, type: string][],
+  returns: string,
+];
+
 /** 索引は補完と同じ文字列の位置を持つ。説明そのものは重複して配らない。 */
 export type ReferenceRow = [
   name: string,
-  signatures: string[],
+  signatures: Signature[],
   comment: [] | [start: number, length: number],
+  /** p5 の分類 (`Shape/2D Primitives`)。注記の無い関数は空。 */
+  section: string,
 ];
 
 export const GLOBAL_TYPES = "file:///node_modules/p5/types/global.d.ts";

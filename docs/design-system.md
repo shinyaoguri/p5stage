@@ -208,7 +208,8 @@ Tab で外へ移動したとき、実行面を押したときに閉じる。帯�
 コードの側では、その行に `--danger` の薄い帯と左端の線を付け、文は繰り返さない。実行し直すか、その行を書き換えると消える
 ([#1294](https://github.com/shinyaoguri/p5stage/issues/1294))。
 
-[p5.js の資料](https://github.com/shinyaoguri/p5stage/issues/993)は設定と同じ位置で切り替える。関数名で検索し、複数の引数形式と説明を照らし合わせられる。
+[p5.js の資料](https://github.com/shinyaoguri/p5stage/issues/993)は設定と同じ位置で切り替える。分類から関数の一覧、説明へと同じ場所で進み、関数名でも検索できる
+([#1378](https://github.com/shinyaoguri/p5stage/issues/1378))。説明は要約・書式・引数・戻り値・例の順に並べ、例の色はエディタの配色に従う。
 「固定」でカーソル追従を止める。固定していないときも、既定の HTML と p5.js の定義元を確認できる呼び出しにだけ追従する。
 旧版や独自の HTML、補完の準備中は、資料に表示した版を手動で検索できる。[ADR 0021](decisions/0021-p5-type-definitions-in-the-editor.md)
 
