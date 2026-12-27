@@ -155,6 +155,74 @@ describe("大きさと光から位置を求める (#1449)", () => {
     expect(reason([wall, wrong], [unknown], both)).toBe("mismatch");
   });
 
+  describe("壁と床 (#1492)", () => {
+    const floor: Piece = {
+      kind: "floor",
+      width: 2.4,
+      height: 1.5,
+      depth: 1.6,
+      base: 0,
+    };
+    const crate: Piece = {
+      kind: "box",
+      width: 0.5,
+      depth: 0.4,
+      height: 0.6,
+      base: 0,
+    };
+    const there: Spot = { x: 0.3, z: 0.8, yaw: 0.35 };
+    // 天井から、壁と床の境を見下ろす。
+    const lamp: Optics = {
+      pos: [0.4, 2.8, 4.2],
+      rot: [-0.5, 0.08, 0.01],
+      throwRatio: 1.2,
+      shiftV: 0.05,
+      ...size,
+    };
+
+    it.each(Array.from({ length: 6 }, (_, i) => i + 1))(
+      "壁と床の 6 点から、プロジェクタと、前に置いた測っていない箱が求まる (%i 通り目)",
+      (seed) => {
+        const g = noise(seed);
+        const marks = [
+          ...marksOf(
+            0,
+            lamp,
+            0,
+            floor,
+            { x: 0, z: 0, yaw: 0 },
+            [0, 1, 2, 3, 4, 5]
+          ),
+          ...marksOf(0, lamp, 1, crate, there, [0, 1, 2, 3, 4, 5, 6]),
+        ].map((m) => ({
+          ...m,
+          px: [m.px[0] + 2 * g(), m.px[1] + 2 * g()] as [number, number],
+        }));
+        const fit = solved(
+          [
+            floor,
+            {
+              ...crate,
+              width: 1,
+              depth: 1,
+              height: 1,
+              free: ["width", "height", "depth"],
+            },
+          ],
+          [unknown],
+          marks
+        );
+        expect(fit.vague).toEqual([false]);
+        fit.lamps[0]!.pos.forEach((n, i) =>
+          expect(Math.abs(n - lamp.pos[i]!)).toBeLessThan(0.15)
+        );
+        expect(Math.abs(fit.pieces[1]!.width - 0.5)).toBeLessThan(0.03);
+        expect(Math.abs(fit.pieces[1]!.height - 0.6)).toBeLessThan(0.03);
+        expect(off(fit.spots[1], there)).toBeLessThan(0.06);
+      }
+    );
+  });
+
   describe("直角の 2 面 (#1480)", () => {
     const desk: Optics = {
       pos: [0.35, 1.9, 2.3],

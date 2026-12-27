@@ -10,7 +10,7 @@ import {
 import type { ProjectorDef, SolidDef, StageScene, Vec3 } from "./model";
 import {
   cornersOf,
-  FACING,
+  facing,
   standing,
   type Mark,
   type Piece,
@@ -69,7 +69,9 @@ export function marksFor(
 const reach = ({ piece }: Pick<Thing, "piece">) =>
   piece.kind === "corner"
     ? Math.max(piece.width, piece.depth)
-    : Math.hypot(piece.width, piece.kind === "box" ? piece.depth : 0) / 2;
+    : piece.kind === "floor"
+      ? Math.hypot(piece.width / 2, piece.depth)
+      : Math.hypot(piece.width, piece.kind === "box" ? piece.depth : 0) / 2;
 
 /**
  * 求めた位置を、会場の座標に直す。前から場所の分かっている物があれば、それが動かないように全体を回して
@@ -156,9 +158,10 @@ export function solidsWith(
       const at = spot ?? {
         x: right + 0.5 + half(thing),
         z: 0,
-        yaw: piece.kind === "corner" ? FACING : 0,
+        yaw: facing(piece),
       };
       if (!spot) right = at.x + half(thing);
+      if (piece.kind === "floor") return wallAndFloor(thing, at);
       if (piece.kind === "corner")
         return foldsOf(
           thing,
@@ -187,6 +190,76 @@ export function solidsWith(
   ];
 }
 
+/** 置き場所から見た真ん中と向きで、板を作る。 */
+const boards =
+  (code: string, name: string, at: Spot) =>
+  (
+    mark: string,
+    params: { w: number; h: number },
+    middle: Vec3,
+    rot: Vec3
+  ): SolidDef => ({
+    code: code + mark,
+    name,
+    kind: "plane",
+    params,
+    pos: standing(at, middle),
+    rot: rot.map((n) => n / DEG) as Vec3,
+    room: false,
+    floorTone: false,
+  });
+/** 同じ大きさの板が、同じ所にあるか。 */
+const sameBoard = (a: SolidDef, b: SolidDef) => {
+  const of = ({ pos, rot, params }: SolidDef) => [
+    ...pos,
+    ...(rot ?? [0, 0, 0]),
+    params.w!,
+    params.h!,
+  ];
+  return of(a).every((n, i) => Math.abs(n - of(b)[i]!) < 1e-6);
+};
+/** 壁と床の識別子の末尾。 */
+const FLOOR = /^(WF\d+)([WF])$/;
+/** 壁と床を、2 枚の板にする (#1492)。 */
+function wallAndFloor({ code, name, piece }: Thing, at: Spot): SolidDef[] {
+  if (piece.kind !== "floor") return [];
+  const { width: w, height: h, depth, base } = piece;
+  const board = boards(code, name, at);
+  return [
+    board("W", { w, h }, [0, base + h / 2, 0], [0, at.yaw, 0]),
+    board(
+      "F",
+      { w, h: depth },
+      [0, base, depth / 2],
+      [-Math.PI / 2, at.yaw, 0]
+    ),
+  ];
+}
+/** 2 枚の板から読み戻す。つながらなくなったものは null。 */
+function floorFrom(solids: readonly SolidDef[], code: string): Thing | null {
+  const [wall, floor] = ["W", "F"].map((mark) =>
+    solids.find((s) => s.code === code + mark)
+  );
+  if (!wall || !floor) return null;
+  const { w: width = 1, h: height = 1 } = wall.params;
+  const thing: Thing = {
+    code,
+    name: wall.name,
+    piece: {
+      kind: "floor",
+      width,
+      height,
+      depth: floor.params.h!,
+      base: wall.pos[1] - height / 2,
+    },
+    spot: { x: wall.pos[0], z: wall.pos[2], yaw: (wall.rot?.[1] ?? 0) * DEG },
+  };
+  const again = wallAndFloor(thing, thing.spot!);
+  return sameBoard(again[0]!, wall) && sameBoard(again[1]!, floor)
+    ? thing
+    : null;
+}
+
 /** 直角の 2 面と、乗っている面の識別子の末尾。 */
 const FOLD = /^(CN\d+)([LRT])$/;
 /**
@@ -207,21 +280,7 @@ function foldsOf(
   });
   const wide = Math.max(width, ...far.map(([a]) => a));
   const deep = Math.max(depth, ...far.map(([, b]) => b));
-  const board = (
-    mark: string,
-    params: { w: number; h: number },
-    middle: Vec3,
-    rot: Vec3
-  ): SolidDef => ({
-    code: code + mark,
-    name,
-    kind: "plane",
-    params,
-    pos: standing(at, middle),
-    rot: rot.map((n) => n / DEG) as Vec3,
-    room: false,
-    floorTone: false,
-  });
+  const board = boards(code, name, at);
   return [
     board(
       "L",
@@ -273,22 +332,24 @@ function cornerFrom(solids: readonly SolidDef[], code: string): Thing | null {
     },
     spot: { x: seam[0], z: seam[2], yaw },
   };
-  const near = (a: SolidDef, b: SolidDef) =>
-    [...a.pos, ...a.rot!, a.params.h!].every(
-      (n, i) => Math.abs(n - [...b.pos, ...b.rot!, b.params.h!][i]!) < 1e-6
-    );
   const again = foldsOf(thing, thing.spot!, []);
   const level =
     flat((top.rot?.[0] ?? 0) + 90) &&
     flat(top.rot?.[2]) &&
     Math.abs(top.pos[1] - thing.piece.base) < 1e-6;
-  return level && near(again[0]!, { rot: [0, 0, 0], ...left }) ? thing : null;
+  return level && sameBoard(again[0]!, left) ? thing : null;
 }
-/** 直角の 2 面を 1 つにまとめた、合わせる物の並び。読めない板があれば null。 */
+/** 直角の 2 面や壁と床を 1 つにまとめた、合わせる物の並び。読めない板があれば null。 */
 function thingsFrom(solids: readonly SolidDef[]): Thing[] | null {
   const out: (Thing | null)[] = [];
   for (const s of solids) {
     if (isDisplay(s)) continue;
+    const [, pair, side] = FLOOR.exec(s.code) ?? [];
+    if (pair) {
+      if (side === "W") out.push(floorFrom(solids, pair));
+      else if (!solids.some((o) => o.code === pair + "W")) return null;
+      continue;
+    }
     const [, code, mark] = FOLD.exec(s.code) ?? [];
     if (code) {
       if (mark === "L") out.push(cornerFrom(solids, code));
@@ -316,7 +377,7 @@ function thingsFrom(solids: readonly SolidDef[]): Thing[] | null {
   return out.every((x) => x !== null) ? out : null;
 }
 
-/** 床にまっすぐ立つ壁・箱・直角の 2 面と、一列に並べたディスプレイだけの模型か。 */
+/** 床にまっすぐ立つ壁・箱・直角の 2 面・壁と床と、一列に並べたディスプレイだけの模型か。 */
 export const venueShaped = ({ solids, rooms, points, seat }: StageScene) =>
   solids.length > 0 &&
   !rooms?.length &&
@@ -358,6 +419,7 @@ export function aimedAt(p: ProjectorDef, thing: Thing): (Pixel | null)[] {
 export const edgesOf = ({ kind }: Piece): [number, number][] => {
   const ring = (n: number): [number, number][] =>
     [0, 1, 2, 3].map((i) => [n + i, n + ((i + 1) % 4)]);
+  if (kind === "floor") return [...ring(0), [2, 4], [4, 5], [5, 3]];
   if (kind === "corner")
     return [
       [0, 1],
@@ -427,7 +489,9 @@ export function layoutOf(piece: Piece): Pixel[] {
             piece.kind === "box"
               ? eye
               : { ...eye, pos: [0, 2.6, 6], rot: [-0.3, 0, 0] },
-            piece.kind === "box" ? c : standing({ x: 0, z: 0, yaw: FACING }, c)
+            piece.kind === "box"
+              ? c
+              : standing({ x: 0, z: 0, yaw: facing(piece) }, c)
           )!
         );
   const [xs, ys] = [0, 1].map((k) => at.map((p) => p[k]!)) as [

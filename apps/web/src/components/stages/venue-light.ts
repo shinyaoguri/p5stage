@@ -10,6 +10,7 @@ import {
 } from "../../lib/stages/screens";
 import {
   cornersOf,
+  deep,
   type Fitted,
   type Mark,
   type Piece,
@@ -54,6 +55,11 @@ const KINDS = {
     mark: "WL",
     label: t.wall,
     piece: { kind: "wall", width: 1.6, height: 1, base: 0 },
+  },
+  floor: {
+    mark: "WF",
+    label: t.floorName,
+    piece: { kind: "floor", width: 2, depth: 1.5, height: 1.5, base: 0 },
   },
   box: {
     mark: "BX",
@@ -148,13 +154,14 @@ export function startVenueLight(
   const keysOf = ({ kind }: Piece): readonly SizeKey[] =>
     kind === "corner"
       ? ["depth", "width", "height", "base"]
-      : SIZES.filter((k) => k !== "depth" || kind !== "wall");
+      : kind === "floor"
+        ? ["width", "height", "depth"]
+        : SIZES.filter((k) => k !== "depth" || kind !== "wall");
   const sized = ({ code, piece }: Thing) =>
     isDisplay(code) || keysOf(piece).every((k) => measured.get(code)?.has(k));
-  /** 位置の決まる直角の 2 面があれば、箱の大きさは光から求められる。 */
+  /** 位置の決まる直角の 2 面か、壁と床があれば、箱の大きさは光から求められる。 */
   const canSolve = ({ piece }: Thing) =>
-    piece.kind === "box" &&
-    venue.things.some((x) => x.piece.kind === "corner" && sized(x));
+    piece.kind === "box" && venue.things.some((x) => deep(x.piece) && sized(x));
   const usable = (thing: Thing) =>
     sized(thing) ||
     (canSolve(thing) && !!measured.get(thing.code)?.has("base"));
@@ -805,13 +812,16 @@ export function startVenueLight(
           (k) => Math.abs(places[a]![k]! - places[b]![k]!) > 1e-9
         ) ?? 0
       ];
+    // 壁と床で実物に見える線は、2 つの境だけ。残りは目印を結ぶ線なので、点線にする。
+    const taped = (a: number, b: number) =>
+      thing.piece.kind === "floor" && !(a === 2 && b === 3);
     const sketch = el("div", { className: "sketch" });
     sketch.innerHTML =
       `<svg viewBox="0 0 100 100" aria-hidden="true">` +
       edgesOf(thing.piece)
         .map(
           ([a, b]) =>
-            `<line${hidden(thing.piece, a) || hidden(thing.piece, b) ? ' class="back"' : ""} data-size="${lengthOf(a, b)}" x1="${show(at[a]![0])}" y1="${show(at[a]![1])}" x2="${show(at[b]![0])}" y2="${show(at[b]![1])}"/>`
+            `<line${hidden(thing.piece, a) || hidden(thing.piece, b) ? ' class="back"' : taped(a, b) ? ' class="taped"' : ""} data-size="${lengthOf(a, b)}" x1="${show(at[a]![0])}" y1="${show(at[a]![1])}" x2="${show(at[b]![0])}" y2="${show(at[b]![1])}"/>`
         )
         .join("") +
       "</svg>";
@@ -840,16 +850,22 @@ export function startVenueLight(
         ...(corners[current]!.set ? [button(t.clear, "clear")] : []),
         el("p", {
           className: "vs-note",
-          textContent: isDisplay(thing.code) ? t.displayNote : t.skip,
+          textContent: isDisplay(thing.code)
+            ? t.displayNote
+            : thing.piece.kind === "floor"
+              ? t.tape
+              : t.skip,
         })
       ),
     ];
     if (isDisplay(thing.code))
       return el("div", { className: "form" }, ...parts);
     const label = (k: SizeKey) =>
-      thing.piece.kind === "corner" && (k === "width" || k === "depth")
-        ? t[k === "width" ? "rightWidth" : "leftWidth"]
-        : t[k];
+      thing.piece.kind === "floor" && k === "depth"
+        ? t.floorDepth
+        : thing.piece.kind === "corner" && (k === "width" || k === "depth")
+          ? t[k === "width" ? "rightWidth" : "leftWidth"]
+          : t[k];
     const sizes = keysOf(thing.piece).map((k) =>
       numberField(
         k,
@@ -870,7 +886,7 @@ export function startVenueLight(
     });
     name.dataset.k = "name";
     parts.push(
-      group(t.size, row(...sizes.slice(0, -1)), sizes.at(-1)!),
+      group(t.size, row(...sizes.slice(0, 3)), ...sizes.slice(3)),
       el("label", {}, t.name, name),
       button(t.remove, "remove")
     );
