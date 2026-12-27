@@ -113,6 +113,8 @@ Actions の中にしか無いが、メンテナの手元で `wrangler login` し
   確認を省くモード (`bypassPermissions` など) では確認なしで走りうる。止めたいものは deny に書く
 - 上の挙動は Claude Code 2.1.348 の実装で確かめた。照合のテストは同じ規則を写して判定する
   (版が進んで照合の仕方が変わったら、テストの `verdict` も直す)
+- クラウドのセッションでは `gh issue`・`gh pr` が使えず、`gh api` が普段の経路になる。上の表の「指示だけ」が
+  増えるだけで、方針は同じ。読み替えは [cloud-sessions.md](cloud-sessions.md) (#1239)
 - 設定を弱める変更 (deny や ask を消す・allow を広げて deny の外を通す) は、PR に理由を書き、
   この文書の表と ADR 0141 を合わせて直す
 
