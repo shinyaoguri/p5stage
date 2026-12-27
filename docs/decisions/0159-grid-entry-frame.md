@@ -2,11 +2,11 @@
 
 ## 状態
 
-試行 (2026-12-18)。面の Issue は [#984](https://github.com/shinyaoguri/p5stage/issues/984)。
+採用 (2026-12-27)。2026-12-18 から試行した。面の Issue は [#984](https://github.com/shinyaoguri/p5stage/issues/984)。
 [交点](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7799332848)と
 [ホバー](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7812729163)の決定を
 #1033 で反映した。札の位置は [#984 の決定](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7849344283)
-で左下のままとした（#990）。白枠の試行は続ける。
+で左下のままとした（#990）。
 
 ## 文脈
 
@@ -36,7 +36,7 @@
 
 ## 確認
 
-白い作品と極小のタイルでも対象が分かるかを試行中に確認する。特に白地では白い線の一部が同化するため、
+白い作品と極小のタイルでも対象が分かるかを見る。特に白地では白い線の一部が同化するため、
 札の反転も合わせて見る。追加読み込み、斜めの進入、移動途中の切り替え、キーボードと動き低減は
 `e2e/sketch-grid.spec.ts` と `e2e/paging.spec.ts` で確かめる。
 
