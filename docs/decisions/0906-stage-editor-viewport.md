@@ -2,7 +2,7 @@
 
 ## 状態
 
-試行 (2026-12-19)。[面の Issue #906](https://github.com/shinyaoguri/p5stage/issues/906) で持ち主が 3D の案 C を選定した。#1095 で本体に反映する。
+採用 (2026-12-27)。2026-12-19 から試行した。[面の Issue #906](https://github.com/shinyaoguri/p5stage/issues/906) で持ち主が 3D の案 C を選定した。#1095 で本体に反映した。
 
 ## 文脈
 
