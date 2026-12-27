@@ -3,7 +3,9 @@
   "compilerOptions": {
     "lib": ["ESNext"],
     // テスト (test/) が Node の SQLite と fs で D1 と設定ファイルを読む。
-    "types": ["node"]
+    "types": ["node"],
+    // Node が直接実行するスクリプト (scripts/stats-log.ts) をテストが読む。
+    "allowImportingTsExtensions": true
   },
   // バインディングと変数の型 (グローバルの `Env`) と Workers ランタイム型は
   // wrangler.jsonc から `wrangler types` が生成する。
