@@ -25,6 +25,11 @@ import {
   type Size,
 } from "@p5stage/shared";
 
+/** 映す先。`code` はステージの機器の識別子で、ステージを選んでいなければ無い。 */
+export interface OutputTarget extends Size {
+  readonly code?: string;
+}
+
 /** 選んでいるもの。`point` は面なら隅、マスクなら頂点の番号。 */
 export interface MappingSelection {
   readonly output: number;
@@ -110,30 +115,37 @@ export class MappingEditor {
     return { canvas, fit, output: outputs[output]! };
   }
 
-  /** 出力を、開いたステージのプロジェクタに合わせる。大きさの同じ出力は、合わせた形を残す。 */
-  setOutputs(sizes: readonly Size[]): void {
-    this.#fitTo(this.#mapping, sizes);
+  /** 出力を、開いたステージの出力に合わせる。大きさの同じ出力は、合わせた形を残す。 */
+  setOutputs(targets: readonly OutputTarget[]): void {
+    this.#fitTo(this.#mapping, targets);
   }
 
   /** 保存した設定を開く。今の出力と大きさの違う出力は、合わせる前の形にする。その数を返す。 */
   open(saved: CastMapping): number {
     return this.#fitTo(
       saved,
-      this.#mapping.outputs.map(({ size }) => size)
+      this.#mapping.outputs.map(({ size, code }) => ({ ...size, code }))
     );
   }
 
-  #fitTo(mapping: CastMapping, sizes: readonly Size[]): number {
+  #fitTo(mapping: CastMapping, targets: readonly OutputTarget[]): number {
     let reset = 0;
-    const outputs = sizes.map((size, index) => {
-      const current = mapping.outputs[index];
-      if (
-        current?.size.width === size.width &&
-        current.size.height === size.height
-      )
-        return current;
-      reset += 1;
-      return defaultCastOutput(size, mapping.canvas);
+    // 識別子を持たない前の形は、並び順で対応させる。
+    const coded = mapping.outputs.some(({ code }) => code !== undefined);
+    const outputs = targets.map(({ width, height, code }, index) => {
+      const current =
+        coded && code !== undefined
+          ? mapping.outputs.find((output) => output.code === code)
+          : mapping.outputs[index];
+      const same =
+        current?.size.width === width && current.size.height === height;
+      if (!same) reset += 1;
+      return {
+        ...(same
+          ? current
+          : defaultCastOutput({ width, height }, mapping.canvas)),
+        code,
+      };
     });
     this.#commit({ ...mapping, outputs }, { output: 0, ...FIRST_FACE });
     return reset;

@@ -8,7 +8,7 @@ import {
   needsBetaMessage,
 } from "../../lib/release/required-feature";
 import StageExport from "./StageExport.astro";
-import type { Stage } from "../../lib/stages/model";
+import { outputsOf, type Stage } from "../../lib/stages/model";
 import { userPath } from "../../lib/sketches/content";
 import { visibilityLabel } from "../../lib/sketches/sketch-about";
 import { castEntryOrigin } from "../../lib/cast/release";
@@ -157,12 +157,12 @@ const views = [
             <div class="specs">
               <span class="spec" data-face-count></span>
               <span class="spec">
-                {card.outputs(stage.scene.projectors.length)}
+                {card.outputs(outputsOf(stage.scene).length)}
               </span>
-              {stage.scene.projectors.map(({ width, height, mount }, i) => (
+              {outputsOf(stage.scene).map(({ width, height, name }, i) => (
                 <span class="spec">
                   {i + 1} · {width} × {height} ({aspect(width, height)}) ·{" "}
-                  {names.name(mount)}
+                  {names.name(name)}
                 </span>
               ))}
             </div>
@@ -230,7 +230,7 @@ const views = [
             {shown ? (
               <>
                 <span class="spec">
-                  {card.outputs(room.scene.projectors.length)}
+                  {card.outputs(outputsOf(room.scene).length)}
                 </span>
                 <span class="spec" data-face-count></span>
               </>

@@ -10,7 +10,8 @@ import {
 
 import { castMessages } from "../../lib/i18n/cast";
 import { REVISION_PATH } from "../../lib/site/revision-check";
-import type { Stage } from "../../lib/stages/model";
+import { stageNames } from "../../lib/i18n/stage-names";
+import { outputsOf, type Stage } from "../../lib/stages/model";
 import { apiMessage, pageLocale } from "../ui/page-locale";
 import { watchRevision } from "../ui/revision-watch";
 import { CastApi, readWorkReference, type CastWork } from "./cast-api";
@@ -29,6 +30,7 @@ import { Performance } from "./performance";
 import { castShortcut, mappingNudge } from "./shortcut";
 
 const t = castMessages(pageLocale());
+const names = stageNames(pageLocale());
 
 const PANELS = ["works", "output", "mapping"] as const;
 type Panel = (typeof PANELS)[number];
@@ -118,8 +120,10 @@ export function setUpConsole(root: HTMLElement): void {
   });
   const mapping = new MappingPanel(root, editor);
   const saves = new MappingSaves(root, api, editor);
-  /** 出力窓。設定の出力 (ステージのプロジェクタ) と同じ並び。 */
+  /** 出力窓。設定の出力 (ステージの機器) と同じ並び。 */
   const outputs: OutputWindow[] = [];
+  /** ステージで付けた機器の名前。ステージを開いていなければ空。 */
+  let outputNames: string[] = [];
   const openOutputs = () => outputs.filter((output) => output.isOpen);
 
   /** 出力窓の数と映す並びを、設定に合わせる。 */
@@ -317,8 +321,12 @@ export function setUpConsole(root: HTMLElement): void {
       const { size } = editor.mapping.outputs[index]!;
       const name = t.outputName(index + 1);
       item.querySelector('[data-part="output-name"]')!.textContent = name;
-      item.querySelector('[data-part="output-size"]')!.textContent =
-        `${size.width}×${size.height}`;
+      item.querySelector('[data-part="output-size"]')!.textContent = [
+        outputNames[index],
+        `${size.width}×${size.height}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
       const button = item.querySelector('[data-control="output"]')!;
       button.textContent = output.isOpen ? t.close : t.open;
       button.setAttribute(
@@ -536,16 +544,13 @@ export function setUpConsole(root: HTMLElement): void {
       }
       if (!response.ok) throw new Error(String(response.status));
       const stage = (await response.json()) as Stage;
-      // 出力はプロジェクタと同じ並び (ADR 0151 の追記)。
+      const targets = outputsOf(stage.scene);
       editor.setOutputs(
-        stage.scene.projectors.map(({ width, height }) => ({ width, height }))
+        targets.map(({ width, height, code }) => ({ width, height, code }))
       );
+      outputNames = targets.map(({ name }) => names.name(name));
       render();
-      status.textContent = t.stage(
-        stage.name,
-        stage.version,
-        stage.scene.projectors.length
-      );
+      status.textContent = t.stage(stage.name, stage.version, targets.length);
       void saves.start(stage);
     } catch {
       status.textContent = missing;

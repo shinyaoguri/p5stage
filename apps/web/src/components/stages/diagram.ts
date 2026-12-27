@@ -102,6 +102,9 @@ export async function diagram(root: HTMLElement) {
           .add(from);
       return [project(from), project(to)] as const;
     });
+    const screens = scene.solids
+      .filter((s) => s.pixels)
+      .map((s) => project(new Vector3(...s.pos)));
     const marks = missing.map((s) => project(new Vector3(...s.pos)));
     const lo = new Vector3(Infinity, Infinity, Infinity);
     const hi = new Vector3(-Infinity, -Infinity, -Infinity);
@@ -161,7 +164,7 @@ export async function diagram(root: HTMLElement) {
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    lamps.forEach(([p], i) => {
+    [...lamps.map(([p]) => p), ...screens].forEach((p, i) => {
       ctx.fillStyle = color("accent");
       ctx.beginPath();
       ctx.arc(x(p), y(p), 26, 0, Math.PI * 2);

@@ -29,6 +29,7 @@ const SHELF = [
   { add: "wall", label: t.wall, icon: PAGE_ICONS.solidPanel },
   { add: "build", label: t.build, icon: PAGE_ICONS.measure },
   { add: "projector", label: t.projector, icon: PAGE_ICONS.projector },
+  { add: "display", label: t.monitor, icon: PAGE_ICONS.outputs },
   { add: "point", label: t.point, icon: PAGE_ICONS.referencePoint },
 ] as const;
 
@@ -235,7 +236,7 @@ const id = (name: string) => `stage-editor-${name}`;
         </details>
         <details open>
           <summary>
-            {t.projectors}
+            {t.outputDevices}
             <small data-part="projector-count"></small>
           </summary>
           <ul data-part="projectors"></ul>

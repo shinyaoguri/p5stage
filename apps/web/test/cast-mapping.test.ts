@@ -160,6 +160,43 @@ describe("出力", () => {
     expect(editor.mapping.fit).toBe("cover");
   });
 
+  it("機器を足し引きして並びが変わっても、同じ機器の形を選び直す", () => {
+    const of = (code: string) => ({ ...HD, code });
+    const saved = setUp().editor;
+    saved.setOutputs([of("PJ1"), of("DP1")]);
+    saved.selectOutput(1);
+    saved.movePoint({ x: 100, y: 100 });
+
+    // 間にプロジェクタを足した。
+    const { editor } = setUp();
+    editor.setOutputs([of("PJ1"), of("PJ2"), of("DP1")]);
+    expect(editor.open(saved.mapping)).toBe(1);
+    const corner = (i: number) =>
+      editor.mapping.outputs[i]!.faces[0]!.quad.topLeft;
+    expect(corner(1)).toEqual({ x: 0, y: 0 });
+    expect(corner(2)).toEqual({ x: 100, y: 100 });
+
+    // 消して置き直した別の機器には引き継がない。
+    editor.setOutputs([of("PJ1"), of("DP2")]);
+    expect(corner(1)).toEqual({ x: 0, y: 0 });
+  });
+
+  it("識別子を持たない前の形は、並び順で対応させる", () => {
+    const saved = setUp([HD, HD]).editor;
+    saved.selectOutput(1);
+    saved.movePoint({ x: 100, y: 100 });
+    const { editor } = setUp();
+    editor.setOutputs([
+      { ...HD, code: "PJ1" },
+      { ...HD, code: "PJ2" },
+    ]);
+    expect(editor.open(saved.mapping)).toBe(0);
+    expect(editor.mapping.outputs[1]).toMatchObject({
+      code: "PJ2",
+      faces: [{ quad: { topLeft: { x: 100, y: 100 } } }],
+    });
+  });
+
   it("合わせ方は全体で 1 つ", () => {
     const { editor } = setUp([HD, HD]);
     editor.setFit("cover");
