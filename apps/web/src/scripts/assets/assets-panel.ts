@@ -83,6 +83,9 @@ export class AssetsPanel {
   readonly #queue: File[] = [];
   /** 持っているアセットとクォータ。ログインしていなければ null。 */
   #library: AssetLibrary | null = null;
+  /** 所有一覧を引いた回数と、そのうち映した中でいちばん新しい回。 */
+  #libraryRequests = 0;
+  #libraryShown = 0;
   readonly #observer: IntersectionObserver;
 
   #busy = false;
@@ -431,7 +434,12 @@ export class AssetsPanel {
   }
 
   async #refreshLibrary(): Promise<void> {
-    this.#library = await fetchAssetLibrary();
+    const request = ++this.#libraryRequests;
+    const library = await fetchAssetLibrary();
+    // 後から引いた方が先に届くことがある。古い一覧で、足した・削除した分を戻さない。
+    if (request < this.#libraryShown) return;
+    this.#libraryShown = request;
+    this.#library = library;
     // 使用量だけでなく所有一覧も変わるので、パネルごと組み直す。
     this.#render();
   }

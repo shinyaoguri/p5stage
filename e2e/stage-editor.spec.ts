@@ -2701,6 +2701,30 @@ test.describe("会場で合わせる (#1122)", () => {
     await expect(rough).toHaveCount(0);
   });
 
+  test("点を足した直後に入れた十字の位置が、入れる前の見当に戻らない", async ({
+    page,
+  }) => {
+    const app = await start(page);
+    await place(app, corners[0]!);
+    await aim(app, hit(corners[0]!));
+    await panel(app).locator("[data-match-set]").click();
+    // 欄の組み立て直しの後に遅れて届く知らせより先に入れる。
+    const kept = await panel(app).evaluate(async (host) => {
+      host.querySelector<HTMLButtonElement>("[data-match-add]")!.click();
+      const field = (axis: number) =>
+        host.querySelector<HTMLInputElement>(
+          `[data-k="match-px"][data-axis="${axis}"]`
+        )!;
+      for (const [axis, x] of ["123", "456"].entries()) {
+        field(axis).value = x;
+        field(axis).dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return [field(0).value, field(1).value];
+    });
+    expect(kept).toEqual(["123", "456"]);
+  });
+
   test("足りない・平らに偏る・取り違えたときは、直し方を示して設定を変えない", async ({
     page,
   }) => {
