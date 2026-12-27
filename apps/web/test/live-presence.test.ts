@@ -228,6 +228,7 @@ describe("作者の接続の覚え書き (#691)", () => {
     expect(readOnAir(attachment)).toBe(true);
     expect(readAuthorAttachment(attachment)).toEqual({
       connectedAt: 1,
+      hidden: false,
       liveFrameOff: false,
       liveReactions: false,
       wantsLive: true,

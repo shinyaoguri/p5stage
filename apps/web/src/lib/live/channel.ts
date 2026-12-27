@@ -81,7 +81,7 @@
  * ## 手元の同期 (#1422 / ADR 0119 決定 7)
  *
  * 作者本人の Cast の窓の接続は、閲覧者にも作者にも数えない (`own-window.ts`)。届くのは版の
- * 知らせだけで、保存のたびに必ず届く。
+ * 知らせ (保存のたびに必ず届く) と、作者のエディタのタブがどれも隠れたかの知らせ (#873)。
  */
 
 import { DurableObject } from "cloudflare:workers";
@@ -97,6 +97,9 @@ import {
   LIVE_STALE_CODE,
   LIVE_UNAVAILABLE_REASON,
   broadcastNotice,
+  editorNotice,
+  followNotice,
+  parseEditorNotice,
   parseLiveFrameRequest,
   parseLiveRequest,
   parseStudioShareRequest,
@@ -347,7 +350,42 @@ export class SketchChannel extends DurableObject<Env> {
       server.close(LIVE_BUSY_CODE, "busy");
       return;
     }
+    if (this.#ownWindows().length > 0) {
+      this.#sendQuietly(server, followNotice(true));
+      this.#tellOwnWindows();
+    }
     await this.#reconcile();
+  }
+
+  /** 作者本人の Cast の窓の接続。 */
+  #ownWindows(): WebSocket[] {
+    return this.ctx
+      .getWebSockets(OWN_WINDOW_TAG)
+      .filter((s) => this.#isOpen(s));
+  }
+
+  /**
+   * 作者のエディタのタブがどれも隠れているかを、Cast の窓へ送る (#873)。エディタを開いていなければ、
+   * 隠れているとは言わない。
+   */
+  #tellOwnWindows(): void {
+    const authors = this.#openAuthors();
+    const hidden =
+      authors.length > 0 &&
+      authors.every(
+        (s) => readAuthorAttachment(s.deserializeAttachment())?.hidden === true
+      );
+    for (const socket of this.#ownWindows()) {
+      this.#sendQuietly(socket, editorNotice(hidden));
+    }
+  }
+
+  /** Cast の窓が映しているかを、作者のエディタへ知らせる (#873)。 */
+  #tellEditors(): void {
+    const on = this.#ownWindows().length > 0;
+    for (const socket of this.#openAuthors()) {
+      this.#sendQuietly(socket, followNotice(on));
+    }
   }
 
   /**
@@ -356,13 +394,12 @@ export class SketchChannel extends DurableObject<Env> {
    */
   async #acceptOwnWindow(server: WebSocket): Promise<void> {
     this.ctx.acceptWebSocket(server, [OWN_WINDOW_TAG]);
-    const open = this.ctx
-      .getWebSockets(OWN_WINDOW_TAG)
-      .filter((socket) => this.#isOpen(socket));
-    if (open.length > MAX_OWN_WINDOWS) {
+    if (this.#ownWindows().length > MAX_OWN_WINDOWS) {
       server.close(LIVE_BUSY_CODE, "busy");
       return;
     }
+    this.#tellOwnWindows();
+    this.#tellEditors();
     const sketchId = this.ctx.id.name;
     if (sketchId === undefined) return;
     const revision = await currentRevisionOf(this.env.DB, sketchId);
@@ -561,6 +598,13 @@ export class SketchChannel extends DurableObject<Env> {
     // 持つ接続から来たものだけを読む — 閲覧者は作者を名乗れない (タグは Worker が
     // 所有者を確かめた接続にだけ付く)。
     if (this.ctx.getTags(socket).includes(AUTHOR_TAG)) {
+      // タブの表示の様子 (#873)。作者の操作ではないので、公開の段階は判定し直さない。
+      const hidden = parseEditorNotice(message);
+      if (hidden !== null) {
+        this.#writeAuthor(socket, { hidden });
+        this.#tellOwnWindows();
+        return;
+      }
       const narrowed = this.#recheckRelease(true);
       const wish = parseLiveRequest(message);
       if (wish !== null) {
@@ -748,6 +792,7 @@ export class SketchChannel extends DurableObject<Env> {
       next.studioAuto === current.studioAuto &&
       next.studioShareOff === current.studioShareOff &&
       next.liveFrameOff === current.liveFrameOff &&
+      next.hidden === current.hidden &&
       next.mayLive === current.mayLive &&
       next.mayStudioLive === current.mayStudioLive
     ) {
@@ -805,10 +850,14 @@ export class SketchChannel extends DurableObject<Env> {
     this.#leaving.add(socket);
 
     if (author) {
+      this.#tellOwnWindows();
       await this.#reconcile();
       return;
     }
-    if (ownWindow) return;
+    if (ownWindow) {
+      if (this.#ownWindows().length === 0) this.#tellEditors();
+      return;
+    }
     // 閲覧者が去った。ライブ中なら減った数を配る (#205 第 4 段)。この呼び出しで DO は
     // 既に起きている (ADR 0037 の「閲覧者が閉じたときにも DO を起こしうる」) ので、
     // 増えるのは課金されない送信だけ。ライブでない作品では何もしない。
@@ -963,6 +1012,7 @@ export class SketchChannel extends DurableObject<Env> {
     for (const { socket } of stale) {
       closeQuietly(socket, LIVE_STALE_CODE, "stale");
     }
+    if (stale.length > 0) this.#tellOwnWindows();
     const present = fresh.length > 0;
     // ライブを選んでいる作者の接続が 1 本でもあるか (#691 / ADR 0108)。作者がいるだけでは
     // ライブにしない。

@@ -65,6 +65,34 @@ export const prerender = false;
     background: var(--projection-black);
   }
 
+  /* 幕間の演出 (#873)。大きさと置き方は作品と同じ */
+  .cast-cue {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    transition: opacity 0.38s ease;
+    animation: cast-cue-in 1.2s ease;
+  }
+
+  .cast-cue[data-leaving] {
+    opacity: 0;
+  }
+
+  @keyframes cast-cue-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cast-cue {
+      transition: none;
+      animation: none;
+    }
+  }
+
   /* 暗転。作品のプロセスが止まっていても、この文書の描画だけで黒になる */
   html[data-black]::after {
     content: "";

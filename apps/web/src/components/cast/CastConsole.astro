@@ -14,6 +14,7 @@
  */
 import type { CastFaceOrigins } from "../../lib/cast/cast-origin";
 import { castMessages } from "../../lib/i18n/cast";
+import { CUES, type Cue } from "../../scripts/cast/cue";
 import { ICONS } from "../../lib/ui/icons";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
 import { DRAWER_CLOSE_ICON } from "../../scripts/ui/drawer-head";
@@ -32,6 +33,13 @@ interface Props {
 
 const { origins, loginHref, stageId } = Astro.props;
 const t = castMessages(Astro.locals.locale);
+const cueNames: Record<Cue, string> = {
+  echo: t.cueEcho,
+  orbit: t.cueOrbit,
+  iris: t.cueIris,
+  stars: t.cueStars,
+  contours: t.cueContours,
+};
 ---
 
 <div
@@ -121,6 +129,7 @@ const t = castMessages(Astro.locals.locale);
       {t.black}
     </strong>
     <span data-part="state">{t.idle}</span>
+    <span class="cast-warn" data-part="cue" hidden></span>
     <span class="cast-warn" data-part="offline" hidden></span>
     <span class="cast-warn" data-part="warning" hidden></span>
     <span class="cast-warn" data-part="refusal" hidden></span>
@@ -241,6 +250,32 @@ const t = castMessages(Astro.locals.locale);
           {t.showNumbers}
         </button>
         <p class="cast-meta">{t.outputNote}</p>
+        <h3 class="cast-cap" id="cast-cue-label">
+          {t.cue}
+        </h3>
+        <div class="cast-cues">
+          <select
+            class="field field-dense"
+            data-control="cue"
+            aria-labelledby="cast-cue-label"
+            autocomplete="off"
+          >
+            <option value="">{t.cueOff}</option>
+            {CUES.map((cue) => (
+              <option value={cue}>{cueNames[cue]}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            class="button button-dense"
+            data-control="try-cue"
+            aria-pressed="false"
+            disabled
+          >
+            {t.tryCue}
+          </button>
+        </div>
+        <p class="cast-meta">{t.cueNote}</p>
         <h3 class="cast-cap">{t.checks}</h3>
         <ul class="cast-checks" data-part="checks"></ul>
       </div>
@@ -264,6 +299,16 @@ const t = castMessages(Astro.locals.locale);
 </script>
 
 <style>
+  .cast-cues {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .cast-cues select {
+    flex: 1;
+    min-width: 0;
+  }
+
   .cast-follow {
     display: flex;
     align-items: center;

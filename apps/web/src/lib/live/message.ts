@@ -351,8 +351,47 @@ function readFrom(value: unknown): ReactionFrom | null {
   return { login, avatarUrl: typeof avatarUrl === "string" ? avatarUrl : null };
 }
 
+/**
+ * 作者本人の Cast の窓が、この作品を映しているか (#873)。作者のエディタへ送る。
+ *
+ * エディタは、これで尋ねられたときだけ表示の様子を答える。知らない種類のメッセージを送ると接続を
+ * 閉じられるので、古い Durable Object につながったエディタ (Beta — ADR 1214) は何も送らない。
+ */
+export interface FollowNotice {
+  readonly type: "follow";
+  readonly on: boolean;
+}
+
+export function followNotice(on: boolean): string {
+  const notice: FollowNotice = { type: "follow", on };
+  return JSON.stringify(notice);
+}
+
+/**
+ * エディタのタブが隠れているか (#873)。作者のエディタが送り、Durable Object がタブの分をまとめて、
+ * 作者本人の Cast の窓へ送る。
+ */
+export interface EditorNotice {
+  readonly type: "editor";
+  readonly hidden: boolean;
+}
+
+export function editorNotice(hidden: boolean): string {
+  const notice: EditorNotice = { type: "editor", hidden };
+  return JSON.stringify(notice);
+}
+
+/** エディタが送ってきた様子を読む。違うものなら null。 */
+export function parseEditorNotice(data: unknown): boolean | null {
+  if (typeof data !== "string" || data.length > 64) return null;
+  const message = parseLiveMessage(data);
+  return message?.type === "editor" ? message.hidden : null;
+}
+
 /** 閲覧側が受け取る知らせ。 */
 export type LiveMessage =
+  | FollowNotice
+  | EditorNotice
   | RevisionNotice
   | BroadcastNotice
   | ReactionsNotice
@@ -388,6 +427,8 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
     canSend,
     kind,
     from,
+    on,
+    hidden,
   } = value as {
     type?: unknown;
     revision?: unknown;
@@ -399,7 +440,15 @@ export function parseLiveMessage(data: unknown): LiveMessage | null {
     canSend?: unknown;
     kind?: unknown;
     from?: unknown;
+    on?: unknown;
+    hidden?: unknown;
   };
+  if (type === "follow") {
+    return typeof on === "boolean" ? { type: "follow", on } : null;
+  }
+  if (type === "editor") {
+    return typeof hidden === "boolean" ? { type: "editor", hidden } : null;
+  }
   if (type === "reactions") {
     if (typeof accepting !== "boolean" || typeof canSend !== "boolean") {
       return null;

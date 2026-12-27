@@ -116,6 +116,11 @@ export interface LiveClientOptions {
   onReactions?(open: boolean): void;
   /** 誰かがリアクションを送った (自分が送った分も届く)。 */
   onReaction?(reaction: ReactionNotice): void;
+  /**
+   * 作者のエディタのタブがどれも隠れているか (#873)。作者本人の Cast の窓にだけ届く。
+   * **繋がっていない間は分からないので false。**
+   */
+  onEditor?(hidden: boolean): void;
 }
 
 export class LiveClient {
@@ -187,6 +192,8 @@ export class LiveClient {
         this.#options.onReactions?.(message.accepting && message.canSend);
       } else if (message?.type === "reaction") {
         this.#options.onReaction?.(message);
+      } else if (message?.type === "editor") {
+        this.#options.onEditor?.(message.hidden);
       }
     });
 
@@ -293,7 +300,10 @@ export class LiveClient {
 
   #emit(state: LiveState): void {
     // 繋がっていない間は送れない。繋がれば DO が今の姿を送ってくる。
-    if (state !== "live") this.#options.onReactions?.(false);
+    if (state !== "live") {
+      this.#options.onReactions?.(false);
+      this.#options.onEditor?.(false);
+    }
     this.#options.onState?.(state);
   }
 }
