@@ -15,6 +15,7 @@ import { outputsOf, type Stage } from "../../lib/stages/model";
 import { apiMessage, pageLocale } from "../ui/page-locale";
 import { LiveClient, type LiveState } from "../sketch/live-client";
 import { watchRevision } from "../ui/revision-watch";
+import type { CastProgram } from "../../lib/cast/collection";
 import { CastApi, readWorkReference, type CastWork } from "./cast-api";
 import { readCue, type Cue } from "./cue";
 import {
@@ -29,6 +30,7 @@ import { MappingPanel } from "./mapping-panel";
 import { MappingSaves } from "./mapping-saves";
 import { OutputWindow } from "./output-window";
 import { Performance } from "./performance";
+import { Playlist } from "./playlist";
 import { SurfacePanel } from "./surface-panel";
 import { castShortcut, mappingHistory, mappingNudge } from "./shortcut";
 
@@ -77,6 +79,11 @@ export function setUpConsole(root: HTMLElement): void {
 
   let panel: Panel | null = "works";
   let selected: CastWork | null = null;
+  /** 開いたコレクション (#1437) と、その作品。 */
+  const collection = root.dataset.collection ?? null;
+  let playlist: Playlist | null = null;
+  /** 選んでいる作品が、コレクションの演目から選んだものか。 */
+  let selectedFrom: string | null = null;
   let rendered = false;
   /** 映している作品の、使い捨てのオリジン。 */
   let runOrigin: string | null = null;
@@ -220,7 +227,7 @@ export function setUpConsole(root: HTMLElement): void {
   }
 
   const performance = new Performance(
-    (id, signal) => api.perform(id, signal),
+    (id, signal, from) => api.perform(id, signal, from),
     {
       async prepare(program, signal) {
         if (runTemplate === null) {
@@ -276,8 +283,10 @@ export function setUpConsole(root: HTMLElement): void {
 
   /** 映しているのが自分の作品なら、保存の知らせにつなぐ。 */
   function syncFollower(): void {
-    const { playing, revision } = performance.state;
-    const id = following && playing?.own ? playing.id : null;
+    const { playing, revision, from } = performance.state;
+    // コレクションから映しているのは出された版なので、その後の保存では変えない (#1437)。
+    const own = playing?.own === true && from === null;
+    const id = following && own ? playing.id : null;
     if (id === (follower?.id ?? null)) return;
     follower?.client.dispose();
     follower = null;
@@ -308,7 +317,7 @@ export function setUpConsole(root: HTMLElement): void {
   }
 
   function render(): void {
-    const { playing, starting, black, refusal } = performance.state;
+    const { playing, starting, black, refusal, from } = performance.state;
 
     part("title").textContent = playing?.title ?? t.chooseWork;
     part("author").textContent = playing?.author ?? "";
@@ -353,7 +362,11 @@ export function setUpConsole(root: HTMLElement): void {
     control("start").textContent = playing === null ? t.start : t.replace;
     control("start").disabled = starting !== null;
 
-    part("follow").hidden = !(selected?.own || playing?.own);
+    part("follow").hidden = !(
+      (selected?.own && selectedFrom === null) ||
+      (playing?.own && from === null)
+    );
+    renderPlaylist();
     setText(
       part("follow-state"),
       follower === null || followState === "live"
@@ -374,6 +387,28 @@ export function setUpConsole(root: HTMLElement): void {
         ? t.outputCount(count)
         : `${t.outputCount(count)} · ${t.warnings(warnings)}`
     );
+  }
+
+  /** 前へ・再生・次へと、演目の一覧。コレクションを開いていなければ、どれも無い。 */
+  function renderPlaylist(): void {
+    if (playlist === null) return;
+    const { playing, from } = performance.state;
+    const running = playlist.state === "running";
+    const { length } = playlist.works;
+    part("position").textContent =
+      `${playlist.index < 0 ? "–" : playlist.index + 1}/${length}`;
+    control("play").setAttribute("aria-label", running ? t.pause : t.play);
+    control("play").title = t.withSpace(running ? t.pause : t.play);
+    part("play-icon").hidden = running;
+    part("pause-icon").hidden = !running;
+    control("play").disabled = !playlist.playable;
+    for (const name of ["previous", "next"])
+      control(name).disabled = playing === null || !playlist.playable;
+    [...part("programs").children].forEach((row, index) => {
+      if (from !== null && playlist?.works[index]?.id === playing?.id)
+        row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+    });
   }
 
   /** 環境チェックの行を書き、警告の数を返す。 */
@@ -498,19 +533,24 @@ export function setUpConsole(root: HTMLElement): void {
       keys.down(event);
       return;
     }
+    const playing = action !== "blackout" && action !== "close-surface";
+    if (playing && playlist === null) return;
     event.preventDefault();
     // 押しっぱなしで点滅させない。
     if (event.repeat) return;
     if (action === "blackout") {
       performance.setBlack(!performance.state.black);
-    } else showPanel(null);
+    } else if (action === "close-surface") showPanel(null);
+    else control(action).click();
   }
 
   async function select(id: string): Promise<void> {
     setText(part("select-error"), "");
     const answer = await api.select(id);
-    if (answer.ok) selected = answer.value;
-    else setText(part("select-error"), answer.refusal.message);
+    if (answer.ok) {
+      selected = answer.value;
+      selectedFrom = null;
+    } else setText(part("select-error"), answer.refusal.message);
     render();
   }
 
@@ -528,6 +568,7 @@ export function setUpConsole(root: HTMLElement): void {
   control("end").addEventListener("click", () => {
     warning = "";
     stalled = false;
+    playlist?.stop();
     performance.end();
   });
   control("mark").addEventListener("click", () => {
@@ -562,17 +603,39 @@ export function setUpConsole(root: HTMLElement): void {
       showPanel(panel === name ? null : name)
     );
   }
-  control("start").addEventListener("click", () => {
-    if (selected === null) return;
+  /** 映す用意。窓を開けるのは操作の中だけなので、確認の答えを待たずに開く (それまでは黒)。 */
+  function readyToStart(): boolean {
     if (runTemplate === null) {
       warning = t.noRunOrigin;
       render();
-      return;
+      return false;
     }
-    // 窓を開けるのは操作の中だけなので、確認の答えを待たずに開く (それまでは黒)。
     if (openOutputs().length === 0) openOutput(0);
-    void performance.start(selected.id);
+    return true;
+  }
+  control("start").addEventListener("click", () => {
+    if (selected === null || !readyToStart()) return;
+    if (selectedFrom !== null) void playlist?.jump(selected.id);
+    else {
+      playlist?.stop();
+      void performance.start(selected.id);
+    }
   });
+  if (collection !== null) {
+    control("play").addEventListener("click", () => {
+      if (playlist === null) return;
+      const { from, starting } = performance.state;
+      if (playlist.state === "running") playlist.pause();
+      else if (from !== null || starting !== null || readyToStart())
+        playlist.play();
+    });
+    control("previous").addEventListener("click", () => {
+      void playlist?.step(-1);
+    });
+    control("next").addEventListener("click", () => {
+      void playlist?.step(1);
+    });
+  }
   find<HTMLInputElement>('[data-control="follow"]').addEventListener(
     "change",
     (event) => {
@@ -646,28 +709,83 @@ export function setUpConsole(root: HTMLElement): void {
       return;
     }
 
+    if (collection !== null) void showCollection(collection);
     const works = await api.ownWorks();
     if (!works.ok) {
       setText(part("works-note"), works.refusal.message);
       return;
     }
     part("works").replaceChildren(
-      ...works.value.map(({ id, title, visibility }) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = title;
-        if (visibility === "unlisted") {
-          const mark = document.createElement("small");
-          mark.textContent = t.unlisted;
-          button.appendChild(mark);
-        }
-        button.addEventListener("click", () => void select(id));
-        const item = document.createElement("li");
-        item.appendChild(button);
-        return item;
-      })
+      ...works.value.map(({ id, title, visibility }) =>
+        workRow(title, visibility === "unlisted" ? t.unlisted : "", () => {
+          void select(id);
+        })
+      )
     );
     setText(part("works-note"), works.value.length === 0 ? t.noWorks : "");
+  }
+
+  /** 作品の一覧の 1 行。`choose` が無ければ選べない。 */
+  function workRow(
+    title: string,
+    note: string,
+    choose: (() => void) | null
+  ): HTMLLIElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = title;
+    if (note !== "") {
+      const mark = document.createElement("small");
+      mark.textContent = note;
+      button.appendChild(mark);
+    }
+    if (choose === null) button.disabled = true;
+    else button.addEventListener("click", choose);
+    const item = document.createElement("li");
+    item.appendChild(button);
+    return item;
+  }
+
+  /** 本体から開いたコレクション (#1437)。見てよいかは本体の API が確かめる。 */
+  async function showCollection(ref: string): Promise<void> {
+    const answer = await api.collection(ref);
+    if (!answer.ok) {
+      setText(part("programs-note"), answer.refusal.message);
+      return;
+    }
+    const { title, works } = answer.value;
+    part("programs-title").textContent = title;
+    const choose = (work: CastProgram) => () => {
+      setText(part("select-error"), "");
+      selected = work;
+      selectedFrom = ref;
+      render();
+    };
+    part("programs").replaceChildren(
+      ...works.map((work) =>
+        workRow(
+          `${work.title} · ${work.author}`,
+          work.performable ? t.seconds(work.seconds) : t.notPerformable,
+          work.performable ? choose(work) : null
+        )
+      )
+    );
+    playlist = new Playlist(
+      works,
+      (id) => performance.start(id, ref),
+      () => performance.state.from !== null,
+      () => render()
+    );
+    setText(
+      part("programs-note"),
+      works.length === 0
+        ? t.noPrograms
+        : playlist.playable
+          ? ""
+          : t.nothingPerformable
+    );
+    part("transport").hidden = false;
+    render();
   }
 
   /** 本体から開いたステージ。閲覧してよいかは本体の API が確かめる。 */

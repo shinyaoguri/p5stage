@@ -1,0 +1,122 @@
+/**
+ * コレクションを Cast で順に映す (#1437 / ADR 1437)。コレクションのページから開き、出された版が
+ * 決めた長さで替わり、手でも替えられること。映っているかは、出力窓に出ている画素で見る。
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  createStage,
+  createWork,
+  paint,
+  relayCastApi,
+  saveWork,
+  shownColor,
+} from "./cast-stage";
+import { WEB_ORIGIN } from "./origins";
+import { exhibition } from "./stage-example";
+import {
+  addCollection,
+  callApi,
+  collection,
+  createStudioAsHost,
+} from "./studio-helpers";
+
+const RED = "255,0,0";
+const GREEN = "0,255,0";
+const BLUE = "0,0,255";
+
+const expectColor = (output: Page, color: string) =>
+  expect.poll(() => shownColor(output), { timeout: 15_000 }).toBe(color);
+
+/** 開いているコレクションに作品を出す。 */
+async function enter(page: Page, sketch: string): Promise<void> {
+  const path = new URL(page.url()).pathname.replace(/^\/ja/, "");
+  expect(await callApi(page, "POST", `/api${path}/entries`, { sketch })).toBe(
+    200
+  );
+}
+
+test("コレクションから Cast を開き、出された版を順に映す", async ({ page }) => {
+  test.setTimeout(120_000);
+  await createStudioAsHost(page, { title: `E2E 上演 ${Date.now()}` });
+  const stage = await createStage(page, "教室の壁", exhibition);
+  const red = await createWork(page, "赤", "public", paint("rgb(255,0,0)"));
+  const blue = await createWork(page, "青", "unlisted", paint("rgb(0,0,255)"));
+  await addCollection(page, {
+    title: "第 3 回",
+    playSeconds: 600,
+    stage: `${WEB_ORIGIN}/stages/${stage}`,
+  });
+  for (const sketch of [red, blue]) await enter(page, sketch);
+
+  // 出した後に保存しても、映すのは出した版。
+  await saveWork(page, red, paint("rgb(0,255,0)"));
+
+  await relayCastApi(page);
+  await collection(page, "第 3 回")
+    .getByRole("link", { name: "Cast で開く" })
+    .click();
+  await expect(page.locator("#cast-stage")).toContainText("教室の壁");
+  const programs = page.locator('[data-part="programs"] li');
+  await expect(programs).toHaveText([/^赤 · .*600 秒$/, /^青 · .*600 秒$/]);
+  const position = page.locator('[data-part="position"]');
+  await expect(position).toHaveText("–/2");
+  await expect(page.getByRole("button", { name: "次へ" })).toBeDisabled();
+
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "順に映す" }).click();
+  const output = await popup;
+  await expectColor(output, RED);
+  await expect(position).toHaveText("1/2");
+  await expect(programs.first()).toHaveAttribute("aria-current", "true");
+
+  // キーは、操作画面でも出力窓でも効く。
+  await page.locator("#cast-console").focus();
+  await page.keyboard.press("ArrowRight");
+  await expectColor(output, BLUE);
+  await output.keyboard.press("ArrowLeft");
+  await expectColor(output, RED);
+  await output.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "順に映す" })).toBeVisible();
+
+  // 演目から選んで映す。出された版のままで、緑にはならない。
+  await programs.nth(1).getByRole("button").click();
+  await page.locator('[data-control="start"]').click();
+  await expectColor(output, BLUE);
+  await page.getByRole("button", { name: "前へ" }).click();
+  await expectColor(output, RED);
+  expect(await shownColor(output)).not.toBe(GREEN);
+
+  await page.locator('[data-control="end"]').click();
+  await expect.poll(() => output.isClosed()).toBe(true);
+  await expect(page.getByRole("button", { name: "次へ" })).toBeDisabled();
+});
+
+test("映している間に替わるのは、作品ごとの長さが過ぎたとき", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await createStudioAsHost(page, { title: `E2E 上演 ${Date.now()}` });
+  const stage = await createStage(page, "教室の壁", exhibition);
+  await addCollection(page, {
+    title: "展示",
+    playSeconds: 5,
+    stage: `${WEB_ORIGIN}/stages/${stage}`,
+  });
+  for (const [title, color] of [
+    ["赤", "rgb(255,0,0)"],
+    ["青", "rgb(0,0,255)"],
+  ] as const) {
+    const sketch = await createWork(page, title, "public", paint(color));
+    await enter(page, sketch);
+  }
+  await relayCastApi(page);
+  await collection(page, "展示")
+    .getByRole("link", { name: "Cast で開く" })
+    .click();
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "順に映す" }).click();
+  const output = await popup;
+  for (const color of [RED, BLUE, RED]) await expectColor(output, color);
+});

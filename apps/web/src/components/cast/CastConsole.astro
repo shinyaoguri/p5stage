@@ -9,7 +9,8 @@
  * - 四隅とマスクは「マッピング」の編集面で合わせる (`MappingTools`・`OutputMap`。#1225)
  * - 環境チェック (#1334) は「出力」の編集面に出し、警告の数だけをバーに出す
  *
- * 前へ / 次へ・再生 (#1112) は、その実装と一緒に足す。
+ * 前へ / 次へ・再生 (#1437) は、コレクションから開いたときだけ出す。
+ *
  * 動きは `scripts/cast/console.ts`。作品は `cast-canvas` の中の、別オリジンの iframe でだけ動く。
  */
 import type { CastFaceOrigins } from "../../lib/cast/cast-origin";
@@ -29,9 +30,11 @@ interface Props {
   origins: CastFaceOrigins;
   loginHref: string;
   stageId: string | null;
+  /** 順に映すコレクション (`lib/cast/collection.ts`)。 */
+  collection: string | null;
 }
 
-const { origins, loginHref, stageId } = Astro.props;
+const { origins, loginHref, stageId, collection } = Astro.props;
 const t = castMessages(Astro.locals.locale);
 const cueNames: Record<Cue, string> = {
   echo: t.cueEcho,
@@ -49,6 +52,7 @@ const cueNames: Record<Cue, string> = {
   data-web-origin={origins.web}
   data-login-href={loginHref}
   data-run-template={JSON.stringify(origins.runTemplate)}
+  data-collection={collection}
 >
   <h1 class="cast-heading">cast</h1>
   <div class="cast-bar">
@@ -58,6 +62,55 @@ const cueNames: Record<Cue, string> = {
       </span>
       <span class="cast-author" data-part="author"></span>
     </p>
+    {collection !== null && (
+      <div
+        class="cast-group"
+        role="group"
+        aria-label={t.programs}
+        data-part="transport"
+        hidden
+      >
+        <button
+          type="button"
+          class="toolbar-btn"
+          data-control="previous"
+          aria-label={t.previous}
+          title={`${t.previous} (←)`}
+          aria-keyshortcuts="ArrowLeft"
+          disabled
+        >
+          <span class="cast-icon" set:html={PAGE_ICONS.previous} />
+        </button>
+        <button
+          type="button"
+          class="toolbar-btn"
+          data-control="play"
+          aria-label={t.play}
+          title={t.withSpace(t.play)}
+          aria-keyshortcuts="Space"
+        >
+          <span class="cast-icon" data-part="play-icon" set:html={ICONS.play} />
+          <span
+            class="cast-icon"
+            data-part="pause-icon"
+            hidden
+            set:html={PAGE_ICONS.pause}
+          />
+        </button>
+        <button
+          type="button"
+          class="toolbar-btn"
+          data-control="next"
+          aria-label={t.next}
+          title={`${t.next} (→)`}
+          aria-keyshortcuts="ArrowRight"
+          disabled
+        >
+          <span class="cast-icon" set:html={PAGE_ICONS.next} />
+        </button>
+        <span class="cast-count cast-position" data-part="position"></span>
+      </div>
+    )}
     <div class="cast-group" role="group" aria-label={t.panels}>
       <button
         type="button"
@@ -212,6 +265,17 @@ const cueNames: Record<Cue, string> = {
             hidden
           ></p>
         </div>
+        {collection !== null && (
+          <Fragment>
+            <h3 class="cast-cap" data-part="programs-title">
+              {t.programs}
+            </h3>
+            <ol class="cast-works" data-part="programs"></ol>
+            <p class="cast-meta" data-part="programs-note" role="status">
+              {t.loadingWorks}
+            </p>
+          </Fragment>
+        )}
         <h3 class="cast-cap">{t.ownWorks}</h3>
         <ul class="cast-works" data-part="works"></ul>
         <p class="cast-meta" data-part="works-note">
@@ -571,6 +635,21 @@ const cueNames: Record<Cue, string> = {
     text-align: start;
     overflow-wrap: anywhere;
     cursor: pointer;
+  }
+
+  .cast-works :global(button:disabled) {
+    color: var(--muted);
+    cursor: default;
+  }
+
+  .cast-works :global([aria-current] button) {
+    font-weight: 600;
+  }
+
+  .cast-position {
+    align-self: center;
+    min-width: 5ch;
+    text-align: center;
   }
 
   .cast-works :global(button:focus-visible) {

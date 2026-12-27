@@ -296,6 +296,21 @@ describe("キー", () => {
     expect(key("a")).toBeNull();
   });
 
+  it("矢印と Space で演目を替える。欄の中と、ボタンの上の Space は譲る", () => {
+    expect(key("ArrowLeft")).toBe("previous");
+    expect(key("ArrowRight")).toBe("next");
+    expect(key(" ")).toBe("play");
+    const inside = (kind: string) => ({
+      target: {
+        closest: (list: string) => (list.includes(kind) ? {} : null),
+      },
+    });
+    expect(key(" ", inside("button"))).toBeNull();
+    expect(key("ArrowRight", inside("button"))).toBe("next");
+    expect(key(" ", inside("input"))).toBeNull();
+    expect(key("ArrowLeft", inside("select"))).toBeNull();
+  });
+
   it("修飾キー・変換中・入力欄では暗転しない", () => {
     for (const extra of [
       { altKey: true },

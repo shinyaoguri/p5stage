@@ -32,6 +32,7 @@ export const collectionPageMessages = defineMessages(
     starterFrozen: "(its Gist was deleted, so it can't be remixed)",
     startFromStarter: "Start from this",
     stage: "Stage",
+    openCast: "Open in Cast",
     stageGone: "The stage was deleted.",
     // 格子
     noEntries: "Nothing here yet.",
@@ -152,6 +153,7 @@ export const collectionPageMessages = defineMessages(
     starterFrozen: "(Gist が削除されたので、派生できません)",
     startFromStarter: "この雛形から始める",
     stage: "ステージ",
+    openCast: "Cast で開く",
     stageGone: "指定したステージは削除されました。",
     noEntries: "まだ何も出ていません。",
     filter: "並べる作品",

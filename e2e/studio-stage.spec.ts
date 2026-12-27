@@ -62,8 +62,8 @@ test("コレクションにステージを指定し、限定公開なら外の�
     expect(opened.status()).toBe(200);
     await outsider.reload();
     await expect(
-      collection(outsider, "壁の回").locator("[data-collection-stage] a")
-    ).toHaveText("教室の壁");
+      collection(outsider, "壁の回").getByRole("link", { name: "教室の壁" })
+    ).toBeVisible();
   } finally {
     await outsiderContext.close();
   }
