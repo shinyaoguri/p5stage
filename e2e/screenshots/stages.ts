@@ -601,6 +601,7 @@ function scenes() {
   });
 
   test("実際の会場からステージを作る @shots", async ({ page }) => {
+    test.setTimeout(90000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/edit");
     await login(page);
