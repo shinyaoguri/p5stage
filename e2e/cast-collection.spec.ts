@@ -473,3 +473,90 @@ test("映して確かめた演目と、その後に変わった演目を見分�
   await expect(detail).toContainText("その後の変更: 出し直し");
   await expect(count).toHaveText("2 作のうち 0 作が確認済みです。");
 });
+
+test("ログインしていないスマホで、会場の模型に映った作品を見る (#1114)", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const studio = await createStudioAsHost(page, {
+    title: `E2E 上演 ${Date.now()}`,
+  });
+  const stage = await createStage(page, "小さな城", exhibition);
+  await addCollection(page, {
+    title: "昨日の上演",
+    playSeconds: 600,
+    stage: `${WEB_ORIGIN}/stages/${stage}`,
+  });
+  for (const [title, visibility, color] of [
+    ["赤", "public", "rgb(255,0,0)"],
+    ["秘密", "unlisted", "rgb(0,255,0)"],
+    ["青", "public", "rgb(0,0,255)"],
+  ] as const) {
+    await enter(page, await createWork(page, title, visibility, paint(color)));
+  }
+
+  // 見知らぬ人にも見えるように、スタジオとステージを公開にする。
+  expect(
+    await callApi(page, "PATCH", `/api/studios/${studio}`, {
+      visibility: "public",
+      joinPolicy: "invite",
+    })
+  ).toBe(200);
+  const opened = await page.request.put(`${WEB_ORIGIN}/api/stages/${stage}`, {
+    headers: { Origin: WEB_ORIGIN },
+    data: {
+      name: "小さな城",
+      visibility: "public",
+      scene: exhibition,
+      revision: 1,
+    },
+  });
+  expect(opened.status()).toBe(200);
+
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  try {
+    const phone = await context.newPage();
+    await phone.goto(page.url());
+    await relayCastApi(phone);
+    await phone.getByRole("link", { name: "模擬投影で見る" }).click();
+
+    // 始める前から、映す所と操作が見えている。
+    await expect(phone.locator('[data-part="position"]')).toHaveText("–/2");
+    await phone.getByRole("button", { name: "順に映す" }).click();
+    const map = phone.locator(".cast-map");
+    const lit = async (channel: number) => {
+      const box = (await map.boundingBox())!;
+      const spots = Array.from({ length: 400 }, (_, at) => {
+        const x = box.x + (box.width * ((at % 20) + 0.5)) / 20;
+        const y = box.y + (box.height * (Math.floor(at / 20) + 0.5)) / 20;
+        return [x / 390, y / 844] as const;
+      });
+      return (await shownColors(phone, spots)).filter((color) => {
+        const rgb = color.split(",").map(Number);
+        return rgb.every((v, i) => i === channel || rgb[channel]! > v + 60);
+      }).length;
+    };
+    await expect.poll(() => lit(0), { timeout: 20_000 }).toBeGreaterThan(5);
+    await phone.getByRole("button", { name: "次へ" }).click();
+    await expect.poll(() => lit(2), { timeout: 20_000 }).toBeGreaterThan(5);
+
+    // 操作は、見ることだけ。限定公開の作品は、名前も出さない。
+    await phone.locator('[data-panel-toggle="works"]').click();
+    await expect(phone.locator('[data-part="programs"] li')).toHaveText([
+      /^赤/,
+      /^青/,
+    ]);
+    await expect(phone.locator("#cast-session")).toHaveText(
+      "見るだけなら、ログインは要りません。自分で映すには: ログイン"
+    );
+    await expect(phone.locator('[data-panel-toggle="mapping"]')).toBeHidden();
+    await expect(phone.locator("#cast-work")).toBeHidden();
+  } finally {
+    await context.close();
+  }
+});

@@ -36,6 +36,9 @@ export const GET: APIRoute = async ({ params, request, url }) => {
 
   const found = await requirePerformableWork(request, params.id ?? "");
   if ("response" in found) return found.response;
+  if (found.session === null) {
+    return jsonError(401, "unauthorized", "ログインが必要です");
+  }
   if (!found.work.own) {
     return jsonError(
       403,

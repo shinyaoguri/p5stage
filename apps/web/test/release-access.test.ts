@@ -364,6 +364,10 @@ it.each(["dev", "beta", "production"] as const)(
           opens && name !== "dev"
         );
         expect(canUseOperation(req, null, perform)).toBe(false);
+        // 見るだけならログインは要らない (#1114)。
+        expect(canUseOperation(req, null, { kind: "cast.view" })).toBe(
+          opens && name !== "dev"
+        );
         expect(canUseOperation(req, developer, view)).toBe(
           order.indexOf(viewing) >= order.indexOf(name)
         );

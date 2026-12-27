@@ -120,6 +120,8 @@ export function setUpConsole(root: HTMLElement): void {
   let marked = false;
   /** 会場の模型に映した様子を見せているか (#1441)。出力窓は開かなくてよい。 */
   let simulating = root.hasAttribute("data-simulate");
+  /** ログインせずに、会場の模型に映した様子を見るだけか (#1114)。 */
+  const visiting = () => root.hasAttribute("data-visitor");
   /** 映している作品が指定して、上演では効かなかったもの。 */
   const fixed = new Set<FixedCanvasSetting>();
   /** 通信が切れると、映している作品が続けられないかもしれないもの (#835)。 */
@@ -912,7 +914,7 @@ export function setUpConsole(root: HTMLElement): void {
     for (const output of outputs) output.close();
   });
   window.addEventListener("beforeunload", (event) => {
-    if (performance.state.playing !== null || saves.dirty)
+    if (!visiting() && (performance.state.playing !== null || saves.dirty))
       event.preventDefault();
   });
 
@@ -934,6 +936,7 @@ export function setUpConsole(root: HTMLElement): void {
   /** 誰として使っているかと、自分の作品。 */
   async function showSession(): Promise<void> {
     const status = find("#cast-session");
+    const { work } = root.dataset;
     const askLogin = (message: string) => {
       const link = document.createElement("a");
       link.href = root.dataset.loginHref ?? "";
@@ -950,7 +953,14 @@ export function setUpConsole(root: HTMLElement): void {
         user: { login: string } | null;
       };
       if (user === null) {
-        askLogin(t.needsLogin);
+        const visitor = simulating;
+        askLogin(visitor ? t.visiting : t.needsLogin);
+        if (!visitor) return;
+        root.toggleAttribute("data-visitor", true);
+        // 狭い画面では、模型を先に見せる。操作は上端のバーに出ている。
+        if (collection !== null && root.clientWidth < 640) showPanel(null);
+        if (collection !== null) void showCollection(collection);
+        if (work !== undefined) void select(work);
         return;
       }
       status.textContent = t.loggedIn(user.login);
@@ -960,7 +970,6 @@ export function setUpConsole(root: HTMLElement): void {
     }
 
     if (collection !== null) void showCollection(collection);
-    const { work } = root.dataset;
     if (work !== undefined) void select(work);
     const works = await api.ownWorks();
     if (!works.ok) {

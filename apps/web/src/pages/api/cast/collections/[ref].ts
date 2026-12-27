@@ -1,6 +1,7 @@
 /**
  * Cast で順に映すコレクションの作品 (#1437 / ADR 1437)。並びと見える範囲は、コレクションの
- * ページと同じ。中身は、映す直前に `works/:id/perform` が渡す。
+ * ページと同じ。中身は、映す直前に `works/:id/perform` が渡す。GET はログインしていない人にも
+ * 答える (#1114)。
  *
  * PUT は、作品ごとのマッピングと大きさの合わせ方を変える (#1439 / ADR 1439)。主催だけ。本文は
  * `ShowingChange`。POST は、映して確かめたことを残す (#1113 / ADR 1113)。主催だけ。本文は
@@ -25,23 +26,21 @@ import {
   parseRehearsal,
   recordRehearsal,
 } from "../../../../lib/cast/rehearsals";
+import { requireCastViewer } from "../../../../lib/cast/work-access";
 import { jsonError, readJsonBody } from "../../../../lib/http/api";
 import { studioUnavailable } from "../../../../lib/studios/release";
 import { setEntryShowings } from "../../../../lib/studios/store";
 
 export const prerender = false;
 
-export const GET: APIRoute = async ({ params, request, url }) => {
-  const user = await requireCastUser(request, url);
-  if ("response" in user) return user.response;
-  const opened = await openCastCollection(
-    request,
-    user.session,
-    params.ref ?? ""
-  );
+export const GET: APIRoute = async ({ params, request }) => {
+  const viewer = await requireCastViewer(request);
+  if ("response" in viewer) return viewer.response;
+  const { session } = viewer;
+  const opened = await openCastCollection(request, session, params.ref ?? "");
   return opened === null
     ? collectionMissing()
-    : mappingResponse(await castCollection(opened, user.userId));
+    : mappingResponse(await castCollection(opened, session?.user.id ?? null));
 };
 
 /** 主催が開いているコレクションと、送られてきた本文。 */
