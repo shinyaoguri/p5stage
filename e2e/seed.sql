@@ -62,7 +62,8 @@ UPDATE sketches
               'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
               'E2EKinSameTag001', 'E2ENeedsBeta0001')
     OR id GLOB 'E2ECrowd[0-9]*'
-    OR id GLOB 'E2ERelay*';
+    OR id GLOB 'E2ERelay*'
+    OR id GLOB 'E2ESub[0-9]*';
 
 -- 編集の回 (#447 / ADR 0156)。末尾の区切りで種の作品ごとに 1 回ずつ書き直されるので
 -- (顔の列のトリガー — migration 0065)、前回の実行で E2E が足した分ごと消しておく。
@@ -757,13 +758,17 @@ SELECT 'E2ESubWeek' || printf('%06d', w), 'E2ESubmissions01',
        '', w, 1807500000000 + w * 604800000, 0, 0
 FROM weeks;
 
-INSERT OR REPLACE INTO sketches
+INSERT INTO sketches
   (id, owner_id, title, visibility, current_revision, created_at, updated_at)
 WITH RECURSIVE weeks(w) AS (SELECT 1 UNION ALL SELECT w + 1 FROM weeks WHERE w < 15),
                students(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM students WHERE n < 40)
 SELECT 'E2ESub' || printf('%05d', w) || printf('%05d', n), 4400000 + n, '課題 ' || w,
        'unlisted', printf('%040d', w * 100 + n), 0, 0
-FROM weeks, students WHERE (n * 7 + w * 5) % 17 >= w - 1;
+FROM weeks, students WHERE (n * 7 + w * 5) % 17 >= w - 1
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, title = excluded.title, visibility = excluded.visibility,
+  current_revision = excluded.current_revision, created_at = excluded.created_at,
+  updated_at = excluded.updated_at;
 
 INSERT INTO studio_entries
   (collection_id, sketch_id, added_by, added_at, added_revision, kind)
