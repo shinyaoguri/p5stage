@@ -42,7 +42,10 @@ const SHOTS = [
     file: "editor-reference-motion.webp",
     caption: "関数の検索、固定、入力と設定への復帰 #993",
   },
-  { file: "editor-output.png", caption: "作品に重ねたログの文字（390px） #1293" },
+  {
+    file: "editor-output.png",
+    caption: "作品に重ねたログの文字（390px） #1293",
+  },
   {
     file: "editor-find.png",
     caption: "パネルを開いたままの検索欄 #1295",
