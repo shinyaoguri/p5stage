@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import { exhibition } from "../stage-example";
-import { box, hit, match, wall } from "../venue-light";
+import { boards, box, deskHit, hit, match, parcel, wall } from "../venue-light";
 import { project, type Optics } from "../../apps/web/src/lib/stages/calibrate";
 import type { Vec3 } from "../../apps/web/src/lib/stages/model";
 import { captureFor, settle, type ShotArea } from "./capture";
@@ -122,6 +122,18 @@ const SHOTS = [
   {
     file: "stage-venue-connect.png",
     caption: "プロジェクタごとに窓を開いて、会場に番号を映す #1449",
+  },
+  {
+    file: "stage-venue-corner.png",
+    caption: "直角の 2 面の角に、図で光る番号の順に合わせる #1480",
+  },
+  {
+    file: "stage-venue-desk.png",
+    caption: "前に置いた箱は、測らなくても大きさが決まる #1480",
+  },
+  {
+    file: "stage-venue-doubt.png",
+    caption: "取り違えた角を示す。元に戻すこともできる #1480",
   },
   {
     file: "stage-venue-align.png",
@@ -662,6 +674,39 @@ function scenes() {
     await forward.click();
     await settle(page);
     await page.screenshot({ path: shotPath("stage-venue-check.png") });
+
+    // 机に直角に立てた板 2 枚と、大きさを測っていない箱。
+    await page.goto("/stages/new?start=venue");
+    await expect(setup).toHaveAttribute("data-ready", "true");
+    await setup.locator('[data-kind="projector"] [data-by="1"]').click();
+    await setup.locator('[data-targets] [value="solid"]').check();
+    await setup.locator("[data-next]").click();
+    await forward.click();
+    await setup.locator('[data-add-kind="corner"]').click();
+    for (const [key, cm] of [
+      ["width", "70"],
+      ["depth", "60"],
+      ["height", "45"],
+      ["base", "70"],
+    ] as const)
+      await setup.locator(`[data-things] [data-k="${key}"]`).fill(cm);
+    for (const n of [0, 1, 2]) await match(page, n, deskHit(boards, n));
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-corner.png") });
+    for (const n of [3, 4, 5]) await match(page, n, deskHit(boards, n));
+    await setup.locator('[data-add-kind="box"]').click();
+    for (const n of [0, 1, 2, 3, 4, 5, 6])
+      await match(page, n, deskHit(parcel, n));
+    await expect(
+      setup.locator('[data-things] [data-k="width"]')
+    ).toHaveAttribute("placeholder", /\d/);
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-desk.png") });
+    const [px, py] = deskHit(parcel, 2);
+    await match(page, 2, [px + 90, py - 60]);
+    await expect(setup.locator("[data-doubts]")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-doubt.png") });
 
     await page.goto("/stages/new?start=venue&projectors=1");
     const app = page.locator('[data-part="app"]');

@@ -16,7 +16,9 @@ export interface Picture {
   label: string;
   lines: [Pixel, Pixel][];
   /** 合わせ終えた角。今の角より小さく描く。 */
-  marks?: { px: Pixel; label: string }[];
+  marks?: { px: Pixel; label: string; doubt?: boolean }[];
+  /** 今の物でない物の輪郭。暗く描く。 */
+  others?: [Pixel, Pixel][];
 }
 
 const WATCH_MS = 500;
@@ -205,6 +207,9 @@ function paint(g: CanvasRenderingContext2D, picture: Picture) {
     g.fill();
     return;
   }
+  g.strokeStyle = "#555";
+  for (const [a, b] of picture.others ?? []) line(a, b);
+  g.strokeStyle = "#fff";
   for (const [a, b] of lines) line(a, b);
   for (const { px, label: name } of picture.marks ?? [])
     crossAt(px, name, height / 28);

@@ -41,6 +41,40 @@ export const hit = (piece: Piece, corner: number) =>
     )
   )!.map(Math.round) as Pixel;
 
+/** 教室の机。板 2 枚を直角 (少し開いている) に立て、その前に箱を置く (#1480)。 */
+const deskLamp: Optics = {
+  ...real,
+  pos: [0.35, 1.9, 2.3],
+  rot: [-0.5, 0.14, 0.02],
+  throwRatio: 1.35,
+  shiftV: 0.1,
+};
+export const boards: Piece = {
+  kind: "corner",
+  width: 0.7,
+  depth: 0.6,
+  height: 0.45,
+  base: 0.7,
+  open: 0.035,
+};
+export const parcel: Piece = {
+  kind: "box",
+  width: 0.26,
+  depth: 0.16,
+  height: 0.18,
+  base: 0.7,
+};
+export const deskHit = (piece: Piece, corner: number) =>
+  project(
+    deskLamp,
+    standing(
+      piece === parcel
+        ? { x: 0.02, z: 0.5, yaw: 0.3 }
+        : { x: 0, z: 0, yaw: -Math.PI / 4 },
+      cornersOf(piece)[corner]!
+    )
+  )!.map(Math.round) as Pixel;
+
 /** 選んでいる角の、絵の上の画素。 */
 export const markAt = (page: Page) =>
   page

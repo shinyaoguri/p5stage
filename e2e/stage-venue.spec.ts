@@ -7,7 +7,18 @@ import {
   type Spot,
 } from "../apps/web/src/lib/stages/venue-fit";
 import { login } from "./helpers";
-import { box, boxAt, hit, markAt, match, real, wall } from "./venue-light";
+import {
+  boards,
+  box,
+  boxAt,
+  deskHit,
+  hit,
+  markAt,
+  match,
+  parcel,
+  real,
+  wall,
+} from "./venue-light";
 import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
 
 /** 実際の会場から作る専用の画面 (#1449)。エディタで合わせるところは stage-editor.spec.ts が見る。 */
@@ -384,6 +395,106 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
     await forward(page);
     await setup(page).locator('[data-go="cast"]:visible').click();
     await expect(page).toHaveURL((url) => url.origin === CAST_ORIGIN);
+  });
+
+  test("直角の 2 面から始めると、箱は測らずに決まり、間違えた角を教わって戻せる (#1480)", async ({
+    page,
+  }) => {
+    test.slow();
+    await open(page);
+    await addLamp(page);
+    await next(page).click();
+    await forward(page);
+    const undo = setup(page).locator("[data-undo]");
+    const redo = setup(page).locator("[data-redo]");
+    const doubts = setup(page).locator("[data-doubts]");
+    await expect(undo).toBeDisabled();
+
+    await add(page, "corner");
+    for (const [key, cm] of [
+      ["width", "70"],
+      ["depth", "60"],
+      ["height", "45"],
+      ["base", "70"],
+    ] as const)
+      await size(page, key).fill(cm);
+    for (const n of [0, 1, 2, 3, 4, 5])
+      await match(page, n, deskHit(boards, n));
+    await expect(result(page)).toContainText("位置が決まりました");
+
+    // 箱は、机の高さから始まる。大きさは入れない。
+    await add(page, "box");
+    await expect(size(page, "base")).toHaveValue("70");
+    for (const n of [0, 1, 2, 3]) await match(page, n, deskHit(parcel, n));
+    await expect(result(page)).toContainText("奥の角も合わせると");
+    for (const n of [4, 5, 6]) await match(page, n, deskHit(parcel, n));
+    await expect(size(page, "width")).toHaveAttribute(
+      "placeholder",
+      /^自動 2[567](\.\d)?$/
+    );
+    await expect(size(page, "width")).toHaveValue("");
+    await expect(doubts).toBeHidden();
+    await stored(page);
+
+    const { scene } = await saved(page);
+    expect(scene.solids.map((s: { code: string }) => s.code)).toEqual([
+      "CN1L",
+      "CN1R",
+      "CN1T",
+      "BX1",
+    ]);
+    const { w, h, d } = scene.solids[3].params;
+    for (const [found, real] of [
+      [w, 0.26],
+      [h, 0.18],
+      [d, 0.16],
+    ])
+      expect(Math.abs(found - real)).toBeLessThan(0.02);
+
+    // 1 つを取り違えると、その角を名指しする。
+    const [x, y] = deskHit(parcel, 2);
+    await match(page, 2, [x + 90, y - 60]);
+    await expect(
+      doubts.getByRole("button", { name: "箱 1 · 3" })
+    ).toBeVisible();
+    await setup(page).locator('[data-corner="0"]').click();
+    await doubts.getByRole("button", { name: "箱 1 · 3" }).click();
+    await expect(setup(page).locator('[data-corner="2"]')).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    // 元に戻すと、間違える前の角に戻る。やり直しもできる。
+    const wrong = await markAt(page);
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(doubts).toBeHidden();
+    const [u, v] = await markAt(page);
+    expect(Math.hypot(u! - x, v! - y)).toBeLessThan(2);
+    await redo.click();
+    expect(await markAt(page)).toEqual(wrong);
+    await undo.click();
+
+    // ずれた角があるまま消しても、戻せば続きから直せる。
+    await redo.click();
+    await expect(doubts).toBeVisible();
+    await setup(page).locator('[data-do="remove"]').click();
+    await expect(setup(page).locator("[data-thing]")).toHaveCount(1);
+    await undo.click();
+    await expect(setup(page).locator("[data-thing]")).toHaveCount(2);
+    await expect(setup(page).locator("[data-corner][data-set]")).toHaveCount(7);
+    await expect(doubts).toBeVisible();
+    await undo.click();
+    await expect(doubts).toBeHidden();
+
+    // 開き直しても、直角の 2 面は 1 つの物のまま。
+    await stored(page);
+    await page.reload();
+    await expect(setup(page)).toHaveAttribute("data-ready", "true");
+    await expect(setup(page).locator("[data-thing]")).toHaveText([
+      /直角の面 1/,
+      /箱 1/,
+    ]);
+    await expect(size(page, "depth")).toHaveValue("60");
   });
 
   test("会場に行く前に、壁と箱の大きさだけを作って残せる", async ({ page }) => {
