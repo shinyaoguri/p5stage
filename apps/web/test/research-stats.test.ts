@@ -15,6 +15,7 @@ import {
   researchStatsAllowed,
   researchStatsEndpoint,
   researchStatsOrigin,
+  researchStatsStarted,
   researchStatsState,
   writeStatsOptOut,
   type StatsSignals,
@@ -39,6 +40,21 @@ describe("researchStatsOrigin", () => {
     expect(researchStatsOrigin("stats.p5stage.org", WEB)).toBeNull();
     expect(researchStatsOrigin("ftp://stats.p5stage.org", WEB)).toBeNull();
     expect(researchStatsOrigin("https://p5stage.org/stats", WEB)).toBeNull();
+  });
+});
+
+describe("researchStatsStarted", () => {
+  it("ポリシーの版と受け口の両方がそろうまで、送り始めていない", () => {
+    const privacyVersion = "2027-01-15";
+    expect(researchStatsStarted({ privacyVersion, statsOrigin: STATS })).toBe(
+      true
+    );
+    expect(researchStatsStarted({ privacyVersion, statsOrigin: null })).toBe(
+      false
+    );
+    expect(
+      researchStatsStarted({ privacyVersion: null, statsOrigin: STATS })
+    ).toBe(false);
   });
 });
 
