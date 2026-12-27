@@ -17,6 +17,7 @@ export interface Panel {
   /** 並べる相手。先に置いた物だけを指せる。最初の 1 台では使わない。 */
   to: number;
   side: Side;
+  /** 間隔。平らな面に映すプロジェクタどうしなら、負の値で重なりの幅を表す (#1493)。 */
   gap: number;
 }
 /** 正面から見た置き場所。`x` は中央、`y` は下の辺。 */
@@ -65,6 +66,16 @@ export function placesOf(panels: readonly Panel[]): Place[] {
  */
 export const projected = ({ code }: Pick<Panel, "code">) =>
   /^PS\d+$/.test(code);
+
+/** 並べる相手と重ねられる幅。ディスプレイは重ならないので 0。 */
+export function lapMax(panels: readonly Panel[], at: number): number {
+  const me = panels[at]!;
+  const by = panels[me.to];
+  if (!at || !by || !projected(me) || !projected(by)) return 0;
+  return stacked(me)
+    ? Math.min(me.height, by.height)
+    : Math.min(me.width, by.width);
+}
 
 /** 同じ種類の前の 1 台と同じ大きさで、右隣に足す。 */
 export function nextPanel(panels: readonly Panel[], light = false): Panel {
@@ -131,28 +142,41 @@ export function panelsOf({ solids }: Pick<StageScene, "solids">): Panel[] {
   }));
   return solids.map((s, i) => {
     const me = all[i]!;
-    const options = all.slice(0, i).flatMap((o, to) => {
+    type Option = Pick<Panel, "to" | "side" | "gap"> & {
+      far: number;
+      /** この相手からの間隔か重なりで、言い表せる。 */
+      plain: boolean;
+    };
+    const options = all.slice(0, i).flatMap((o, to): Option[] => {
       const across = near(Math.abs(me.x - o.x) - (me.w + o.w) / 2);
-      const beside = {
-        to,
-        side: (me.x < o.x ? "left" : "right") as Side,
-        gap: across,
-        // 高さの違う物より、並んだ物を相手に選ぶ。
-        far: across + Math.abs(me.y - o.y),
-      };
       const up = me.y >= o.y;
-      const gap = near(up ? me.y - o.y - o.h : o.y - me.y - me.h);
-      const over =
-        Math.abs(me.x - o.x) < 1e-6 && gap >= 0
-          ? [{ to, side: (up ? "above" : "below") as Side, gap, far: gap }]
-          : [];
-      return [beside, ...over];
+      const down = near(up ? me.y - o.y - o.h : o.y - me.y - me.h);
+      const middle = Math.abs(me.x - o.x) < 1e-6;
+      const lap =
+        projected(s) && projected(solids[to]!) && across < 0 && down < 0;
+      const beside: Option = {
+        to,
+        side: me.x < o.x ? "left" : "right",
+        gap: across,
+        // 重なった物は、すぐ隣にある。高さの違う物より、並んだ物を相手に選ぶ。
+        far: Math.max(across, 0) + Math.abs(me.y - o.y),
+        plain: across >= 0 || (lap && !middle),
+      };
+      const over: Option = {
+        to,
+        side: up ? "above" : "below",
+        gap: down,
+        far: Math.max(down, 0),
+        plain: middle && (down >= 0 || lap),
+      };
+      return over.plain ? [beside, over] : [beside];
     });
-    const usable = options.filter(({ gap }) => gap >= 0);
     // 離れが同じなら、後に置いた物を相手にする。
-    const pick = (usable.length ? usable : options).reduce<
-      (typeof options)[number] | undefined
-    >((a, b) => (a && a.far < b.far - 1e-6 ? a : b), undefined);
+    const plain = options.filter((option) => option.plain);
+    const pick = (plain.length ? plain : options).reduce<Option | undefined>(
+      (a, b) => (a && a.far < b.far - 1e-6 ? a : b),
+      undefined
+    );
     return {
       code: s.code,
       name: s.name,

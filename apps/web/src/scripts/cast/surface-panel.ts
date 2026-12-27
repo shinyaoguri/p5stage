@@ -252,10 +252,21 @@ export class SurfacePanel {
     return this.#roaming ? name === "venue" : this.#panes.isOpen(name);
   }
 
-  /** 模型の中のプロジェクタ。出力の番号で返す。 */
-  get #projectors(): number[] {
-    return (this.#editor.venue?.outputs ?? []).flatMap(({ kind }, index) =>
-      kind === "projector" ? [index] : []
+  /**
+   * 模型の中のプロジェクタを、出力の番号で返す。`surface` を渡すと、その面へ光を届けられるものだけにする。
+   * 平らな面に重ねて並べたもの (#1493) は自分の壁だけに、ほかのものはそれ以外の面に届く。
+   */
+  #projectorsOn(surface?: string | null): number[] {
+    const outputs = this.#editor.venue?.outputs ?? [];
+    const flat = outputs.some(
+      (output) => output.kind === "flat" && output.surface === surface
+    );
+    return outputs.flatMap((output, index) =>
+      output.kind !== "display" &&
+      (surface === undefined ||
+        (output.kind === "flat" ? output.surface === surface : !flat))
+        ? [index]
+        : []
     );
   }
 
@@ -263,7 +274,7 @@ export class SurfacePanel {
   #renderOverlap(): void {
     const { onSurfaces, mapping } = this.#editor;
     this.#part("overlap-tools").hidden =
-      !onSurfaces || this.#projectors.length < 2;
+      !onSurfaces || this.#projectorsOn().length < 2;
     const { blend } = mapping;
     this.#part<HTMLSelectElement>("overlap").value = !blend
       ? "all"
@@ -279,7 +290,7 @@ export class SurfacePanel {
   /** 選んでいる面に映すプロジェクタ。2 台からの話なので、1 台なら出さない。 */
   #renderLitBy(): void {
     const { venue, surface, mapping } = this.#editor;
-    const projectors = this.#projectors;
+    const projectors = this.#projectorsOn(surface);
     const screen = venue?.outputs.some(
       (output) => output.kind === "display" && output.surface === surface
     );

@@ -267,6 +267,46 @@ test("平らな面に映すプロジェクタは、映った絵の大きさと�
   ]);
 });
 
+test("平らな面のプロジェクタどうしは、重なりの幅を入れて並べられる (#1493)", async ({
+  page,
+}) => {
+  await open(page);
+  await more(page, "display").click();
+  await more(page, "projector").click();
+  await target(page, 0, "flat").check();
+  await more(page, "projector").click();
+  await next(page).click();
+  const names = await setup(page).locator("[data-open]").allTextContents();
+  const at = (name: string) => names.findIndex((x) => x.includes(name));
+  const [first, last] = [
+    at("プロジェクタの画面"),
+    names.findLastIndex((x) => x.includes("プロジェクタの画面")),
+  ];
+  await setup(page).locator(`[data-open="${last}"]`).click();
+  await value(page, "to").selectOption(String(first));
+  await value(page, "lap").fill("40");
+  await value(page, "base").focus();
+  await expect(value(page, "gap")).toHaveValue("0");
+  await expect(setup(page).locator(".vs-space .lap")).toHaveCount(1);
+  await stored(page);
+  const { scene } = await saved(page);
+  const [a, b] = scene.solids.filter((s: { code: string }) =>
+    s.code.startsWith("PS")
+  );
+  expect(Math.abs(b.pos[0] - a.pos[0])).toBeCloseTo(a.params.w - 0.4, 5);
+
+  await page.reload();
+  await expect(setup(page)).toHaveAttribute("data-ready", "true");
+  await setup(page).locator(`[data-open="${last}"]`).click();
+  await expect(value(page, "lap")).toHaveValue("40");
+  // 間隔を入れると、重なりは 0 に戻る。ディスプレイの隣では、重ねられない。
+  await value(page, "gap").fill("10");
+  await value(page, "base").focus();
+  await expect(value(page, "lap")).toHaveValue("0");
+  await value(page, "to").selectOption(String(at("ディスプレイ")));
+  await expect(value(page, "lap")).toBeDisabled();
+});
+
 test("保存できないときは理由とやり直しを出し、入れた値を失わない", async ({
   page,
 }) => {
