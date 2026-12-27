@@ -202,7 +202,6 @@ export class Timelapse {
     ]) {
       this.#host?.appendChild(part);
     }
-    this.#root.querySelector("#stage")?.appendChild(this.#screen);
     this.#range.max = String(this.#stops.length - 1);
     this.#layout();
     if (playable(this.#stops).length >= 2) {
@@ -277,6 +276,10 @@ export class Timelapse {
     const image = stop.frame === null ? null : await this.#image(stop.frame);
     if (seq !== this.#seq) return null;
     this.#screen.replaceChildren(...(image === null ? [] : [image]));
+    // 最初の 1 枚が届いてから重ねる (届くまで作品を見せたままにし、何も無い画面を挟まない)。
+    if (!this.#screen.isConnected) {
+      this.#root.querySelector("#stage")?.appendChild(this.#screen);
+    }
     return seq;
   }
 

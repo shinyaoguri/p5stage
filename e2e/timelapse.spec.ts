@@ -44,8 +44,19 @@ test("再生すると静止画が流れて作品へ戻り、作者が引っ込�
   ).toHaveCount(2);
   expect(asked).toEqual([]);
 
-  // 流して、キーボードで止め、つまみで行き来する。
+  // 最初の 1 枚が届くまでは、作品を隠さない。
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await viewer.route("**/stills/**", async (route) => {
+    await held;
+    await route.continue();
+  });
   await play(viewer).click();
+  await expect(slider(viewer)).toBeVisible();
+  await expect(viewer.locator(".sketch-lapse-screen")).toHaveCount(0);
+  release();
+
+  // 流れ出したら、キーボードで止め、つまみで行き来する。
   await expect(picture(viewer)).toBeVisible();
   await expect(eye(viewer)).toHaveCount(0);
   await expect(viewer.locator(".sketch-lapse-segment")).toHaveCount(3);
