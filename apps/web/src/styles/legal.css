@@ -89,33 +89,6 @@
   margin-bottom: 0;
 }
 
-/* 表 (cookie の一覧など)。狭い画面では横に流す。 */
-.legal-table-wrap {
-  margin: 0 0 1rem;
-  overflow-x: auto;
-}
-
-.legal table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.875rem;
-  line-height: 1.6;
-}
-
-.legal th,
-.legal td {
-  padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--muted) 20%, transparent);
-  text-align: left;
-  vertical-align: top;
-}
-
-.legal th {
-  color: var(--muted);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 /* 同意の画面の操作。 */
 .legal-actions {
   display: flex;
