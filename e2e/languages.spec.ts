@@ -596,8 +596,12 @@ test.describe("英語を既定にした環境", () => {
     await expect(page).toHaveURL("/ja/explore");
 
     // その場で開く検索は、候補も欄の送り先もブラウザで決まる。
-    await page.keyboard.press("/");
+    // 移った直後は、まだキーを受け取れないことがある。
     const search = page.locator("#site-search-dialog");
+    await expect(async () => {
+      if (!(await search.isVisible())) await page.keyboard.press("/");
+      await expect(search).toBeVisible({ timeout: 1_000 });
+    }).toPass();
     await search.getByRole("combobox").fill("neon");
     await search.getByRole("option").first().waitFor();
     await page.keyboard.press("Enter");
