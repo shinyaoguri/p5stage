@@ -205,6 +205,11 @@ export const stageEditorMessages = defineMessages(
     // ディスプレイ
     displayRow: (n: number) => `Display ${n}`,
     displayName: "Display name",
+    // 平らな面に映すプロジェクタの絵
+    projectedRow: (n: number) => `Projected screen ${n}`,
+    projectedName: "Projected screen name",
+    removeProjected: "Delete the projected screen",
+    projectedPicture: "Picture sent to the projector",
     screenCenter: "Center of the screen",
     screenSize: "Screen size, without the frame",
     diagonal: "Inches",
@@ -425,6 +430,10 @@ export const stageEditorMessages = defineMessages(
     resolutionChoices: "解像度の候補",
     displayRow: (n) => `ディスプレイ ${n}`,
     displayName: "ディスプレイの名前",
+    projectedRow: (n) => `プロジェクタの画面 ${n}`,
+    projectedName: "プロジェクタの画面の名前",
+    removeProjected: "プロジェクタの画面を削除",
+    projectedPicture: "プロジェクタに送る映像",
     screenCenter: "画面の中心",
     screenSize: "画面の実寸（枠を除く）",
     diagonal: "型",

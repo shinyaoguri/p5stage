@@ -35,6 +35,7 @@ import {
   type ShotArea,
 } from "./capture";
 import { setTheme } from "../theme";
+import { sketchWithSessions } from "../timelapse-sketch";
 
 const SHOTS = [
   {
@@ -135,6 +136,20 @@ const SHOTS = [
     file: "sketch-page-scrub-motion.webp",
     caption:
       "作品ページの版のシークバー (動き) — つまみを左へ引くとコードと実行が過去の版に入れ替わり、右へ戻すと最新に戻る。ページは遷移しない (#399)",
+  },
+  {
+    file: "sketch-page-lapse-own.png",
+    caption:
+      "作品ページの早送り (作者) — つまみのある回を目のボタンで引っ込めた所。引っ込めた回は斜線 #1511",
+  },
+  {
+    file: "sketch-page-lapse-narrow.png",
+    caption: "作品ページの早送り (390 — 止めた所) #1511",
+  },
+  {
+    file: "sketch-page-lapse-motion.webp",
+    caption:
+      "作品ページの早送り (動き) — 再生を押すと静止画が古い順に流れ、終わると動いている作品へ戻る #1511",
   },
   {
     file: "sketch-page-info.png",
@@ -607,6 +622,69 @@ function scenes(): void {
 
       await saveMotion(page, testInfo, {
         file: "sketch-page-scrub-motion.webp",
+        from,
+        clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("作品ページの早送り @shots", async ({ page, browser }, testInfo) => {
+    test.slow();
+    await page.setViewportSize(MOTION_VIEWPORT);
+    const id = await sketchWithSessions(page, "うずまき", [3, 4, 3]);
+    const path = `/@${FAKE_VIEWER.login}/${id}`;
+    const slider = page.locator(".sketch-lapse-range");
+    // 2 回目の途中へつまみを置く。
+    const stopInSecond = async (): Promise<void> => {
+      await page.goto(path);
+      await page.locator(".sketch-lapse-play").click();
+      await slider.focus();
+      await page.keyboard.press("Home");
+      for (let i = 0; i < 5; i += 1) await page.keyboard.press("ArrowRight");
+      await expect(slider).toHaveValue("5");
+      await expect(page.locator(".sketch-lapse-screen img")).toBeVisible();
+    };
+    await stopInSecond();
+    await page.locator(".sketch-lapse-eye").click();
+    await expect(
+      page.locator(".sketch-lapse-segment[data-hidden]")
+    ).toHaveCount(1);
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-lapse-own.png") });
+    await page.locator(".sketch-lapse-eye").click();
+    await expect(
+      page.locator(".sketch-lapse-segment[data-hidden]")
+    ).toHaveCount(0);
+
+    await page.setViewportSize({ width: 390, height: 780 });
+    await stopInSecond();
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-lapse-narrow.png") });
+
+    const context = await browser.newContext({
+      baseURL: WEB_ORIGIN,
+      viewport: MOTION_VIEWPORT,
+      recordVideo: { dir: testInfo.outputPath("video"), size: MOTION_VIEWPORT },
+    });
+    try {
+      const viewer = await context.newPage();
+      const startedAt = Date.now();
+      await viewer.goto(path);
+      await expect(viewer.locator(".sketch-lapse-play")).toBeVisible();
+      await settle(viewer);
+      const from = (Date.now() - startedAt) / 1000;
+      await viewer.waitForTimeout(800);
+      await wakeSketchCards(viewer);
+      await viewer.locator(".sketch-lapse-play").click();
+      await expect(viewer.locator(".sketch-lapse-screen img")).toBeVisible();
+      await expect(viewer.locator(".sketch-lapse-screen")).toHaveCount(0, {
+        timeout: 15_000,
+      });
+      await viewer.waitForTimeout(1000);
+      await saveMotion(viewer, testInfo, {
+        file: "sketch-page-lapse-motion.webp",
         from,
         clip: { x: 0, y: 0, ...MOTION_VIEWPORT },
       });

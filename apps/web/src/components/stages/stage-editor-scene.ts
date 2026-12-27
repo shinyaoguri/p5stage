@@ -5,6 +5,8 @@ import {
   MAX_OUTPUTS,
   MAX_SOLIDS,
   nextPointCode,
+  outputsOf,
+  projected,
   projectorCode,
   type PointDef,
   type StageScene,
@@ -124,7 +126,7 @@ interface Room extends Record<RoomSize, number> {
   faces: Map<RoomSide, Solid>;
 }
 
-/** 映像を送る先としての番号と色。プロジェクタの後にディスプレイを続けて数える。 */
+/** 映像を送る先としての番号と色。番号は `outputsOf` の並びで、Cast と同じ。 */
 interface Output {
   n: number;
   colorVar: string;
@@ -563,6 +565,13 @@ export function mountStageEditor(
           surface?.texture
         )
       );
+      // 重ねて並べた絵は同じ平面にあるので、少しずつ奥へ描き、どちらの枠も手前に残す (#1521)。
+      if (s.pixels && projected(s))
+        Object.assign(mesh.material, {
+          polygonOffset: true,
+          polygonOffsetFactor: 1 + displays().length,
+          polygonOffsetUnits: 16 * (1 + displays().length),
+        });
       mesh.layers.enable(1);
       mesh.layers.enable(2);
       const line = new THREE.LineSegments(
@@ -618,20 +627,49 @@ export function mountStageEditor(
       mesh.userData.face = face;
       s.faces.push(face);
     });
-    if (s.pixels) refreshScreens();
+    if (s.pixels) refreshOutputs();
   }
 
   const displays = () => solids.filter((s) => s.pixels);
   const outputCount = () => projectors.length + displays().length;
-  /** 番号の若い順。プロジェクタの数が変わると、ディスプレイの番号も変わる。 */
+  /** プロジェクタ、ディスプレイの順。平らな面に映す台が混ざると、番号の順とは限らない。 */
   const outputs = (): Output[] => [
     ...projectors,
     ...displays().map((s) => s.screen!),
   ];
-  /** ディスプレイの番号・色・解像度が変わっていたら、映す図形を描き直す。 */
-  function refreshScreens() {
-    displays().forEach((s, i) => {
-      const n = projectors.length + i + 1;
+  /** 番号順の識別子。 */
+  const order = (more: Pick<ProjectorDef, "code">[] = []) =>
+    outputsOf({
+      projectors: [...projectors, ...more].map(({ code }) => ({
+        code,
+        mount: "",
+        width: 0,
+        height: 0,
+      })),
+      solids,
+    }).map(({ code }) => code);
+  const screenName = (s: Pick<Solid, "code">, n: number) =>
+    projected(s) ? t.projectedRow(n) : t.displayRow(n);
+  /** 出力の番号を数え直す。ディスプレイの色か解像度が変わったときも、映す図形を描き直す。 */
+  function refreshOutputs() {
+    const codes = order();
+    for (const p of projectors) {
+      const n = codes.indexOf(p.code) + 1;
+      if (p.n === n) continue;
+      p.n = n;
+      const sprite = p.group.children.find((x) => x instanceof THREE.Sprite);
+      if (sprite instanceof THREE.Sprite) {
+        const next = numberSprite(n, p.colorVar);
+        next.position.copy(sprite.position);
+        p.group.remove(sprite);
+        sprite.material.map?.dispose();
+        sprite.material.dispose();
+        p.group.add(next);
+      }
+      makeTargets(p);
+    }
+    displays().forEach((s) => {
+      const n = codes.indexOf(s.code) + 1;
       const [width, height] = s.pixels!;
       const old = s.screen;
       if (old?.n === n && old.width === width && old.height === height) return;
@@ -652,7 +690,7 @@ export function mountStageEditor(
       texture.colorSpace = THREE.SRGBColorSpace;
       s.screen = { ...output, picture, texture };
       for (const face of s.faces) {
-        face.shown = t.displayRow(n);
+        face.shown = screenName(s, n);
         const { mesh } = face;
         const { uMap, uScreen, uScreenColor } = mesh.material.uniforms;
         uMap!.value = texture;
@@ -664,12 +702,18 @@ export function mountStageEditor(
   }
   /** 編集を始めてから使った出力の識別子。消した機器の Cast の設定を、別の機器に引き継がない。 */
   const issuedOutputs = new Set<string>();
-  function nextOutputCode(kind: "PJ" | "DP") {
-    for (let i = 1; ; i++) {
-      const code = kind + i;
-      if (!issuedOutputs.has(code) && !solids.some((s) => s.code === code))
-        return code;
-    }
+  function nextOutputCode(kind: "PJ" | "PS" | "DP") {
+    // プロジェクタの番号は、立体に当てる台と平らな面に映す台を通して付ける。
+    const marks = kind === "DP" ? [kind] : ["PJ", "PS"];
+    for (let i = 1; ; i++)
+      if (
+        !marks.some(
+          (mark) =>
+            issuedOutputs.has(mark + i) ||
+            solids.some((s) => s.code === mark + i)
+        )
+      )
+        return kind + i;
   }
 
   function nextCode() {
@@ -971,7 +1015,7 @@ export function mountStageEditor(
     p.pattern = patternTexture(p);
     const g = sheet.getContext("2d");
     if (!g) return;
-    const i = p.n - 1;
+    const i = projectors.indexOf(p);
     g.drawImage(
       p.pattern,
       (i % 4) * tile,
@@ -1001,15 +1045,16 @@ export function mountStageEditor(
   }
 
   function addProjector(def: ProjectorDef, added = true) {
-    const n = projectors.length + 1;
-    const colorVar = outputColor(n);
+    const slot = projectors.length + 1;
     const code = projectorCode(def, projectors.length);
+    const n = order([{ code }]).indexOf(code) + 1;
+    const colorVar = outputColor(n);
     issuedOutputs.add(code);
     const color = colorOf(colorVar);
     const p: Projector = {
       code,
       target: def.target,
-      id: `p${n}`,
+      id: `p${slot}`,
       n,
       colorVar,
       width: def.width,
@@ -1061,8 +1106,8 @@ export function mountStageEditor(
     p.group.add(body, edges, lens, sprite);
     p.pickables = [body, lens];
     scene.add(p.group, p.beam, p.frame);
-    makeTargets(p);
     projectors.push(p);
+    makeTargets(p);
     return p;
   }
 
@@ -1864,23 +1909,11 @@ export function mountStageEditor(
     projectors.splice(removed, 1);
     // 一覧は再計算を待たずに描き直す。割合も消した出力の分だけ詰める。
     for (const f of faces) f.hits.splice(removed, 1);
-    projectors.forEach((other, i) => {
-      if (other.n === i + 1) return;
-      other.n = i + 1;
-      const sprite = other.group.children.find(
-        (x) => x instanceof THREE.Sprite
-      );
-      if (sprite instanceof THREE.Sprite) {
-        const next = numberSprite(other.n, other.colorVar);
-        next.position.copy(sprite.position);
-        other.group.remove(sprite);
-        sprite.material.map?.dispose();
-        sprite.material.dispose();
-        other.group.add(next);
-      }
-      other.id = "p" + other.n;
+    projectors.slice(removed).forEach((other, i) => {
+      other.id = `p${removed + i + 1}`;
       makeTargets(other);
     });
+    refreshOutputs();
     if (viewName.startsWith("p")) setView("all");
     panelProjector = 0;
     markDirty("projection");
@@ -2133,7 +2166,7 @@ export function mountStageEditor(
     name,
     screen,
   }: Pick<Solid, "code" | "name" | "screen">) =>
-    `${screen ? t.displayRow(screen.n) : names.code(code)} ${names.name(name)}`;
+    `${screen ? screenName({ code }, screen.n) : names.code(code)} ${names.name(name)}`;
   // 一覧には最大3台の印を並べる。各面の割合は選択欄で全台分を確認できる。
   function chips(f: Face) {
     const hits = f.hits.map((h, i) => ({ h, i })).filter(({ h }) => lit(h));
@@ -2148,7 +2181,7 @@ export function mountStageEditor(
   }
 
   function renderTree() {
-    refreshScreens();
+    refreshOutputs();
     const scroll = treeEl.scrollTop;
     const focus = treeEl.contains(document.activeElement)
       ? (document.activeElement as HTMLElement).dataset
@@ -2205,24 +2238,27 @@ export function mountStageEditor(
       objects.join("") || `<li class="se-empty">${t.noObjects}</li>`;
     part("solid-count").textContent = String(objects.length);
     part("projector-count").textContent = t.outputCount(outputCount());
-    const projectorRows = projectors.map(
-      (p) =>
-        `<li><button type="button" class="se-row" data-projector="${p.id}" data-code="PJ${p.n}" aria-pressed="${sel?.type === "projector" && sel.projector === p}">
+    const projectorRows = projectors.map((p) => ({
+      n: p.n,
+      row: `<li><button type="button" class="se-row" data-projector="${p.id}" data-code="PJ${p.n}" aria-pressed="${sel?.type === "projector" && sel.projector === p}">
         <span class="se-swatch" style="--se-c: var(${p.colorVar})"></span>PJ ${p.n}
         <span class="se-nm se-muted">${esc(names.name(p.mount))}</span>
-      </button></li>`
-    );
+      </button></li>`,
+    }));
     const displayRows = displays().map((s) => {
       const { colorVar, n } = s.screen!;
       const code = esc(s.code);
-      return `<li><button type="button" class="se-row" data-solid="${s.id}" data-code="${code}" aria-pressed="${sel?.type === "solid" && sel.solid === s}">
-        <span class="se-swatch" style="--se-c: var(${colorVar})"></span>${t.displayRow(n)}
+      const row = `<li><button type="button" class="se-row" data-solid="${s.id}" data-code="${code}" aria-pressed="${sel?.type === "solid" && sel.solid === s}">
+        <span class="se-swatch" style="--se-c: var(${colorVar})"></span>${screenName(s, n)}
         <span class="se-nm se-muted">${esc(names.name(s.name))}</span>
       </button></li>`;
+      return { n, row };
     });
     part("projectors").innerHTML =
-      [...projectorRows, ...displayRows].join("") ||
-      `<li class="se-empty">${t.noOutputs}</li>`;
+      [...projectorRows, ...displayRows]
+        .sort((a, b) => a.n - b.n)
+        .map(({ row }) => row)
+        .join("") || `<li class="se-empty">${t.noOutputs}</li>`;
     part("point-count").textContent = String(points.length);
     part("points").innerHTML =
       points
@@ -2550,9 +2586,9 @@ export function mountStageEditor(
       h = params.h!;
     const { colorVar, n } = s.screen!;
     const gap = Math.abs((w * height) / (h * width) - 1) > ASPECT_GAP;
-    title.innerHTML = `<i class="se-swatch" style="--se-c: var(${colorVar})"></i>${t.displayRow(n)}`;
+    title.innerHTML = `<i class="se-swatch" style="--se-c: var(${colorVar})"></i>${screenName(s, n)}`;
     insEl.innerHTML = `<div class="se-ins">
-        <div class="se-grp"><span>${t.name}</span><label><input class="field field-dense se-text" type="text" data-k="name" aria-label="${t.displayName}" maxlength="${TITLE_MAX_LENGTH}" value="${esc(names.name(s.name))}" autocomplete="off"></label></div>
+        <div class="se-grp"><span>${t.name}</span><label><input class="field field-dense se-text" type="text" data-k="name" aria-label="${projected(s) ? t.projectedName : t.displayName}" maxlength="${TITLE_MAX_LENGTH}" value="${esc(names.name(s.name))}" autocomplete="off"></label></div>
         ${position(g, t.screenCenter)}
         <div class="se-grp"><span>${t.rotation}<small>°</small></span><div class="se-r3">${num("rx", "X", angle(g.rotation.x), 5)}${num("ry", "Y", angle(g.rotation.y), 5)}${num("rz", "Z", angle(g.rotation.z), 5)}</div></div>
         <div class="se-grp"><span>${t.screenSize}<small>m</small></span><div class="se-r3">${num("w", t.width, metres(w), 0.01)}${num("h", t.height, metres(h), 0.01)}${num("inch", t.diagonal, fmt(Math.hypot(w, h) / INCH, 1), 1)}</div></div>
@@ -2564,7 +2600,7 @@ export function mountStageEditor(
         <button type="button" class="button button-dense" data-turn-display>${t.turnDisplay}</button>
         ${s.faces.some((f) => f.hits.some(lit)) ? `<p class="se-callout">${t.lightOnDisplay}</p>` : ""}
         <button type="button" class="button button-dense" data-copy-display>${t.copyDisplay}</button>
-        <button type="button" class="button button-dense" data-remove-display>${t.removeDisplay}</button>
+        <button type="button" class="button button-dense" data-remove-display>${projected(s) ? t.removeProjected : t.removeDisplay}</button>
       </div>`;
     syncResolution({ width, height });
   }
@@ -2758,7 +2794,8 @@ export function mountStageEditor(
         .applyQuaternion(s.group.quaternion)
         .add(s.group.position)
         .toArray();
-      added(addSolid({ ...def, code: nextOutputCode("DP"), pos }));
+      const code = nextOutputCode(projected(s) ? "PS" : "DP");
+      added(addSolid({ ...def, code, pos }));
     }
   }
   /** 出力と立体の上限に届いていなければ true。届いていれば理由を出す。 */
@@ -2955,13 +2992,18 @@ export function mountStageEditor(
   function renderPviewButtons() {
     const tabs = part("pview-tabs");
     const all = outputs();
-    const key = JSON.stringify([projectors.length, all.map((o) => o.colorVar)]);
+    const key = JSON.stringify([
+      projectors.length,
+      all.map((o) => [o.n, o.colorVar]),
+    ]);
     // 再計算や出力の切り替えで、キーボードフォーカスを失わないようにする。
     if (tabs.dataset.key !== key) {
       tabs.dataset.key = key;
       tabs.innerHTML = all
+        .map((p, i) => ({ p, i }))
+        .sort((a, b) => a.p.n - b.p.n)
         .map(
-          (p, i) =>
+          ({ p, i }) =>
             `<button type="button" data-pv="${i}" style="--se-c: var(${p.colorVar})">${t.output(p.n)}</button>`
         )
         .join("");
@@ -2973,10 +3015,11 @@ export function mountStageEditor(
       );
       views.value = viewName;
     }
-    tabs.querySelectorAll("button").forEach((button, i) => {
-      button.setAttribute("aria-pressed", String(i === panelProjector));
+    tabs.querySelectorAll("button").forEach((button) => {
+      const on = Number(button.dataset.pv) === panelProjector;
+      button.setAttribute("aria-pressed", String(on));
     });
-    const active = tabs.children[panelProjector];
+    const active = tabs.querySelector(`[data-pv="${panelProjector}"]`);
     if (active && tabs.scrollWidth > tabs.clientWidth) {
       const box = tabs.getBoundingClientRect();
       const tab = active.getBoundingClientRect();
@@ -3019,7 +3062,9 @@ export function mountStageEditor(
     const projector = projectors[pi];
     part("pview-cap").textContent = projector
       ? t.outputFaces(inside.length, projector.partialCount)
-      : t.displayPicture;
+      : projected(displays()[pi - projectors.length]!)
+        ? t.projectedPicture
+        : t.displayPicture;
     part("pview-res").textContent = `${p.width}×${p.height}`;
     part("pview-list").innerHTML = inside
       .map(
@@ -3533,8 +3578,7 @@ export function mountStageEditor(
       const vis = hide.map((o) => o.visible);
       hide.forEach((o) => (o.visible = false));
       scene.overrideMaterial = depthMat;
-      for (const p of projectors) {
-        const i = p.n - 1;
+      for (const [i, p] of projectors.entries()) {
         atlas.viewport.set(
           (i % 4) * tile,
           Math.floor(i / 4) * tile,

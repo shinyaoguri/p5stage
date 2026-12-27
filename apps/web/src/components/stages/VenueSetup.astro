@@ -644,11 +644,18 @@ const kinds = [
 
   .vs-side {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: calc(var(--unit) * 1.5);
     padding: var(--gap);
     border-left: var(--stroke-rule) solid var(--rule);
     overflow: auto;
+  }
+
+  /* 英語の長いボタンは、欄を広げずに折り返す (#1515)。 */
+  .vs-side :global(.button) {
+    padding-block: calc(var(--unit) / 2);
+    white-space: normal;
   }
 
   .vs-side h2 {

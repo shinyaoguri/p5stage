@@ -2899,6 +2899,56 @@ test.describe("ディスプレイ (#1149)", () => {
     expect((await savedStage(page)).scene).toEqual(scene);
   });
 
+  test("平らな面に映すプロジェクタは、ディスプレイと見分けられ、番号と面の数が Cast とそろう (#1521)", async ({
+    page,
+  }) => {
+    const flat = (code: string, x: number) => ({
+      code,
+      name: "プロジェクタの画面",
+      kind: "display" as const,
+      params: { w: 4, h: 2.25 },
+      pos: [x, 1.6, 0] as [number, number, number],
+      rot: [0, 0, 0] as [number, number, number],
+      pixels: [1920, 1080] as [number, number],
+    });
+    // 1 台目と 3 台目を壁に重ねて並べ、2 台目だけを立体に当てる。
+    const app = await openEditor(page, false, {
+      ...exhibition,
+      rooms: [],
+      points: [],
+      solids: [
+        { ...flat("DP1", 0), name: "ディスプレイ", pos: [5, 1.6, 0] },
+        flat("PS1", -1),
+        flat("PS3", 1),
+      ],
+      projectors: [{ ...exhibition.projectors[0]!, code: "PJ2" }],
+    });
+    const rows = part(app, "projectors").locator("button");
+    await expect(rows).toContainText([
+      "プロジェクタの画面 1",
+      "PJ 2",
+      "プロジェクタの画面 3",
+      "ディスプレイ 4",
+    ]);
+    const tabs = part(app, "pview-tabs").locator("button");
+    await expect(tabs).toHaveText(["出力 1", "出力 2", "出力 3", "出力 4"]);
+    await tabs.first().click();
+    await expect(tabs.first()).toHaveAttribute("aria-pressed", "true");
+    await expect(part(app, "pview-cap")).toHaveText("プロジェクタに送る映像");
+    // 複製しても、同じ番号は付かない。
+    await rows.first().click();
+    await settings(app).locator("[data-copy-display]").click();
+    await expect(rows).toHaveCount(5);
+    await expect(rows.nth(3)).toContainText("プロジェクタの画面 4");
+    await settings(app).getByText("プロジェクタの画面を削除").click();
+    await expect(rows).toHaveCount(4);
+
+    await page.goto(page.url().replace(/\/edit$/, ""));
+    await expect(page.locator("[data-stage-info]")).toContainText("出力 4 台");
+    // 重ねた 2 台は、つながった 1 面と数える。
+    await expect(page.locator("[data-face-count]")).toHaveText("投影面 2 面");
+  });
+
   test("縦置き・型・解像度・複製を設定し、横置きと縦置きの2台を別の出力にする", async ({
     page,
   }) => {

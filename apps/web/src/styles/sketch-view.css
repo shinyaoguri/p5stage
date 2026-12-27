@@ -82,12 +82,19 @@
  * 0〜1)。つまみの中心は端からつまみの半分ぶん内側を動くので、その分を差し引く。
  * つまみと目盛りは四角と 1px の線 (ADR 0064 決定 4)。
  */
-.sketch-scrub {
+.sketch-scrub,
+.sketch-lapse-track {
   --scrub-thumb: 12px;
   --scrub-x: calc(
     var(--scrub-thumb) / 2 + var(--scrub-pos, 1) * (100% - var(--scrub-thumb))
   );
+}
 
+.sketch-scrub {
+  display: grid;
+  /* 再生 | 見出しとバー | 目と閉じる (早送りの間だけ)。無い列は幅を持たない。 */
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: end;
   position: absolute;
   z-index: 3;
   /* 狭い幅では左下の名札 (styles/sketch-bar.css) のすぐ上に重ね、2 枚で 1 枚の札に見せる。
@@ -117,12 +124,17 @@
 }
 
 .sketch-scrub-caption {
+  grid-row: 1;
+  grid-column: 2;
   margin: 0;
   color: var(--muted);
   font-size: var(--text-label);
 }
 
-.sketch-scrub-track {
+.sketch-scrub-track,
+.sketch-lapse-track {
+  grid-row: 2;
+  grid-column: 2;
   position: relative;
   /* 上は吹き出しの置き場。 */
   padding-top: 1.625rem;
@@ -179,7 +191,14 @@
   transform: translate(-50%, -50%);
 }
 
-.sketch-scrub-range {
+/* 編集の回の境目 (ADR 0156 決定 7)。 */
+.sketch-scrub-tick[data-session-end] {
+  height: var(--scrub-thumb);
+  background: var(--fg);
+}
+
+.sketch-scrub-range,
+.sketch-lapse-range {
   position: relative;
   display: block;
   width: 100%;
@@ -190,17 +209,20 @@
   appearance: none;
 }
 
-.sketch-scrub-range::-webkit-slider-runnable-track {
+.sketch-scrub-range::-webkit-slider-runnable-track,
+.sketch-lapse-range::-webkit-slider-runnable-track {
   height: var(--stroke-rule);
   background: var(--rule);
 }
 
-.sketch-scrub-range::-moz-range-track {
+.sketch-scrub-range::-moz-range-track,
+.sketch-lapse-range::-moz-range-track {
   height: var(--stroke-rule);
   background: var(--rule);
 }
 
-.sketch-scrub-range::-webkit-slider-thumb {
+.sketch-scrub-range::-webkit-slider-thumb,
+.sketch-lapse-range::-webkit-slider-thumb {
   width: var(--scrub-thumb);
   height: var(--scrub-thumb);
   /* 1px の軌道の真ん中に載せる。 */
@@ -211,7 +233,8 @@
   appearance: none;
 }
 
-.sketch-scrub-range::-moz-range-thumb {
+.sketch-scrub-range::-moz-range-thumb,
+.sketch-lapse-range::-moz-range-thumb {
   width: var(--scrub-thumb);
   height: var(--scrub-thumb);
   box-sizing: border-box;
@@ -221,11 +244,12 @@
 }
 
 /* フォーカスの印は札全体に outline で出す (影の輪は使わない)。 */
-.sketch-scrub-range:focus-visible {
+.sketch-scrub-range:focus-visible,
+.sketch-lapse-range:focus-visible {
   outline: none;
 }
 
-.sketch-scrub:has(.sketch-scrub-range:focus-visible) {
+.sketch-scrub:has(:is(.sketch-scrub-range, .sketch-lapse-range):focus-visible) {
   outline: var(--focus-width) solid var(--accent);
   outline-offset: calc(var(--focus-width) * -1);
 }
@@ -256,6 +280,132 @@
 /* `display` を持つ規則が `[hidden]` に勝たないよう明示する。 */
 .sketch-scrub-tag[hidden] {
   display: none;
+}
+
+/*
+ * ---- 書く過程の早送り (#1511 / ADR 1511) ----
+ *
+ * 版のシークバーの札の左に再生ボタンを足す。流している間 (`data-lapse`) は、版のバーの所に
+ * 編集の回ごとに区切ったバーを出し、作品の上に静止画を重ねる (scripts/sketch/timelapse.ts)。
+ */
+.sketch-lapse-button {
+  display: grid;
+  grid-row: 1 / span 2;
+  place-items: center;
+  align-self: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: var(--stroke-rule) solid transparent;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.sketch-lapse-button[hidden] {
+  display: none;
+}
+
+.sketch-lapse-button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.sketch-lapse-button:hover {
+  color: var(--accent);
+}
+
+.sketch-lapse-button:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+}
+
+.sketch-lapse-play {
+  grid-column: 1;
+  margin-right: calc(var(--unit) * 1.5);
+  border-color: var(--rule);
+}
+
+.sketch-lapse-eye {
+  grid-column: 3;
+  margin-left: var(--unit);
+}
+
+.sketch-lapse-eye[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.sketch-lapse-close {
+  grid-column: 4;
+}
+
+.sketch-page[data-lapse] .sketch-scrub-track {
+  display: none;
+}
+
+/* 版が 1 つで版のバーが無いときは、再生ボタンだけの札にする。 */
+.sketch-page:not([data-lapse]) .sketch-scrub:not(:has(.sketch-scrub-track)) {
+  width: auto;
+  padding-bottom: calc(var(--unit) / 2);
+}
+
+.sketch-page:not([data-lapse])
+  .sketch-scrub:not(:has(.sketch-scrub-track))
+  .sketch-lapse-play {
+  margin-right: 0;
+}
+
+.sketch-lapse-segments {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--scrub-thumb);
+  pointer-events: none;
+}
+
+/* 回 1 つ。右端の縦線が次の回との境目。 */
+.sketch-lapse-segment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--from) * 100%);
+  width: calc((var(--to) - var(--from)) * 100%);
+}
+
+.sketch-lapse-segment:not(:last-child) {
+  border-right: var(--stroke-rule) solid var(--fg);
+}
+
+/* 引っ込めた回。 */
+.sketch-lapse-segment[data-hidden] {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--muted) 0 1px,
+    transparent 1px 5px
+  );
+}
+
+.sketch-lapse-screen {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+
+.sketch-lapse-screen img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 静止画の無い回 (作者にだけ並ぶ)。 */
+.sketch-lapse-screen[data-empty] {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--rule) 0 1px,
+    var(--bg) 1px 12px
+  );
 }
 
 /*
