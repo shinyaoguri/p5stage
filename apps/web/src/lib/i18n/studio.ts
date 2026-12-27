@@ -24,6 +24,11 @@ export const studioMessages = defineMessages(
     listLead: "Anyone can view these studios. Ones closing soonest come first.",
     noPublicStudios: "No public studios yet.",
     findPublic: "Find public studios",
+    forStage: (name: string) =>
+      `Choose or create a studio to call for sketches for “${name}”.`,
+    forOwnStage: "While the studio is public, the call appears on the stage.",
+    forOthersStage:
+      "You don't own the stage, so the call won't appear on its page.",
     loginToSee: "Log in to see the studios you've joined.",
     hosting: "Studios you host",
     joined: "Studios you've joined",
@@ -234,6 +239,11 @@ export const studioMessages = defineMessages(
       "誰でも見られるスタジオです。受付中の回の締切が近い順に並びます。",
     noPublicStudios: "公開のスタジオはまだありません。",
     findPublic: "公開のスタジオを探す",
+    forStage: (name) =>
+      `「${name}」で募集するスタジオを選ぶか、新しく作ってください。`,
+    forOwnStage: "公開のスタジオなら、募集がステージのページに出ます。",
+    forOthersStage:
+      "ほかの人のステージなので、募集はステージのページには出ません。",
     loginToSee: "ログインすると、参加しているスタジオがここに並びます。",
     hosting: "主催しているスタジオ",
     joined: "参加しているスタジオ",

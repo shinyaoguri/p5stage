@@ -46,6 +46,7 @@ import {
   sketchOriginTemplate,
 } from "../../../../../lib/preview/run-origin";
 import {
+  canJoinOpen,
   canManageStudio,
   canWithdraw,
   canAward,
@@ -110,6 +111,7 @@ import {
 import {
   sketchPath,
   sketchRevisionPath,
+  userPath,
 } from "../../../../../lib/sketches/content";
 import {
   LIVE_HIDDEN,
@@ -171,6 +173,7 @@ const role = page.role;
 const manage = canManageStudio(role);
 // 主催の操作をこの環境で提供しているか (#1172)。外す・伏せる・削除は `manage` だけで出す。
 const hostable = manage && hosting;
+const joinable = canJoinOpen(role, studio);
 const archived = studio.archivedAt !== null;
 /** 外に開いているか (unlisted・public)。作品を出す欄で、外から見えることを知らせる。 */
 const outward = studio.visibility !== "members";
@@ -488,6 +491,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
                 data-limit-reached={limitReached ? "" : undefined}
                 data-public-only={collection.publicOnly ? "" : undefined}
                 data-share-work={collection.shareWork ? "" : undefined}
+                data-staged={stage?.kind === "stage" ? "" : undefined}
                 data-entry-states={entryStates(entry.entries)}
                 data-hidden-code={hiddenCode(entry.entries)}
                 disabled
@@ -674,6 +678,26 @@ const awarded = entry.entries.some((item) => item.award !== null);
             </Fragment>
           )}
         </p>
+      )}
+      {/* ステージに映す回の約束と、参加の仕方 (#1111 / ADR 1109)。 */}
+      {stage?.kind === "stage" && !manage && (
+        <div class="stage-rule" data-stage-rule>
+          {role === null && !archived && receiving !== "closed" && (
+            <p>
+              {joinable ? t.joinToSubmit : t.inviteToSubmit}{" "}
+              <a href={studioPath(studio.id)}>{studio.title}</a>
+            </p>
+          )}
+          <p>{t.stageRule}</p>
+          <p>
+            {t.stageAsk}{" "}
+            {page.members
+              .filter((member) => member.role === "host")
+              .map(({ login }) => (
+                <a href={userPath(login)}>@{login}</a>
+              ))}
+          </p>
+        </div>
       )}
 
       {tileCards.length === 0 ? (
@@ -1103,6 +1127,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
           limitReached: opener.dataset.limitReached !== undefined,
           publicOnly: opener.dataset.publicOnly !== undefined,
           shareWork: opener.dataset.shareWork !== undefined,
+          staged: opener.dataset.staged !== undefined,
           states: readJson<Record<string, SubmitTargetState>>(
             opener.dataset.entryStates,
             {}
@@ -1164,6 +1189,21 @@ const awarded = entry.entries.some((item) => item.award !== null);
     max-width: var(--page-max-width);
     margin: 0 auto;
     padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .stage-rule {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0 0 1rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .stage-rule p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    margin: 0;
   }
 
   .order-program {

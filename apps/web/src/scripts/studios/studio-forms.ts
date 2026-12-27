@@ -161,7 +161,8 @@ export function startCreateStudioForm(form: HTMLFormElement): void {
         return;
       }
       const next = result.body.next;
-      if (typeof next === "string") location.assign(pagePath(next));
+      if (typeof next === "string")
+        location.assign(pagePath(next) + (form.dataset.nextQuery ?? ""));
     });
   });
 }

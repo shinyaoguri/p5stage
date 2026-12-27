@@ -65,6 +65,8 @@ import {
 } from "../../../lib/studios/paths";
 import { MEMBER_NAME_MAX_LENGTH } from "../../../lib/studios/input";
 import { renderMarkdown } from "../../../lib/markdown/render";
+import { getStage } from "../../../lib/stages/store";
+import { STAGE_PARAM } from "../../../lib/studios/stage-calls";
 import { loadStudioPage } from "../../../lib/studios/store";
 import { studioAccess } from "../../../lib/studios/release";
 import { toSketchCards } from "../../../lib/sketches/card";
@@ -102,6 +104,12 @@ const role = page.role;
 const manage = canManageStudio(role);
 // 主催の操作をこの環境で提供しているか (#1172)。招待と、書き換える操作の口だけを外す。
 const hostable = manage && hosting;
+/** 募集に使うステージ (#1111)。足すコレクションの欄に入れておく。 */
+const stageId = Astro.url.searchParams.get(STAGE_PARAM);
+const recruitStage =
+  !hostable || stageId === null || Astro.locals.hideStages
+    ? null
+    : await getStage(env.DB, stageId);
 const archived = studio.archivedAt !== null;
 /** 誰でも参加できるスタジオの「参加する」を出すか。未ログインならログインを挟む。 */
 const joinable = canJoinOpen(role, studio);
@@ -428,10 +436,19 @@ const memberGroups = [
             <dialog
               class="app-dialog collection-dialog"
               id="collection-create"
+              data-open={recruitStage === null ? undefined : ""}
               aria-labelledby="collection-create-heading"
             >
               <h2 id="collection-create-heading">{t.addCollection}</h2>
-              <CollectionForm cancelable={true} />
+              <CollectionForm
+                cancelable={true}
+                stageUrl={
+                  recruitStage === null
+                    ? undefined
+                    : new URL(`/stages/${recruitStage.id}`, Astro.url.origin)
+                        .href
+                }
+              />
             </dialog>
           </Fragment>
         )}
@@ -593,6 +610,8 @@ const memberGroups = [
       frameDialog(create);
       createOpen.addEventListener("click", () => create.showModal());
       createOpen.disabled = false;
+      // ステージのページの「このステージで募集する」から来た (#1111)。
+      if (create.dataset.open !== undefined) create.showModal();
     }
 
     const nameForm = document.querySelector<HTMLFormElement>(
