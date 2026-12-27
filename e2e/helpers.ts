@@ -439,10 +439,16 @@ export function infoPanel(page: Page): Locator {
   return page.locator("#sketch-info");
 }
 
-export async function openInspector(page: Page): Promise<void> {
+export async function openInspector(
+  page: Page,
+  tab: "work" | "view" | "assets" | "reference" = "work"
+): Promise<void> {
   const dock = page.locator("#inspector");
   if (await dock.isHidden()) await page.locator("#inspect-open").click();
   await expect(dock).toBeVisible();
+  if ((await dock.getAttribute("data-tab")) !== tab)
+    await page.locator(`#inspect-tab-${tab}`).click();
+  await expect(dock).toHaveAttribute("data-tab", tab);
 }
 
 /** 作品ページではポップオーバー、エディタでは一枚のパネル内にある。 */
@@ -770,7 +776,6 @@ export async function saveAgain(page: Page): Promise<void> {
 export async function openShareMenu(page: Page): Promise<void> {
   if (await page.locator("#inspector").count()) {
     await openInspector(page);
-    await page.locator("#inspect-share").scrollIntoViewIfNeeded();
     return;
   }
   const toggle = page.locator("#share-toggle");
@@ -1040,20 +1045,19 @@ export async function openSettings(page: Page): Promise<void> {
   await expect(settingsDrawer(page)).toBeVisible();
 }
 
-/** インスペクタのアセット欄。 */
+/** 右のパネルのアセットのタブ。 */
 export const assetsDrawer = (page: Page): Locator =>
   page.locator("#assets-panel-body");
 
 /** アセットパネルを開く。 */
 export async function openAssets(page: Page): Promise<void> {
-  await openInspector(page);
-  await page.locator("#assets-toggle").click();
+  await openInspector(page, "assets");
   await expect(assetsDrawer(page)).toBeVisible();
 }
 
 /**
- * エディタの作品情報の編集欄 (説明・タグ・AI の関与) を出す。今はドロワーではなくインスペクタの節
- * (ADR 0123) なので、インスペクタを開いて欄までスクロールする。名前はドロワーだった頃のまま。
+ * エディタの作品情報の編集欄 (説明・タグ・AI の関与) を出す。今はドロワーではなく右のパネルの
+ * 「作品」のタブ (ADR 0123) なので、タブを出して欄までスクロールする。名前はドロワーだった頃のまま。
  */
 export async function openEditDrawer(page: Page): Promise<void> {
   await openInspector(page);

@@ -1,21 +1,4 @@
-/* インスペクタ内のアセット一覧。スクロールは他の設定と共有する (ADR 0123)。 */
-.assets-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-  background: none;
-  padding: 0;
-  border: 0;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.assets-toggle svg {
-  width: 14px;
-  height: 14px;
-}
-
+/* 右のパネルの「アセット」のタブ (ADR 0123)。 */
 .assets-panel-body {
   font-size: 0.75rem;
 }

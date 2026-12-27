@@ -2,7 +2,7 @@
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { editorModifier, openEditor } from "./helpers";
+import { editorModifier, openEditor, openInspector } from "./helpers";
 
 const widget = (page: Page): Locator => page.locator(".find-widget");
 
@@ -30,16 +30,16 @@ async function openFind(page: Page): Promise<void> {
   await page.keyboard.type("find");
 }
 
-for (const [label, size, opener] of [
+for (const [label, size, tab] of [
   ["幅 1280px のパネル", { width: 1280, height: 720 }, null],
   ["幅 600px のパネル", { width: 600, height: 800 }, null],
-  ["幅 1280px の資料", { width: 1280, height: 720 }, "#reference-open"],
+  ["幅 1280px の資料", { width: 1280, height: 720 }, "reference"],
   ["幅 390px のパネル", { width: 390, height: 800 }, null],
 ] as const) {
   test(`${label}を開いたまま、検索欄の操作がすべて押せる`, async ({ page }) => {
     await page.setViewportSize(size);
     await openEditor(page);
-    if (opener !== null) await page.locator(opener).click();
+    if (tab !== null) await openInspector(page, tab);
     const tool = page.locator(".editor-tool:not([hidden])");
     await expect(tool).toBeVisible();
     await openFind(page);
@@ -92,6 +92,7 @@ test("分割表示でコードの側を広げても、検索欄がパネルに�
 }) => {
   await page.setViewportSize({ width: 1000, height: 720 });
   await openEditor(page);
+  await openInspector(page, "view");
   await page.locator("#view-split").click();
   await page.locator("#split-divider").focus();
   for (let i = 0; i < 20; i += 1) await page.keyboard.press("ArrowRight");

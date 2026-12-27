@@ -217,7 +217,6 @@ function scenes(): void {
     await startLive(page);
     await expect(page.locator("#broadcast-status")).toHaveClass(/is-live/);
     // 受け付けは共有欄の末尾。
-    await page.locator("#share-toggle").click();
     await page.locator("#reactions-toggle").click();
     await expect(page.locator("#reactions-toggle")).toHaveAttribute(
       "aria-pressed",

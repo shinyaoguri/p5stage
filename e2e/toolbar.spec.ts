@@ -27,7 +27,7 @@ import {
 /** 帯の右 (共通の操作) に出ているアイコンボタンと、左の保存。 */
 function toolbarButtons(page: Page) {
   return page.locator(
-    ".editor-bar .toolbar-btn:visible, #save, #share-toggle, #fullscreen"
+    ".editor-bar .toolbar-btn:visible, #save, #inspect-close, #fullscreen"
   );
 }
 
@@ -238,7 +238,7 @@ test.describe("書き始め方とアカウント", () => {
     await expect(page.locator("#sketch-info-toggle")).toHaveCount(0);
     const panel = page.locator("#inspector #sketch-info");
     await expect(panel).toBeVisible();
-    await panel.locator("#sketch-info-save").press("Escape");
+    await page.locator("#project-name").press("Escape");
     await expect(panel).toBeHidden();
     await expect(page.locator("#inspect-open")).toBeFocused();
     await page.keyboard.press("Enter");

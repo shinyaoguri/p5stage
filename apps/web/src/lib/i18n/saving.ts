@@ -168,6 +168,7 @@ export const savingMessages = defineMessages(
     aiUndeclaredHint: "Shown as “Not stated” if you don't choose",
     aiFrozen: "Its Gist was deleted, so AI use can't be changed",
     saveInfo: "Save details",
+    fieldRules: "About these fields",
     infoSaved: "Saved",
     infoFailed: "Couldn't save the details",
     infoOffline: "Couldn't save the details. Check your connection",
@@ -366,6 +367,7 @@ export const savingMessages = defineMessages(
     aiFrozen:
       "GitHub 上で Gist が削除されたため、AI の関与の申告は変えられません",
     saveInfo: "作品情報を保存",
+    fieldRules: "入力の決まり",
     infoSaved: "保存しました",
     infoFailed: "作品の情報を保存できませんでした",
     infoOffline: "作品の情報を保存できませんでした。接続を確認してください",

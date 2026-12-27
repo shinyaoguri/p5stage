@@ -1,11 +1,56 @@
-/* 読み続ける資料は地ごと残す。失敗時の保存表示は開閉にかかわらず読めるようにする。 */
-[data-bar-quiet="true"] .editor-tool[data-reading] [data-tool-actions],
+/*
+ * 作品の上に重ねる面 (右のパネル・検索欄・補完の候補) の地と、打鍵中の減光 (#1275)。
+ *
+ * 地は半透明にして、後ろで動いている作品を見せる。細かい模様が文字と混ざらないよう、うしろは
+ * 少しぼかす。地の濃さと文字の色は、真っ白・真っ黒の作品の上でも 4.5:1 を保つ組で決めている
+ * (test/tool-ground.test.ts)。
+ */
+
+:root {
+  --tool-ground: color-mix(in srgb, var(--bg) 76%, transparent);
+  --tool-blur: blur(6px);
+  /* 地が透ける分、補う文字と罫を本文の側へ寄せる。 */
+  --tool-muted: color-mix(in srgb, var(--fg) 82%, var(--bg));
+  --tool-rule: color-mix(in srgb, var(--fg) 30%, transparent);
+  --tool-danger: color-mix(in srgb, var(--danger) 45%, var(--fg));
+}
+.editor-tool {
+  --muted: var(--tool-muted);
+  --rule: var(--tool-rule);
+  --danger: var(--tool-danger);
+
+  background: var(--tool-ground);
+  backdrop-filter: var(--tool-blur);
+  transition: background 0.2s;
+}
+/* 地は箱の側が持つ (ぼかしを SVG には掛けられない)。 */
+.editor-tool > .frame .frame-ground {
+  fill: none;
+}
+.editor-tool > *,
+.inspector-foot > * {
+  transition: opacity 0.2s;
+}
+
+/* 打鍵中は、パネルをほとんど見えないところまで薄める。資料は書きながら読むので、地と本文を残して
+   操作だけを薄める。保存の失敗は開閉にかかわらず読めるようにし、ライブの印は薄めない。 */
+[data-bar-quiet="true"]
+  .editor-tool:not([data-reading], :has(#save[data-save-status="error"])) {
+  background: color-mix(in srgb, var(--bg) 12%, transparent);
+  backdrop-filter: none;
+}
+[data-bar-quiet="true"]
+  .editor-tool:not([data-reading], :has(#save[data-save-status="error"]))
+  > :not(.inspector-foot),
+[data-bar-quiet="true"]
+  .editor-tool[data-reading]:not(:has(#save[data-save-status="error"]))
+  [data-tool-actions],
+[data-bar-quiet="true"]
+  .editor-tool:not(:has(#save[data-save-status="error"]))
+  .inspector-foot
+  > :not(#share-controls),
 html[data-bar-quiet="true"]
   #editor-root:not(:has(#save[data-save-status="error"]))
   #editor-tools {
   opacity: 0.19;
-}
-[data-bar-quiet="true"]
-  .editor-tool:not([data-reading], :has(#save[data-save-status="error"])) {
-  opacity: 0.38;
 }

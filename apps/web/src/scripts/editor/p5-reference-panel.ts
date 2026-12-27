@@ -171,11 +171,7 @@ function activate(
       models,
       new Set(byName.keys()),
       (name) => {
-        if (
-          select.value === name ||
-          (panel.contains(document.activeElement) &&
-            document.activeElement !== panel.querySelector("#reference-close"))
-        )
+        if (select.value === name || panel.contains(document.activeElement))
           return;
         if (query.value) {
           query.value = "";

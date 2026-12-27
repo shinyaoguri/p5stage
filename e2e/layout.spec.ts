@@ -197,7 +197,7 @@ test.describe("帯とドロワーの共通の部品 (#506)", () => {
     });
   }
 
-  test("設定の見出しは帯と同じ高さで、アセットと作品情報はインスペクタに共存する", async ({
+  test("設定の見出しは帯と同じ高さで、アセットと作品情報は右のパネルのタブで切り替わる", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -219,7 +219,7 @@ test.describe("帯とドロワーの共通の部品 (#506)", () => {
     await closeAssets(page);
     await expect(page.locator("#sketch-edit")).toBeHidden();
     await openEditDrawer(page);
-    await expect(page.locator("#assets-panel-body")).toBeVisible();
+    await expect(page.locator("#assets-panel-body")).toBeHidden();
     expect(settings.headHeight).toBe(bar.height);
   });
 

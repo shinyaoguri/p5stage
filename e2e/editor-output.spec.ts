@@ -5,6 +5,7 @@ import {
   expectGeneration,
   openEditor,
   replaceEditorContent,
+  openInspector,
 } from "./helpers";
 
 async function run(page: Page, code: string) {
@@ -113,6 +114,7 @@ test("文字の無い所のクリックはコードへ通り、最終行は出�
 test("分割と高さが縮んだ画面で、出力が欄からはみ出さない", async ({ page }) => {
   await run(page, 'console.error("long ".repeat(150));console.log("frame");');
   await expect(consolePanel(page)).toBeVisible();
+  await openInspector(page, "view");
   await page.locator("#view-split").click();
   for (const width of [540, 541, 600, 601, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 370 : 740 });

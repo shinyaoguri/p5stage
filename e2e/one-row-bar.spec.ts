@@ -12,6 +12,7 @@ import {
   typeIntoEditor,
   waitForSeal,
   warningIndicator,
+  openInspector,
 } from "./helpers";
 
 /** #714 の確認項目の幅。844×390 は横向きのスマホ (広い幅の並びで、高さが低い)。 */
@@ -326,6 +327,10 @@ test.describe("狭い幅の帯", () => {
     await openEditor(page);
     await page.locator("#inspect-close").focus();
     await page.keyboard.press("Tab");
+    await expect(page.locator("#inspect-tab-work")).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("#inspect-tab-view")).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(page.locator("#view-overlay")).toBeFocused();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
@@ -340,11 +345,11 @@ test.describe("狭い幅の帯", () => {
     );
   });
 });
-test("広い幅でも共有はアイコンのみで操作名を読み上げる", async ({ page }) => {
+test("表示のタブから、作品だけの表示と分割を切り替えられる", async ({
+  page,
+}) => {
   await openEditor(page);
-  const share = page.locator("#share-toggle");
-  await expect(share).toHaveAccessibleName(/共有/);
-  await expect(share.locator(".toolbar-btn-text")).toHaveCount(0);
+  await openInspector(page, "view");
   await page.locator("#view-art").click();
   await page.locator("#view-split").click();
   await expect(page.locator("html")).toHaveAttribute("data-layout", "split");

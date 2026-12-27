@@ -222,7 +222,8 @@ test.describe("テーマ", () => {
     await pickTheme(page, "light");
     await page.keyboard.press("Escape");
 
-    await page.locator("#inspect-theme").click();
+    await openAccountMenu(page);
+    await page.locator("#bar-menu-theme").click();
     await expect(themeTile(page, "light")).toBeChecked();
   });
 });

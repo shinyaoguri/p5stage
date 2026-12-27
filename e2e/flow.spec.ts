@@ -348,16 +348,11 @@ test.describe("保存から閲覧まで", () => {
     expect(await readVisibility(page, id)).toBe("unlisted");
     expect(await readGistIsPublic(request, gistId)).toBe(false);
 
-    // 選ばれている側も変わり、「情報」の行も同じことを言う。
+    // 選ばれている側も変わる。
     await openShareMenu(page);
     await expect(page.locator("#share-visibility-unlisted")).toHaveAttribute(
       "aria-pressed",
       "true"
-    );
-    await page.keyboard.press("Escape");
-    const info = await openInfoPanel(page);
-    await expect(info.locator("[data-fact='visibility']")).toHaveText(
-      "限定公開"
     );
   });
 

@@ -1,8 +1,8 @@
 /**
- * インスペクタのアセット欄 (ADR 0123)。表示する一覧はエディタの assets.json から
- * その都度読み直す。所有一覧はこの欄が初めて見えた時点で取得する。
+ * 右のパネルの「アセット」のタブ (ADR 0123)。表示する一覧はエディタの assets.json から
+ * その都度読み直す。所有一覧はこのタブを初めて開いた時点で取得する。
  *
- * 落とす先は**画面のどこでもよい**。ドロワーの中だけで受けると、閉じているときに
+ * 落とす先は**画面のどこでもよい**。タブの中だけで受けると、閉じているときに
  * 落としたファイルをブラウザがそのまま開いてしまい (既定の動作)、書きかけの
  * スケッチごと画面が飛ぶ。窓で受けて、開いてから取り込む。
  */
@@ -73,10 +73,8 @@ function formatDate(createdAt: number): string {
 }
 
 export class AssetsPanel {
-  readonly #container: HTMLElement;
   readonly #options: AssetsPanelOptions;
   readonly #body: HTMLElement;
-  readonly #toggle: HTMLButtonElement;
   readonly #content: HTMLElement;
   readonly #footer: HTMLElement;
   readonly #picker: HTMLInputElement;
@@ -91,27 +89,12 @@ export class AssetsPanel {
   /** ファイルを掴んだまま窓の上にいる。落とせる先を光らせる。 */
   #dragging = false;
 
-  constructor(container: HTMLElement, options: AssetsPanelOptions) {
-    this.#container = container;
+  constructor(options: AssetsPanelOptions) {
     this.#options = options;
-
-    // 見出しから取り込み先に移れる。外からファイルを落とす場合と同じ入口。
-    this.#toggle = document.createElement("button");
-    this.#toggle.type = "button";
-    this.#toggle.id = "assets-toggle";
-    this.#toggle.className = "assets-toggle";
-    this.#toggle.title = t.assetsNote;
-    this.#toggle.innerHTML = ICONS.image;
-    this.#toggle.appendChild(document.createTextNode(t.assets));
-
-    this.#container.appendChild(this.#toggle);
 
     this.#body = document.createElement("div");
     this.#body.className = "assets-panel-body";
     this.#body.id = "assets-panel-body";
-    this.#body.setAttribute("role", "group");
-    this.#body.setAttribute("aria-label", t.assets);
-    this.#toggle.setAttribute("aria-controls", this.#body.id);
 
     this.#picker = document.createElement("input");
     this.#picker.type = "file";
@@ -129,6 +112,7 @@ export class AssetsPanel {
     this.#dropButton = document.createElement("button");
     this.#dropButton.type = "button";
     this.#dropButton.className = "assets-drop";
+    this.#dropButton.title = t.assetsNote;
     this.#dropButton.addEventListener("click", () => this.#picker.click());
 
     this.#content = document.createElement("div");
@@ -137,9 +121,7 @@ export class AssetsPanel {
     this.#footer.className = "assets-panel-footer";
 
     this.#body.replaceChildren(this.#content, this.#footer);
-    const section = options.inspector.section("assets");
-    section.appendChild(this.#body);
-    this.#toggle.addEventListener("click", () => this.open());
+    options.inspector.section("assets").appendChild(this.#body);
     this.#observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       this.#observer.disconnect();
@@ -160,7 +142,6 @@ export class AssetsPanel {
   }
 
   dispose(): void {
-    this.#container.replaceChildren();
     this.#observer.disconnect();
     this.#body.remove();
   }
@@ -169,10 +150,13 @@ export class AssetsPanel {
   #render(): void {
     const state = readManifestState(this.#options.getFiles());
 
-    this.#options.inspector
-      .section("assets")
-      .querySelector("small")!.textContent =
-      state.kind === "invalid" ? t.needsFix : t.count(state.assets.length);
+    this.#options.inspector.setAssetsCount(
+      state.kind === "invalid"
+        ? t.needsFix
+        : state.assets.length === 0
+          ? null
+          : t.count(state.assets.length)
+    );
     this.#dropButton.disabled = this.#busy || state.kind === "invalid";
     this.#dropButton.textContent = this.#busy ? t.uploading : t.drop;
     this.#dropButton.classList.toggle("is-dragging", this.#dragging);

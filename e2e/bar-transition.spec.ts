@@ -17,7 +17,6 @@ const SHARED = [
   "bar",
   "bar-logo",
   "sketch-bar-name",
-  "sketch-bar-share",
   "sketch-bar-fullscreen",
   "sketch-bar-menu",
   "sketch-stage",
@@ -287,7 +286,12 @@ test.describe("作品ページとエディタの行き来", () => {
     const account = await accountSlot(page);
     expect(account?.x).toBe(editorAccount?.x);
     expect(account?.width).toBe(editorAccount?.width);
-    for (const name of ["sketch-bar-info", "sketch-bar-view"]) {
+    // 共有の入口は、エディタではライブにかかわる間だけ出る (ADR 0123)。
+    for (const name of [
+      "sketch-bar-info",
+      "sketch-bar-view",
+      "sketch-bar-share",
+    ]) {
       expect(editorNames[name]).toBeUndefined();
       expect(pageNames[name]).toBe(1);
     }

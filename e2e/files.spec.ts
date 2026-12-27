@@ -19,6 +19,8 @@ import {
   toasts,
   openEditor,
   openFile,
+  openInspector,
+  openAssets,
 } from "./helpers";
 
 test.describe("ファイルタブ", () => {
@@ -153,13 +155,13 @@ test.describe("ファイルタブ", () => {
   }) => {
     await openEditor(page);
     for (let i = 1; i <= 8; i += 1) await addFile(page, `extra-${i}.js`);
-    const toggle = page.locator("#inspector #assets-toggle");
     for (const width of [1280, 600, 320]) {
       await page.setViewportSize({ width, height: 640 });
-      await toggle.click();
+      await openInspector(page);
+      await openAssets(page);
       await expect(assetsDrawer(page).locator(".assets-drop")).toBeInViewport();
     }
-    await page.keyboard.press("Escape");
+    await page.locator("#inspect-tab-assets").press("Escape");
     await expect(assetsDrawer(page)).toBeHidden();
     await expect(page.locator("#inspect-open")).toBeFocused();
   });

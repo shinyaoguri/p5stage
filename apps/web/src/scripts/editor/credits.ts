@@ -1,6 +1,9 @@
 import type { SketchAboutParent } from "../../lib/sketches/sketch-about";
 
-/** 表示名はこの画面用の任意入力。このページの外に送らず、スタジオ限定の名前も引かない。 */
+/**
+ * 作者と原作者の表示名。この画面用の任意入力で、このページの外に送らず、スタジオ限定の名前も
+ * 引かない。空の間は、欄の薄い文字が ID を示す。
+ */
 export class Credits {
   readonly #author =
     document.querySelector<HTMLInputElement>("#credit-author")!;
@@ -8,11 +11,6 @@ export class Credits {
     document.querySelector<HTMLInputElement>("#credit-original")!;
   #login: string | null = null;
   #parent: string | null = null;
-
-  constructor() {
-    this.#author.addEventListener("input", () => this.#paint());
-    this.#original.addEventListener("input", () => this.#paint());
-  }
 
   setSource(login: string | null, parent: SketchAboutParent | null): void {
     const original = parent?.kind === "public" ? parent.ownerLogin : null;
@@ -25,24 +23,5 @@ export class Credits {
     document.querySelector<HTMLElement>("#credit-fields")!.hidden =
       login === null;
     this.#original.closest("label")!.hidden = original === null;
-    this.#paint();
-  }
-
-  #paint(): void {
-    const target = document.querySelector<HTMLElement>(
-      "#inspector .editor-credits"
-    )!;
-    target.replaceChildren();
-    if (!this.#login) return;
-    const line = (prefix: string, name: string, login: string) => {
-      const row = document.createElement("span");
-      const id = document.createElement("span");
-      id.textContent = `@${login}`;
-      row.replaceChildren(prefix, name.trim() ? name.trim() + " " : "", id);
-      row.title = row.textContent;
-      target.appendChild(row);
-    };
-    line("", this.#author.value, this.#login);
-    if (this.#parent) line("Original by ", this.#original.value, this.#parent);
   }
 }

@@ -98,7 +98,8 @@ export const sketchMessages = defineMessages(
     parentAuthor: (login: string) => ` by ${login}`,
     parentUnlisted: "An unlisted sketch",
     parentDeleted: "A deleted sketch",
-    unsavedInfo: "Save to add a description and tags, and to see its history.",
+    unsavedInfo:
+      "Save to set visibility, copy the URL, and add a description and tags.",
     save: "Save",
     discardDraft: "Discard this draft",
     history: "History",
@@ -141,7 +142,6 @@ export const sketchMessages = defineMessages(
     shareUnsaved: "Share (not saved yet)",
     shareLive: "Share (live)",
     shareAs: (visibility: string) => `Share (${visibility})`,
-    shareSaveFirst: "Save to set visibility, copy the URL or go live",
     copyUrl: "Copy URL",
     copied: "Copied the sketch URL",
     copyFailed: (url: string) => `Couldn't copy the URL: ${url}`,
@@ -332,7 +332,7 @@ export const sketchMessages = defineMessages(
     parentUnlisted: "限定公開の作品から派生",
     parentDeleted: "派生元の作品は削除されました",
     unsavedInfo:
-      "まだ保存していません。保存すると、説明・タグ・履歴が使えます。",
+      "まだ保存していません。保存すると、公開範囲・URL・説明・タグが使えます。",
     save: "保存する",
     discardDraft: "この下書きを捨てる",
     history: "履歴",
@@ -372,8 +372,6 @@ export const sketchMessages = defineMessages(
     shareUnsaved: "共有 (まだ保存していません)",
     shareLive: "共有 (ライブ中)",
     shareAs: (visibility) => `共有 (${visibility})`,
-    shareSaveFirst:
-      "まだ保存していません。保存すると、公開範囲・URL・ライブが使えます",
     copyUrl: "URL をコピー",
     copied: "作品ページの URL をコピーしました",
     copyFailed: (url) => `URL をコピーできませんでした: ${url}`,

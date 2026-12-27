@@ -12,17 +12,10 @@ const code = `function draw() {
     <button
       type="button"
       class="button button-dense"
-      aria-controls="sample-settings"
-    >
-      設定
-    </button>
-    <button
-      type="button"
-      class="button button-dense"
-      aria-controls="sample-reading"
+      aria-controls="sample-tool"
       hidden
     >
-      資料
+      開く
     </button>
   </div>
   <textarea
@@ -30,28 +23,50 @@ const code = `function draw() {
     wrap="off"
     aria-label="見本のコード"
   >{code}</textarea>
-  <aside class="editor-tool" id="sample-settings" aria-label="設定" hidden>
-    <div data-tool-actions>
-      設定
+  <aside class="editor-tool" id="sample-tool" aria-label="パネル">
+    <div class="head" data-tool-actions>
+      <div role="tablist" aria-label="パネルのタブ">
+        <button
+          type="button"
+          role="tab"
+          class="tab"
+          id="sample-tab-settings"
+          aria-controls="sample-settings"
+        >
+          設定
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="tab"
+          id="sample-tab-reading"
+          aria-controls="sample-reading"
+        >
+          資料
+        </button>
+      </div>
       <button type="button" class="button button-dense" data-close>
         閉じる
       </button>
     </div>
-    <div data-body>
+    <div
+      data-body
+      id="sample-settings"
+      role="tabpanel"
+      aria-labelledby="sample-tab-settings"
+      hidden
+    >
       <label>
         作品名
         <input class="field" value="月の海" />
       </label>
     </div>
-  </aside>
-  <aside class="editor-tool" id="sample-reading" data-reading aria-label="資料">
-    <div data-tool-actions>
-      資料
-      <button type="button" class="button button-dense" data-close>
-        閉じる
-      </button>
-    </div>
-    <div data-body>
+    <div
+      data-body
+      id="sample-reading"
+      role="tabpanel"
+      aria-labelledby="sample-tab-reading"
+    >
       <div data-function="circle">
         <code>circle(x, y, d)</code>
         <p>x と y は円の中心、d は直径です。</p>
@@ -72,13 +87,13 @@ const code = `function draw() {
 
   const root = document.querySelector<HTMLElement>("#editor-tools-specimen")!;
   const code = root.querySelector("textarea")!;
-  const panels = root.querySelectorAll<HTMLElement>(".editor-tool");
-  const tools = new EditorTools();
+  const $ = (selector: string) => root.querySelector<HTMLElement>(selector)!;
+  const panel = $(".editor-tool");
   new QuietBar({
     root,
     editorHost: code,
-    bar: root.querySelector<HTMLElement>(".switches")!,
-    tools: panels,
+    bar: $(".switches"),
+    tools: [panel],
   });
 
   // 固定例は見本帳にだけ置く。表示中だけカーソル位置を購読する。
@@ -117,15 +132,26 @@ const code = `function draw() {
     code.addEventListener("input", update, { signal });
     update();
   }
-  for (const panel of panels) {
-    tools.register({
-      panel,
-      opener: root.querySelector<HTMLElement>(`[aria-controls="${panel.id}"]`)!,
-      close: panel.querySelector<HTMLElement>("[data-close]")!,
-      body: panel.querySelector<HTMLElement>("[data-body]")!,
-      load: panel.hasAttribute("data-reading") ? async () => follow : undefined,
-    });
-  }
+  new EditorTools({
+    panel,
+    opener: $(".switches button"),
+    close: $("[data-close]"),
+    selected: "reading",
+    tabs: [
+      {
+        key: "settings",
+        tab: $("#sample-tab-settings"),
+        body: $("#sample-settings"),
+      },
+      {
+        key: "reading",
+        tab: $("#sample-tab-reading"),
+        body: $("#sample-reading"),
+        reading: true,
+        load: async () => follow,
+      },
+    ],
+  });
 </script>
 <style>
   #editor-tools-specimen {
@@ -136,7 +162,8 @@ const code = `function draw() {
     background: var(--surface);
   }
   .switches,
-  [data-tool-actions] {
+  .head,
+  [role="tablist"] {
     display: flex;
     align-items: center;
     gap: 1rem;
@@ -145,8 +172,20 @@ const code = `function draw() {
     grid-column: 1/-1;
     justify-content: flex-end;
   }
-  [data-tool-actions] {
+  .head {
     justify-content: space-between;
+  }
+  .tab {
+    padding: 0 0 2px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .tab[aria-selected="true"] {
+    border-bottom: var(--stroke) solid var(--accent);
+    color: var(--fg);
   }
   textarea {
     min-width: 0;

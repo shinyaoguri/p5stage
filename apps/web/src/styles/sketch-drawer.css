@@ -2,8 +2,8 @@
  * 作品ページの右のドロワー「履歴」「関連作品」(components/SketchDrawer.astro)。#466 / ADR 0083 の
  * 1 枚のドロワーを分けたもの (#712 / ADR 0110 決定 3)。開くのは帯の「情報」から。
  * エディタの作品情報の編集欄 (components/SketchEditDrawer.astro) も、欄・下端・注意書きの
- * 組み方 (`.sketch-drawer-section` / `-field` / `-foot` / `-notes`) をここから使う。こちらは
- * ドロワーではなくインスペクタの節で (ADR 0123)、インスペクタに合わせた上書きは
+ * 組み方 (`.sketch-drawer-section` / `-field`) をここから使う。こちらは
+ * ドロワーではなく右のパネルのタブで (ADR 0123)、パネルに合わせた上書きは
  * editor-inspector.css が持つ。
  * **祖先 (`.sketch-page` など) の変数に頼らない** — どちらの画面からも読めるように。
  *
@@ -52,21 +52,6 @@
 
 .sketch-drawer a {
   color: var(--accent);
-}
-
-/* 注意書き (エディタ — #549)。欄の規則・ライセンスの対象・AI の関与の断り。 */
-.sketch-drawer-notes {
-  margin-top: calc(var(--unit) * 2);
-  color: var(--muted);
-}
-
-.sketch-drawer-notes .app-note {
-  margin-top: var(--unit);
-  font-size: var(--text-label);
-}
-
-.sketch-drawer-notes .app-note:empty {
-  display: none;
 }
 
 /* 履歴。ただのリンクの一覧で、JS が動けばその場で版を差し替える。 */
@@ -126,23 +111,4 @@
 
 .related-shelf-more {
   flex: none;
-}
-
-/* 保存 (エディタ — #549)。下端に固定し、長い説明を書いてもスクロールせずに押せる。
-   形は設定ドロワーのフッタと同じ (上に罫・幅いっぱいのボタン)。 */
-.sketch-drawer-foot {
-  position: sticky;
-  bottom: 0;
-  margin-top: auto;
-  padding: calc(var(--unit) * 1.5) calc(var(--unit) * 2) calc(var(--unit) * 2);
-  border-top: var(--stroke-rule) solid var(--rule);
-  background: var(--surface);
-}
-
-.sketch-drawer-foot .button {
-  width: 100%;
-}
-
-.sketch-drawer-foot .app-dialog-error {
-  margin: 0 0 var(--unit);
 }

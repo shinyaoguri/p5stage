@@ -6,10 +6,11 @@ import {
   addFile,
   lastLineTop,
   settledLastLineTop,
+  openInspector,
 } from "./helpers";
 
 async function show(page: Page) {
-  await page.locator("#reference-open").click();
+  await openInspector(page, "reference");
   await expect(page.locator("#reference-query")).toBeEnabled();
 }
 
@@ -48,7 +49,7 @@ test("初回に資料だけを遅延取得し、検索・固定とコードの�
   await expect(page.locator("#reference-signatures code")).toHaveCount(2);
   await expect(body).toContainText("sine");
   await page.locator("#reference-pin").click();
-  await page.locator("#reference-close").click();
+  await page.locator("#inspect-close").click();
   await show(page);
   await expect(query).toHaveValue("sin");
   await expect(page.locator("#reference-pin")).toHaveAttribute(
@@ -59,9 +60,7 @@ test("初回に資料だけを遅延取得し、検索・固定とコードの�
   await expect.poll(() => lastLineTop(page)).toBe(y);
   await page.keyboard.press("z");
   await expect(last).toContainText("ABz");
-  await expect(
-    page.locator("#reference [data-tool-actions]").first()
-  ).toHaveCSS("opacity", "0.19");
+  await expect(page.locator(".inspector-tabs")).toHaveCSS("opacity", "0.19");
   await expect(page.locator("#reference")).toHaveCSS("opacity", "1");
   expect(await stage.boundingBox()).toEqual(before);
   await expect(page.locator("#run")).toHaveAttribute("data-generation", "1");
@@ -81,7 +80,7 @@ test("検索は Worker 無しでも使え、索引の読込を再試行できる
     times: 1,
   });
   await openEditor(page);
-  await page.locator("#reference-open").click();
+  await openInspector(page, "reference");
   await page.locator("[data-tool-retry]").click();
   await page.locator("#reference-query").fill("sin");
   await expect(page.locator("#reference-description")).toContainText("sine");
@@ -172,16 +171,19 @@ test("幅390pxで入力中にエラーが流れても、固定した資料と設
     const gaps = await page.evaluate(() => {
       const rect = (selector: string) =>
         document.querySelector(selector)!.getBoundingClientRect();
-      const panel = rect("#reference");
+      const panel = rect("#inspector");
       return [
         panel.top - rect("#editor").bottom,
         rect("#console").top - panel.bottom,
-        rect("#reference-body").height - 30,
+        // 見えている本文の高さ。低い画面では検索の欄ごと流す。
+        Math.min(rect("#reference-body").bottom, rect("#reference").bottom) -
+          Math.max(rect("#reference-body").top, rect("#reference").top) -
+          30,
       ];
     });
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(0);
   }
-  await page.locator("#inspect-open").click();
+  await openInspector(page);
   await expect(page.locator("#project-name")).toHaveValue("月の海");
   await expect(page.locator("#run")).toHaveAttribute("data-generation", "2");
 });
@@ -196,6 +198,7 @@ test("上下分割では出力と資料を開いたまま、設定・閉じる�
   );
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.locator(".console-line-message").last()).toHaveText("next");
+  await openInspector(page, "view");
   await page.locator("#view-split").click();
   await show(page);
   await page.locator("#reference-pin").click();
@@ -203,9 +206,9 @@ test("上下分割では出力と資料を開いたまま、設定・閉じる�
     await page.setViewportSize({ width, height: width === 390 ? 370 : 740 });
     const blocked = await page.evaluate(() => {
       return [
-        "reference-close",
+        "inspect-close",
+        "inspect-tab-work",
         "reference-pin",
-        "inspect-open",
         "reference-query",
       ].filter((id) => {
         const button = document.getElementById(id)!;
@@ -220,6 +223,6 @@ test("上下分割では出力と資料を開いたまま、設定・閉じる�
     });
     expect(blocked, `${width}px`).toEqual([]);
   }
-  await page.locator("#reference-close").click();
+  await page.locator("#inspect-close").click();
   await expect(page.locator("#reference")).toBeHidden();
 });
