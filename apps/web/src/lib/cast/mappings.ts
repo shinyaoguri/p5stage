@@ -91,6 +91,22 @@ export async function listMappings(
   return results;
 }
 
+/** `ids` のうち、そのステージで使えるもの。 */
+export async function findMappings(
+  db: D1Database,
+  stageId: string,
+  ids: readonly string[]
+): Promise<ReadonlyMap<string, MappingSummary>> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${COLUMNS} ${FROM}
+ WHERE m.stage_id = ? AND m.id IN (SELECT value FROM json_each(?))`
+    )
+    .bind(stageId, JSON.stringify(ids))
+    .all<MappingSummary>();
+  return new Map(results.map((mapping) => [mapping.id, mapping]));
+}
+
 export async function getMapping(
   db: D1Database,
   id: string

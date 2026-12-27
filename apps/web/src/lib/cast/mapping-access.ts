@@ -6,14 +6,14 @@ import { env } from "cloudflare:workers";
 import {
   jsonError,
   rejectForeignOrigin,
-  requireSession,
   requireTermsAccepted,
 } from "../http/api";
-import { canUseOperation } from "../release/access";
 import { refuseUnsupported } from "../release/required-feature";
+import type { ActiveSession } from "../session/store";
 import { readableStage } from "../stages/access";
 import type { Stage } from "../stages/model";
 import { getMapping, type StoredMapping } from "./mappings";
+import { requireCastSession } from "./work-access";
 
 type Checked<T> = T | { readonly response: Response };
 
@@ -21,26 +21,19 @@ type Checked<T> = T | { readonly response: Response };
 export async function requireCastUser(
   request: Request,
   url: URL
-): Promise<Checked<{ readonly userId: number }>> {
+): Promise<
+  Checked<{ readonly session: ActiveSession; readonly userId: number }>
+> {
   const writes = request.method !== "GET";
   const foreign = writes ? rejectForeignOrigin(request, url) : null;
   if (foreign !== null) return { response: foreign };
-  const auth = await requireSession(request, Date.now());
+  const auth = await requireCastSession(request);
   if ("response" in auth) return auth;
-  if (!canUseOperation(request, auth.session, { kind: "cast.perform" })) {
-    return {
-      response: jsonError(
-        403,
-        "cast_unavailable",
-        "この環境では Cast を使えません"
-      ),
-    };
-  }
   if (writes) {
     const terms = await requireTermsAccepted(auth.session);
     if ("response" in terms) return terms;
   }
-  return { userId: auth.session.user.id };
+  return { session: auth.session, userId: auth.session.user.id };
 }
 
 /** 紐づくステージ。見られなければ、マッピングも無いのと同じ答えにする。 */

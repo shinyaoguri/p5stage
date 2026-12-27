@@ -12,6 +12,7 @@
  * 非所属者がスタジオの存在を ID から確かめられてしまう。
  */
 
+import type { CastFitMode } from "@p5stage/shared";
 import {
   assertCreatable,
   CREATION_COUNTS,
@@ -128,6 +129,8 @@ interface EntryRow extends SketchWithOwnerRow {
   readonly entry_award_rank: number | null;
   readonly entry_position: number | null;
   readonly entry_play_seconds: number | null;
+  readonly entry_mapping_id: string | null;
+  readonly entry_fit: string | null;
 }
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
@@ -407,11 +410,11 @@ export async function duplicateStudio(
         .prepare(
           `INSERT INTO studio_entries
              (collection_id, sketch_id, added_by, added_at, added_revision, kind,
-              exposed, hide_code, position, play_seconds)
+              exposed, hide_code, position, play_seconds, mapping_id, fit)
            SELECT ?, e.sketch_id, ?,
                   ? + ROW_NUMBER() OVER (ORDER BY e.added_at, e.sketch_id),
                   s.current_revision, 'pick', e.exposed, e.hide_code, e.position,
-                  e.play_seconds
+                  e.play_seconds, e.mapping_id, e.fit
              FROM studio_entries e
              JOIN sketches s ON s.id = e.sketch_id
             WHERE e.collection_id = ? AND e.kind = 'pick'
@@ -1412,6 +1415,49 @@ export async function arrangeEntries(
   return result.meta.changes > 0;
 }
 
+/** 作品 1 つの、ステージに映すときの決め方 (#1439)。null は決めない。 */
+export interface EntryShowing {
+  readonly mapping: string | null;
+  readonly fit: CastFitMode | null;
+}
+
+/**
+ * `showings` に挙げた作品の映し方を変える (#1439)。コレクションに指定したステージのマッピングだけを
+ * 選べる。主催でない・コレクションが違う・選べないマッピングがある、はどれも何も変えずに false。
+ */
+export async function setEntryShowings(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  hostId: number,
+  showings: Readonly<Record<string, EntryShowing>>
+): Promise<boolean> {
+  const json = JSON.stringify(showings);
+  const result = await db
+    .prepare(
+      `UPDATE studio_entries
+          SET (mapping_id, fit) =
+              (SELECT j.value ->> 'mapping', j.value ->> 'fit' FROM json_each(?) j
+                WHERE j.key = studio_entries.sketch_id)
+        WHERE collection_id = ?
+          AND sketch_id IN (SELECT key FROM json_each(?))
+          AND EXISTS (SELECT 1 FROM studio_collections c
+                       WHERE c.id = studio_entries.collection_id
+                         AND c.studio_id = ?
+                         AND NOT EXISTS (
+                           SELECT 1 FROM json_each(?) j
+                            WHERE j.value ->> 'mapping' IS NOT NULL
+                              AND NOT EXISTS (
+                                SELECT 1 FROM cast_mappings m
+                                 WHERE m.id = j.value ->> 'mapping'
+                                   AND m.stage_id = c.stage_id)))
+          AND ${IS_HOST}`
+    )
+    .bind(json, collectionId, json, studioId, json, studioId, hostId)
+    .run();
+  return result.meta.changes > 0;
+}
+
 /**
  * コレクションを消す。中に出された作品の行も一緒に消える (作品そのものは消えない)。
  * 主催でなければ (そのスタジオのコレクションでなければ) 何も起きず false。
@@ -1697,6 +1743,9 @@ export interface StudioPageEntry {
   readonly placed: boolean;
   /** 順に見せるときの、この作品だけの長さ (秒。#1435)。null はコレクションの間隔に従う。 */
   readonly playSeconds: number | null;
+  /** ステージに映すときの、マッピングの ID と大きさの合わせ方 (#1439)。null は決めていない。 */
+  readonly mappingId: string | null;
+  readonly fit: CastFitMode | null;
 }
 
 /** スタジオのページに出す雛形 (#276 / ADR 0060)。 */
@@ -1888,7 +1937,9 @@ export async function loadStudioPage(
                 e.award AS entry_award,
                 e.award_rank AS entry_award_rank,
                 e.position AS entry_position,
-                e.play_seconds AS entry_play_seconds
+                e.play_seconds AS entry_play_seconds,
+                e.mapping_id AS entry_mapping_id,
+                e.fit AS entry_fit
            FROM studio_entries e
            JOIN studio_collections c ON c.id = e.collection_id
            JOIN sketches s ON s.id = e.sketch_id
@@ -1989,6 +2040,8 @@ export async function loadStudioPage(
             ) ?? 0),
       placed: row.entry_position !== null,
       playSeconds: row.entry_play_seconds,
+      mappingId: row.entry_mapping_id,
+      fit: row.entry_fit as CastFitMode | null,
     });
   }
   // 印の順に先頭へ。印を見せない人のリストは印がどれも null なので、並びは変わらない。

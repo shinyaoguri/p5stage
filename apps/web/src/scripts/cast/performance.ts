@@ -44,7 +44,11 @@ export interface PerformanceState {
 /** 映像を出す側 (主の窓と出力窓)。 */
 export interface PerformanceStage {
   /** 次の作品を動かす所を用意する。用意できなければ、その理由。 */
-  prepare(program: Program, signal: AbortSignal): Promise<Refusal | null>;
+  prepare(
+    program: Program,
+    signal: AbortSignal,
+    from: string | null
+  ): Promise<Refusal | null>;
   show(program: Program): void;
   /**
    * 映している作品の中身だけを入れ替える (#1422)。黒を挟まない。作品が応えなくて入れ替えられ
@@ -96,7 +100,7 @@ export class Performance {
     // 待っている間に終わったか、次の作品が選ばれた。
     if (pending.signal.aborted) return "dropped";
     const refusal = answer.ok
-      ? await this.#stage.prepare(answer.value, pending.signal)
+      ? await this.#stage.prepare(answer.value, pending.signal, from)
       : answer.refusal;
     if (pending.signal.aborted) return "dropped";
     this.#pending = null;

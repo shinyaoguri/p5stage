@@ -1,5 +1,9 @@
 /** Cast で順に映すコレクション (#1437) の、本体の API と画面で共有する形。 */
 
+import type { CastFitMode } from "@p5stage/shared";
+
+import type { EntryShowing } from "../studios/store";
+import type { MappingSummary } from "./mappings";
 import type { CastWork } from "./work-access";
 
 /** Cast の URL と API で、コレクションを指す欄。値は `<スタジオ>.<コレクション>`。 */
@@ -11,10 +15,25 @@ export interface CastProgram extends CastWork {
   readonly seconds: number;
   /** 開いた時点で映せるか。映す直前にもう一度確かめる。 */
   readonly performable: boolean;
+  /** この作品に選んだマッピング (#1439)。null は、操作する人が開いたもので映す。 */
+  readonly mapping: Pick<MappingSummary, "id" | "name" | "owner"> | null;
+  /** 選んだマッピングが、使えなくなっている。 */
+  readonly mappingLost: boolean;
+  /** 大きさの合わせ方。null はマッピングの設定に従う。 */
+  readonly fit: CastFitMode | null;
+}
+
+/** 作品ごとの映し方を変える要求の本文。`works` は、変える作品の ID から引く。 */
+export interface ShowingChange {
+  readonly works: Readonly<Record<string, EntryShowing>>;
 }
 
 export interface CastCollection {
   readonly title: string;
+  /** 指定されたステージ。無いか、見えなければ null。 */
+  readonly stageId: string | null;
+  /** 作品ごとの映し方を変えられる人 (主催) か。 */
+  readonly host: boolean;
   readonly works: readonly CastProgram[];
 }
 

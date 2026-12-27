@@ -10,6 +10,7 @@ import type {
 import {
   COLLECTION_PARAM,
   type CastCollection,
+  type ShowingChange,
 } from "../../lib/cast/collection";
 import type { CastWork } from "../../lib/cast/work-access";
 import { castMessages } from "../../lib/i18n/cast";
@@ -157,8 +158,19 @@ export class CastApi {
     return answer.ok ? { ok: true, value: answer.value.mappings } : answer;
   }
 
-  mapping(id: string): Promise<Answer<StoredMapping>> {
-    return this.#call(`/api/cast/mappings/${encodeURIComponent(id)}`);
+  /** 主催が、作品ごとの映し方を変える (#1439)。変えた後の一覧を返す。 */
+  chooseShowings(
+    ref: string,
+    works: ShowingChange["works"]
+  ): Promise<Answer<CastCollection>> {
+    const path = `/api/cast/collections/${encodeURIComponent(ref)}`;
+    return this.#send("PUT", path, { works } satisfies ShowingChange);
+  }
+
+  mapping(id: string, signal?: AbortSignal): Promise<Answer<StoredMapping>> {
+    return this.#call(`/api/cast/mappings/${encodeURIComponent(id)}`, {
+      signal,
+    });
   }
 
   createMapping(

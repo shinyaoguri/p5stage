@@ -247,6 +247,38 @@ const cueNames: Record<Cue, string> = {
             {t.start}
           </button>
           <p class="cast-meta">{t.keysNote}</p>
+          {collection !== null && (
+            <div class="cast-showing" data-part="showing" hidden>
+              <label>
+                {t.workMapping}
+                <select
+                  class="field field-dense"
+                  data-control="work-mapping"
+                  autocomplete="off"
+                />
+              </label>
+              <label>
+                {t.workFit}
+                <select
+                  class="field field-dense"
+                  data-control="work-fit"
+                  autocomplete="off"
+                >
+                  <option value="">{t.mappingFit}</option>
+                  <option value="contain">{t.contain}</option>
+                  <option value="cover">{t.cover}</option>
+                  <option value="stretch">{t.stretch}</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                class="button button-dense"
+                data-control="use-for-all"
+              >
+                {t.useForAll}
+              </button>
+            </div>
+          )}
         </div>
         <div data-part="follow" hidden>
           <label class="cast-follow">
@@ -603,6 +635,18 @@ const cueNames: Record<Cue, string> = {
     padding: var(--unit);
     border: var(--stroke) solid var(--accent);
     overflow-wrap: anywhere;
+  }
+
+  .cast-showing,
+  .cast-showing label {
+    display: grid;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .cast-showing {
+    gap: var(--unit);
+    padding-top: var(--unit);
+    border-top: var(--stroke-rule) solid var(--rule);
   }
 
   .cast-cap {

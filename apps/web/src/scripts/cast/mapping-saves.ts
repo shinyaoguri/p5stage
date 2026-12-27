@@ -16,7 +16,7 @@ import type {
 import { castMessages } from "../../lib/i18n/cast";
 import type { Stage } from "../../lib/stages/model";
 import { pageLocale } from "../ui/page-locale";
-import type { CastApi } from "./cast-api";
+import type { Answer, CastApi } from "./cast-api";
 import type { MappingEditor } from "./mapping";
 
 const t = castMessages(pageLocale());
@@ -35,6 +35,11 @@ export class MappingSaves {
   #opened: (MappingSummary & { readonly own: boolean }) | null = null;
   /** 最後に開いた・保存したときの形と名前。違えば保存していない変更がある。 */
   #saved: { readonly mapping: CastMapping; readonly name: string };
+  /**
+   * 操作する人が選んだもの。マッピングを決めていない作品 (#1439) は、これで映す。まだ保存して
+   * いなければ ID は無い。
+   */
+  #base: { readonly id: string | null; readonly mapping: CastMapping };
   #busy = false;
   /** 一覧に出している中身。 */
   #listed = "";
@@ -46,6 +51,7 @@ export class MappingSaves {
     this.#api = api;
     this.#editor = editor;
     this.#saved = { mapping: editor.mapping, name: "" };
+    this.#base = { id: null, mapping: editor.mapping };
     this.#name.addEventListener("input", () => this.render());
     this.#form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -63,7 +69,7 @@ export class MappingSaves {
     });
     this.#list.addEventListener(
       "change",
-      () => void this.#open(this.#list.value)
+      () => void this.#choose(this.#list.value)
     );
   }
 
@@ -80,6 +86,7 @@ export class MappingSaves {
   async start(stage: OpenedStage): Promise<void> {
     this.#stage = stage;
     this.#saved = { mapping: this.#editor.mapping, name: stage.name };
+    this.#base = { id: null, mapping: this.#editor.mapping };
     this.#name.value = stage.name;
     this.render();
     const listed = await this.#api.ownMappings(stage.id);
@@ -88,8 +95,68 @@ export class MappingSaves {
     const wanted =
       new URL(window.location.href).searchParams.get(PARAM) ?? this.#own[0]?.id;
     // 一覧を待つ間に合わせ始めていたら、上書きしない。
-    if (wanted !== undefined && !this.dirty) await this.#open(wanted);
+    if (wanted !== undefined && !this.dirty) await this.#choose(wanted);
     this.render();
+  }
+
+  /** 開いているステージ。 */
+  get stageId(): string | null {
+    return this.#stage?.id ?? null;
+  }
+
+  /** このステージで選べるもの。自分が保存したものと、開いているもの。 */
+  get choices(): readonly MappingSummary[] {
+    const opened = this.#opened;
+    return opened === null || opened.own ? this.#own : [opened, ...this.#own];
+  }
+
+  /**
+   * 作品に決めたマッピング (#1439) に替える用意をする。`value` を呼ぶと替わる。`id` が null なら、
+   * 操作する人が選んだものに戻す。保存していない変更があれば、替えずに残す。
+   */
+  async prepare(
+    id: string | null,
+    signal?: AbortSignal
+  ): Promise<Answer<() => void>> {
+    const stage = this.#stage;
+    const base = this.#base;
+    const wanted = id ?? base.id;
+    if (stage === null || wanted === (this.#opened?.id ?? null))
+      return { ok: true, value: () => undefined };
+    let stored: StoredMapping | null = null;
+    if (wanted !== null) {
+      const answer = await this.#api.mapping(wanted, signal);
+      if (!answer.ok) return answer;
+      stored = answer.value;
+      if (stored.stageId !== stage.id)
+        return {
+          ok: false,
+          refusal: { kind: "mapping", message: t.otherStage },
+        };
+    }
+    return {
+      ok: true,
+      value: () => {
+        if (this.dirty) {
+          this.#notice = t.mappingKept;
+        } else if (stored !== null) this.#show(stage, stored);
+        else this.#showUnsaved(stage, base.mapping);
+        this.render();
+      },
+    };
+  }
+
+  /** まだ保存していない、はじめの形に戻す。 */
+  #showUnsaved(stage: OpenedStage, mapping: CastMapping): void {
+    this.#editor.open(mapping);
+    this.#opened = null;
+    this.#name.value = stage.name;
+    this.#saved = { mapping: this.#editor.mapping, name: stage.name };
+    this.#base = { id: null, mapping: this.#editor.mapping };
+    this.#notice = "";
+    const url = new URL(window.location.href);
+    url.searchParams.delete(PARAM);
+    window.history.replaceState(window.history.state, "", url);
   }
 
   render(): void {
@@ -127,6 +194,20 @@ export class MappingSaves {
   #state(dirty: boolean): string {
     if (dirty) return t.unsavedMapping;
     return this.#opened === null ? t.mappingNotSaved : t.savedMapping;
+  }
+
+  /** 操作する人が選んだものを開く。 */
+  async #choose(id: string): Promise<void> {
+    await this.#open(id);
+    if (this.#opened?.id === id) this.#rebase();
+  }
+
+  /** 開いているものを、マッピングを決めていない作品にも使う。 */
+  #rebase(): void {
+    this.#base = {
+      id: this.#opened?.id ?? null,
+      mapping: this.#editor.mapping,
+    };
   }
 
   async #open(id: string): Promise<void> {
@@ -179,6 +260,7 @@ export class MappingSaves {
     this.#busy = true;
     this.#notice = "";
     this.render();
+    const onBase = (this.#opened?.id ?? null) === this.#base.id;
     const answer = await (target === null
       ? this.#api.createMapping(stage.id, input)
       : this.#api.updateMapping(target.id, target.revision, input));
@@ -189,6 +271,7 @@ export class MappingSaves {
         ...this.#own.filter(({ id }) => id !== answer.value.id),
       ];
       this.#remember(answer.value, input.mapping);
+      if (onBase) this.#rebase();
     } else this.#notice = answer.refusal.message;
     this.render();
   }

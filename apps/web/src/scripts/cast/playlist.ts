@@ -15,8 +15,10 @@ import {
 import type { RefusalKind } from "./cast-api";
 import type { StartResult } from "./performance";
 
+type PlaylistWork = Pick<CastProgram, "id" | "seconds" | "performable">;
+
 export class Playlist {
-  readonly works: readonly CastProgram[];
+  readonly works: readonly PlaylistWork[];
   readonly #start: (id: string) => Promise<StartResult>;
   readonly #isShowing: () => boolean;
   readonly #onChange: () => void;
@@ -29,7 +31,7 @@ export class Playlist {
   #turn = 0;
 
   constructor(
-    works: readonly CastProgram[],
+    works: readonly PlaylistWork[],
     start: (id: string) => Promise<StartResult>,
     /** いま、この並びの作品を映しているか。 */
     isShowing: () => boolean,
@@ -129,4 +131,7 @@ export class Playlist {
 }
 
 /** 次の作品なら映せるかもしれない断られ方。 */
-const SKIPPED: ReadonlySet<StartResult> = new Set<RefusalKind>(["work"]);
+const SKIPPED: ReadonlySet<StartResult> = new Set<RefusalKind>([
+  "work",
+  "mapping",
+]);
