@@ -256,6 +256,7 @@ export const TITLE_MAX_LENGTH = 100;
 export const DESCRIPTION_MAX_LENGTH = 2000;
 
 /** タイトルが空のときに使う名前。名前を付けずに保存できるようにするため。 */
+// eslint-disable-next-line p5stage/both-languages -- 画面は空の題を送らない。API を直に呼んだときだけの控え
 export const DEFAULT_TITLE = "無題のスケッチ";
 
 /** 入力が受け付けられなかった理由。利用者に見せる文言にする。 */
@@ -295,10 +296,7 @@ export function normalizeTitle(value: unknown): string {
 }
 
 /** 説明を整える。改行は意味を持つので残し、前後の空白だけ落とす。 */
-export function normalizeDescription(
-  value: unknown,
-  locale: Locale = "ja"
-): string {
+export function normalizeDescription(value: unknown, locale: Locale): string {
   if (value === undefined || value === null) return "";
   if (typeof value !== "string") {
     throw new SketchInputError("説明は文字列で指定してください");
@@ -343,7 +341,7 @@ export function parseSketchInput(body: unknown): SketchInput {
   const source = body as Record<string, unknown>;
   return {
     title: normalizeTitle(source.title),
-    description: normalizeDescription(source.description),
+    description: normalizeDescription(source.description, "ja"),
     visibility: normalizeVisibility(source.visibility),
   };
 }
@@ -394,7 +392,7 @@ export function parseSketchPatch(body: unknown): SketchPatch {
 
   if ("title" in source) patch.title = normalizeTitle(source.title);
   if ("description" in source) {
-    patch.description = normalizeDescription(source.description);
+    patch.description = normalizeDescription(source.description, "ja");
   }
   if ("visibility" in source) {
     patch.visibility = normalizeVisibility(source.visibility);

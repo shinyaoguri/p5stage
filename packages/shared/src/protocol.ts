@@ -510,6 +510,7 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
         gen: record.gen,
         image,
         reason:
+          // eslint-disable-next-line p5stage/both-languages -- 画面には出さない (撮れなかった印)
           image === null ? (reason ?? "画像を受け取れませんでした") : null,
         // 画像が無ければ見え方も使った入力も意味を持たない。
         layout: image === null ? null : readThumbnailLayout(record.layout),
@@ -526,6 +527,7 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
         gen: record.gen,
         video,
         reason:
+          // eslint-disable-next-line p5stage/both-languages -- 画面には出さない (撮れなかった印)
           video === null ? (reason ?? "動画を受け取れませんでした") : null,
         media: video === null ? null : parseCaptureMedia(record.media),
       };

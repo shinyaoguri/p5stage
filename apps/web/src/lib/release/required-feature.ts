@@ -27,7 +27,7 @@ export function featureOffered(required: string | null): boolean {
 /** 開けない理由。Beta でも扱えないのは、Beta を前の版へ戻したとき。 */
 export function needsBetaMessage(
   kind: "sketch" | "stage",
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   const t = sketchMessages(locale);
   return workerEnvironment() === "beta"
@@ -42,5 +42,5 @@ export function refuseUnsupported(
 ): Response | null {
   return featureOffered(required)
     ? null
-    : jsonError(409, "needs_beta", needsBetaMessage(kind));
+    : jsonError(409, "needs_beta", needsBetaMessage(kind, "ja"));
 }

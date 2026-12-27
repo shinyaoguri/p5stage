@@ -60,7 +60,7 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 
 | コマンド | 内容 |
 |---|---|
-| `npm run lint` | ESLint (`npm run lint:fix` で直せるものは直す) |
+| `npm run lint` | ESLint (`npm run lint:fix` で直せるものは直す)。画面の文言が英語と日本語の両方で書かれているかも見る (`scripts/eslint-both-languages.mjs`。#1328) |
 | `npm run lint:css` | Stylelint。`apps/web/src` の CSS と Astro で色・角・影 (ADR 0064) を検査する。共通メニューとツールバーの 3 ファイルでは[余白の直書き](design-system.md#実装と確認)も検査する。移行待ちの一覧 `stylelint-suppressions.json` は #577 で空になった。新しい違反は一覧に足さず直す |
 | `npm run check:style-suppressions` | 移行待ちの一覧がいまの違反と一致するか (一覧は減る一方で、いまは空) |
 | `npm run check:css-vars` | 本体のページごとに相対 import を辿り、フォールバックの無い `var(--x)` の `--x` がそのページのどこかで定義されているか (#956)。カスタムプロパティはファイルではなく DOM の親子で受け継がれるので、ファイル単位の stylelint では見分けられない「そのレイアウトには定義が無い」を見る。全ページで使う値は `styles/tokens.css` に置く |
@@ -247,7 +247,10 @@ Cast (#1203) の段階は `X-Test-Cast` で変える。環境 × 段階と、環
 手元の `npm run dev` では開いていて、`/` が英語、`/ja/` が日本語になる。
 画面の文言は、使う機能のそばか `apps/web/src/lib/i18n/` に `defineMessages` で英語と日本語を並べて書く。ページの
 リンクと転送先には言語を付けない (`/ja/` のページでは Worker の入口が付ける)。ブラウザで組むリンクだけは
-`scripts/ui/page-locale.ts` の `pagePath` を通す。
+`scripts/ui/page-locale.ts` の `pagePath` を通す。片方の言語だけの文言・`pagePath` を通さないリンク・言語を省ける
+引数は `npm run lint` が落とす (#1328)。片方だけでよいもの (保存する識別子など) は、理由を付けて
+`eslint-disable-next-line p5stage/both-languages` で外す。API の応答の `message` は日本語だけでよいが、符号を足したら
+英語を `apps/web/src/lib/i18n/api-errors.ts` に足す (無いと `apps/web/test/api-errors.test.ts` が落ちる)。
 書き込む API (`POST`・`PUT`・`PATCH`・`DELETE`) を足したら、`apps/web/src/lib/release/beta-writes.ts` の表に、
 Beta でも受け付けるか、本番だけかを書く (#1235。表に無いと `apps/web/test/beta-writes.test.ts` が落ちる)。
 上演 (#1213) の `e2e/cast-performance.spec.ts` は、出力窓に実際に出ている画素で確かめる。

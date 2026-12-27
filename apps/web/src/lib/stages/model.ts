@@ -288,6 +288,7 @@ export function parseStage(value: unknown): StageInput {
 
 /** used には、消した点の識別子も入れる。別の点と取り違えないため。 */
 export function nextPointCode(used: ReadonlySet<string>) {
+  // eslint-disable-next-line p5stage/both-languages -- 保存する識別子。見せるときに stage-names.ts で訳す
   for (let i = 1; ; i++) if (!used.has("点" + i)) return "点" + i;
 }
 

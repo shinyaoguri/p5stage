@@ -33,7 +33,8 @@ describe("parseAssetManifest", () => {
     const result = parseAssetManifest(
       manifestText({
         "cat.png": { sha256: DIGEST, size: 12, mime: "image/png" },
-      })
+      }),
+      "ja"
     );
 
     expect(result).toEqual({
@@ -46,7 +47,7 @@ describe("parseAssetManifest", () => {
   });
 
   it("アセットが 1 つも無い一覧も正しい (全部消した作品)", () => {
-    const result = parseAssetManifest(manifestText({}));
+    const result = parseAssetManifest(manifestText({}), "ja");
     expect(result.ok).toBe(true);
   });
 
@@ -59,7 +60,8 @@ describe("parseAssetManifest", () => {
           mime: "image/png",
           url: "https://example.com/cat.png",
         },
-      })
+      }),
+      "ja"
     );
 
     expect(result.ok && result.manifest.assets["cat.png"]).toEqual({
@@ -70,7 +72,7 @@ describe("parseAssetManifest", () => {
   });
 
   it("JSON として読めなければ断る", () => {
-    const result = parseAssetManifest("{");
+    const result = parseAssetManifest("{", "ja");
     expect(result).toEqual({
       ok: false,
       message: `${ASSET_MANIFEST_FILE}: JSON として読めません`,
@@ -82,21 +84,25 @@ describe("parseAssetManifest", () => {
     ["null", "null"],
     ["文字列", '"assets"'],
   ])("オブジェクトでなければ断る (%s)", (_label, text) => {
-    expect(parseAssetManifest(text).ok).toBe(false);
+    expect(parseAssetManifest(text, "ja").ok).toBe(false);
   });
 
   it("version が無ければ断る", () => {
-    expect(parseAssetManifest(JSON.stringify({ assets: {} })).ok).toBe(false);
+    expect(parseAssetManifest(JSON.stringify({ assets: {} }), "ja").ok).toBe(
+      false
+    );
   });
 
   it("知らない版は「読めない」と伝えて断る (読み飛ばすと保存で消える)", () => {
-    const result = parseAssetManifest(manifestText({}, 2));
+    const result = parseAssetManifest(manifestText({}, 2), "ja");
     expect(result.ok).toBe(false);
     expect(result.ok === false && result.message).toContain("新しい形式");
   });
 
   it("assets が無ければ断る", () => {
-    expect(parseAssetManifest(JSON.stringify({ version: 1 })).ok).toBe(false);
+    expect(parseAssetManifest(JSON.stringify({ version: 1 }), "ja").ok).toBe(
+      false
+    );
   });
 
   it.each([
@@ -109,16 +115,17 @@ describe("parseAssetManifest", () => {
     ["中身が配列", []],
     ["中身が null", null],
   ])("中身が不正なら断る (%s)", (_label, entry) => {
-    expect(parseAssetManifest(manifestText({ "cat.png": entry })).ok).toBe(
-      false
-    );
+    expect(
+      parseAssetManifest(manifestText({ "cat.png": entry }), "ja").ok
+    ).toBe(false);
   });
 
   it("ファイル名として使えない名前は断る", () => {
     const result = parseAssetManifest(
       manifestText({
         "img/cat.png": { sha256: DIGEST, size: 1, mime: "image/png" },
-      })
+      }),
+      "ja"
     );
     expect(result.ok).toBe(false);
   });
@@ -131,7 +138,8 @@ describe("parseAssetManifest", () => {
           size: 1,
           mime: "application/json",
         },
-      })
+      }),
+      "ja"
     );
     expect(result.ok).toBe(false);
   });
@@ -161,7 +169,7 @@ describe("serializeAssetManifest", () => {
   });
 
   it("読み直すと同じ一覧になる", () => {
-    const result = parseAssetManifest(serializeAssetManifest(manifest));
+    const result = parseAssetManifest(serializeAssetManifest(manifest), "ja");
     expect(result.ok && result.manifest).toEqual(manifest);
   });
 
@@ -174,17 +182,17 @@ describe("serializeAssetManifest", () => {
 
 describe("readAssetManifest", () => {
   it("assets.json が無ければ null (「無い」と「空」を区別する)", () => {
-    expect(readAssetManifest({ "sketch.js": "" })).toBeNull();
+    expect(readAssetManifest({ "sketch.js": "" }, "ja")).toBeNull();
   });
 
   it("空の一覧は null ではなく空として読む", () => {
     const files = withAssetManifest({ "sketch.js": "" }, emptyAssetManifest());
-    const result = readAssetManifest(files);
+    const result = readAssetManifest(files, "ja");
     expect(result?.ok).toBe(true);
   });
 
   it("壊れていれば理由を返す", () => {
-    const result = readAssetManifest({ [ASSET_MANIFEST_FILE]: "nope" });
+    const result = readAssetManifest({ [ASSET_MANIFEST_FILE]: "nope" }, "ja");
     expect(result?.ok).toBe(false);
   });
 });

@@ -251,7 +251,10 @@ const id = (name: string) => `stage-editor-${name}`;
           type="button"
           class="se-row"
           data-seat
-          data-code="客"
+          data-code={
+            /* eslint-disable-next-line p5stage/both-languages -- 保存する識別子 */
+            "客"
+          }
           aria-pressed="false"
         >
           <Fragment set:html={ICONS.visibility} />

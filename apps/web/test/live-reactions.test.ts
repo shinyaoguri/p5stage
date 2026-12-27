@@ -73,7 +73,7 @@ describe("種類の一覧", () => {
     expect(new Set(ids).size).toBe(ids.length);
     for (const kind of REACTION_KINDS) {
       expect(kind.emoji).not.toBe("");
-      expect(reactionKindView(kind.id).label).not.toBe("");
+      expect(reactionKindView(kind.id, "ja").label).not.toBe("");
     }
   });
 });

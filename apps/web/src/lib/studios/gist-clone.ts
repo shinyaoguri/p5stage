@@ -75,7 +75,7 @@ export interface GistCloneScriptInput {
   readonly origin: string;
   readonly now: number;
   /** コメントの言語。主催が開いていた設定の画面と同じにする。 */
-  readonly locale?: Locale;
+  readonly locale: Locale;
 }
 
 /** スクリプトのコメント。`\n` は 1 行ずつのコメントになる。実行中の表示はどの端末でも読める英数字だけにする。 */
@@ -266,7 +266,7 @@ export function gistCloneFileName(studioId: string): string {
  * 数えない (届く前までの版は入る。流し直せば届いた版まで進む)。
  */
 export function buildGistCloneScript(input: GistCloneScriptInput): string {
-  const t = scriptMessages(input.locale ?? "ja");
+  const t = scriptMessages(input.locale);
   const plans = planGistClones(input);
   const root = gistCloneRoot(input.studioId);
   const pending = plans.filter((plan) => plan.target.pending).length;

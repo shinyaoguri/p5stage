@@ -243,7 +243,7 @@ export function groupSubmitTargets(
 export function submitStateNote(
   kind: EntryKind,
   state: SubmitTargetState,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   const t = submitMessages(locale);
   const placed = kind === "pick" ? t.placed : t.submitted;
@@ -263,7 +263,7 @@ export function submitStateNote(
 export function submitActionLabel(
   kind: EntryKind,
   action: "submit" | "resubmit" | null,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   const t = submitMessages(locale);
   const pick = kind === "pick";
@@ -287,7 +287,7 @@ export function receivingNote(
   receiving: ReceivingState,
   opensAt: number | null,
   timeZone: string,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   if (kind === "pick") return "";
   const t = submitMessages(locale);
@@ -316,7 +316,7 @@ export function limitNote(
   state: SubmitTargetState,
   entryLimit: number | null,
   limitReached: boolean,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   if (kind === "pick" || entryLimit === null || state !== "none") return "";
   const t = submitMessages(locale);
@@ -333,7 +333,7 @@ export function publicOnlyNote(
   kind: EntryKind,
   publicOnly: boolean,
   visibility: Visibility,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   if (kind === "pick" || !publicOnly) return "";
   const t = submitMessages(locale);

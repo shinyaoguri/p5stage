@@ -169,7 +169,7 @@ describe("埋め込み (YouTube / Vimeo)", () => {
   it("embedOf は書かれた URL の残りを持ち込まない", () => {
     expect(
       embedOf("https://www.youtube.com/watch?v=dQw4w9WgXcQ&autoplay=1#x")
-    ).toEqual({ src: youtube, title: "YouTube の動画" });
+    ).toEqual({ src: youtube, title: "YouTube" });
     expect(embedOf("https://user:pass@youtu.be/dQw4w9WgXcQ")).toBeNull();
     expect(embedOf("ftp://youtu.be/dQw4w9WgXcQ")).toBeNull();
     expect(embedOf("not a url")).toBeNull();

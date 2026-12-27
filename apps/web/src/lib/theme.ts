@@ -39,7 +39,7 @@ export const DEFAULT_THEME_ID = "teal" satisfies ThemeId;
 const CUSTOM_THEME_LABEL = { en: "Your colors", ja: "自分の色" } as const;
 
 /** 画面に出すテーマの名前。 */
-export const themeLabel = (id: ThemeId, locale: Locale = "ja"): string =>
+export const themeLabel = (id: ThemeId, locale: Locale): string =>
   (THEMES.find((theme) => theme.id === id)?.label ?? CUSTOM_THEME_LABEL)[
     locale
   ];

@@ -44,7 +44,10 @@ export const themePanel = (page: Page): Locator => page.locator("#theme-panel");
 
 /** 選ぶ画面の中の、テーマのタイル。 */
 export const themeTile = (page: Page, id: ThemeId): Locator =>
-  themePanel(page).getByRole("radio", { name: themeLabel(id), exact: true });
+  themePanel(page).getByRole("radio", {
+    name: themeLabel(id, "ja"),
+    exact: true,
+  });
 
 /** 開いている画面からテーマを選ぶ。 */
 export const pickTheme = (page: Page, id: ThemeId): Promise<void> =>

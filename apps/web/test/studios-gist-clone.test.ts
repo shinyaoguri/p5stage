@@ -341,6 +341,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
       ],
       origin: "https://p5stage.example",
       now: 0,
+      locale: "ja",
     });
     const { calls, cwd, status } = run(script);
     expect(status).toBe(0);
@@ -381,6 +382,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
       targets: [target({ sketchTitle: "b\r\nrm -rf ~ c" })],
       origin: "https://p5stage.example",
       now: 0,
+      locale: "ja",
     });
     const executable = script
       .split("\n")
@@ -397,6 +399,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
       targets: [target({})],
       origin: "https://p5stage.example",
       now: 0,
+      locale: "ja",
     });
     const first = run(script);
     expect(first.calls).toHaveLength(1);
@@ -425,6 +428,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
         targets: [target({})],
         origin: "https://p5stage.example",
         now: 0,
+        locale: "ja",
       })
     );
     expect(first.status).toBe(0);
@@ -437,6 +441,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
         targets: [target({ gistId: GIST_B, sketchId: "SketchBBBBBBBBBB" })],
         origin: "https://p5stage.example",
         now: 0,
+        locale: "ja",
       }),
       { base: first.base }
     );
@@ -453,6 +458,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
       targets: [],
       origin: "https://p5stage.example",
       now: 0,
+      locale: "ja",
     });
     expect(script).toContain("GIT_TERMINAL_PROMPT=0");
     expect(script).toContain("export GIT_TERMINAL_PROMPT");
@@ -469,6 +475,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
       ],
       origin: "https://p5stage.example",
       now: 0,
+      locale: "ja",
     });
     const { calls, status, stderr } = run(script, { failOn: "alice" });
     expect(calls).toHaveLength(2);
@@ -487,6 +494,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
       ],
       origin: "https://p5stage.example",
       now: 0,
+      locale: "ja",
     });
     expect(script).toContain(
       "# うち 1 件は、出された版がまだ作者の Gist に届いていません"
@@ -519,6 +527,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
       targets: [target({})],
       origin: "https://p5stage.example",
       now: 0,
+      locale: "ja",
     });
     expect(script).not.toContain("届いていません");
     const { status, stderr } = run(script);
@@ -550,6 +559,7 @@ describe("buildGistCloneScript を実際に sh で流す", () => {
       targets: [],
       origin: "https://p5stage.example",
       now: 0,
+      locale: "ja",
     });
     const { calls, status } = run(script);
     expect(calls).toEqual([]);

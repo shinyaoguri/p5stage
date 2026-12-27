@@ -47,13 +47,13 @@ describe("ライセンス (ADR 0098)", () => {
 
 describe("licenseAssetNote (アセットを使う作品の断り — #395)", () => {
   it("使っている数と、出典を書くことを言う", () => {
-    expect(licenseAssetNote(2)).toContain("2 個");
-    expect(licenseAssetNote(2)).toContain("出典");
+    expect(licenseAssetNote(2, "ja")).toContain("2 個");
+    expect(licenseAssetNote(2, "ja")).toContain("出典");
   });
 
   it("使っていなければ (読めない数も) 何も言わない", () => {
     for (const count of [0, -1, 1.5, Number.NaN]) {
-      expect(licenseAssetNote(count)).toBeNull();
+      expect(licenseAssetNote(count, "ja")).toBeNull();
     }
   });
 });

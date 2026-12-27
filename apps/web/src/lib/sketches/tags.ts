@@ -40,7 +40,7 @@ const FORBIDDEN = /[\p{Cc}\p{Cf},]/u;
  * 空白を `-` にするのは、URL に出す値でもあるため。落とすと語の境界が消え
  * (`flow field` → `flowfield`)、そのままにすると `%20` が混ざって読めなくなる。
  */
-export function normalizeTag(value: unknown, locale: Locale = "ja"): string {
+export function normalizeTag(value: unknown, locale: Locale): string {
   const t = savingMessages(locale);
   if (typeof value !== "string") {
     throw new SketchInputError("タグは文字列で指定してください");
@@ -70,7 +70,7 @@ export function normalizeTag(value: unknown, locale: Locale = "ja"): string {
  * 個数を数えるのは重複を落とした後 — 同じ語を並べただけで上限に当たるのは、
  * 利用者から見て理由が分からない。
  */
-export function parseTags(value: unknown, locale: Locale = "ja"): string[] {
+export function parseTags(value: unknown, locale: Locale): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) {
     throw new SketchInputError("タグは配列で指定してください");
@@ -96,7 +96,7 @@ export function parseTags(value: unknown, locale: Locale = "ja"): string[] {
  * 形をエラーにすると、まだ書き終えていない人を叱ることになる。中身のある要素の
  * 検査は `parseTags` に任せる。
  */
-export function parseTagInput(text: string, locale: Locale = "ja"): string[] {
+export function parseTagInput(text: string, locale: Locale): string[] {
   return parseTags(
     text.split(",").filter((part) => part.trim() !== ""),
     locale
@@ -117,7 +117,7 @@ export function formatTagInput(tags: readonly string[]): string {
  */
 export function canonicalTag(value: string): string | null {
   try {
-    return normalizeTag(value);
+    return normalizeTag(value, "ja");
   } catch {
     return null;
   }

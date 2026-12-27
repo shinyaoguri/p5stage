@@ -43,7 +43,7 @@ function updatedTime(page: Page) {
 
 /** `datetime` を指定したタイムゾーンで描いた文字 (サーバと同じ書式)。 */
 function expectedText(datetime: string, timeZone: string): string {
-  return formatDateTime(Date.parse(datetime), timeZone);
+  return formatDateTime(Date.parse(datetime), timeZone, "ja");
 }
 
 /**

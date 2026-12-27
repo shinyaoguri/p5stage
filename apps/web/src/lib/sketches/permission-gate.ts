@@ -16,22 +16,21 @@ import { sketchMessages } from "../i18n/sketch";
  */
 export function gatedFeatureNames(
   features: Iterable<GatedFeature>,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   const wanted = new Set(features);
   const names = GATED_FEATURES.filter((feature) => wanted.has(feature)).map(
     (feature) => sketchMessages(locale)[feature]
   );
-  if (locale === "en") {
-    return new Intl.ListFormat("en", { type: "conjunction" }).format(names);
-  }
-  return names.join(names.length === 2 ? "と" : "・");
+  return locale === "en"
+    ? new Intl.ListFormat("en", { type: "conjunction" }).format(names)
+    : names.join(names.length === 2 ? "と" : "・");
 }
 
 /** ボタンの文言。例: 「この作品にカメラとマイクを使わせる」。 */
 export function permissionGateLabel(
   features: Iterable<GatedFeature>,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   return sketchMessages(locale).permission(gatedFeatureNames(features, locale));
 }

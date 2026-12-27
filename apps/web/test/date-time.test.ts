@@ -34,15 +34,15 @@ describe("formatDateTime", () => {
   });
 
   it("サーバは JST の壁時計で描く (UTC の 09:00 は 18:00)", () => {
-    expect(formatDateTime(EVENING_JST, SERVER_TIME_ZONE)).toBe(
+    expect(formatDateTime(EVENING_JST, SERVER_TIME_ZONE, "ja")).toBe(
       "2026/12/5 18:00"
     );
   });
 
   it("別のタイムゾーンを渡せばその壁時計になる", () => {
-    expect(formatDateTime(EVENING_JST, "UTC")).toBe("2026/12/5 09:00");
+    expect(formatDateTime(EVENING_JST, "UTC", "ja")).toBe("2026/12/5 09:00");
     // 12 月の New York は UTC-5 (冬時間)。
-    expect(formatDateTime(EVENING_JST, "America/New_York")).toBe(
+    expect(formatDateTime(EVENING_JST, "America/New_York", "ja")).toBe(
       "2026/12/5 04:00"
     );
   });
@@ -50,15 +50,19 @@ describe("formatDateTime", () => {
   it("日付の変わり目: UTC で前日の夜は、JST では翌日になる", () => {
     // 2026-12-04 15:30 UTC = 2026-12-05 00:30 JST
     const instant = Date.UTC(2026, 11, 4, 15, 30);
-    expect(formatDateTime(instant, SERVER_TIME_ZONE)).toBe("2026/12/5 00:30");
-    expect(formatDateTime(instant, "UTC")).toBe("2026/12/4 15:30");
+    expect(formatDateTime(instant, SERVER_TIME_ZONE, "ja")).toBe(
+      "2026/12/5 00:30"
+    );
+    expect(formatDateTime(instant, "UTC", "ja")).toBe("2026/12/4 15:30");
   });
 
   it("年の変わり目: JST の元日 0 時は、New York ではまだ大晦日", () => {
     // 2026-12-31 15:00 UTC = 2027-01-01 00:00 JST = 2026-12-31 10:00 EST
     const instant = Date.UTC(2026, 11, 31, 15, 0);
-    expect(formatDateTime(instant, SERVER_TIME_ZONE)).toBe("2027/1/1 00:00");
-    expect(formatDateTime(instant, "America/New_York")).toBe(
+    expect(formatDateTime(instant, SERVER_TIME_ZONE, "ja")).toBe(
+      "2027/1/1 00:00"
+    );
+    expect(formatDateTime(instant, "America/New_York", "ja")).toBe(
       "2026/12/31 10:00"
     );
   });
@@ -66,15 +70,23 @@ describe("formatDateTime", () => {
   it("夏時間の New York は UTC-4 (同じ JST の時刻でも冬と 1 時間ずれる)", () => {
     // 2026-07-01 09:00 UTC = 18:00 JST = 05:00 EDT
     const instant = Date.UTC(2026, 6, 1, 9, 0);
-    expect(formatDateTime(instant, SERVER_TIME_ZONE)).toBe("2026/7/1 18:00");
-    expect(formatDateTime(instant, "America/New_York")).toBe("2026/7/1 05:00");
+    expect(formatDateTime(instant, SERVER_TIME_ZONE, "ja")).toBe(
+      "2026/7/1 18:00"
+    );
+    expect(formatDateTime(instant, "America/New_York", "ja")).toBe(
+      "2026/7/1 05:00"
+    );
   });
 });
 
 describe("localizeDateTime", () => {
   it("`<time datetime>` の ISO 8601 を閲覧者のタイムゾーンで描く", () => {
     expect(
-      localizeDateTime(new Date(EVENING_JST).toISOString(), "America/New_York")
+      localizeDateTime(
+        new Date(EVENING_JST).toISOString(),
+        "America/New_York",
+        "ja"
+      )
     ).toBe("2026/12/5 04:00");
   });
 
@@ -90,14 +102,14 @@ describe("localizeDateTime", () => {
       0,
     ];
     for (const instant of instants) {
-      const server = formatDateTime(instant, SERVER_TIME_ZONE);
+      const server = formatDateTime(instant, SERVER_TIME_ZONE, "ja");
       const datetime = new Date(instant).toISOString();
-      expect(localizeDateTime(datetime, "Asia/Tokyo")).toBe(server);
+      expect(localizeDateTime(datetime, "Asia/Tokyo", "ja")).toBe(server);
     }
   });
 
   it("読めない値なら null (サーバの文字を残す)", () => {
-    expect(localizeDateTime("", "Asia/Tokyo")).toBeNull();
-    expect(localizeDateTime("not a date", "Asia/Tokyo")).toBeNull();
+    expect(localizeDateTime("", "Asia/Tokyo", "ja")).toBeNull();
+    expect(localizeDateTime("not a date", "Asia/Tokyo", "ja")).toBeNull();
   });
 });

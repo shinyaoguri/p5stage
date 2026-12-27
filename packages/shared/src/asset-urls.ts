@@ -68,7 +68,7 @@ export function assetUrlsForFiles(
 ): Record<string, string> {
   if (assetsOrigin === null) return {};
 
-  const result = readAssetManifest(files);
+  const result = readAssetManifest(files, "ja");
   if (result === null || !result.ok) return {};
 
   return assetUrlsFromManifest(result.manifest, assetsOrigin);

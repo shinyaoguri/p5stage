@@ -111,7 +111,7 @@ function hasControlChar(name: string): boolean {
  */
 export function fileNameError(
   name: string,
-  locale: LocalizedLanguage = "ja"
+  locale: LocalizedLanguage
 ): string | null {
   const reason = fileNameProblem(name);
   return reason === null ? null : reason[locale];
@@ -156,7 +156,7 @@ function fileNameProblem(name: string): Localized | null {
 
 /** ファイル名として使えるか。 */
 export function isValidFileName(name: string): boolean {
-  return fileNameError(name) === null;
+  return fileNameError(name, "ja") === null;
 }
 
 /** 内容のバイト数 (UTF-8)。上限判定は文字数ではなくバイト数で行う。 */
@@ -170,6 +170,7 @@ export function fileByteLength(content: string): number {
  * 例外ではなく一覧を返すのは、エディタが複数の違反をまとめて表示できるようにするため。
  */
 export function validateSketchFiles(files: SketchFiles): string[] {
+  /* eslint-disable p5stage/both-languages -- API の応答の message に入る。英語は api-errors.ts が符号から出す */
   const errors: string[] = [];
   const names = Object.keys(files);
 
@@ -198,6 +199,7 @@ export function validateSketchFiles(files: SketchFiles): string[] {
     }
   }
 
+  /* eslint-enable p5stage/both-languages */
   return errors;
 }
 

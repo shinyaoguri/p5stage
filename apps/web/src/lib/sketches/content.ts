@@ -114,7 +114,7 @@ export function syncResolvePath(sketchId: string): string {
 export function pendingArchivePath(
   sketchId: string,
   part: number,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   const path = `/api/sketches/${encodeURIComponent(sketchId)}/archive/pending?part=${part}`;
   return locale === "en" ? `${path}&lang=en` : path;

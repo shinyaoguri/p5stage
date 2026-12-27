@@ -309,7 +309,9 @@ export function namesMatchingRule(
   const seen = new Set<string>();
 
   const parsed =
-    project.manifest === null ? null : parseAssetManifest(project.manifest);
+    project.manifest === null
+      ? null
+      : parseAssetManifest(project.manifest, "ja");
   if (parsed !== null && parsed.ok) {
     const assets = parsed.manifest.assets;
     for (const name of Object.keys(assets).sort((a, b) => a.localeCompare(b))) {

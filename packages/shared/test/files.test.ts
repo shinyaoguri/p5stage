@@ -14,17 +14,19 @@ import {
 
 describe("fileNameError", () => {
   it("使える名前には理由を返さない", () => {
-    expect(fileNameError("sketch.js")).toBeNull();
+    expect(fileNameError("sketch.js", "ja")).toBeNull();
   });
 
   it("理由をファイル名ごとに書き分ける (エディタがそのまま表示する)", () => {
     // 「なぜ駄目か」が分かる文言であること。文面そのものではなく要点で確かめる。
-    expect(fileNameError("")).toContain("入力");
-    expect(fileNameError(" sketch.js")).toContain("空白");
-    expect(fileNameError("lib/util.js")).toContain("フォルダ");
-    expect(fileNameError("a".repeat(256))).toContain("長すぎ");
-    expect(fileNameError("..")).toContain("使えません");
-    expect(fileNameError(`a${String.fromCharCode(0)}b.js`)).toContain("文字");
+    expect(fileNameError("", "ja")).toContain("入力");
+    expect(fileNameError(" sketch.js", "ja")).toContain("空白");
+    expect(fileNameError("lib/util.js", "ja")).toContain("フォルダ");
+    expect(fileNameError("a".repeat(256), "ja")).toContain("長すぎ");
+    expect(fileNameError("..", "ja")).toContain("使えません");
+    expect(fileNameError(`a${String.fromCharCode(0)}b.js`, "ja")).toContain(
+      "文字"
+    );
   });
 });
 
@@ -39,7 +41,7 @@ describe("isReservedFileName", () => {
   });
 
   it("ファイル名としては妥当のまま (過去のコピーや下書きを読めなくしない)", () => {
-    expect(fileNameError(LICENSE_FILE)).toBeNull();
+    expect(fileNameError(LICENSE_FILE, "ja")).toBeNull();
     expect(
       parseSketchFiles({ [LICENSE_FILE]: "MIT", [ENTRY_FILE]: "" })
     ).not.toBeNull();

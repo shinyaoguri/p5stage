@@ -5,6 +5,7 @@ import { defineMessages } from "./messages";
 /** サーバーが返す理由は日本語だけなので、英語の文には入れない (#1312 で符号から英語にする)。 */
 type Reason = (reason: string) => string;
 
+// eslint-disable-next-line p5stage/both-languages -- 日本語の文の中だけで使う
 const KIND_JA = { sketch: "作品", stage: "ステージ" } as const;
 
 export const sketchMessages = defineMessages(

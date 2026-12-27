@@ -124,7 +124,7 @@ function parseEntry(
  */
 export function parseAssetManifest(
   text: string,
-  locale: LocalizedLanguage = "ja"
+  locale: LocalizedLanguage
 ): AssetManifestResult {
   const invalid = (reason: Localized): AssetManifestResult => ({
     ok: false,
@@ -226,7 +226,7 @@ export function serializeAssetManifest(manifest: AssetManifest): string {
  */
 export function readAssetManifest(
   files: SketchFiles,
-  locale: LocalizedLanguage = "ja"
+  locale: LocalizedLanguage
 ): AssetManifestResult | null {
   const text = files[ASSET_MANIFEST_FILE];
   if (text === undefined) return null;
@@ -261,7 +261,7 @@ export function manifestDigests(manifest: AssetManifest): string[] {
  * 編集で、断る機会の無いまま壊れた形が入ってくることはある。
  */
 export function referencedDigests(files: SketchFiles): string[] {
-  const result = readAssetManifest(files);
+  const result = readAssetManifest(files, "ja");
   if (result === null || !result.ok) return [];
   return manifestDigests(result.manifest);
 }

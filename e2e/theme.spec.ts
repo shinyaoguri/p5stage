@@ -200,10 +200,10 @@ test.describe("テーマ", () => {
     const row = settingsDrawer(page).locator(
       '[data-setting-key="siteTheme"] button'
     );
-    await expect(row).toHaveText(themeLabel("teal"));
+    await expect(row).toHaveText(themeLabel("teal", "ja"));
     await row.click();
     await pickTheme(page, "rose");
-    await expect(row).toHaveText(themeLabel("rose"));
+    await expect(row).toHaveText(themeLabel("rose", "ja"));
     await expect(monacoRoot).not.toHaveClass(/\bvs-dark\b/);
     await expect
       .poll(() => code.evaluate((el) => getComputedStyle(el).color))

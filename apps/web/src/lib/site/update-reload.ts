@@ -46,7 +46,7 @@ export interface ReloadPrecautions {
 /** 送っていない変更があるときの問い。 */
 export function reloadQuestion(
   draftKept: boolean,
-  locale: Locale = "ja"
+  locale: Locale
 ): ReloadQuestion {
   const t = editorMessages(locale);
   return draftKept
@@ -69,7 +69,7 @@ export function reloadQuestion(
 /** 再読み込みしてよいか。取りやめたら false (何も変えずに戻る)。 */
 export async function prepareReload(
   precautions: ReloadPrecautions,
-  locale: Locale = "ja"
+  locale: Locale
 ): Promise<boolean> {
   await precautions.waitForSave();
   await precautions.flushDraft();
