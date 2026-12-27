@@ -18,6 +18,7 @@
  *
  */
 
+import { isMac, shortcutLabel } from "../../lib/ui/shortcut-list";
 import { editorMessages } from "../../lib/i18n/editor";
 import { pageLocale } from "../ui/page-locale";
 import "../../styles/project-bar.css";
@@ -29,16 +30,6 @@ import {
 } from "../ui/toolbar-button";
 
 const t = editorMessages(pageLocale());
-
-/**
- * 実行ショートカットの表記。
- *
- * Monaco の割り当てと同じ材料 (`navigator.userAgent`) から引く。実行の keydown は
- * 本体が直接見て ⌘ と Ctrl の両方を受けるが、**表記は 1 つに絞る**方が読みやすい。
- */
-function runShortcutLabel(): string {
-  return navigator.userAgent.includes("Macintosh") ? "⌘+Enter" : "Ctrl+Enter";
-}
 
 export interface ProjectBarOptions {
   /** 実行が押された (止まっているとき)。 */
@@ -158,7 +149,7 @@ export class ProjectBar {
     setToolbarButtonIcon(this.#button, this.#running ? "stop" : "play");
     setToolbarButtonLabel(
       this.#button,
-      this.#running ? t.stop : t.runKey(runShortcutLabel())
+      this.#running ? t.stop : t.runKey(shortcutLabel("run", isMac()))
     );
     // 「実行中で、かつ実行後に編集した」だけ。止まっているときは出さない。
     this.#button.classList.toggle("is-stale", this.#running && this.#stale);

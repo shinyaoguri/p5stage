@@ -68,6 +68,10 @@ const SHOTS = [
   { file: "editor.png", caption: "エディタと右のパネル (1280)" },
   { file: "inspector-work.png", caption: "右のパネルの「作品」 #1275" },
   { file: "inspector-view.png", caption: "右のパネルの「表示」(明) #1275" },
+  {
+    file: "inspector-shortcuts.png",
+    caption: "「表示」から開いたショートカットの一覧 #1297",
+  },
   { file: "inspector-assets.png", caption: "右のパネルの「アセット」 #1275" },
   {
     file: "inspector-reference.png",
@@ -404,6 +408,11 @@ function scenes(): void {
       await page.locator("#inspect-close").focus();
       await settle(page);
       await page.screenshot({ path: shotPath(`inspector-${tab}.png`) });
+      if (tab === "view") {
+        await page.locator("#shortcuts-open").click();
+        await expect(page.locator("#shortcuts")).toBeVisible();
+        await page.screenshot({ path: shotPath("inspector-shortcuts.png") });
+      }
     }
   });
 

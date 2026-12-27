@@ -1,8 +1,17 @@
 /** 右の 1 枚のパネル (ADR 0123)。タブと開閉は editor-tools.ts、ここは「表示」のタブと節の案内。 */
+import { editorMessages } from "../../lib/i18n/editor";
+import { pageLocale } from "../ui/page-locale";
 import { EditorTools, type ToolTab } from "./editor-tools";
 import type { CodeView } from "../../lib/sketches/view-mode";
 import { SETTING_DEFS, type EditorSettings } from "../settings/definitions";
 import { withSetting } from "../settings/settings";
+import {
+  isMac,
+  shortcutLabel,
+  type ShortcutId,
+} from "../../lib/ui/shortcut-list";
+
+const t = editorMessages(pageLocale());
 
 function find<T extends HTMLElement = HTMLElement>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -19,6 +28,8 @@ export interface InspectorOptions {
   readonly view: CodeView;
   onChange(next: EditorSettings): void;
   onSelectView(next: CodeView): void;
+  /** 開いているファイルを整形する。 */
+  onFormat(): void;
   /** p5.js の資料の読み込み。「資料」のタブを見せている間だけ動く。 */
   readonly loadReference: ToolTab<Tab>["load"];
 }
@@ -45,6 +56,7 @@ export class Inspector {
     split: find("#view-split"),
     art: find("#view-art"),
   };
+  readonly #format = find<HTMLButtonElement>("#format-code");
   #settings: EditorSettings;
   #view: CodeView;
 
@@ -98,6 +110,11 @@ export class Inspector {
         )
       );
     });
+    this.#format.addEventListener("click", () => {
+      if (this.#format.getAttribute("aria-disabled") !== "true")
+        options.onFormat();
+    });
+    this.#setupShortcuts();
     this.#adapt.addEventListener("change", () =>
       change(withSetting(this.#settings, "adaptTextColor", this.#adapt.checked))
     );
@@ -146,6 +163,40 @@ export class Inspector {
   setAssetsCount(text: string | null): void {
     this.#assetsCount.hidden = text === null;
     this.#assetsCount.textContent = text ?? "";
+  }
+
+  /** 開いているファイルを整形できるか。できない間も押せて、理由は `title` が言う。 */
+  setFormattable(formattable: boolean): void {
+    this.#format.setAttribute("aria-disabled", String(!formattable));
+    this.#format.title = formattable ? "" : t.cannotFormat;
+  }
+
+  /** キーの一覧を、「表示」のタブの中で入れ替えて見せる (#1297)。 */
+  #setupShortcuts(): void {
+    const mac = isMac();
+    for (const key of document.querySelectorAll<HTMLElement>(
+      "#inspect-view [data-shortcut]"
+    ))
+      key.textContent = shortcutLabel(key.dataset.shortcut as ShortcutId, mac);
+    const settings = find("#view-settings");
+    const list = find("#shortcuts");
+    const open = find("#shortcuts-open");
+    const close = find("#shortcuts-close");
+    const show = (shown: boolean) => {
+      settings.hidden = shown;
+      list.hidden = !shown;
+      open.setAttribute("aria-expanded", String(shown));
+    };
+    open.addEventListener("click", () => {
+      show(true);
+      close.focus();
+    });
+    close.addEventListener("click", () => {
+      show(false);
+      open.focus();
+    });
+    // タブを押し直したときは、いつもの設定に戻す。
+    find("#inspect-tab-view").addEventListener("click", () => show(false));
   }
 
   hideOnNarrowScreen(): void {

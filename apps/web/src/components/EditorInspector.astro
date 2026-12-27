@@ -7,6 +7,7 @@ import { editorMessages } from "../lib/i18n/editor";
 import { savingMessages } from "../lib/i18n/saving";
 import { sketchMessages } from "../lib/i18n/sketch";
 import EditorReference from "./EditorReference.astro";
+import { SHORTCUT_IDS } from "../lib/ui/shortcut-list";
 import MenuItemBody from "./MenuItemBody.astro";
 import SketchEditDrawer from "./SketchEditDrawer.astro";
 import { ICONS } from "../scripts/ui/toolbar-button";
@@ -187,74 +188,110 @@ const views = [
     aria-labelledby="inspect-tab-view"
     hidden
   >
-    <div
-      id="view-mode-controls"
-      class="segmented-switch"
-      role="group"
-      aria-label={t.viewMode}
-    >
-      {views.map(([key, label]) => (
+    <div id="view-settings" class="inspect-fields">
+      <div
+        id="view-mode-controls"
+        class="segmented-switch"
+        role="group"
+        aria-label={t.viewMode}
+      >
+        {views.map(([key, label]) => (
+          <button
+            type="button"
+            class="toolbar-btn segmented-switch-text"
+            id={"view-" + key}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div class="inspect-rulers">
+        {sliders.map(([key, label, unit]) => {
+          const { min, max, step } = SETTING_DEFS[key];
+          return (
+            <div class="inspect-ruler">
+              {label}
+              <input
+                type="number"
+                data-number={key}
+                min={min}
+                max={max}
+                step={step}
+                aria-label={label + (unit ? " (" + unit + ")" : "")}
+              />
+              <input
+                type="range"
+                data-param={key}
+                aria-label={label}
+                min={min}
+                max={max}
+                step={step}
+              />
+              <span>
+                <output></output>
+                {unit}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <label class="inspect-check">
+        <input type="checkbox" id="inspect-adapt-color" />
+        {SETTING_DEFS.adaptTextColor.label[locale]}
+      </label>
+      <label>
+        {t.font}
+        <input
+          type="text"
+          id="inspect-font"
+          maxlength="256"
+          list="font-choices"
+          spellcheck="false"
+          autocomplete="off"
+        />
+      </label>
+      <datalist id="font-choices">
+        {["M PLUS 1 Code", "Menlo", "Monaco", "Courier New", "monospace"].map(
+          (value) => (
+            <option value={value} />
+          )
+        )}
+      </datalist>
+      <div class="inspect-links inspect-code-tools">
+        <button type="button" class="menu-item" id="format-code">
+          <span class="menu-item-label">{t.formatCode}</span>
+          <kbd data-shortcut="format"></kbd>
+        </button>
         <button
           type="button"
-          class="toolbar-btn segmented-switch-text"
-          id={"view-" + key}
+          class="menu-item"
+          id="shortcuts-open"
+          aria-controls="shortcuts"
+          aria-expanded="false"
         >
-          {label}
+          <span class="menu-item-label">{t.shortcuts}</span>
+          <span aria-hidden="true">›</span>
         </button>
-      ))}
+      </div>
     </div>
-    <div class="inspect-rulers">
-      {sliders.map(([key, label, unit]) => {
-        const { min, max, step } = SETTING_DEFS[key];
-        return (
-          <div class="inspect-ruler">
-            {label}
-            <input
-              type="number"
-              data-number={key}
-              min={min}
-              max={max}
-              step={step}
-              aria-label={label + (unit ? " (" + unit + ")" : "")}
-            />
-            <input
-              type="range"
-              data-param={key}
-              aria-label={label}
-              min={min}
-              max={max}
-              step={step}
-            />
-            <span>
-              <output></output>
-              {unit}
-            </span>
-          </div>
-        );
-      })}
+    {/* キーの一覧。表記は端末で違うので inspector.ts が入れる。 */}
+    <div id="shortcuts" hidden>
+      <button type="button" class="menu-item" id="shortcuts-close">
+        <span aria-hidden="true">‹</span>
+        <span class="menu-item-label">{t.backToView}</span>
+      </button>
+      <h2>{t.shortcuts}</h2>
+      <dl>
+        {SHORTCUT_IDS.map((id) => (
+          <>
+            <dt>{t.shortcutName(id)}</dt>
+            <dd>
+              <kbd data-shortcut={id} />
+            </dd>
+          </>
+        ))}
+      </dl>
     </div>
-    <label class="inspect-check">
-      <input type="checkbox" id="inspect-adapt-color" />
-      {SETTING_DEFS.adaptTextColor.label[locale]}
-    </label>
-    <label>
-      {t.font}
-      <input
-        type="text"
-        id="inspect-font"
-        maxlength="256"
-        list="font-choices"
-        spellcheck="false"
-        autocomplete="off"
-      />
-    </label>
-    <datalist id="font-choices">
-      {["M PLUS 1 Code", "Menlo", "Monaco", "Courier New", "monospace"].map(
-        (value) => (
-          <option value={value} />
-        )
-      )}
-    </datalist>
   </section>
 
   <section

@@ -655,6 +655,7 @@ const presencePingMs = presenceTiming(
       view: currentView(),
       onChange: updateSettings,
       onSelectView: selectView,
+      onFormat: () => void editor.format(),
       loadReference: (signal) => editor.loadReference(signal),
     });
 
@@ -1010,10 +1011,12 @@ const presencePingMs = presenceTiming(
       },
       onFilesChanged: (fileNames, activeFile) => {
         tabs.render(fileNames, activeFile);
+        inspector.setFormattable(editor.formattable);
         onEdited();
         refreshAssets();
       },
     });
+    inspector.setFormattable(editor.formattable);
 
     // 出力の高さを、撮影の結果・道具のパネル・リアクションの位置と、コードの欄の下の余白へ渡す。
     const syncConsoleSpace = () => {
@@ -1785,6 +1788,7 @@ const presencePingMs = presenceTiming(
     const showFrozen = () => {
       frozen = true;
       editor.setReadOnly(true, FROZEN_MESSAGE);
+      inspector.setFormattable(editor.formattable);
       frozenBanner.show();
       // もう Gist に書けないので、ライセンスも変えさせない。
       infoPanel.setFrozen(true);
@@ -1793,6 +1797,7 @@ const presencePingMs = presenceTiming(
     const hideFrozen = () => {
       frozen = false;
       editor.setReadOnly(false);
+      inspector.setFormattable(editor.formattable);
       frozenBanner.hide();
       infoPanel.setFrozen(false);
     };
