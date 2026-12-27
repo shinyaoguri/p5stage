@@ -23,6 +23,9 @@ import { NOTHING, mappedPicture, renderFrame, wholePicture } from "./frame";
 import { LayoutInbox } from "./layout-inbox";
 import { PatternSource } from "./test-pattern";
 
+/** 操作画面の中の絵の、長いほうの画素の上限。 */
+const MAX_CONSOLE_EDGE = 3840;
+
 function main(): void {
   const parentOrigin = readParentOrigin();
   const send = (message: ReceiverMessage): void =>
@@ -70,8 +73,14 @@ function main(): void {
   });
 
   const fitToWindow = (): void => {
-    const width = Math.round(window.innerWidth * window.devicePixelRatio);
-    const height = Math.round(window.innerHeight * window.devicePixelRatio);
+    // 操作画面で拡大した絵 (#1455) は枠が何倍にもなるので、出力の画素より細かくは描かない。
+    const most =
+      place === "console"
+        ? MAX_CONSOLE_EDGE / Math.max(window.innerWidth, window.innerHeight, 1)
+        : Infinity;
+    const density = Math.min(window.devicePixelRatio, most);
+    const width = Math.round(window.innerWidth * density);
+    const height = Math.round(window.innerHeight * density);
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
   };

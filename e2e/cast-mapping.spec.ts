@@ -251,6 +251,71 @@ test("ドラッグと矢印キーで動かす。ありえない形へ引いて�
   await expectColors(output, CORNERS, WHOLE);
 });
 
+test("出力の絵を拡大して細かく合わせる。見る倍率だけが変わる (#1455)", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const output = await perform(page, quarters());
+  await expectColors(output, CORNERS, WHOLE);
+  const box = tool(page, "box");
+  const map = tool(page, "map");
+  const zoom = (name: string) => map.locator(`[data-zoom="${name}"]`);
+  const whole = (await box.boundingBox())!;
+  const handle = (await point(page, "右下").boundingBox())!;
+
+  // 右下のつまみの上で拡大すると、つまみは同じ所に同じ大きさで残る。
+  await point(page, "右下").hover();
+  await page.mouse.wheel(0, -1000);
+  await expect(zoom("fit")).toHaveText("448%");
+  const near = (await point(page, "右下").boundingBox())!;
+  expect([near.width, near.height]).toEqual([handle.width, handle.height]);
+  // ホイールの位置は整数の画素で届くので、1px までのずれが倍率の分だけ広がる。
+  for (const key of ["x", "y"] as const)
+    expect(Math.abs(near[key] - handle[key])).toBeLessThan(4.5);
+  const large = (await box.boundingBox())!;
+  expect(large.width / whole.width).toBeCloseTo(4.48, 1);
+  await expectColors(output, CORNERS, WHOLE);
+
+  // 引いた距離は、拡大した枠の大きさで数える。
+  const middle = [near.x + near.width / 2, near.y + near.height / 2] as const;
+  await page.mouse.down();
+  await page.mouse.move(middle[0] - 96, middle[1], { steps: 4 });
+  await page.mouse.up();
+  const moved = 1920 - Number(await tool(page, "point-x").inputValue());
+  expect(Math.abs(moved - (96 / large.width) * 1920)).toBeLessThan(1.5);
+
+  // 何も無い所を引くと、絵だけが動く。
+  const empty = [middle[0] - 160, middle[1] - 60] as const;
+  await page.mouse.move(...empty);
+  await page.mouse.down();
+  await page.mouse.move(empty[0] + 50, empty[1] + 30, { steps: 4 });
+  await page.mouse.up();
+  const panned = (await box.boundingBox())!;
+  expect(panned.x - large.x).toBeCloseTo(50, 0);
+  expect(panned.y - large.y).toBeCloseTo(30, 0);
+  expect(1920 - Number(await tool(page, "point-x").inputValue())).toBe(moved);
+
+  // 1 つの操作で全体に戻る。続けてキーボードだけで拡大し、動かす。
+  await zoom("fit").click();
+  await expect.poll(() => box.boundingBox()).toEqual(whole);
+  await zoom("in").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(zoom("fit")).toHaveText("225%");
+  const before = (await box.boundingBox())!;
+  await page.keyboard.press("ArrowRight");
+  const after = (await box.boundingBox())!;
+  expect(after.x).toBeLessThan(before.x);
+  // 見えていないつまみへ移ると、そこまで動く。
+  await point(page, "左上").focus();
+  const inside = (await point(page, "左上").boundingBox())!;
+  const view = (await map.boundingBox())!;
+  expect(inside.x).toBeGreaterThanOrEqual(view.x);
+  expect(inside.y).toBeGreaterThanOrEqual(view.y);
+  // 矢印キーは、絵ではなく配置を動かす。
+  expect(1920 - Number(await tool(page, "point-x").inputValue())).toBe(1920);
+});
+
 test("作品の大きさが違っても、選んだ合わせ方で映す", async ({ page }) => {
   const output = await perform(page, quarters("540, 540"));
   // 収める: 高さに合わせ、左右は黒。
