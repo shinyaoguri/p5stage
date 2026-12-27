@@ -330,6 +330,22 @@ const PANELS = [
               hidden
             ></p>
           </div>
+          <div data-part="stage-notice" hidden>
+            <label class="cast-follow">
+              <input
+                type="checkbox"
+                data-control="stage-notice"
+                autocomplete="off"
+              />
+              {t.showOnStage}
+            </label>
+            <p
+              class="cast-warn"
+              data-part="stage-notice-refusal"
+              role="alert"
+              hidden
+            ></p>
+          </div>
           <details class="cast-fold cast-operator">
             <summary>
               {t.cue}

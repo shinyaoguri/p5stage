@@ -1,0 +1,136 @@
+---
+/** ステージのページの「いま上演中」(#1508 / ADR 1508)。1 つも無ければ、欄ごと出さない。 */
+import { SIMULATE_PARAM, WORK_PARAM } from "../../lib/cast/collection";
+import { localePath } from "../../lib/i18n/locale";
+import { stagePageMessages } from "../../lib/i18n/stages";
+import { sketchPath, userPath } from "../../lib/sketches/content";
+import type { StagePerformance } from "../../lib/stages/performances";
+
+interface Props {
+  performances: readonly StagePerformance[];
+  stage: string;
+  /** Cast のオリジン。 */
+  cast: string;
+  /** ほかの人の上演を外せるか。 */
+  manage: boolean;
+}
+const { performances, stage, cast, manage } = Astro.props;
+const t = stagePageMessages(Astro.locals.locale);
+/** 同じ作品と映し方を、会場の模型で見る URL。 */
+const modelUrl = (work: string, mapping: string | null): string => {
+  const url = new URL(localePath(Astro.locals.localeBase, "/"), cast);
+  url.searchParams.set("stage", stage);
+  if (mapping !== null) url.searchParams.set("mapping", mapping);
+  url.searchParams.set(WORK_PARAM, work);
+  url.searchParams.set(SIMULATE_PARAM, "1");
+  return url.href;
+};
+---
+
+<section class="performances" data-performances data-stage={stage}>
+  <h2>{t.performing}</h2>
+  <ul>
+    {performances.map(({ performer, byOwner, mappingId, work }) => (
+      <li>
+        {work !== null && (
+          <>
+            <a class="title" href={sketchPath(work.author, work.id)}>
+              {work.title}
+            </a>
+            {work.author !== performer && (
+              <a class="meta" href={userPath(work.author)}>
+                @{work.author}
+              </a>
+            )}
+          </>
+        )}
+        <a class="meta" href={userPath(performer)}>
+          {t.performedBy(performer)}
+        </a>
+        {work !== null && (
+          <a class="meta" href={modelUrl(work.id, mappingId)}>
+            {t.simulate}
+          </a>
+        )}
+        {manage && !byOwner && (
+          <button
+            type="button"
+            class="button button-dense"
+            data-hide-performance={performer}
+          >
+            {t.hidePerformance}
+          </button>
+        )}
+      </li>
+    ))}
+  </ul>
+  <p class="meta" role="alert" data-hide-error={t.hideFailed}></p>
+</section>
+
+<script>
+  const root = document.querySelector<HTMLElement>("[data-performances]");
+  for (const button of root?.querySelectorAll<HTMLButtonElement>(
+    "[data-hide-performance]"
+  ) ?? [])
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      const query = new URLSearchParams({
+        stage: root!.dataset.stage!,
+        performer: button.dataset.hidePerformance!,
+      });
+      const response = await fetch(`/api/cast/performances?${query}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      }).catch(() => null);
+      if (response?.ok) button.closest("li")!.remove();
+      else {
+        button.disabled = false;
+        const error = root!.querySelector<HTMLElement>("[data-hide-error]")!;
+        error.textContent = error.dataset.hideError!;
+      }
+      if (root!.querySelector("li") === null) root!.remove();
+    });
+</script>
+
+<style>
+  .performances {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 0 var(--page-gutter) calc(3 * var(--unit));
+  }
+
+  h2 {
+    margin: 0 0 var(--unit);
+    font-size: 1rem;
+  }
+
+  ul {
+    display: grid;
+    gap: calc(1.5 * var(--unit));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(0.5 * var(--unit)) calc(1.5 * var(--unit));
+    align-items: baseline;
+    overflow-wrap: anywhere;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .meta {
+    color: var(--muted);
+    font-size: var(--text-meta);
+  }
+
+  .title {
+    color: inherit;
+  }
+</style>

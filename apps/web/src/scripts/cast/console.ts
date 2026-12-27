@@ -15,6 +15,7 @@ import { castMessages } from "../../lib/i18n/cast";
 import { REVISION_PATH } from "../../lib/site/revision-check";
 import { stageNames } from "../../lib/i18n/stage-names";
 import { outputsOf, type Stage } from "../../lib/stages/model";
+import { NOTICE_INTERVAL_MS } from "../../lib/stages/performance-notice";
 import { apiMessage, pageLocale } from "../ui/page-locale";
 import { LiveClient, type LiveState } from "../sketch/live-client";
 import { watchRevision } from "../ui/revision-watch";
@@ -45,6 +46,7 @@ import { OutputWindow } from "./output-window";
 import { Performance } from "./performance";
 import { Playlist } from "./playlist";
 import { latestRehearsal, rehearsalDetail, rehearsalMark } from "./rehearsal";
+import { StageNotice } from "./stage-notice";
 import { soloLabel } from "./surface-list";
 import { SurfacePanel } from "./surface-panel";
 import { castShortcut, mappingHistory, mappingNudge } from "./shortcut";
@@ -139,6 +141,8 @@ export function setUpConsole(root: HTMLElement): void {
   let editorHidden = false;
   let cue: Cue | null = null;
   let tryingCue = false;
+  /** 開いたステージが公開か。 */
+  let openStage = false;
 
   const patterns = find<HTMLSelectElement>('[data-control="pattern"]');
   const lines = find<HTMLInputElement>('[data-control="lines"]');
@@ -357,6 +361,28 @@ export function setUpConsole(root: HTMLElement): void {
   }
   setInterval(() => void verifyShowing(), VERIFY_INTERVAL_MS);
 
+  /** 公開のステージで上演していることを、ステージのページに出す (#1508)。 */
+  const notice = new StageNotice(
+    (stage, next) => api.notePerformance(stage, next),
+    (message) => {
+      setText(part("stage-notice-refusal"), message);
+      render();
+    }
+  );
+  setInterval(() => notice.beat(), NOTICE_INTERVAL_MS);
+
+  function renderNotice(): void {
+    const { playing } = performance.state;
+    const { stageId, opened } = saves;
+    part("stage-notice").hidden = !openStage || stageId === null || visiting();
+    find<HTMLInputElement>('[data-control="stage-notice"]').checked = notice.on;
+    notice.set(
+      stageId !== null && playing !== null && openOutputs().length > 0
+        ? { stage: stageId, work: playing.id, mapping: opened?.id ?? null }
+        : null
+    );
+  }
+
   /** 作品に決めた映し方に替える用意をする。`value` を呼ぶと替わる。 */
   async function prepareShowing(
     id: string,
@@ -491,6 +517,7 @@ export function setUpConsole(root: HTMLElement): void {
     );
     renderPlaylist();
     renderShowing();
+    renderNotice();
     setText(
       part("follow-state"),
       follower === null || followState === "live"
@@ -838,6 +865,9 @@ export function setUpConsole(root: HTMLElement): void {
     stalled = false;
     playlist?.stop();
     performance.end();
+    // 次の上演では、出すかを選び直す。
+    notice.turn(false);
+    render();
   });
   root
     .querySelector('[data-control="simulate"]')
@@ -850,6 +880,10 @@ export function setUpConsole(root: HTMLElement): void {
         ...(lines.checked && { marks: true }),
       });
     });
+  find('[data-control="stage-notice"]').addEventListener("change", () => {
+    setText(part("stage-notice-refusal"), "");
+    notice.turn(!notice.on);
+  });
   const mark = find<HTMLInputElement>('[data-control="mark"]');
   mark.addEventListener("change", () => {
     marked = mark.checked;
@@ -964,6 +998,7 @@ export function setUpConsole(root: HTMLElement): void {
   // 操作画面を離れると作品も止まる。出力窓だけを残さない。
   window.addEventListener("pagehide", () => {
     for (const output of outputs) output.close();
+    if (notice.shownOn !== null) void api.notePerformance(notice.shownOn, null);
   });
   window.addEventListener("beforeunload", (event) => {
     // 保存できていない形があれば、自動保存が自分で止める。
@@ -1186,6 +1221,7 @@ export function setUpConsole(root: HTMLElement): void {
       const stage = (await response.json()) as Stage;
       const targets = outputsOf(stage.scene);
       unread = stage;
+      openStage = stage.visibility === "public";
       editor.setOutputs(
         targets.map(({ width, height, code }) => ({ width, height, code }))
       );
