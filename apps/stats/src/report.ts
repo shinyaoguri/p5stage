@@ -6,7 +6,7 @@
  *   送信と書き出しのアラームの再実行だけ。どちらも余白の間に済む
  * - **集計元の片付け**: 月ごとの Durable Object は、月が明けて `FINALIZE_MARGIN_MS` たったら
  *   最後の書き出しをしてから自分の累計を消す (確定より前に済ませる)
- * - **保持**: 確定から 24 か月で D1 の行を消す (`retentionCutoff`)
+ * - **保持**: 月次の件数は期限を定めず残す (ADR 0815 決定 6)
  * - **公表**: 少数の区分は統合し、総数との差から逆算できる区分を残さない (`suppressSmallCells`)
  *
  * 受け口の Worker と、手元で動かす書き出しのスクリプト (`scripts/stats-export.ts`) の両方が
@@ -18,9 +18,6 @@ export const FINALIZE_MARGIN_MS = 24 * 60 * 60 * 1000;
 
 /** 月が明けてから、その月を確定とみなすまでの余白 (集計元の片付けより後)。 */
 export const CONFIRM_MARGIN_MS = 2 * 24 * 60 * 60 * 1000;
-
-/** 確定から D1 の行を消すまでの月数 (ADR 0126 決定 7 の仮案)。 */
-export const RETENTION_MONTHS = 24;
 
 /** 公表する区分の最小の件数。これに満たない区分は統合するか公表しない。 */
 export const MIN_PUBLISHED_COUNT = 10;
@@ -60,19 +57,6 @@ export function monthEndMs(month: string): number {
 /** 確定した月か。 */
 export function isConfirmed(month: string, now: Date): boolean {
   return now.getTime() >= monthEndMs(month) + CONFIRM_MARGIN_MS;
-}
-
-/**
- * これより前の月の行を D1 から消す、という境の月。
- *
- * 月 M は、明けてから 24 か月 (= M + 25 か月目の 1 日) を過ぎたら消す。確定の余白 (2 日) は
- * 保持の長さに比べて小さいので数えない。
- */
-export function retentionCutoff(now: Date): string {
-  const current = new Date(now.getTime() + JST_OFFSET_MS)
-    .toISOString()
-    .slice(0, 7);
-  return addMonths(current, -RETENTION_MONTHS);
 }
 
 /** 月ごとの Durable Object が書き出しの後にすること。 */

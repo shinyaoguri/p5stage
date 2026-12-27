@@ -63,7 +63,7 @@ describe("p5stage-stats の wrangler.jsonc", () => {
     expect(webIds).not.toContain(d1.database_id);
   });
 
-  it("保持の期限を過ぎた行を消す Cron を毎日動かす (#829)", () => {
+  it("保持の期限を過ぎた記録を消す Cron を毎日動かす (ADR 0815)", () => {
     expect(stats.triggers.crons).toHaveLength(1);
     const [minute, hour, day, month, weekday] =
       stats.triggers.crons[0].split(" ");
