@@ -36,6 +36,7 @@ export const castMessages = defineMessages(
     loadingWork: "Loading the sketch…",
     projecting: "Projecting",
     needsWindow: "The sketch is running. Open an output window to project it",
+    simulating: "Showing the sketch in the stage model",
     stalled: "The sketch stopped responding. Switch to another one, or stop",
     keepsPlaying: (refusal: string) =>
       `${refusal}. The current sketch keeps playing`,
@@ -94,6 +95,9 @@ export const castMessages = defineMessages(
     openOutput: (name: string) => `Open ${name}`,
     closeOutput: (name: string) => `Close ${name}`,
     showNumbers: "Show output numbers",
+    simulate: "Simulated projection",
+    simulateNote:
+      "See the sketch on the stage model, without opening output windows",
     notOpen: "Not open",
     opened: "Open",
     outputNote:
@@ -217,6 +221,7 @@ export const castMessages = defineMessages(
     loadingWork: "作品を読み込んでいます…",
     projecting: "映しています",
     needsWindow: "作品は動いています。出力窓を開くと映ります",
+    simulating: "会場の模型に映しています",
     stalled:
       "作品が応えなくなりました。別の作品に差し替えるか、終了してください",
     keepsPlaying: (refusal) => `${refusal}。今の映像を続けています`,
@@ -273,6 +278,8 @@ export const castMessages = defineMessages(
     openOutput: (name) => `${name}を開く`,
     closeOutput: (name) => `${name}を閉じる`,
     showNumbers: "出力の番号を映す",
+    simulate: "模擬投影",
+    simulateNote: "出力窓を開かずに、会場の模型に映した様子を見る",
     notOpen: "開いていません",
     opened: "開いています",
     outputNote:

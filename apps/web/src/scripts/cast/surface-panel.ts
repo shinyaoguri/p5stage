@@ -82,6 +82,8 @@ export class SurfacePanel {
   #outputNames: readonly string[] = [];
   /** 会場の絵で、出力の絵を模型に当てて見せるか (#1404)。 */
   #simulate = false;
+  /** 編集面を開いていない間も、会場に映した様子を見せるか (#1441)。 */
+  #showing = false;
   /** まとめて配る視点を決めている間だけある。 */
   #spread: SpreadView | null = null;
   /** `#orbit` を決めたときの模型。 */
@@ -103,6 +105,16 @@ export class SurfacePanel {
     this.#outputs.nameOutputs(outputNames);
     this.#spread = null;
     this.render();
+  }
+
+  /** 会場に映した様子を、主の窓いっぱいに見せる。編集面を開いている間は、編集の絵が先。 */
+  simulate(on: boolean): void {
+    this.#showing = on;
+    this.render();
+  }
+
+  get #roaming(): boolean {
+    return this.#showing && !this.#open;
   }
 
   toggle(open: boolean): void {
@@ -137,6 +149,16 @@ export class SurfacePanel {
 
   render(): void {
     const editor = this.#editor;
+    if (this.#roaming) {
+      this.#outputs.toggle(false);
+      this.#spread = null;
+      this.#part("panes").hidden = false;
+      this.#drop("art");
+      this.#drop("front");
+      this.#faceVenue();
+      this.#renderVenue();
+      return;
+    }
     const { onSurfaces, mapping } = editor;
     const venue = this.#open && this.#onVenue;
     this.#outputs.toggle(this.#open && !venue);
@@ -165,10 +187,7 @@ export class SurfacePanel {
       return;
     }
 
-    if (editor.venue !== null && editor.venue !== this.#seen) {
-      this.#seen = editor.venue;
-      this.#orbit = orbitFrom(editor.venue, this.#seat ?? [0, 0, 5]);
-    }
+    this.#faceVenue();
     const spreading = this.#spread !== null;
     this.#part("spread-tools").hidden = !spreading;
     this.#part("single").hidden = spreading;
@@ -183,6 +202,19 @@ export class SurfacePanel {
     this.#renderSpread();
     this.#renderVenue();
     this.#renderChosen();
+  }
+
+  /** 模型が替わったら、客席から見始める。 */
+  #faceVenue(): void {
+    const { venue } = this.#editor;
+    if (venue === null || venue === this.#seen) return;
+    this.#seen = venue;
+    this.#orbit = orbitFrom(venue, this.#seat ?? [0, 0, 5]);
+  }
+
+  /** 最小化していないか。会場だけを見せている間は、並べ方によらない。 */
+  #shows(name: Picture): boolean {
+    return this.#roaming ? name === "venue" : this.#panes.isOpen(name);
   }
 
   #label(code: string): string {
@@ -323,7 +355,7 @@ export class SurfacePanel {
   #renderVenue(): void {
     const { venue, mapping, placed, surface } = this.#editor;
     if (venue === null || this.#orbit === null) return;
-    if (!this.#panes.isOpen("venue")) {
+    if (!this.#shows("venue")) {
       this.#drop("venue");
       return;
     }
@@ -339,7 +371,7 @@ export class SurfacePanel {
     if (drafts)
       this.#part<HTMLButtonElement>("spread-apply").disabled =
         drafts.length === 0 || placements.length > MAX_CAST_PLACEMENTS;
-    const simulate = this.#simulate && spread === null;
+    const simulate = (this.#simulate || this.#roaming) && spread === null;
     if (simulate)
       this.#draw(
         "venue",
@@ -403,7 +435,7 @@ export class SurfacePanel {
       ...(simulate ? [] : placements).map(({ surface: code, area }, index) =>
         this.#polygon(outline(code, area), index, index === placed)
       ),
-      ...(surface === null ? [] : whole(surface))
+      ...(surface === null || this.#roaming ? [] : whole(surface))
     );
   }
 
@@ -672,8 +704,8 @@ export class SurfacePanel {
     beams?: readonly CastBeam[]
   ): void {
     // 最小化している間は、作品の取り込みも止める。
-    if (!this.#panes.isOpen(name)) this.#drop(name);
-    if (this.#runOrigin === null || !this.#panes.isOpen(name)) return;
+    if (!this.#shows(name)) this.#drop(name);
+    if (this.#runOrigin === null || !this.#shows(name)) return;
     const { fit } = this.#editor;
     const { canvas } = this.#editor.mapping;
     const layout: OutputLayout = {
@@ -955,7 +987,9 @@ export class SurfacePanel {
     });
     stage.addEventListener("pointerup", (event) => {
       const { venue } = this.#editor;
-      if (last !== null && last.far <= CLICK_SLOP && venue && this.#orbit) {
+      const clicked = last !== null && last.far <= CLICK_SLOP;
+      if (clicked && this.#roaming) last = null;
+      else if (clicked && venue && this.#orbit) {
         const { x, y } = locate(event);
         const camera =
           this.#spread?.camera ?? orbitOptics(this.#orbit, this.#venueSize());

@@ -213,3 +213,65 @@ test("作品ごとに選んだマッピングが、作品と一緒に替わる (
   await page.reload();
   await expect(programs.first()).toContainText("左半分 · 600 秒");
 });
+
+test("出力窓を開かずに、会場の模型に映した様子を順に見る (#1441)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await createStudioAsHost(page, { title: `E2E 上演 ${Date.now()}` });
+  const stage = await createStage(page, "教室の壁", exhibition);
+  await addCollection(page, {
+    title: "展示",
+    playSeconds: 600,
+    stage: `${WEB_ORIGIN}/stages/${stage}`,
+  });
+  for (const [title, color] of [
+    ["赤", "rgb(255,0,0)"],
+    ["青", "rgb(0,0,255)"],
+  ] as const) {
+    await enter(page, await createWork(page, title, "public", paint(color)));
+  }
+  await relayCastApi(page);
+  await collection(page, "展示")
+    .getByRole("link", { name: "模擬投影で見る" })
+    .click();
+  let popups = 0;
+  page.on("popup", () => (popups += 1));
+  await page.getByRole("button", { name: "順に映す" }).click();
+  await expect(page.locator('[data-part="state"]')).toHaveText(
+    "会場の模型に映しています"
+  );
+
+  /** 会場の絵の中で、赤・青に寄った点の数。 */
+  const lit = async () => {
+    const spots = Array.from({ length: 200 }, (_, i): [number, number] => [
+      0.3 + ((i % 20) / 20) * 0.68,
+      0.12 + (Math.floor(i / 20) / 10) * 0.86,
+    ]);
+    const colors = (await shownColors(page, spots)).map(
+      (color) => color.split(",").map(Number) as [number, number, number]
+    );
+    return {
+      red: colors.filter(([r, , b]) => r > b + 60).length,
+      blue: colors.filter(([r, , b]) => b > r + 60).length,
+    };
+  };
+  await expect
+    .poll(async () => (await lit()).red, { timeout: 30_000 })
+    .toBeGreaterThan(20);
+  expect((await lit()).blue).toBe(0);
+  await page.getByRole("button", { name: "次へ" }).click();
+  await expect
+    .poll(async () => (await lit()).blue, { timeout: 30_000 })
+    .toBeGreaterThan(20);
+  expect((await lit()).red).toBe(0);
+  expect(popups).toBe(0);
+
+  // マッピングの編集へ移っても、戻っても続く。やめると主の窓に戻る。
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await expect(page.locator('[data-map="way"]')).toBeVisible();
+  await page.locator('[data-panel-toggle="output"]').click();
+  await expect(page.locator('[data-surface="venue-lines"]')).toBeVisible();
+  await page.getByRole("button", { name: "模擬投影" }).click();
+  await expect(page.locator('[data-surface="venue-lines"]')).toBeHidden();
+});

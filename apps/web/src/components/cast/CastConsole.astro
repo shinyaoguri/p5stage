@@ -32,9 +32,11 @@ interface Props {
   stageId: string | null;
   /** 順に映すコレクション (`lib/cast/collection.ts`)。 */
   collection: string | null;
+  /** 会場の模型に映した様子から開くか (#1441)。 */
+  simulate: boolean;
 }
 
-const { origins, loginHref, stageId, collection } = Astro.props;
+const { origins, loginHref, stageId, collection, simulate } = Astro.props;
 const t = castMessages(Astro.locals.locale);
 const cueNames: Record<Cue, string> = {
   echo: t.cueEcho,
@@ -53,6 +55,7 @@ const cueNames: Record<Cue, string> = {
   data-login-href={loginHref}
   data-run-template={JSON.stringify(origins.runTemplate)}
   data-collection={collection}
+  data-simulate={simulate && stageId !== null ? "" : undefined}
 >
   <h1 class="cast-heading">cast</h1>
   <div class="cast-bar">
@@ -345,6 +348,17 @@ const cueNames: Record<Cue, string> = {
         >
           {t.showNumbers}
         </button>
+        {stageId && (
+          <button
+            type="button"
+            class="button button-dense"
+            data-control="simulate"
+            aria-pressed="false"
+            title={t.simulateNote}
+          >
+            {t.simulate}
+          </button>
+        )}
         <p class="cast-meta">{t.outputNote}</p>
         <h3 class="cast-cap" id="cast-cue-label">
           {t.cue}
@@ -739,6 +753,16 @@ const cueNames: Record<Cue, string> = {
     display: none;
     position: absolute;
     inset: 0 min(21rem, 50%) 0 0;
+  }
+
+  /* 会場に映した様子は、開いている編集面を避けて見せる */
+  .cast-console[data-simulate]:not([data-panel="mapping"]) .cast-map {
+    display: grid;
+    inset: 0 0 0 min(20rem, 100%);
+  }
+
+  .cast-console[data-simulate][data-panel=""] .cast-map {
+    inset: 0;
   }
 
   .cast-console[data-panel="mapping"] .cast-map {

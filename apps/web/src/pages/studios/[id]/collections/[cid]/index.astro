@@ -38,6 +38,7 @@ import {
 import {
   castCollectionRef,
   COLLECTION_PARAM,
+  SIMULATE_PARAM,
 } from "../../../../../lib/cast/collection";
 import { castEntryOrigin } from "../../../../../lib/cast/release";
 import {
@@ -142,7 +143,6 @@ const cid = Astro.params.cid ?? "";
 if (!isStudioId(id) || !isStudioId(cid)) return notFound();
 
 const t = collectionPageMessages(Astro.locals.locale);
-const cast = castEntryOrigin(Astro.request);
 const now = Date.now();
 const { session, browse, host: hosting } = await studioAccess(Astro.request);
 if (!browse) return notFound();
@@ -382,6 +382,17 @@ try {
 const stage = Astro.locals.hideStages
   ? null
   : await loadCollectionStage(env.DB, collection.stageId, role);
+const cast = castEntryOrigin(Astro.request);
+/** このコレクションを、指定したステージで開いた Cast。 */
+const castHref =
+  cast !== null && stage?.kind === "stage"
+    ? `${cast}${localePath(Astro.locals.localeBase, "/")}?${new URLSearchParams(
+        {
+          stage: stage.id,
+          [COLLECTION_PARAM]: castCollectionRef(id, cid),
+        }
+      ).toString()}`
+    : null;
 
 const overdue = collection.deadlineAt !== null && now > collection.deadlineAt;
 // 受付の時期 (#530)。メンバーは受付中にだけ出せる (主催のピックは縛らない)。
@@ -647,18 +658,18 @@ const awarded = entry.entries.some((item) => item.award !== null);
               <span class="template-label">{t.stage}</span>
               <a href={`/stages/${stage.id}`}>{stage.name}</a>
               <span class="template-owner">@{stage.owner}</span>
-              {cast !== null && (
-                <a
-                  class="button button-dense"
-                  href={`${cast}${localePath(Astro.locals.localeBase, "/")}?${new URLSearchParams(
-                    {
-                      stage: stage.id,
-                      [COLLECTION_PARAM]: castCollectionRef(id, cid),
-                    }
-                  )}`}
-                >
-                  {t.openCast}
-                </a>
+              {castHref !== null && (
+                <Fragment>
+                  <a class="button button-dense" href={castHref}>
+                    {t.openCast}
+                  </a>
+                  <a
+                    class="button button-dense"
+                    href={`${castHref}&${SIMULATE_PARAM}=1`}
+                  >
+                    {t.simulate}
+                  </a>
+                </Fragment>
               )}
             </Fragment>
           )}
