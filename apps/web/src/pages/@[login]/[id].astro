@@ -703,7 +703,7 @@ const notice = (() => {
           やり直しになる。**SSR は属性を付けず既定 (作品) で描く** (共有キャッシュに載る
           HTML を閲覧者ごとに変えない)。差し替えは scripts/sketch/sketch-view-mode.ts。
           実行面が無いとき (オリジン設定の誤り) は `has-stage` を付けず、コードは流れの
-          まま読ませる。見た目は styles/sketch-view.css。 */}
+          まま読ませる。見た目は styles/sketch-work.css。 */}
     {viewable && (
       <div class:list={["sketch-view", { "has-stage": hasStage }]}>
         {hasStage && <div class="sketch-stage" id="stage" />}
@@ -724,7 +724,7 @@ const notice = (() => {
         </section>
         {/* JS が動かない環境ではスケッチも動かず、切り替えも出ない。コードを読めるよう
             「重ね」の形で出す (今の「JS 無しでもコードが読める」を保つ)。選択子は
-            styles/sketch-view.css の「作品」の規則と同じにして、後に読まれるこちらが勝つ。 */}
+            styles/sketch-work.css の「作品」の規則と同じにして、後に読まれるこちらが勝つ。 */}
         <noscript>
           <style is:inline>
             .sketch-page:not([data-view="overlay"], [data-view="split"])
@@ -885,6 +885,7 @@ const notice = (() => {
   import "../../styles/drawer.css";
   import "../../styles/sketch-drawer.css";
   import "../../styles/sketch-view.css";
+  import "../../styles/sketch-work.css";
   import "../../styles/markdown.css";
   import "../../styles/sketch-readme.css";
 

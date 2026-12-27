@@ -20,6 +20,7 @@
 import { sketchMessages } from "../../lib/i18n/sketch";
 import { pageLocale } from "../ui/page-locale";
 import "../../styles/sketch-view.css";
+import "../../styles/sketch-work.css";
 
 import {
   assetUrlsForFiles,
@@ -40,11 +41,10 @@ import {
   type ScrubEntry,
 } from "../../lib/sketches/revision-scrub";
 import { REVISION_LIST_LIMIT } from "../../lib/sketches/revision-view";
-import { THEME_CHANGE_EVENT } from "../../lib/theme";
 import { PreviewHost } from "../preview-host";
-import { ArtInk, visibleLines } from "../ui/art-ink";
-import { currentGround } from "../ui/page-theme";
+import type { ArtInk } from "../ui/art-ink";
 
+import { startSketchCodeInk } from "./code-ink";
 import { HistoryList } from "./history-list";
 import {
   LiveClient,
@@ -313,27 +313,13 @@ export class SketchView {
   #adaptCode(stage: HTMLElement, host: PreviewHost): ArtInk | null {
     const code = this.#codeHost;
     if (code === null) return null;
-    const blocks = () => this.#blocks;
-    const ink = new ArtInk({
+    return startSketchCodeInk({
+      root: this.#root,
       stage,
+      code,
+      blocks: () => this.#blocks,
       request: () => host.requestLuma(),
-      roots: [code],
-      *pieces() {
-        for (const block of blocks()) yield* visibleLines(block);
-      },
     });
-    const sync = () =>
-      ink.set(
-        this.#root.dataset.view === "overlay"
-          ? { name: "", ground: currentGround(), blur: 0 }
-          : null
-      );
-    new MutationObserver(sync).observe(this.#root, {
-      attributeFilter: ["data-view"],
-    });
-    window.addEventListener(THEME_CHANGE_EVENT, sync);
-    sync();
-    return ink;
   }
 
   /**
@@ -649,7 +635,7 @@ export class SketchView {
     for (const block of this.#blocks) block.remove();
     this.#blocks = names.map((name) => {
       const block = document.createElement("pre");
-      // `is-swapped` は差し替えたことを短いフェードで見せる (styles/sketch-view.css)。
+      // `is-swapped` は差し替えたことを短いフェードで見せる (styles/sketch-work.css)。
       block.className = "sketch-file is-swapped";
       block.dataset.file = name;
       // `textContent` なので中身は解釈されない (他者のコードを埋めても安全)。

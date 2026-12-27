@@ -10,6 +10,10 @@
  *   (`LiveClient`) で、版が進んだら中身を取り直してコードと実行を差し替える
  * - **コードの表示は今の閲覧範囲に従う。** コードを伏せたピック (ADR 0055) はコードの欄を出さず、
  *   作品ページへのリンクも出さない (動きだけを見せる)
+ * - 作品とコードは作品ページと同じ部品で、重ねる・分ける・コードを隠すを切り替えられる
+ *   (#1419 / ADR 1419)。選んだ見え方は、枠を開いている間、隣へ移っても続く
+ * - **解説 (README.md) のある作品では、左に解説を足す**。解説にはコードの抜き書きが
+ *   入るので、コードを伏せたピックでは解説も出さない
  * - 閉じる・前 / 次・Escape・← / → で操作できる。閉じたら、最後に見ていた作品のタイルへ
  *   フォーカスを戻す
  *
@@ -24,6 +28,8 @@ import {
 } from "@p5stage/shared";
 
 import { initialFileName, orderedFileNames } from "../../lib/sketches/content";
+import { readmeText } from "../../lib/sketches/readme";
+import { sketchViewModeOf, type CodeView } from "../../lib/sketches/view-mode";
 import {
   positionLabel,
   stepPosition,
@@ -31,15 +37,39 @@ import {
 } from "../../lib/studios/collection-focus";
 import { collectionPageMessages } from "../../lib/i18n/collection-page";
 import { PreviewHost } from "../preview-host";
+import { MarkdownView } from "../ui/markdown-view";
 import { pageLocale } from "../ui/page-locale";
+import { ViewToggle } from "../ui/view-toggle";
+import type { ArtInk } from "../ui/art-ink";
+import { startSketchCodeInk } from "../sketch/code-ink";
 import { LiveClient, type LiveState } from "../sketch/live-client";
 import { loadRevisionFiles } from "../sketch/revision-files";
+import {
+  listenViewKeys,
+  rememberArrangement,
+  storedArrangement,
+} from "../sketch/sketch-view-mode";
+import "../../styles/sketch-work.css";
 import {
   startCollectionRotation,
   type CollectionRotation,
 } from "./collection-rotation";
 
 const t = collectionPageMessages(pageLocale());
+
+/** 作品とコードを左右に並べられる幅 (styles/sketch-work.css と同じ)。 */
+const WIDE = "(width >= 48rem)";
+
+/**
+ * 開いたときの見え方。コードを読み比べる場所なので、作品ページと違って最初からコードを出し、
+ * 並べ方を選んだことが無ければ分ける。狭い幅では欄が小さいので、作品だけから始める。
+ */
+function initialView(): CodeView {
+  return {
+    code: window.matchMedia(WIDE).matches,
+    split: storedArrangement() !== "overlay",
+  };
+}
 
 /** 格子の 1 枚。 */
 export interface FocusTile {
@@ -91,6 +121,12 @@ export class CollectionFocusView {
   readonly #code: HTMLElement;
   readonly #tabs: HTMLElement;
   readonly #file: HTMLElement;
+  readonly #work: HTMLElement;
+  readonly #viewHost: HTMLElement;
+  readonly #toggle: ViewToggle;
+  readonly #ink: ArtInk;
+  readonly #readme: HTMLElement;
+  readonly #readmeView: MarkdownView;
   #session: Session | null = null;
 
   constructor(options: CollectionFocusOptions) {
@@ -102,6 +138,28 @@ export class CollectionFocusView {
     this.#code = this.#part("[data-focus-code]");
     this.#tabs = this.#part("[data-focus-tabs]");
     this.#file = this.#part("[data-focus-file]");
+    this.#readme = this.#part("[data-focus-readme]");
+    this.#readmeView = new MarkdownView(this.#part("[data-focus-readme-body]"));
+    this.#work = this.#part("[data-focus-work]");
+    this.#viewHost = this.#part("[data-focus-view-mode]");
+    const pick = (view: CodeView): void => {
+      if (this.#viewHost.hidden) return;
+      rememberArrangement(view);
+      this.#showView(view);
+    };
+    this.#toggle = new ViewToggle(this.#viewHost, {
+      value: initialView(),
+      onChange: pick,
+      fullscreen: false,
+    });
+    listenViewKeys(dialog, () => this.#toggle.value, pick);
+    this.#ink = startSketchCodeInk({
+      root: this.#work,
+      stage: this.#stage,
+      code: this.#code,
+      blocks: () => [this.#file],
+      request: () => this.#session?.host.requestLuma() ?? false,
+    });
 
     this.#part("[data-focus-close]").addEventListener("click", () =>
       this.close()
@@ -112,6 +170,11 @@ export class CollectionFocusView {
     this.#part("[data-focus-next]").addEventListener("click", () =>
       this.next()
     );
+    this.#part("[data-focus-onward]").addEventListener("click", () => {
+      this.next();
+      // 押したボタンは中身ごと替わるので、続きを読む場所へ移す。
+      this.#readme.focus({ preventScroll: true });
+    });
     // Escape でもブラウザが閉じる。後始末とフォーカスの戻しは `close` の 1 か所で行う。
     dialog.addEventListener("close", () => this.#closed());
     dialog.addEventListener("keydown", (event) => this.#onKey(event));
@@ -138,7 +201,10 @@ export class CollectionFocusView {
   open(tile: FocusTile): void {
     const position = this.order().indexOf(tile);
     if (position < 0) return;
-    if (!this.#dialog.open) this.#dialog.showModal();
+    if (!this.#dialog.open) {
+      this.#toggle.value = initialView();
+      this.#dialog.showModal();
+    }
     this.show(position);
     this.#part<HTMLButtonElement>("[data-focus-close]").focus();
   }
@@ -152,7 +218,7 @@ export class CollectionFocusView {
     if (this.#session?.tile === tile) return;
 
     this.#dispose();
-    this.#present(tile, position, order.length);
+    this.#present(tile, position, order);
     this.#options.onShow?.(tile.item, position, order.length);
   }
 
@@ -210,8 +276,13 @@ export class CollectionFocusView {
   }
 
   /** タイルの中身を枠に出し、実行と (作業中なら) 追従を始める。 */
-  #present(tile: FocusTile, position: number, length: number): void {
+  #present(
+    tile: FocusTile,
+    position: number,
+    order: readonly FocusTile[]
+  ): void {
     const { item } = tile;
+    const { length } = order;
     const dialog = this.#dialog;
     dialog.dataset.sketchId = item.sketchId;
     delete dialog.dataset.revision;
@@ -241,8 +312,20 @@ export class CollectionFocusView {
       this.#part<HTMLButtonElement>(selector).disabled = length < 2;
     }
 
+    // 前の解説は消すが、並べ方は次の中身が届くまで変えない (隣へ移るたびに組み直して見せない)。
+    this.#readmeView.render("");
+    this.#readme.scrollTop = 0;
+    if (item.codeHidden || item.revision === null) this.#layoutReadme(false);
+    const onward = this.#part("[data-focus-onward]");
+    const following = order[position + 1]?.item;
+    onward.hidden = following === undefined;
+    onward.textContent =
+      following === undefined ? "" : t.onward(following.title);
+
     // 伏せたコードは欄ごと出さない (DOM にも置かない)。
     this.#code.hidden = item.codeHidden;
+    this.#viewHost.hidden = item.codeHidden;
+    this.#showView(this.#toggle.value);
     this.#tabs.replaceChildren();
     this.#file.textContent = "";
     this.#setStage(
@@ -256,6 +339,9 @@ export class CollectionFocusView {
       allow: SKETCH_VIEW_ALLOW,
       onRendered: () => {
         if (this.#session?.host === host) this.#setStage("running");
+      },
+      onLuma: (luma) => {
+        if (this.#session?.host === host) this.#ink.answer(luma);
       },
     });
     const session: Session = {
@@ -279,6 +365,7 @@ export class CollectionFocusView {
         if (dialog.dataset.revision !== undefined) return;
         if (files === null) {
           this.#setStage("error");
+          this.#layoutReadme(false);
           return;
         }
         this.#apply(session, revision, files);
@@ -310,7 +397,10 @@ export class CollectionFocusView {
   #apply(session: Session, revision: string, files: SketchFiles): void {
     if (this.#dialog.dataset.revision === revision) return;
     this.#dialog.dataset.revision = revision;
-    if (!session.tile.item.codeHidden) this.#renderCode(session, files);
+    if (!session.tile.item.codeHidden) {
+      this.#renderCode(session, files);
+      void this.#renderReadme(session, revision, readmeText(files));
+    }
     if (this.#stage.dataset.state !== "running") this.#setStage("loading");
     session.host.run(
       files,
@@ -349,7 +439,7 @@ export class CollectionFocusView {
       for (const name of names) {
         const tab = document.createElement("button");
         tab.type = "button";
-        tab.className = "focus-tab";
+        tab.className = "sketch-tab";
         tab.dataset.file = name;
         tab.textContent = name;
         tab.setAttribute("role", "tab");
@@ -365,6 +455,40 @@ export class CollectionFocusView {
     }
     select(active);
     this.#file.scrollTop = scrollTop;
+  }
+
+  /** 解説を出す。描画の道具は、解説のある作品を初めて開いたときに読み込む。 */
+  async #renderReadme(
+    session: Session,
+    revision: string,
+    text: string | null
+  ): Promise<void> {
+    if (text === null) {
+      this.#layoutReadme(false);
+      this.#readmeView.render("");
+      return;
+    }
+    this.#layoutReadme(true);
+    const { renderMarkdown } = await import("../../lib/markdown/render");
+    // 読み込む間に、隣へ移った・新しい版が届いた。
+    if (this.#session !== session || this.#dialog.dataset.revision !== revision)
+      return;
+    this.#readmeView.render(renderMarkdown(text, { headingBase: 3 }));
+  }
+
+  /** 見え方を当てる。コードを伏せたピックでは、選んだ見え方を残したまま作品だけにする。 */
+  #showView(view: CodeView): void {
+    this.#toggle.value = view;
+    this.#work.dataset.view = this.#viewHost.hidden
+      ? "work"
+      : sketchViewModeOf(view);
+  }
+
+  /** 解説の欄を置くか。 */
+  #layoutReadme(shown: boolean): void {
+    this.#readme.hidden = !shown;
+    if (shown) this.#dialog.dataset.readme = "";
+    else delete this.#dialog.dataset.readme;
   }
 
   #showLiveState(session: Session, state: LiveState): void {
@@ -405,6 +529,9 @@ export class CollectionFocusView {
     delete dialog.dataset.working;
     delete dialog.dataset.codeHidden;
     delete this.#stage.dataset.state;
+    delete this.#work.dataset.view;
+    this.#layoutReadme(false);
+    this.#readmeView.render("");
     this.#status.textContent = "";
     this.#tabs.replaceChildren();
     this.#file.textContent = "";

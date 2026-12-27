@@ -1,0 +1,239 @@
+/*
+ * 作品の実行面とコード。作品ページ (scripts/sketch/sketch-view.ts) と、コレクションの 1 本を大きく
+ * 見る枠 (scripts/studios/collection-focus.ts — ADR 1419) が使う。上の空きは `--sketch-top`。
+ */
+
+/*
+ * 表示モードは `.sketch-page[data-view]` (ADR 0079)。
+ *
+ * - 属性なし・`work` … 作品だけ (既定。SSR はこれで描く)
+ * - `overlay` … コードを影付きの文字で作品に重ねる。コードがスクロール・選択を受ける
+ * - `split` … コードと作品を並べる
+ *
+ * 実行 iframe は付け替えない (付け替えるとスケッチが最初からやり直しになる — ADR 0052
+ * 決定 4)。`.sketch-stage` と `.sketch-code` は同じ器の子のまま、CSS だけで並べ替える。
+ * 実行面が無い作品 (`has-stage` なし) は、コードを帯の下に流れのまま出す。
+ */
+
+.sketch-view {
+  position: absolute;
+  inset: var(--sketch-top) 0 0;
+  overflow: auto;
+}
+
+.sketch-view.has-stage {
+  overflow: hidden;
+}
+
+.sketch-view.has-stage .sketch-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.sketch-stage .preview-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+/*
+ * 作品にカメラ・マイク・MIDI を使わせる操作 (#627)。作品が使おうとして断られたときだけ、
+ * 作品の真ん中に出す。重ねたコード (z-index 1) より上、版と反応の札 (3) より下。
+ * 器はクリックを素通しし、作品はボタンの外で今までどおり触れる。
+ */
+.sketch-permission {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--unit);
+  pointer-events: none;
+}
+
+.sketch-permission-grant {
+  max-width: 100%;
+  white-space: normal;
+  pointer-events: auto;
+}
+
+/* 見出しは読み上げにだけ残す (タブが代わりを務める)。 */
+.sketch-code-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sketch-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--unit);
+  margin: 0;
+  padding: var(--unit);
+}
+
+.sketch-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: calc(var(--unit) / 2);
+}
+
+.sketch-tab {
+  padding: 0 var(--unit);
+  border: var(--stroke-rule) solid var(--rule);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-meta);
+  line-height: 1.8;
+  cursor: pointer;
+}
+
+.sketch-tab:hover {
+  color: var(--fg);
+}
+
+/* 選択中は主色の線 (主色 = 選択中 — ADR 0067 決定 2)。 */
+.sketch-tab[aria-selected="true"] {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+.sketch-tab:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.sketch-file {
+  margin: 0;
+  overflow: auto;
+  font-size: var(--text-meta);
+  line-height: 1.6;
+  tab-size: 2;
+  /* 読み終えて端に着いても、ページまでは動かさない。 */
+  overscroll-behavior: contain;
+}
+
+/* 作品 (既定)。コードは出さない。差し替えは裏で続く (SketchView)。 */
+.sketch-page:not([data-view="overlay"], [data-view="split"])
+  .sketch-view.has-stage
+  .sketch-code {
+  display: none;
+}
+
+/*
+ * 重ね。エディタと同じく、地も枠も敷かず、文字の色を作品の明るさに合わせて重ねる
+ * (ADR 1276。scripts/ui/art-ink.ts)。読みにくい作品は「分ける」に切り替えられる。
+ */
+.sketch-page[data-view="overlay"] .sketch-view.has-stage .sketch-code {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  /* 左上の札 (過去の版・凍結) の下から始める。札の高さは 1 行で決まっている。 */
+  padding-top: calc(var(--unit) + var(--sketch-states-height, 0px));
+  /* 左下のシークバーの札と、狭い幅の名札 (styles/sketch-bar.css) に最後の行が隠れないよう、
+     下に余白を空ける。 */
+  padding-bottom: calc(
+    var(--unit) + var(--sketch-scrub-height, 0px) +
+      var(--sketch-name-card-height, 0px)
+  );
+  color: var(--fg);
+}
+
+.sketch-page[data-view="overlay"] .sketch-view.has-stage .sketch-file {
+  flex: 1 1 auto;
+  min-height: 0;
+  text-shadow: var(--editor-text-shadow, none);
+}
+
+/* 札 1 枚の高さ (1 行 + 上下の余白と枠) と、札どうしの隙間。 */
+.sketch-page:has(.sketch-states > .sketch-card:not([hidden])) {
+  --sketch-states-height: calc(var(--text-meta) * 1.6 + var(--unit) * 2);
+}
+
+.sketch-page:has(
+  .sketch-states > .sketch-card:not([hidden]) ~ .sketch-card:not([hidden])
+) {
+  --sketch-states-height: calc(var(--text-meta) * 3.2 + var(--unit) * 4.5);
+}
+
+.sketch-page:has(#sketch-scrub:not([hidden])) {
+  --sketch-scrub-height: 4.5rem;
+}
+
+/*
+ * 分ける。広い画面ではコードを左・作品を右に並べる (エディタの分割と同じ向き)。狭い画面は
+ * 作品を上・コードを下に。コードは自分の欄の中だけでスクロールする。
+ */
+.sketch-page[data-view="split"] .sketch-view.has-stage {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-stage {
+  position: relative;
+  inset: auto;
+  grid-row: 1;
+  border-bottom: var(--stroke-rule) solid var(--rule);
+}
+
+.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-code {
+  grid-row: 2;
+  min-height: 0;
+  padding-bottom: calc(
+    var(--unit) + var(--sketch-scrub-height, 0px) +
+      var(--sketch-name-card-height, 0px)
+  );
+}
+
+.sketch-page[data-view="split"] .sketch-view.has-stage .sketch-file {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+@media (width >= 48rem) {
+  .sketch-page[data-view="split"] .sketch-view.has-stage {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-stage {
+    grid-row: 1;
+    grid-column: 2;
+    border-bottom: none;
+    border-left: var(--stroke-rule) solid var(--rule);
+  }
+
+  .sketch-page[data-view="split"] .sketch-view.has-stage .sketch-code {
+    grid-row: 1;
+    grid-column: 1;
+    padding-top: calc(var(--unit) + var(--sketch-states-height, 0px));
+  }
+}
+
+/*
+ * 差し替えたコード (#399 — 版の行き来と、作者の保存への追従)。短いフェードで
+ * 「入れ替わった」ことだけ見せる。
+ */
+.sketch-file.is-swapped {
+  animation: sketch-file-in 0.18s ease-out;
+}
+
+@keyframes sketch-file-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sketch-file.is-swapped {
+    animation: none;
+  }
+}

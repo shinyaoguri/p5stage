@@ -60,6 +60,19 @@ function removeStored(key: string): void {
   }
 }
 
+/** 覚えた並べ方。まだ選んでいなければ null。 */
+export function storedArrangement(): string | null {
+  return readStored(SKETCH_VIEW_ARRANGEMENT_STORAGE_KEY);
+}
+
+/** 並べ方を覚える (コードを出しているかは覚えない)。 */
+export function rememberArrangement(view: CodeView): void {
+  writeStored(
+    SKETCH_VIEW_ARRANGEMENT_STORAGE_KEY,
+    view.split ? "split" : "overlay"
+  );
+}
+
 /** URL に有効な `?view=` があるときだけ、今の値へ書き換える。 */
 function syncUrl(mode: SketchViewMode): void {
   const url = new URL(window.location.href);
@@ -92,7 +105,7 @@ export function mountSketchViewMode(
   removeStored(OBSOLETE_SKETCH_VIEW_MODE_STORAGE_KEY);
   const initial = resolveSketchCodeView(
     window.location.search,
-    readStored(SKETCH_VIEW_ARRANGEMENT_STORAGE_KEY)
+    storedArrangement()
   );
   root.dataset.view = sketchViewModeOf(initial);
 
@@ -103,26 +116,31 @@ export function mountSketchViewMode(
     const mode = sketchViewModeOf(view);
     control.value = view;
     root.dataset.view = mode;
-    writeStored(
-      SKETCH_VIEW_ARRANGEMENT_STORAGE_KEY,
-      view.split ? "split" : "overlay"
-    );
+    rememberArrangement(view);
     syncUrl(mode);
   };
 
   const control = new ViewToggle(host, { value: initial, onChange: select });
   hooks.onCodeAvailable?.();
 
-  // キーはエディタと同じ (ADR 0099 決定 4)。作品の iframe にフォーカスがある間は
-  // ここへ届かない (作品ページのランナーは中継しない) — 帯のボタンで戻せる。
-  window.addEventListener("keydown", (event) => {
-    const action = shortcutAction(event);
+  listenViewKeys(window, () => control.value, select);
+}
+
+/**
+ * 見え方を切り替えるキー。エディタと同じ (ADR 0099 決定 4)。作品の iframe にフォーカスがある間は
+ * ここへ届かない (作品ページのランナーは中継しない) — 帯のボタンで戻せる。
+ */
+export function listenViewKeys(
+  target: Window | HTMLElement,
+  current: () => CodeView,
+  select: (view: CodeView) => void
+): void {
+  target.addEventListener("keydown", (event) => {
+    const action = shortcutAction(event as KeyboardEvent);
     if (action !== "toggle-interact" && action !== "toggle-split") return;
     event.preventDefault();
     select(
-      action === "toggle-split"
-        ? toggleSplit(control.value)
-        : toggleCode(control.value)
+      action === "toggle-split" ? toggleSplit(current()) : toggleCode(current())
     );
   });
 }
