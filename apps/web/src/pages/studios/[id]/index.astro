@@ -62,6 +62,7 @@ import {
   studioCollectionPath,
   studioJoinPath,
   studioSettingsPath,
+  studioSubmissionsPath,
 } from "../../../lib/studios/paths";
 import { MEMBER_NAME_MAX_LENGTH } from "../../../lib/studios/input";
 import { renderMarkdown } from "../../../lib/markdown/render";
@@ -460,6 +461,14 @@ const memberGroups = [
               {group.heading}
               <span class="count">{group.count}</span>
             </h2>
+            {manage && group.id === "studio-members" && (
+              <a
+                class="button button-dense submissions-link"
+                href={studioSubmissionsPath(studio.id)}
+              >
+                {t.submissions}
+              </a>
+            )}
             {group.roster === null ? (
               <p class="empty" data-members-hidden>
                 {t.membersHidden}
@@ -813,6 +822,10 @@ const memberGroups = [
 
   .studio-roster section + section {
     margin-top: 1.5rem;
+  }
+
+  .submissions-link {
+    margin-bottom: 0.75rem;
   }
 
   .count {

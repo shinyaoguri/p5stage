@@ -22,6 +22,11 @@ export function studioSettingsPath(studioId: string): string {
   return `${studioPath(studioId)}/settings`;
 }
 
+/** 提出状況。主催だけ (#1333 / ADR 1333)。 */
+export function studioSubmissionsPath(studioId: string): string {
+  return `${studioPath(studioId)}/submissions`;
+}
+
 /**
  * コレクションのページ (#762 / #917)。出された作品と作業中の様子を並べる。見える範囲は
  * スタジオページと同じ規則 (`loadStudioPage`)。進み具合・系譜・差分はこの下に置く。
@@ -39,6 +44,11 @@ export function studioProgressPath(
   collectionId: string
 ): string {
   return `${studioCollectionPath(studioId, collectionId)}/progress`;
+}
+
+/** 進み具合の中の、1 人の欄。提出状況の表から開く (#1333)。 */
+export function progressAnchor(login: string): string {
+  return `member-${login}`;
 }
 
 /** コレクションの雛形からの派生の系譜。主催だけ (#276 / ADR 0060)。 */
