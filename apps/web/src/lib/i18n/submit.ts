@@ -29,6 +29,8 @@ export const submitMessages = defineMessages(
     // 両方のダイアログ
     exposure:
       "Anyone with this studio's URL can see what's submitted here, even unlisted sketches.",
+    staged:
+      "Hosts can only project your sketch on the stage while it's public. You can make it public later without submitting again.",
     pickNote: "You're a host, so this is added as a host's pick.",
     cancel: "Cancel",
     sending: "Sending…",
@@ -129,6 +131,8 @@ export const submitMessages = defineMessages(
     late: "締切を過ぎています (出すと締切後の印が付きます)",
     exposure:
       "ここに出すと、限定公開の作品も、このスタジオの URL を知る人に見えます。",
+    staged:
+      "主催がステージに映せるのは、公開中だけです。限定公開で出しても、後から公開すれば映せます (出し直しは要りません)。",
     pickNote: "あなたは主催なので、主催のピックとして置きます。",
     cancel: "やめる",
     sending: "送っています…",

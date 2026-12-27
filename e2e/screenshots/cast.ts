@@ -59,6 +59,10 @@ const SHOTS = [
     caption: "Cast — 会場の模型に映した様子を見る #1441",
   },
   {
+    file: "stage-calls.png",
+    caption: "ステージのページ — 持ち主が開いている作品の募集 #1111",
+  },
+  {
     file: "cast-collection-program.png",
     caption: "コレクションのページ — Cast で映す作品を選ぶダイアログ #1112",
   },
@@ -367,6 +371,19 @@ function scenes(): void {
     await settle(page);
     await order.screenshot({ path: shotPath("cast-collection-program.png") });
     await order.getByRole("button", { name: "やめる" }).click();
+    const back = page.url();
+    await callApi(page, "PATCH", `/api${path.split("/collections")[0]}`, {
+      visibility: "public",
+      joinPolicy: "open",
+    });
+    await page.goto(`/stages/${stage}`);
+    await expect(page.locator("[data-stage-calls]")).toContainText("第 3 回");
+    await settle(page);
+    await page.screenshot({
+      path: shotPath("stage-calls.png"),
+      fullPage: true,
+    });
+    await page.goto(back);
     await relayCastApi(page);
     await page.getByRole("link", { name: "Cast で開く" }).click();
     const popup = page.waitForEvent("popup");

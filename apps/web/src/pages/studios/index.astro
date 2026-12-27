@@ -22,6 +22,8 @@ import {
 } from "../../lib/studios/input";
 import { STUDIO_LIST_PATH } from "../../lib/studios/listing";
 import { studioPath } from "../../lib/studios/paths";
+import { getStage } from "../../lib/stages/store";
+import { STAGE_PARAM } from "../../lib/studios/stage-calls";
 import { listStudiosForUser } from "../../lib/studios/store";
 import { studioAccess } from "../../lib/studios/release";
 
@@ -45,6 +47,11 @@ if (session === null) {
   Astro.response.statusText = "Unauthorized";
 }
 
+/** 募集に使うステージ (#1111)。ステージのページから来たとき、足すコレクションまで引き継ぐ。 */
+const stage =
+  session === null || !host || Astro.locals.hideStages
+    ? null
+    : await getStage(env.DB, Astro.url.searchParams.get(STAGE_PARAM) ?? "");
 const studios =
   session === null ? [] : await listStudiosForUser(env.DB, session.user.id);
 const hosting = studios.filter((entry) => entry.role === "host");
@@ -76,6 +83,14 @@ const sections: {
       </p>
     ) : (
       <Fragment>
+        {stage !== null && (
+          <p class="for-stage" data-for-stage>
+            {t.forStage(stage.name)}{" "}
+            {stage.ownerId === session.user.id
+              ? t.forOwnStage
+              : t.forOthersStage}
+          </p>
+        )}
         {sections.map((section) => (
           <section class="studio-section" id={section.id}>
             <h2>{section.heading}</h2>
@@ -85,7 +100,14 @@ const sections: {
               <ul class="studio-list">
                 {section.entries.map((entry) => (
                   <li>
-                    <a class="studio-link" href={studioPath(entry.studio.id)}>
+                    <a
+                      class="studio-link"
+                      href={`${studioPath(entry.studio.id)}${
+                        stage !== null && section.id === "studios-hosting"
+                          ? `?${STAGE_PARAM}=${stage.id}`
+                          : ""
+                      }`}
+                    >
                       <span class="studio-title">{entry.studio.title}</span>
                       {entry.studio.archivedAt !== null && (
                         <span class="studio-archived">{t.closed}</span>
@@ -101,7 +123,13 @@ const sections: {
         {host ? (
           <section class="studio-section">
             <h2>{t.create}</h2>
-            <form id="studio-create-form" class="studio-form">
+            <form
+              id="studio-create-form"
+              class="studio-form"
+              data-next-query={
+                stage === null ? undefined : `?${STAGE_PARAM}=${stage.id}`
+              }
+            >
               <label>
                 <span>{t.title}</span>
                 <input
@@ -186,6 +214,10 @@ const sections: {
 
   .studio-section {
     margin-bottom: 2.5rem;
+  }
+
+  .for-stage {
+    margin: 0 0 2rem;
   }
 
   .empty {

@@ -1,14 +1,23 @@
 ---
 import SiteLayout from "../../../layouts/SiteLayout.astro";
 import StageBrowser from "../../../components/stages/StageBrowser.astro";
+import StageCalls from "../../../components/stages/StageCalls.astro";
 import { readableStage } from "../../../lib/stages/access";
 import { stagePageMessages } from "../../../lib/i18n/stages";
+import { studioAccess } from "../../../lib/studios/release";
+import { listStageCalls } from "../../../lib/studios/stage-calls";
+import { env } from "cloudflare:workers";
 export const prerender = false;
 Astro.response.headers.set("Cache-Control", "private, no-store");
 const access = await readableStage(Astro.request, Astro.params.id ?? "");
 const stage = access?.stage;
 if (!stage) Astro.response.status = 404;
 const t = stagePageMessages(Astro.locals.locale);
+const studios = await studioAccess(Astro.request);
+const calls =
+  access?.browse && studios.browse
+    ? await listStageCalls(env.DB, access.stage.id, Date.now())
+    : null;
 ---
 
 <SiteLayout
@@ -17,7 +26,13 @@ const t = stagePageMessages(Astro.locals.locale);
 >
   <main>
     {access ? (
-      <StageBrowser {...access} />
+      <Fragment>
+        <StageBrowser
+          {...access}
+          recruit={access.browse && studios.session !== null && studios.host}
+        />
+        {calls !== null && <StageCalls calls={calls} />}
+      </Fragment>
     ) : (
       <p>
         {t.notFoundNote}{" "}

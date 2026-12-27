@@ -33,6 +33,11 @@ export const collectionPageMessages = defineMessages(
     startFromStarter: "Start from this",
     stage: "Stage",
     openCast: "Open in Cast",
+    stageRule:
+      "Hosts can only project your sketch while it's public. An unlisted one can be made public later without submitting again.",
+    stageAsk: "Don't want it projected? Ask a host:",
+    joinToSubmit: "To submit, join the studio:",
+    inviteToSubmit: "Only invited members can submit:",
     simulate: "Preview on the stage",
     stageGone: "The stage was deleted.",
     // 格子
@@ -161,6 +166,11 @@ export const collectionPageMessages = defineMessages(
     startFromStarter: "この雛形から始める",
     stage: "ステージ",
     openCast: "Cast で開く",
+    stageRule:
+      "主催があなたの作品を映せるのは、公開中だけです。限定公開で出しても、後から公開すれば映せます (出し直しは要りません)。",
+    stageAsk: "映してほしくないときの連絡先:",
+    joinToSubmit: "出すには、スタジオに参加します:",
+    inviteToSubmit: "出せるのは、招待されて参加した人だけです:",
     simulate: "模擬投影で見る",
     stageGone: "指定したステージは削除されました。",
     noEntries: "まだ何も出ていません。",

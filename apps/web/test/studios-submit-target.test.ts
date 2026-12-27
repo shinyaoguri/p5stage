@@ -38,6 +38,7 @@ function row(overrides: Partial<SubmitTargetRow>): SubmitTargetRow {
     ownEntries: 0,
     publicOnly: false,
     shareWork: false,
+    staged: false,
     draft: false,
     hostsOnly: false,
     existing: null,

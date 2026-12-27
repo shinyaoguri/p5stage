@@ -421,6 +421,11 @@ export class StudioSubmitDialog {
       ).dataset.shareWorkNotice = "";
     }
 
+    // ステージに映す回 (#1111 / ADR 1109)。
+    if (collection.staged && studio.kind === "entry") {
+      this.#notes.appendChild(this.#message(t.staged)).dataset.stagedNote = "";
+    }
+
     // 公開作品だけのコレクションに限定公開の作品は出せない (#532)。止めて、切り替えるよう言う。
     const visibility =
       sketch.sketchId === null ? this.#visibility.value : sketch.visibility;

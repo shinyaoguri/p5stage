@@ -1,0 +1,99 @@
+---
+/** ステージのページの、作品の募集 (#1111 / ADR 1111)。無くても、無いことを言う。 */
+import { stagePageMessages } from "../../lib/i18n/stages";
+import { studioCollectionPath, studioPath } from "../../lib/studios/paths";
+import type { StageCall } from "../../lib/studios/stage-calls";
+import LocalTime from "../LocalTime.astro";
+
+interface Props {
+  calls: readonly StageCall[];
+}
+const { calls } = Astro.props;
+const t = stagePageMessages(Astro.locals.locale);
+---
+
+<section class="calls" data-stage-calls>
+  <h2>{t.calls}</h2>
+  {calls.length === 0 ? (
+    <p class="meta">{t.noCalls}</p>
+  ) : (
+    <ul>
+      {calls.map((call) => (
+        <li>
+          <p class="line">
+            <span
+              class:list={[
+                "chip chip-small",
+                call.open ? "chip-now" : "chip-scope",
+              ]}
+            >
+              {call.open ? t.receiving : t.upcoming}
+            </span>
+            <a href={studioCollectionPath(call.studioId, call.collectionId)}>
+              {call.title}
+            </a>
+          </p>
+          <p class="line meta">
+            <a href={studioPath(call.studioId)}>{call.studioTitle}</a>
+            <span>{t.hostedBy(call.hostLogin)}</span>
+            {!call.open && call.opensAt !== null && (
+              <span>
+                {t.opens} <LocalTime value={call.opensAt} />
+              </span>
+            )}
+            {call.deadlineAt === null ? (
+              <span>{t.noDeadline}</span>
+            ) : (
+              <span>
+                {t.deadline} <LocalTime value={call.deadlineAt} />
+              </span>
+            )}
+            <span>{call.openJoin ? t.openJoin : t.inviteOnly}</span>
+          </p>
+        </li>
+      ))}
+    </ul>
+  )}
+</section>
+
+<style>
+  .calls {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 0 var(--page-gutter) calc(4 * var(--unit));
+  }
+
+  h2 {
+    margin: 0 0 var(--unit);
+    font-size: 1rem;
+  }
+
+  ul {
+    display: grid;
+    gap: calc(1.5 * var(--unit));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(0.5 * var(--unit)) calc(1.5 * var(--unit));
+    align-items: baseline;
+    overflow-wrap: anywhere;
+  }
+
+  .meta {
+    color: var(--muted);
+    font-size: var(--text-meta);
+  }
+
+  .calls a {
+    color: inherit;
+  }
+</style>

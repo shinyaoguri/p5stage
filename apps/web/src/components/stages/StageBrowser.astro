@@ -12,6 +12,8 @@ import StageExport from "./StageExport.astro";
 import { outputsOf, type Stage } from "../../lib/stages/model";
 import { userPath } from "../../lib/sketches/content";
 import { visibilityLabel } from "../../lib/sketches/sketch-about";
+import { STUDIOS_PATH } from "../../lib/studios/paths";
+import { STAGE_PARAM } from "../../lib/studios/stage-calls";
 import { castEntryOrigin } from "../../lib/cast/release";
 interface Props {
   items?: Stage[];
@@ -27,6 +29,8 @@ interface Props {
   copy?: boolean;
   browse?: boolean;
   canExport?: boolean;
+  /** このステージを使う募集を作れるか (#1111)。 */
+  recruit?: boolean;
 }
 const {
   items = [],
@@ -38,6 +42,7 @@ const {
   copy,
   browse,
   canExport,
+  recruit,
 } = Astro.props;
 const cast =
   browse &&
@@ -197,6 +202,14 @@ const views = [
                 href={"/stages/new?from=" + stage.id}
               >
                 {t.copy}
+              </a>
+            )}
+            {recruit && (
+              <a
+                class="button button-dense"
+                href={`${STUDIOS_PATH}?${STAGE_PARAM}=${stage.id}`}
+              >
+                {t.recruit}
               </a>
             )}
             {cast && (

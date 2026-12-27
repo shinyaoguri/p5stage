@@ -56,6 +56,8 @@ export interface SubmitTargetRow {
   readonly publicOnly: boolean;
   /** 作業中を見せ合うか (#859)。 */
   readonly shareWork: boolean;
+  /** ステージに映す回か (#1111)。映せるのは公開中だけだと告知する。 */
+  readonly staged: boolean;
   readonly draft: boolean;
   readonly hostsOnly: boolean;
   readonly existing: ExistingEntry | null;
@@ -149,6 +151,8 @@ export interface SubmitTarget {
    * 見えるようになることを告知する (`SHARE_WORK_SUBMIT_NOTICE`)。
    */
   readonly shareWork: boolean;
+  /** ステージに映す回か (#1111)。映せるのは公開中だけだと告知する。 */
+  readonly staged: boolean;
   readonly draft: boolean;
   readonly hostsOnly: boolean;
   readonly state: SubmitTargetState;
@@ -224,6 +228,7 @@ export function groupSubmitTargets(
           limitReached: entryLimitReached(row.entryLimit, row.ownEntries),
           publicOnly: row.publicOnly,
           shareWork: row.shareWork,
+          staged: row.staged,
           draft: row.draft,
           hostsOnly: row.hostsOnly,
           state: submitTargetState(row.role, row.existing, currentRevision),

@@ -15,6 +15,7 @@ import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { jsonError, requireSession } from "../../../lib/http/api";
+import { canUseOperation } from "../../../lib/release/access";
 import { latestSavedRevision } from "../../../lib/sketches/archive";
 import { isSketchId } from "../../../lib/sketches/id";
 import { getSketch } from "../../../lib/sketches/store";
@@ -45,7 +46,11 @@ export const GET: APIRoute = async ({ request, url }) => {
     currentRevision = await latestSavedRevision(env.DB, sketch);
   }
 
-  const rows = await listSubmitTargets(env.DB, userId, requested);
+  // ステージを提供していない環境では、ステージに映す回だと言わない (#1111)。
+  const stages = canUseOperation(request, auth.session, { kind: "stage.view" });
+  const rows = (await listSubmitTargets(env.DB, userId, requested)).map(
+    (row) => ({ ...row, staged: stages && row.staged })
+  );
   const targets = groupSubmitTargets(rows, currentRevision, Date.now());
   // 主催の出し先はピックで、主催の操作を提供していない環境では置けない (#1172)。
   const hosting =

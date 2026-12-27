@@ -4,11 +4,13 @@
  * - 主催がコレクションにステージを指定すると、コレクションのページにステージの名前が出て、
  *   ステージのページへ行ける。外すと消える
  * - 限定公開のステージは、所属していない人には出ない。公開にすると出る
+ * - ステージのページから募集を作ると、公開のスタジオの回だけがステージのページに出る (#1111)
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { createStage } from "./cast-stage";
+import { login } from "./helpers";
 import { WEB_ORIGIN } from "./origins";
 import { exhibition } from "./stage-example";
 import {
@@ -18,6 +20,15 @@ import {
   createStudioAsHost,
   openCollectionEdit,
 } from "./studio-helpers";
+
+/** 限定公開で作ったステージを公開にする。 */
+async function openStage(page: Page, id: string, name: string): Promise<void> {
+  const opened = await page.request.put(`${WEB_ORIGIN}/api/stages/${id}`, {
+    headers: { Origin: WEB_ORIGIN },
+    data: { name, visibility: "public", scene: exhibition, revision: 1 },
+  });
+  expect(opened.status()).toBe(200);
+}
 
 test("コレクションにステージを指定し、限定公開なら外の人には出さない", async ({
   page,
@@ -50,16 +61,7 @@ test("コレクションにステージを指定し、限定公開なら外の�
     expect(await outsider.content()).not.toContain(stage);
     expect(await outsider.content()).not.toContain("教室の壁");
 
-    const opened = await page.request.put(`${WEB_ORIGIN}/api/stages/${stage}`, {
-      headers: { Origin: WEB_ORIGIN },
-      data: {
-        name: "教室の壁",
-        visibility: "public",
-        scene: exhibition,
-        revision: 1,
-      },
-    });
-    expect(opened.status()).toBe(200);
+    await openStage(page, stage, "教室の壁");
     await outsider.reload();
     await expect(
       collection(outsider, "壁の回").getByRole("link", { name: "教室の壁" })
@@ -80,4 +82,61 @@ test("コレクションにステージを指定し、限定公開なら外の�
   await field.fill("");
   await edit.getByRole("button", { name: "保存" }).click();
   await expect(line).toHaveCount(0);
+});
+
+test("ステージのページから募集を作り、ログインしていない人が見つけられる (#1111)", async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  await page.goto("/edit");
+  await login(page);
+  const stage = await createStage(page, "小さな城", exhibition);
+  await openStage(page, stage, "小さな城");
+  await page.goto(`/stages/${stage}`);
+  const calls = page.locator("[data-stage-calls]");
+  await expect(calls).toContainText("今はありません");
+  await page.getByRole("link", { name: "このステージで募集する" }).click();
+  await expect(page.locator("[data-for-stage]")).toContainText("「小さな城」");
+  const form = page.locator("#studio-create-form");
+  await form.getByLabel("タイトル").fill(`城の夜 ${Date.now()}`);
+  await form.getByRole("button").last().click();
+
+  // 作ったスタジオで、ステージの入った欄が開く。
+  const create = page.locator("#collection-create");
+  await expect(create).toBeVisible();
+  await expect(create.getByLabel(/^映すステージ/)).toHaveValue(
+    `${WEB_ORIGIN}/stages/${stage}`
+  );
+  const studio = new URL(page.url()).pathname.split("/").pop()!;
+  await create.getByLabel(/^タイトル/).fill("壁に映す作品");
+  await create.getByRole("button", { name: "足す" }).click();
+  await expect(page.locator("#collection-title")).toHaveText("壁に映す作品");
+
+  const context = await browser.newContext();
+  try {
+    const visitor = await context.newPage();
+    const found = visitor.locator("[data-stage-calls]");
+    await visitor.goto(`/stages/${stage}`);
+    // 所属者だけのスタジオの回は出ない。
+    await expect(found).toContainText("今はありません");
+    expect(await visitor.content()).not.toContain("壁に映す作品");
+    await expect(
+      visitor.getByRole("link", { name: "このステージで募集する" })
+    ).toHaveCount(0);
+
+    await callApi(page, "PATCH", `/api/studios/${studio}`, {
+      visibility: "public",
+      joinPolicy: "open",
+    });
+    await visitor.reload();
+    await expect(found).toContainText("受付中");
+    await expect(found).toContainText("誰でも参加できます");
+    await found.getByRole("link", { name: "壁に映す作品" }).click();
+    const rule = visitor.locator("[data-stage-rule]");
+    await expect(rule).toContainText("公開中だけです");
+    await expect(rule).toContainText("スタジオに参加します");
+  } finally {
+    await context.close();
+  }
 });
