@@ -2426,6 +2426,7 @@ test.describe("会場で合わせる (#1122)", () => {
     await page.goto("/stages");
     await page.getByRole("link", { name: "実際の会場から作る" }).click();
     await page.locator('[data-kind="projector"] [data-by="1"]').click();
+    await page.locator('[data-targets] [value="solid"]').check();
     await page.locator("[data-next]").click();
     await page.locator('[data-go="shapes"]').click();
     const app = page.locator('[data-part="app"]');

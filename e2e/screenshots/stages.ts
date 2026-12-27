@@ -106,6 +106,15 @@ const SHOTS = [
     caption: "会場で使う出力の数と種類を、最初に聞く #1449",
   },
   {
+    file: "stage-venue-target.png",
+    caption: "プロジェクタごとに、何に映すかを聞く #1477",
+  },
+  {
+    file: "stage-venue-flat.png",
+    caption:
+      "平らな面に映すプロジェクタは、映った絵の大きさと高さを入れる #1477",
+  },
+  {
     file: "stage-venue-place.png",
     caption:
       "ディスプレイの大きさ・床からの高さ・間隔を入れると、空間ができて自動で保存される #1449",
@@ -609,6 +618,18 @@ function scenes() {
     await page.goto("/stages/new?start=venue");
     await expect(setup).toHaveAttribute("data-ready", "true");
     await setup.locator('[data-kind="projector"] [data-by="1"]').click();
+    await setup.locator('[data-targets] [value="flat"]').check();
+    await setup.locator('[data-kind="projector"] [data-by="1"]').click();
+    await setup.locator('[data-targets] [value="solid"]').last().check();
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-target.png") });
+    await setup.locator("[data-next]").click();
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-flat.png") });
+    await page.goto("/stages/new?start=venue");
+    await expect(setup).toHaveAttribute("data-ready", "true");
+    await setup.locator('[data-kind="projector"] [data-by="1"]').click();
+    await setup.locator('[data-targets] [value="solid"]').check();
     await setup.locator("[data-next]").click();
     await settle(page);
     await page.screenshot({ path: shotPath("stage-venue-connect.png") });

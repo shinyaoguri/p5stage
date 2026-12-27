@@ -41,6 +41,8 @@ export interface VenueDraft {
   panels: Panel[];
   things: Thing[];
   projectors: ProjectorDef[];
+  /** 並べた画面の呼び名。 */
+  panelName: (at: number) => string;
 }
 export type LightStep = "connect" | "align" | "check";
 /** 角ごとの画素。`set` は、本物に重なったと確かめたか。 */
@@ -94,7 +96,7 @@ export function startVenueLight(
     isDisplay(code) || keysOf(piece).every((k) => measured.get(code)?.has(k));
   const nameOf = (thing: Thing) => {
     const at = venue.panels.findIndex((p) => p.code === thing.code);
-    return at < 0 ? thing.name : t.display(at + 1);
+    return at < 0 ? thing.name : venue.panelName(at);
   };
   const now = () => all().find((thing) => thing.code === selected);
   const projector = () => venue.projectors[lamp];

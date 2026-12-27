@@ -4,10 +4,12 @@ import {
   inchesOf,
   nextPanel,
   placesOf,
+  projected,
   roughProjectors,
   SIDES,
   sized,
   stacked,
+  without,
   type Panel,
   type Side,
 } from "../../lib/stages/display-row";
@@ -49,6 +51,7 @@ export function startVenueSetup(root: HTMLElement) {
   const venue: VenueDraft = {
     projectors: [...(stage?.scene.projectors ?? [])],
     ...(stage ? readVenue(stage.scene) : { panels: [], things: [] }),
+    panelName: (at) => (projected(panels[at]!) ? t.projected : t.panel)(at + 1),
   };
   const { panels } = venue;
   let screens: ConnectedScreen[] = [];
@@ -116,9 +119,74 @@ export function startVenueSetup(root: HTMLElement) {
   name.addEventListener("input", changed);
 
   /* ---------- 1. 出力を決める ---------- */
+  /**
+   * プロジェクタごとの答え (#1477)。平らな面なら `panels` に画面を、立体なら `projectors` に
+   * プロジェクタを置き、その識別子を持つ。まだ答えていなければ、どちらにも無い。
+   */
+  const lamps: { target: "flat" | "solid" | null; code: string }[] = [
+    ...venue.projectors.map((p) => ({
+      target: "solid" as const,
+      code: p.code!,
+    })),
+    ...panels
+      .filter(projected)
+      .map((p) => ({ target: "flat" as const, code: p.code })),
+  ];
+  const drop = (at: number) =>
+    panels.splice(0, Infinity, ...without(panels, at));
+  function aim(lamp: (typeof lamps)[number], target: "flat" | "solid" | null) {
+    if (lamp.target === "flat")
+      drop(panels.findIndex((p) => p.code === lamp.code));
+    else if (lamp.target)
+      venue.projectors = venue.projectors.filter((p) => p.code !== lamp.code);
+    lamp.target = target;
+    if (target === "flat") {
+      const panel = nextPanel(panels, true);
+      lamp.code = panel.code;
+      panels.push(panel);
+    } else if (target) {
+      const free = roughProjectors(max).find(
+        ({ code }) => !venue.projectors.some((p) => p.code === code)
+      )!;
+      lamp.code = free.code!;
+      venue.projectors = [...venue.projectors, free];
+    }
+  }
+  const targets = find("[data-targets]");
+  /** 台数が変わった分だけを足し引きする。 */
+  function renderTargets() {
+    while (targets.children.length > lamps.length) targets.lastChild!.remove();
+    for (let i = targets.children.length; i < lamps.length; i++) {
+      const item = group(
+        t.lamp(i + 1),
+        ...(["flat", "solid"] as const).map((target) =>
+          el(
+            "label",
+            {},
+            el<HTMLInputElement>("input", {
+              type: "radio",
+              name: `venue-target-${i}`,
+              value: target,
+              autocomplete: "off",
+              checked: lamps[i]!.target === target,
+            }),
+            t[target]
+          )
+        )
+      );
+      item.ariaLabel = t.targetOf(i + 1);
+      targets.appendChild(item);
+    }
+  }
+  targets.addEventListener("change", (e) => {
+    const input = e.target as HTMLInputElement;
+    const at = [...targets.children].findIndex((node) => node.contains(input));
+    aim(lamps[at]!, input.value as "flat" | "solid");
+    show();
+  });
   const counts = () => ({
-    projector: venue.projectors.length,
-    display: panels.length,
+    projector: lamps.length,
+    display: panels.filter((p) => !projected(p)).length,
   });
   function renderCounts() {
     const now = counts();
@@ -130,9 +198,16 @@ export function startVenueSetup(root: HTMLElement) {
         !now[kind];
       box.querySelector<HTMLButtonElement>('[data-by="1"]')!.disabled =
         total >= max;
-      find(`[data-after="${kind}"]`).hidden = !now[kind];
     }
-    find<HTMLButtonElement>("[data-next]").disabled = !total;
+    renderTargets();
+    find("[data-target-box]").hidden = !lamps.length;
+    find('[data-after="display"]').hidden = !now.display;
+    for (const target of ["flat", "solid"] as const)
+      find(`[data-after="${target}"]`).hidden = !lamps.some(
+        (lamp) => lamp.target === target
+      );
+    find<HTMLButtonElement>("[data-next]").disabled =
+      !total || lamps.some((lamp) => !lamp.target);
   }
   root.addEventListener("click", (e) => {
     const button = (e.target as Element).closest<HTMLElement>("[data-by]");
@@ -140,23 +215,18 @@ export function startVenueSetup(root: HTMLElement) {
     const kind = button.closest<HTMLElement>("[data-kind]")!.dataset.kind;
     const more = button.dataset.by === "1";
     if (kind === "display") {
-      if (more) {
-        const used = new Set(panels.map((p) => p.code));
-        let n = 1;
-        while (used.has(`DP${n}`)) n++;
-        panels.push(nextPanel(panels, `DP${n}`));
-      } else panels.pop();
-      selected = Math.min(selected, Math.max(0, panels.length - 1));
-    } else
-      venue.projectors = more
-        ? [
-            ...venue.projectors,
-            roughProjectors(max).find(
-              ({ code }) => !venue.projectors.some((p) => p.code === code)
-            )!,
-          ]
-        : venue.projectors.slice(0, -1);
-    renderCounts();
+      if (more) panels.push(nextPanel(panels));
+      else drop(panels.findLastIndex((p) => !projected(p)));
+    } else if (more) {
+      // 続けて足す分は、同じ使い方のことが多い。
+      const same = lamps.at(-1)?.target ?? null;
+      lamps.push({ target: null, code: "" });
+      aim(lamps.at(-1)!, same);
+    } else {
+      aim(lamps.at(-1)!, null);
+      lamps.pop();
+    }
+    show();
   });
 
   /* ---------- 2. 大きさと並び ---------- */
@@ -186,6 +256,9 @@ export function startVenueSetup(root: HTMLElement) {
     return node;
   }
 
+  /** 同じ種類の台。 */
+  const alike = (p: Panel) =>
+    panels.filter((other) => projected(other) === projected(p));
   function form(p: Panel, i: number) {
     const size = sizeOf(p.pixels);
     const place = placesOf(panels)[i]!;
@@ -201,6 +274,9 @@ export function startVenueSetup(root: HTMLElement) {
       custom
     );
     const parts: Node[] = [
+      ...(projected(p)
+        ? [el("p", { className: "vs-note" }, t.projectedNote)]
+        : []),
       group(
         t.size,
         row(
@@ -248,7 +324,7 @@ export function startVenueSetup(root: HTMLElement) {
               "to",
               t.beside,
               String(p.to),
-              panels.slice(0, i).map((_, n) => [String(n), t.panel(n + 1)])
+              panels.slice(0, i).map((_, n) => [String(n), venue.panelName(n)])
             ),
             choices(
               "side",
@@ -276,7 +352,7 @@ export function startVenueSetup(root: HTMLElement) {
         place.y < -1e-6
       )
     );
-    if (panels.length > 1) parts.push(button(t.sameForAll, "same"));
+    if (alike(p).length > 1) parts.push(button(t.sameForAll, "same"));
     return el("div", { className: "form" }, ...parts);
   }
   function draw() {
@@ -298,7 +374,7 @@ export function startVenueSetup(root: HTMLElement) {
           className: "head",
           ariaExpanded: String(i === selected),
         },
-        t.panel(i + 1),
+        venue.panelName(i),
         live(
           el(
             "small",
@@ -425,7 +501,7 @@ export function startVenueSetup(root: HTMLElement) {
       const [w, h] = p.pixels;
       Object.assign(p, { width: p.height, height: p.width, pixels: [h, w] });
     } else
-      for (const other of panels)
+      for (const other of alike(p))
         Object.assign(other, {
           width: p.width,
           height: p.height,
@@ -465,6 +541,7 @@ export function startVenueSetup(root: HTMLElement) {
         (name === "place" ? panels.length : venue.projectors.length)
     );
   function show() {
+    selected = Math.min(selected, Math.max(0, panels.length - 1));
     const names = plan();
     const at = names.indexOf(step);
     root.dataset.stepNow = step;
@@ -506,9 +583,6 @@ export function startVenueSetup(root: HTMLElement) {
     node.addEventListener("click", () => go(1));
   for (const node of root.querySelectorAll("[data-back]"))
     node.addEventListener("click", () => go(-1));
-  root.addEventListener("click", (e) => {
-    if ((e.target as Element).closest("[data-by]")) show();
-  });
   for (const node of root.querySelectorAll<HTMLButtonElement>("[data-go]"))
     node.addEventListener("click", async () => {
       const to = node.dataset.go;
