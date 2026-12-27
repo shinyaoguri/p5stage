@@ -9,6 +9,7 @@ import {
   canUseOperation,
   canUseOperationAs,
   castOffered,
+  stageEntranceOffered,
   type Operation,
 } from "../src/lib/release/access";
 import { devGate } from "../src/lib/release/dev-gate";
@@ -92,8 +93,9 @@ it("同じ URL でもセッションの本人・期限によって Dev の判定
 });
 
 it.each(["beta", "production"] as const)(
-  "%s は参加登録不要。公開分は匿名で閲覧でき、制作にはログインが要る",
+  "制作を提供している %s は参加登録不要。公開分は匿名で閲覧でき、制作にはログインが要る",
   (name) => {
+    vi.spyOn(stages, "phaseOf").mockReturnValue("production");
     const req = setup(name);
     expect(canUseOperation(req, null, view)).toBe(true);
     for (const op of writes) {
@@ -378,6 +380,21 @@ it.each(["dev", "beta", "production"] as const)(
   }
 );
 
-it("Cast の段階は、現行の一般公開のまま", () => {
-  expect(stages.phaseOf("castPerforming")).toBe("production");
+it("一般公開では、ステージの制作と Cast を Beta で続け、閲覧は残す (#1168)", () => {
+  expect(stages.phaseOf("stageEditing")).toBe("beta");
+  expect(stages.phaseOf("castPerforming")).toBe("beta");
+  expect(stages.phaseOf("stageViewing")).toBe("production");
 });
+
+it.each([
+  ["dev", true],
+  ["beta", true],
+  ["production", false],
+] as const)(
+  "ステージの一覧への入口は、%s では %s。閲覧はどの環境でも変えない",
+  (name, shown) => {
+    const req = setup(name);
+    expect(stageEntranceOffered(req)).toBe(shown);
+    expect(canUseOperation(req, developer, view)).toBe(true);
+  }
+);

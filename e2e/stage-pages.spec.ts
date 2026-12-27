@@ -152,3 +152,38 @@ test("トップの4件は幅に応じて整列し、模型から詳細を開け�
       .getByRole("link", { name: "ステージ", exact: true })
   ).not.toHaveAttribute("aria-current");
 });
+
+test("一般公開ではナビと棚からステージが消え、一覧と共有した URL は開ける (#1168)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const stage = await save(page, "public");
+  for (const [environment, count] of [
+    ["beta", 1],
+    ["production", 0],
+  ] as const) {
+    await page.setExtraHTTPHeaders({ "X-Test-Environment": environment });
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "サイト", exact: true });
+    await expect(nav.getByRole("link", { name: "作品" })).toHaveCount(1);
+    await expect(
+      nav.getByRole("link", { name: "ステージ", exact: true })
+    ).toHaveCount(count);
+    const shelf = (name: string) =>
+      page.getByRole("region", { name, exact: true });
+    await expect(shelf("スタジオ")).toHaveCount(1);
+    await expect(shelf("ステージ")).toHaveCount(count);
+    await page.goto("/@" + stage.owner);
+    await expect(page.locator("#public-stages")).toHaveCount(count);
+  }
+  for (const [path, heading] of [
+    ["/stages", "ステージ"],
+    ["/stages/" + stage.id, stage.name],
+  ] as const) {
+    expect((await page.goto(path))?.status()).toBe(200);
+    await expect(
+      page.getByRole("heading", { level: 1, name: heading })
+    ).toBeVisible();
+  }
+});

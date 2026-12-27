@@ -38,6 +38,7 @@ export function releaseContext(
   // 段階を替えられる機能と、その値を渡すヘッダー。
   const header = {
     stageViewing: null,
+    stageEntrance: null,
     stageEditing: "X-Test-Editing",
     studioParticipation: "X-Test-Participation",
     studioHosting: "X-Test-Hosting",

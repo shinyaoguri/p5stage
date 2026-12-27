@@ -27,6 +27,8 @@ declare namespace App {
     bilingual: boolean;
     /** ステージ・スタジオをこの人に見せないか。ナビ・棚・検索が読む (#1137・#1172)。 */
     hideStages?: boolean;
+    /** ステージの一覧への入口を出さないか (#1168)。ナビと棚だけが読む。見せない人にも出さない。 */
+    hideStageEntrance?: boolean;
     hideStudios?: boolean;
     /** ライブをこの人に見せないか (#1182)。棚・印・作品ページの版が読む。 */
     hideLive?: boolean;

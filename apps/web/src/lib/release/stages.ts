@@ -4,7 +4,10 @@ import type { Environment } from "@p5stage/shared";
 // 既に本番で提供中の閲覧・制作は移行だけでは閉じない。
 const stages = {
   stageViewing: "production",
-  stageEditing: "production",
+  // ステージの一覧への入口 (共通ナビと、トップ・作者ページの棚) を出すこと (#1168)。
+  // 閲覧とは別で、出さない環境でも一覧と共有済みのステージの URL は開ける。
+  stageEntrance: "beta",
+  stageEditing: "beta",
   // スタジオの閲覧・参加・提出 (#1172)。戻すとスタジオのすべてが止まる。
   studioParticipation: "production",
   // スタジオの開設と主催の変更。閉じる・外す・消すは参加の側に残す。
@@ -14,7 +17,7 @@ const stages = {
   // ライブの配信を始めること。終える・見せない操作は段階によらず残す。
   liveBroadcasting: "production",
   // Cast の画面と上演 (#1203)。模型の閲覧 (stageViewing) とは独立。終了・暗転は段階によらず残す。
-  castPerforming: "production",
+  castPerforming: "beta",
   // 英語を既定にし、日本語を `/ja/` に置くこと (#971)。戻すと、共有された `/ja/` のリンクが
   // 404 になり、何も付かない URL が日本語になる。
   englishDefault: "production",

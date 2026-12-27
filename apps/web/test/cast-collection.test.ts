@@ -100,6 +100,8 @@ beforeEach(() => {
       .run(OPEN, id, owner, at, FIRST, hideCode, hideCode, seconds);
   }
   Object.assign(env, environmentOrigins("production"), { DB: asD1(sql) });
+  // Cast を提供している環境の応答を見る。今の段階は `release-access.test.ts` が固定する。
+  vi.spyOn(phases, "phaseOf").mockReturnValue("production");
 });
 afterEach(() => {
   vi.restoreAllMocks();

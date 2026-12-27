@@ -87,7 +87,7 @@ const [latest, liveCards, tagShelves, stageShelf, studioShelf, derivativeRows] =
     publicCards(env.DB, assetsOrigin(), showLive, LATEST_LIMIT),
     showLive ? loadLiveShelf(env.DB, LIVE_LIMIT, assetsOrigin()) : null,
     loadTagShelves(env.DB, assetsOrigin(), showLive),
-    Astro.locals.hideStages ? null : loadStageShelf(env.DB),
+    Astro.locals.hideStageEntrance ? null : loadStageShelf(env.DB),
     Astro.locals.hideStudios ? null : loadStudioShelf(env.DB, Date.now()),
     loadDerivativeShelf(env.DB, Date.now(), assetsOrigin(), showLive),
   ]);
@@ -230,7 +230,7 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
         </section>
       )}
 
-      {!Astro.locals.hideStages && (
+      {!Astro.locals.hideStageEntrance && (
         <section class="shelf" aria-labelledby="stages-heading">
           <div class="shelf-head">
             <h2 id="stages-heading">{t.stages}</h2>

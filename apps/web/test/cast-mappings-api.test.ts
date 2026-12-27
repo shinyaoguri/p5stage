@@ -47,6 +47,8 @@ beforeEach(async () => {
   );
   const DB = asD1(sql);
   Object.assign(env, environmentOrigins("production"), { DB });
+  // Cast を提供している環境の応答を見る。今の段階は `release-access.test.ts` が固定する。
+  vi.spyOn(phases, "phaseOf").mockReturnValue("production");
   const input = parseStage({
     name: "展示室",
     visibility: "unlisted",

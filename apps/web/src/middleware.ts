@@ -55,7 +55,11 @@ import {
   WEB_ANALYTICS_SEND_ORIGIN,
 } from "./lib/analytics/web-analytics";
 import { requestedLocale } from "./lib/i18n/routing";
-import { canUseOperation, castOffered } from "./lib/release/access";
+import {
+  canUseOperation,
+  castOffered,
+  stageEntranceOffered,
+} from "./lib/release/access";
 import { betaClosed, closedBetaResponse } from "./lib/release/beta-closed";
 import { betaWriteRefused } from "./lib/release/beta-writes";
 import { currentSession } from "./lib/session/context";
@@ -289,11 +293,13 @@ async function serveWeb(
         canUseOperation(request, null, { kind: "studio.view" }) &&
         canUseOperation(request, null, { kind: "live.view" })
       );
+    locals.hideStageEntrance = !stageEntranceOffered(request);
     if (restricted) {
       const session = await currentSession(request, Date.now());
       locals.hideStages = !canUseOperation(request, session, {
         kind: "stage.view",
       });
+      locals.hideStageEntrance ||= locals.hideStages;
       locals.hideStudios = !canUseOperation(request, session, {
         kind: "studio.view",
       });

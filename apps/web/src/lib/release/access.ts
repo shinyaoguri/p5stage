@@ -198,6 +198,15 @@ export function englishOffered(request: Request): boolean {
   );
 }
 
+/** この環境で、ステージの一覧への入口を出すか (#1168)。共有キャッシュに載る画面なので、本人は見ない。 */
+export function stageEntranceOffered(request: Request): boolean {
+  const context = siteContext(request);
+  return (
+    context !== null &&
+    offered(context.environment, context.phaseOf("stageEntrance"))
+  );
+}
+
 /**
  * この環境で Cast を提供しているか (#1203)。Cast の画面・Cast からの API・Cast への入口で使う。
  *

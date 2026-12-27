@@ -49,7 +49,9 @@ const SEARCH_PATH = "/search";
  */
 const NAV = [
   { name: t.sketches, href: EXPLORE_PATH },
-  ...(Astro.locals.hideStages ? [] : [{ name: t.stages, href: "/stages" }]),
+  ...(Astro.locals.hideStageEntrance
+    ? []
+    : [{ name: t.stages, href: "/stages" }]),
   ...(Astro.locals.hideStudios
     ? []
     : [{ name: t.studios, href: STUDIO_LIST_PATH }]),
