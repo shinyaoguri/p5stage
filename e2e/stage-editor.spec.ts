@@ -1653,6 +1653,180 @@ test.describe("採寸点に合わせた位置と向き (#1132)", () => {
   });
 });
 
+test.describe("採寸から作る (#1364)", () => {
+  const panel = (app: Locator) => part(app, "build");
+  const outcome = (app: Locator) => part(app, "build-result");
+  const create = (app: Locator) => app.locator("[data-build-create]");
+  const value = (app: Locator, key: string) =>
+    panel(app).locator(`[data-k="${key}"]`);
+  const size = (app: Locator, name: string) =>
+    panel(app).locator(`[data-length="${name}"]`);
+  async function corner(app: Locator, n: number, at: number[]) {
+    await panel(app)
+      .locator(`[data-corner="${n - 1}"]`)
+      .click();
+    await value(app, "mark-way").selectOption("place");
+    for (const [i, x] of at.entries())
+      await panel(app)
+        .locator(`[data-k="mark-place"][data-axis="${i}"]`)
+        .fill(String(x));
+  }
+  const objects = (app: Locator) =>
+    part(app, "tree").locator("button[data-code]");
+
+  test("5点から続きの壁を作り、共有する角を直してから確定し、保存と複製の後も同じ所に立つ", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, false, measuredHall);
+    const before = await objects(app).count();
+    await addItem(app, "build");
+    await expect(value(app, "build-form")).toBeFocused();
+    await expect(create(app)).toBeDisabled();
+    // 置いてある基準点を、順に最初の角にする。
+    await expect(value(app, "mark-base")).toHaveValue("点1");
+    await expect(outcome(app)).toContainText("高さを入れてください");
+    const corners = [
+      [0, 0, 0],
+      [2, 0, -1],
+      [4, 0, -1],
+      [5, 0, 1],
+      [7, 0, 1],
+    ];
+    for (const [i, at] of corners.entries()) {
+      if (i > 1) await panel(app).locator("[data-corner-add]").click();
+      await corner(app, i + 1, at);
+    }
+    await size(app, "height").fill("2.5");
+    await expect(create(app)).toHaveText("壁を4枚作る");
+    // 交わる位置に直すと、直す角を示して作れない。
+    await corner(app, 4, [1, 0, -3]);
+    await corner(app, 5, [1, 0, 3]);
+    await expect(outcome(app)).toContainText(
+      "点1から始まる壁と点4から始まる壁が交わっています"
+    );
+    await expect(create(app)).toBeDisabled();
+    await corner(app, 4, [5, 0, 1.5]);
+    await corner(app, 5, [7, 0, 1.5]);
+    await expect(outcome(app)).toContainText("2.69");
+    // 確定するまで、立体も版も変わらない。
+    await expect(objects(app)).toHaveCount(before);
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+    // 別の物を選んで閉じても、入れた値は残る。
+    await pointRow(app, 1).click();
+    await expect(panel(app)).toBeEmpty();
+    await addItem(app, "build");
+    await expect(size(app, "height")).toHaveValue("2.5");
+    await create(app).click();
+    await expect(objects(app)).toHaveCount(before + 4);
+    await expect(part(app, "selection-title")).toContainText("壁");
+    await expect(part(app, "status")).toContainText("版 2 になる");
+    await app.locator('[data-control="save"]').click();
+    await expect(part(app, "status")).toHaveText("保存済み · 版 2");
+
+    const { scene } = await savedStage(page);
+    const walls = scene.solids.slice(-4) as {
+      params: { w: number; h: number };
+      pos: number[];
+      rot: number[];
+    }[];
+    // 隣り合う壁の端が、共有する角で重なる。
+    const end = (i: number, k: number) => {
+      const { params, pos, rot } = walls[i]!;
+      const turn = (rot[1]! * Math.PI) / 180;
+      return [
+        pos[0]! + (k * params.w * Math.cos(turn)) / 2,
+        pos[2]! - (k * params.w * Math.sin(turn)) / 2,
+      ];
+    };
+    [corners[0], corners[1], corners[2], [5, 0, 1.5], [7, 0, 1.5]].forEach(
+      (at, i) => {
+        for (const [x, z] of [
+          ...(i < 4 ? [end(i, -1)] : []),
+          ...(i > 0 ? [end(i - 1, 1)] : []),
+        ] as [number, number][]) {
+          expect(x).toBeCloseTo(at![0]!, 4);
+          expect(z).toBeCloseTo(at![2]!, 4);
+        }
+      }
+    );
+    await page.reload();
+    await expect(objects(app)).toHaveCount(before + 4);
+    const id = new URL(page.url()).pathname.split("/")[2];
+    await page.goto("/stages/new?from=" + id);
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await app.locator('[data-control="save"]').click();
+    await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+    expect((await savedStage(page)).scene).toEqual(scene);
+  });
+
+  test("箱の隣の角を測ると直角からのずれを示し、やめると何も残らない", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const before = await objects(app).count();
+    await addItem(app, "build");
+    await value(app, "build-form").selectOption("box");
+    await corner(app, 1, [1.2, 0, 0.8]);
+    await corner(app, 2, [2, 0, 1.4]);
+    await size(app, "height").fill("0.9");
+    await expect(outcome(app)).toContainText("奥行きを入れるか");
+    await size(app, "depth").fill("500000");
+    await expect(outcome(app)).toContainText("1000 m までで");
+    await expect(create(app)).toBeDisabled();
+    await size(app, "depth").fill("0.5");
+    await expect(create(app)).toBeEnabled();
+    await panel(app).locator("[data-corner-add]").click();
+    await expect(size(app, "depth")).toHaveCount(0);
+    await expect(outcome(app)).toContainText("点3の位置を入れるか");
+    await corner(app, 3, [1.708, 0, 1.806]);
+    await expect(outcome(app)).toContainText("点3が 10 mm ずれます");
+    await expect(outcome(app)).toContainText("1.00、0.50、0.90 m");
+    await app.locator("[data-build-cancel]").click();
+    await expect(panel(app)).toBeEmpty();
+    await expect(objects(app)).toHaveCount(before);
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+
+    // やめた後は空から始まる。
+    await addItem(app, "build");
+    await expect(value(app, "build-form")).toHaveValue("wall");
+    await value(app, "build-form").selectOption("box");
+    await corner(app, 1, [1.2, 0, 0.8]);
+    await corner(app, 2, [2, 0, 1.4]);
+    await size(app, "height").fill("0.9");
+    await size(app, "depth").fill("0.5");
+    await panel(app).getByLabel("置く側を逆にする").check();
+    await create(app).click();
+    const settings = part(app, "settings");
+    for (const [key, n] of [
+      ["w", "1.00"],
+      ["h", "0.90"],
+      ["d", "0.50"],
+      ["px", "1.45"],
+      ["pz", "1.30"],
+    ] as const)
+      await expect(settings.locator(`[data-k="${key}"]`)).toHaveValue(n);
+  });
+
+  test("3つの角から傾いた板を作り、当たり方を面として確かめられる", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    await addItem(app, "build");
+    await value(app, "build-form").selectOption("plate");
+    await corner(app, 1, [-1, 1, 0]);
+    await corner(app, 2, [1, 1, 0]);
+    await corner(app, 3, [3, 1, 0]);
+    await expect(outcome(app)).toContainText("点3を測り直してください");
+    await corner(app, 3, [1, 1.6, -0.8]);
+    await create(app).click();
+    const settings = part(app, "settings");
+    await expect(settings.locator('[data-k="w"]')).toHaveValue("2.00");
+    await expect(settings.locator('[data-k="h"]')).toHaveValue("1.00");
+    await expect(settings.locator('[data-k="rx"]')).toHaveValue("-53.13");
+    await expect(settings).toContainText("面 1 のうち 1 に光が届きます");
+  });
+});
+
 test("初回保存と競合、複製、Cast に渡す対象を確認する", async ({ page }) => {
   const app = await openEditor(page, true);
   const name = app.locator('[data-control="name"]');

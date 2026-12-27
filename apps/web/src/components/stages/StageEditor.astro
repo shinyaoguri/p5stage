@@ -27,6 +27,7 @@ const SHELF = [
   { add: "prism", label: t.prism, icon: PAGE_ICONS.solidPrism },
   { add: "ico", label: t.ico, icon: PAGE_ICONS.solidPolyhedron },
   { add: "wall", label: t.wall, icon: PAGE_ICONS.solidPanel },
+  { add: "build", label: t.build, icon: PAGE_ICONS.measure },
   { add: "projector", label: t.projector, icon: PAGE_ICONS.projector },
   { add: "point", label: t.point, icon: PAGE_ICONS.referencePoint },
 ] as const;
@@ -439,6 +440,7 @@ const id = (name: string) => `stage-editor-${name}`;
         <div data-part="settings"></div>
         <div data-part="measure"></div>
         <div data-part="align"></div>
+        <div data-part="build"></div>
       </div>
       <div class="se-pview">
         <div class="se-col-head">
@@ -1456,7 +1458,8 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   .se-inspector :global([data-k="distance"]),
-  .se-inspector :global([data-k="level"]) {
+  .se-inspector :global([data-k="level"]),
+  .se-inspector :global([data-k="build-length"]) {
     flex: 0 0 5.5em;
     width: 5.5em;
     margin-left: auto;
@@ -1556,7 +1559,7 @@ const id = (name: string) => `stage-editor-${name}`;
     gap: calc(var(--unit) / 2);
   }
 
-  .se-inspector :global(.se-sides label) {
+  .se-inspector :global(:is(.se-sides label, .se-check)) {
     display: flex;
     align-items: center;
     gap: calc(var(--unit) / 2);
