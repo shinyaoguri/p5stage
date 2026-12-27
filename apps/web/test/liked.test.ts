@@ -54,6 +54,7 @@ const rows = (count: number): LikedSketch[] =>
     license: null,
     forkedFromLicense: null,
     aiInvolvement: null,
+    remixNote: "",
     listingHold: null,
     moderationHold: null,
     requiredFeature: null,

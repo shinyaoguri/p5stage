@@ -24,9 +24,14 @@ const t = sketchMessages(Astro.locals.locale);
     {current && <span class="sr-only">{t.lineageCurrent}</span>}
     <SketchGrid cards={[work.card]} shelf />
     {work.derivedAt !== null && (
-      <span class="lineage-meta">
+      <div class="lineage-meta">
+        {work.note !== "" && (
+          <p class="lineage-change" title={work.note}>
+            {work.note}
+          </p>
+        )}
         <LocalTime value={work.derivedAt} dateOnly />
-      </span>
+      </div>
     )}
   </div>
   {children.length > 0 && (

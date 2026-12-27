@@ -4,7 +4,10 @@ import { savingMessages } from "../lib/i18n/saving";
  * 作品情報の編集欄 (説明・タグ・AI の関与)。保存済みの作品で表示する。
  * 送るボタンは直したときだけ出し、欄の決まりは「入力の決まり」を開いて読む (#1275)。
  */
-import { DESCRIPTION_MAX_LENGTH } from "../lib/sketches/sketch";
+import {
+  DESCRIPTION_MAX_LENGTH,
+  REMIX_NOTE_MAX_LENGTH,
+} from "../lib/sketches/sketch";
 
 const t = savingMessages(Astro.locals.locale);
 ---
@@ -30,6 +33,17 @@ const t = savingMessages(Astro.locals.locale);
         placeholder={t.tagsHint}
         autocomplete="off"
         spellcheck="false"
+      />
+    </label>
+    {/* 派生した作品にだけ出す (#1386)。書いた一言は系譜の線に添う。 */}
+    <label class="sketch-drawer-field" id="remix-note-field" hidden>
+      {t.remixNote}
+      <input
+        type="text"
+        id="remix-note-input"
+        maxlength={REMIX_NOTE_MAX_LENGTH}
+        placeholder={t.remixNoteHint}
+        autocomplete="off"
       />
     </label>
     <label class="sketch-drawer-field">

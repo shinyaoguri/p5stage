@@ -206,6 +206,7 @@ describe("saveSketchInfo の aiInvolvement", () => {
     description: "説明",
     tags: [],
     aiInvolvement: null,
+    remixNote: null,
   };
   let bodies: unknown[];
 

@@ -180,6 +180,10 @@ export const savingMessages = defineMessages(
       `This sketch uses ${count} asset ${count === 1 ? "file" : "files"}. For other people's work, put the source and license in the description`,
     aiNote: "Shown on the sketch page and in the Gist as stated by you.",
     // 作品情報の入力の断り
+    remixNote: "Changes",
+    remixNoteHint: "What you changed (optional)",
+    remixNoteTooLong: (max: number) =>
+      `Keep what you changed to ${max} characters or fewer`,
     descriptionTooLong: (max: number) =>
       `Keep the description within ${max} characters`,
     tagInvalid: "A tag has characters that can't be used",
@@ -378,6 +382,9 @@ export const savingMessages = defineMessages(
     licenseAssets: (count) =>
       `この作品は画像などのファイルを ${count} 個使っています。他の人の素材は、説明に出典とライセンスを書いてください`,
     aiNote: "作者の申告として、作品ページと Gist に出ます。",
+    remixNote: "変えた所",
+    remixNoteHint: "何を変えたか (任意)",
+    remixNoteTooLong: (max) => `何を変えたかは ${max} 文字以内にしてください`,
     descriptionTooLong: (max) => `説明は ${max} 文字以内にしてください`,
     tagInvalid: "タグに使えない文字が含まれています",
     tagTooLong: (max) => `タグは ${max} 文字以内にしてください`,

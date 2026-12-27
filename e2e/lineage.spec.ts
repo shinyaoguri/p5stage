@@ -2,7 +2,14 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { openSideDrawer } from "./helpers";
+import {
+  login,
+  openEditDrawer,
+  openEditor,
+  openSideDrawer,
+  saveNewSketch,
+  typeIntoEditor,
+} from "./helpers";
 import { lineageOf } from "./lineage-tree";
 
 /** 元の作品から辿った系譜。限定公開の派生 (E2ERelayDerive11) は出ない。 */
@@ -106,4 +113,44 @@ test("限定公開の作品の所で系譜は切れ、名前も URL も出ない
     maxRedirects: 0,
   });
   expect(alone.status()).toBe(302);
+});
+
+test("派生した作品に書いた「何を変えたか」が、系譜の線に出る", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await login(page);
+  await typeIntoEditor(page, "function setup() { createCanvas(100, 100); }");
+  const id = await saveNewSketch(page, "E2E 一言の元", "public");
+  const headers = { Origin: new URL(page.url()).origin };
+
+  // 派生でない作品には欄が無く、送っても受け付けない。
+  await openEditDrawer(page);
+  await expect(page.locator("#description-input")).toBeVisible();
+  await expect(page.locator("#remix-note-input")).toBeHidden();
+  const refused = await page.request.patch(`/api/sketches/${id}`, {
+    headers,
+    data: { remixNote: "色を変えた" },
+  });
+  expect(refused.status()).toBe(400);
+
+  const fork = await page.request.post(`/api/sketches/${id}/fork`, { headers });
+  expect(fork.ok()).toBe(true);
+  const derived = ((await fork.json()) as { sketch: { id: string } }).sketch.id;
+
+  await page.goto(`/edit?sketch=${derived}`);
+  await openEditDrawer(page);
+  const note = page.locator("#remix-note-input");
+  await note.fill("円を<b>三角</b>に変えた");
+  await note.press("Enter");
+  await expect(page.locator("#sketch-info-confirm")).toHaveText("保存しました");
+  await page.reload();
+  await openEditDrawer(page);
+  await expect(note).toHaveValue("円を<b>三角</b>に変えた");
+
+  await page.goto(`/s/${derived}`);
+  const drawer = await openSideDrawer(page, "related");
+  await expect(
+    drawer.locator(`[data-lineage-work="${derived}"] .lineage-change`)
+  ).toHaveText("円を<b>三角</b>に変えた");
 });

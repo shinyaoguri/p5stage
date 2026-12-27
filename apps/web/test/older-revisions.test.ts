@@ -215,6 +215,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     studioLiveAuto: false,
     liveReactions: false,
     aiInvolvement: null,
+    remixNote: "",
     listingHold: null,
     moderationHold: null,
     requiredFeature: null,
