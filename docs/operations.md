@@ -531,6 +531,8 @@ Beta は本番と同じ作品を保存するので、**作品を壊す不具合�
   同じ値を `"false"` に戻す PR を出す。作品ページからの送信は、別に、プライバシーポリシーの版が
   `null` の間と、本体の `PUBLIC_STATS_ORIGIN` が空の間は始まらない。**審査の確認が済むまでは空にしておき**、
   受け口を `"true"` にするのと同じ PR か、その後に `https://stats.p5stage.org` を入れる (#1335)
+- **集めるものの説明とアカウントの操作は、送り始めるときに出る** (`/privacy#research-stats`。#1343)。始める PR では、
+  `components/legal/ResearchStats{Ja,En}.astro` が審査で認められた内容と合うかを読み、ポリシーの版の日付も改める
 - 呼び出しのログ (`observability`)・ログの転送 (`logpush`)・tail は使わない。Worker の中でも本文と
   ヘッダーを記録しない。ダッシュボードで Workers Logs を有効にしない (有効にしても次のデプロイで
   設定ファイルの値に戻る)

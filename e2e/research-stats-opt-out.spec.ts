@@ -1,7 +1,7 @@
 /**
  * 研究用の統計の停止の設定 (#827 の案 B / #853 — ADR 0126 決定 3・4)。
  *
- * プライバシーポリシーの「研究用の統計」の節で止め・再開し、それが作品ページの送信に効くことを
+ * プライバシーポリシーの「研究用の記録」の節で止め・再開し、それが作品ページの送信に効くことを
  * 実ブラウザで確かめる。送信の細部 (本文・ヘッダー・CSP) は `research-stats.spec.ts` が見る。
  *
  * - 節で止める → 一般公開の作品ページから送らない。再開する → 送る
@@ -83,7 +83,7 @@ test.describe("研究用の統計の停止の設定", () => {
     const control = page.locator("#research-stats-control");
     await expect(page.locator("#research-stats-nojs")).toBeHidden();
     await expect(
-      control.getByText("このブラウザから、研究用の件数を送っています。")
+      control.getByText("送る設定です。このブラウザだけに効きます。")
     ).toBeVisible();
     await expect(page.locator("#research-stats-resume")).toBeHidden();
 
@@ -156,7 +156,7 @@ test.describe("研究用の統計の停止の設定", () => {
       await expect(page.locator("#research-stats-stop")).toBeHidden();
       await expect(page.locator("#research-stats-resume")).toBeHidden();
       await expect(
-        control.getByText("このブラウザから、研究用の件数を送っています。")
+        control.getByText("送る設定です。このブラウザだけに効きます。")
       ).toBeHidden();
       // 止めても変わらないことは、どの状態でも書いてある。
       await expect(
@@ -170,7 +170,7 @@ test.describe("研究用の統計の停止の設定", () => {
     await openInfoPanel(page);
     const entry = page.locator("#sketch-research-stats");
     await expect(entry).toBeVisible();
-    await expect(entry).toHaveText(/研究用の統計について/);
+    await expect(entry).toHaveText(/研究用の記録について/);
     await expect(entry).toHaveAttribute("href", "/privacy#research-stats");
     // 鑑賞を途切れさせないよう別の窓で開く。
     await expect(entry).toHaveAttribute("target", "_blank");
@@ -187,7 +187,7 @@ test.describe("研究用の統計の停止の設定", () => {
     await page.locator("footer.site-footer #site-footer-privacy").click();
     await expect(page).toHaveURL((url) => url.pathname === "/privacy");
     await expect(page.locator("#research-stats-heading")).toHaveText(
-      /研究用の統計$/
+      /研究用の記録$/
     );
   });
 

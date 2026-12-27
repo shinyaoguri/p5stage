@@ -3,7 +3,7 @@
  *
  * 約束ごとは単体テスト (`apps/web/test/research-api.test.ts`) が見る。ここで見るのは、別々に動く
  * 2 つの Worker が service binding でつながり、本人が止める・取り出す・消せることと、作品ページが
- * 見えている間と操作を残すこと (#1342)。
+ * 見えている間と操作を残すこと (#1342)、ポリシーの節の操作が効くこと (#1343)。
  */
 
 import { expect, test } from "@playwright/test";
@@ -134,4 +134,55 @@ test("ログイン中に作品を見ると、見えていた対象と操作だ�
 
   // 件数の側には送らない。
   expect(counted).toEqual([]);
+});
+
+test("ポリシーの節で、本人が止め、取り出し、全部消せる", async ({ page }) => {
+  const api = page.request;
+  await page.goto("/privacy#research-stats");
+  const box = page.locator("#research-log-control");
+  await expect(box).toHaveAttribute("data-state", "guest");
+  await expect(box.getByRole("button")).toHaveCount(0);
+
+  await page.goto("/edit");
+  await loginAsFreshViewer(page);
+  await api.post("/api/research/visits", { headers });
+  await page.goto("/privacy#research-stats");
+  await box.getByRole("button", { name: "記録を止める" }).click();
+  const resume = box.getByRole("button", { name: "再開する" });
+  await expect(resume).toBeFocused();
+  await page.reload();
+  await expect(box).toHaveAttribute("data-state", "off");
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    box.getByRole("link", { name: "記録をダウンロード" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("p5stage-research-log.json");
+  expect(await download.failure()).toBeNull();
+  expect(await (await api.get("/api/research/log")).json()).toHaveLength(1);
+
+  await box.getByRole("button", { name: "記録をすべて消す" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "やめる" }).click();
+  expect(await (await api.get("/api/research/log")).json()).toHaveLength(1);
+  await box.getByRole("button", { name: "記録をすべて消す" }).click();
+  await dialog.getByRole("button", { name: "記録をすべて消す" }).click();
+  await expect(box.getByText("記録をすべて消しました。")).toBeVisible();
+  expect(await (await api.get("/api/research/log")).json()).toEqual([]);
+
+  // 消しても、止める設定は変わらない。
+  await expect(box).toHaveAttribute("data-state", "off");
+  await resume.click();
+  await expect(box).toHaveAttribute("data-state", "on");
+
+  // 保存に失敗したら、止めたことにしない。
+  await page.route("**/api/research/recording", (route) =>
+    route.fulfill({ status: 503, body: "{}" })
+  );
+  await box.getByRole("button", { name: "記録を止める" }).click();
+  await expect(box.getByText("うまくいきませんでした")).toBeVisible();
+  await expect(box).toHaveAttribute("data-state", "on");
+  await page.reload();
+  await expect(box).toHaveAttribute("data-state", "unavailable");
+  await expect(box.getByRole("button")).toHaveCount(0);
 });
