@@ -59,17 +59,30 @@ export function placesOf(panels: readonly Panel[]): Place[] {
   return out;
 }
 
-/** 前の 1 台と同じ物を、右隣に足す。 */
-export function nextPanel(panels: readonly Panel[], code: string): Panel {
-  const last = panels.at(-1);
-  const pixels: Panel["pixels"] = last ? [...last.pixels] : [1920, 1080];
+/**
+ * 平らな面に四角く映すプロジェクタの画面か (#1477)。映った絵の大きさと高さだけで決まるので、
+ * ディスプレイと同じ立体として持ち、識別子で見分ける。
+ */
+export const projected = ({ code }: Pick<Panel, "code">) =>
+  /^PS\d+$/.test(code);
+
+/** 同じ種類の前の 1 台と同じ大きさで、右隣に足す。 */
+export function nextPanel(panels: readonly Panel[], light = false): Panel {
+  const mark = light ? "PS" : "DP";
+  const used = new Set(panels.map((p) => p.code));
+  let n = 1;
+  while (used.has(`${mark}${n}`)) n++;
+  const same = panels.findLast((p) => projected(p) === light);
+  const pixels: Panel["pixels"] = same ? [...same.pixels] : [1920, 1080];
   return {
     // eslint-disable-next-line p5stage/both-languages -- 保存する既定の名前。見せるときに stage-names.ts で訳す
-    name: "ディスプレイ",
-    code,
-    ...(last ? { width: last.width, height: last.height } : sized(55, pixels)),
+    name: light ? "プロジェクタの画面" : "ディスプレイ",
+    code: `${mark}${n}`,
+    ...(same
+      ? { width: same.width, height: same.height }
+      : sized(light ? 100 : 55, pixels)),
     pixels,
-    base: last ? placesOf(panels).at(-1)!.y : 0.8,
+    base: panels.length ? Math.max(0, placesOf(panels).at(-1)!.y) : 0.8,
     to: Math.max(0, panels.length - 1),
     side: "right",
     gap: 0.05,
@@ -152,6 +165,12 @@ export function panelsOf({ solids }: Pick<StageScene, "solids">): Panel[] {
       gap: pick?.gap ?? 0.05,
     };
   });
+}
+
+/** 1 台を外す。残りは、今の置き場所のまま並べる相手を選び直す。 */
+export function without(panels: readonly Panel[], at: number): Panel[] {
+  if (at === panels.length - 1) return panels.slice(0, -1);
+  return panelsOf({ solids: solidsOf(panels).filter((_, i) => i !== at) });
 }
 
 /** まだ実物に合わせていないプロジェクタ (ADR 1144)。 */

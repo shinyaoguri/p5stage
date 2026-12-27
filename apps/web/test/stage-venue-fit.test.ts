@@ -82,9 +82,10 @@ describe("大きさと光から位置を求める (#1449)", () => {
     expect(fit.vague).toEqual([false]);
   });
 
-  it("合わせる誤差と測る誤差があっても、箱の位置は数 cm に収まる", () => {
-    const g = noise(7);
-    const far = Array.from({ length: 12 }, () => {
+  it.each(Array.from({ length: 12 }, (_, i) => i + 1))(
+    "合わせる誤差と測る誤差があっても、箱の位置は数 cm に収まる (%i 通り目)",
+    (seed) => {
+      const g = noise(seed);
       const rough = (p: Piece) => ({
         ...p,
         width: p.width + g() * 0.005,
@@ -96,10 +97,9 @@ describe("大きさと光から位置を求める (#1449)", () => {
         [unknown],
         both.map((m) => ({ ...m, px: [m.px[0] + g(), m.px[1] + g()] }))
       );
-      return off(fit.spots[1], spot);
-    });
-    expect(Math.max(...far)).toBeLessThan(0.08);
-  });
+      expect(off(fit.spots[1], spot)).toBeLessThan(0.08);
+    }
+  );
 
   it("箱だけでも、見える 7 つの角で求まる", () => {
     const marks = marksOf(0, lamp, 0, box, home, [0, 1, 2, 3, 4, 5, 6]);

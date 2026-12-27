@@ -9,6 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   quadHomography,
   transformPoint,
+  type Point,
 } from "../packages/shared/src/cast-geometry";
 
 import type { StageScene } from "../apps/web/src/lib/stages/model";
@@ -1891,4 +1892,142 @@ test("選んだ面だけを映し、やめると元の表示に戻る (#1457)", 
   await page.getByLabel("映す面").selectOption({ label: "すべて" });
   await expectColors(output, sides, [RED, RED]);
   await expect(testing).toBeHidden();
+});
+
+test("出力ごとの明るさと色は、重なりの分け方と一緒に効き、保存できる (#1454)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(
+    page,
+    "灰色",
+    "public",
+    paint("rgb(128,128,128)")
+  );
+  // 1 台が 4 m 幅を照らす。中央の 2 m が重なる。
+  const lens = (x: number, code: string) => ({
+    pos: [x, 1.2, 4] as [number, number, number],
+    target: [x, 1.2, 0] as [number, number, number],
+    width: 1920,
+    height: 1080,
+    throwRatio: 1,
+    mount: code === "P1" ? "左" : "右",
+    code,
+  });
+  const stage = await createStage(page, "色の違う 2 台", {
+    seat: [0, 0, 4],
+    solids: [
+      {
+        code: "W",
+        name: "壁",
+        kind: "plane",
+        params: { w: 6, h: 2.25 },
+        pos: [0, 1.2, 0],
+      },
+    ],
+    projectors: [lens(-1, "P1"), lens(1, "P2")],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await selectWork(page, work);
+  const output = await startInNewOutput(page);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await mapBy(page, "surface");
+  const part = (name: string) => page.locator(`[data-surface="${name}"]`);
+  await expect(part("loading")).toBeHidden();
+  await pickSurface(page, "壁");
+  await part("place").click();
+  await part("fill").click();
+  await onlyVenue(page);
+
+  // 左の台だけの所と、2 台で半分ずつ受け持つ所。
+  const spots: Spot[] = [
+    [0.25, 0.5],
+    [0.75, 0.5],
+  ];
+  const expectPixels = (wanted: readonly (readonly number[])[]) =>
+    expect(async () => {
+      const seen = await shownColors(output, spots);
+      seen.forEach((color, i) =>
+        color
+          .split(",")
+          .forEach((value, k) =>
+            expect(
+              Math.abs(Number(value) - wanted[i]![k]!),
+              `${i} → ${color}`
+            ).toBeLessThan(3)
+          )
+      );
+    }).toPass({ timeout: 20_000 });
+  const half = 0.5 ** (1 / 2.2);
+  const gray = (value: number) => [value, value, value];
+  await expectPixels([gray(128), gray(128 * half)]);
+
+  await openPanel(page, "output");
+  await page.getByText("明るさと色").click();
+  const level = (key: string) => page.locator(`[data-color="${key}"]`);
+  await level("brightness").fill("50");
+  await level("red").fill("150");
+  await expect(page.locator('[data-color-value="red"]')).toHaveText("150%");
+  await expect(tool(page, "color-changed")).toBeVisible();
+  const tinted = [96, 64, 64];
+  await expectPixels([tinted, tinted.map((value) => value * half)]);
+
+  // コントラストを 0 にしても、マスクは黒のまま。
+  await tool(page, "add-mask").click();
+  await movePoint(page, "頂点 1", 0, 0);
+  await movePoint(page, "頂点 4", 0, 1080);
+  await movePoint(page, "頂点 2", 960, 0);
+  await movePoint(page, "頂点 3", 960, 1080);
+  await level("contrast").fill("0");
+  await expectPixels([gray(0), gray(127.5 * half)]);
+  await tool(page, "undo").click();
+  await expect(level("contrast")).toHaveValue("100");
+  await tool(page, "remove").click();
+
+  // 模擬投影でも、左の台だけが赤く暗い。
+  await openPanel(page, "mapping");
+  await part("simulate").click();
+  await expect(async () => {
+    const box = (await part("venue-lines").boundingBox())!;
+    const { width, height } = page.viewportSize()!;
+    const outline = (await part("venue-lines")
+      .locator('[data-kind="surface"]')
+      .getAttribute("points"))!
+      .split(" ")
+      .map((pair) => pair.split(",").map(Number));
+    const [topLeft, topRight, bottomRight, bottomLeft] = outline.map(
+      ([x, y]) => ({ x: x!, y: y! })
+    ) as [Point, Point, Point, Point];
+    const place = quadHomography({
+      topLeft,
+      topRight,
+      bottomRight,
+      bottomLeft,
+    })!;
+    const colors = await shownColors(
+      page,
+      [-2, 2].map((x): Spot => {
+        const at = transformPoint(place, { x: x / 6 + 0.5, y: 0.5 })!;
+        return [(box.x + at.x) / width, (box.y + at.y) / height];
+      })
+    );
+    const [left, right] = colors.map((color) => color.split(",").map(Number));
+    expect(left![0]! - left![1]!).toBeGreaterThan(15);
+    expect(Math.abs(right![0]! - right![1]!)).toBeLessThan(3);
+    expect(right![1]! - left![1]!).toBeGreaterThan(30);
+  }).toPass({ timeout: 20_000 });
+
+  // 保存して、元の色に戻してから開き直す。
+  await tool(page, "save").click();
+  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await openPanel(page, "output");
+  await tool(page, "reset-color").click();
+  await expectPixels([gray(128), gray(128 * half)]);
+  await openMappingSettings(page);
+  await tool(page, "revert").click();
+  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await expectPixels([tinted, tinted.map((value) => value * half)]);
 });

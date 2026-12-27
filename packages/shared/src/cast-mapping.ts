@@ -82,6 +82,36 @@ export interface CastMaskMarks {
   readonly locked?: true;
 }
 
+/**
+ * 出力 1 つの明るさと色 (#1454 / ADR 1454)。機種や使用時間の違う機器を、映す側でそろえる。どれも作品の色に
+ * 対する倍率で、1 ならそのまま。
+ */
+export interface CastColor {
+  readonly brightness: number;
+  /** 中間の灰色を真ん中にした、明るい所と暗い所の開き。 */
+  readonly contrast: number;
+  readonly red: number;
+  readonly green: number;
+  readonly blue: number;
+}
+
+export const CAST_COLOR_KEYS = [
+  "brightness",
+  "contrast",
+  "red",
+  "green",
+  "blue",
+] as const satisfies readonly (keyof CastColor)[];
+
+export const PLAIN_CAST_COLOR: CastColor = {
+  brightness: 1,
+  contrast: 1,
+  red: 1,
+  green: 1,
+  blue: 1,
+};
+export const MAX_CAST_COLOR = 2;
+
 /** 出力の識別子の長さの上限。 */
 const MAX_OUTPUT_CODE = 100;
 /** 投影面の識別子の長さの上限。立体の識別子に、面の名前が付く。 */
@@ -106,6 +136,8 @@ export interface CastOutput {
   readonly correction?: Quad;
   /** この出力からは映さない投影面の識別子 (ADR 1410)。模型に無い面を指していてもよい。 */
   readonly off?: readonly string[];
+  /** 明るさと色。どれも 1 なら持たない。 */
+  readonly color?: CastColor;
 }
 
 /**
@@ -317,6 +349,18 @@ function readMaskMarks(value: unknown): CastMaskMarks | null {
   };
 }
 
+function readColor(value: unknown): CastColor | null {
+  if (!isRecord(value)) return null;
+  const color: Partial<Record<keyof CastColor, number>> = {};
+  for (const key of CAST_COLOR_KEYS) {
+    const ratio = value[key];
+    if (!isFiniteNumber(ratio) || ratio < 0 || ratio > MAX_CAST_COLOR)
+      return null;
+    color[key] = ratio;
+  }
+  return color as CastColor;
+}
+
 function readOutput(value: unknown, canvas: Size): CastOutput | null {
   if (!isRecord(value)) return null;
   const size = readSize(value.size);
@@ -357,9 +401,11 @@ function readOutput(value: unknown, canvas: Size): CastOutput | null {
       : readList(value.off, 0, MAX_CAST_OFF, (item) =>
           isSurfaceCode(item) ? item : null
         );
+  const color = value.color === undefined ? undefined : readColor(value.color);
   return faces === null ||
     masks === null ||
     maskMarks === null ||
+    color === null ||
     correction === null ||
     off === null
     ? null
@@ -373,6 +419,8 @@ function readOutput(value: unknown, canvas: Size): CastOutput | null {
         }),
         ...(correction !== undefined && { correction }),
         ...(off !== undefined && { off }),
+        ...(color &&
+          CAST_COLOR_KEYS.some((key) => color[key] !== 1) && { color }),
       };
 }
 

@@ -15,7 +15,7 @@ import {
   type Size,
 } from "@p5stage/shared";
 
-import { MARKS, link } from "./program";
+import { MARKS, TINT, link, setTint, type Tint } from "./program";
 import { VenuePass, type Venue } from "./venue-pass";
 
 /** 出力の 1 面。 */
@@ -37,6 +37,8 @@ export interface Picture {
   readonly beams?: readonly Beam[];
   /** 面の枠線と中央の十字を重ねるか (#1453)。 */
   readonly marks?: boolean;
+  /** 明るさと色 (#1454)。マスクと、何も映さない所には掛けない。 */
+  readonly tint?: Tint;
 }
 
 /** 出力 1 つの最終の絵 (`size` の画素) と、それを当てる機器。 */
@@ -68,10 +70,11 @@ in vec2 v_uv;
 in vec2 v_unit;
 out vec4 color;
 ${MARKS}
+${TINT}
 void main() {
   bool inside = v_uv == clamp(v_uv, 0.0, 1.0);
   color = vec4(inside ? texture(u_image, v_uv).rgb : vec3(0.0), 1.0);
-  color.rgb = marked(color.rgb, v_unit);
+  color.rgb = marked(tinted(color.rgb), v_unit);
 }`;
 
 const MASK_VERTEX = `#version 300 es
@@ -188,17 +191,18 @@ export class Compositor {
   }
 
   /** いま描き込む先へ、1 枚の絵を描く。出力窓の絵も、模擬投影で当てる絵もここで描く。 */
-  #compose({ faces, masks, venue, marks }: Picture, output: Size): void {
+  #compose({ faces, masks, venue, marks, tint }: Picture, output: Size): void {
     const gl = this.#gl;
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
 
-    if (venue !== undefined) this.#venue!.draw(venue, output, marks);
+    if (venue !== undefined) this.#venue!.draw(venue, output, marks, tint);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.#plane);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
     gl.useProgram(this.#image);
     gl.uniform1i(this.#marks, marks ? 1 : 0);
+    setTint(gl, this.#image, tint);
     for (const { source, quad } of faces) {
       const matrix = placement(quad, output);
       if (matrix === null) continue;

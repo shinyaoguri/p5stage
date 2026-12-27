@@ -233,6 +233,7 @@ export type {
 } from "./cast-geometry";
 
 export {
+  CAST_COLOR_KEYS,
   CAST_MAPPING_VERSION,
   CAST_PATTERNS,
   CAST_PLACED_VERSION,
@@ -243,6 +244,7 @@ export {
   MAX_CAST_MASKS,
   MAX_CAST_MASK_POINTS,
   MIN_CAST_MASK_POINTS,
+  PLAIN_CAST_COLOR,
   defaultCastMapping,
   defaultCastOutput,
   parseCastMapping,
@@ -254,6 +256,7 @@ export type {
   CastPattern,
   CastTest,
   CastBlend,
+  CastColor,
   CastFace,
   CastMapping,
   CastMask,

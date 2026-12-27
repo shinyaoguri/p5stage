@@ -7,11 +7,14 @@
  */
 
 import {
+  CAST_COLOR_KEYS,
   MAX_CAST_FACES,
   MAX_CAST_MASKS,
   MAX_CAST_MASK_POINTS,
   MIN_CAST_MASK_POINTS,
+  PLAIN_CAST_COLOR,
   QUAD_CORNERS,
+  type CastColor,
   type OutputLayout,
   type Point,
 } from "@p5stage/shared";
@@ -173,6 +176,8 @@ export class MappingPanel {
     this.#part("remove").textContent =
       face === null ? t.removeMask : t.removeFace;
 
+    this.#renderColor();
+
     const nameOf = (point: number): string =>
       face === null ? t.vertex(point + 1) : t.corner(point);
     const setNumber = (name: string, value: number) => {
@@ -231,6 +236,42 @@ export class MappingPanel {
     this.#preview?.arrange(this.#layout, editor.venue?.mesh ?? null);
   }
 
+  #renderColor(): void {
+    const { color } = this.#editor.output;
+    this.#part("color-changed").hidden = color === undefined;
+    this.#part<HTMLButtonElement>("reset-color").disabled = color === undefined;
+    for (const key of CAST_COLOR_KEYS) {
+      const percent = Math.round(this.#editor.color[key] * 100);
+      this.#colorField(key).value = String(percent);
+      this.#root.querySelector(`[data-color-value="${key}"]`)!.textContent =
+        `${percent}%`;
+    }
+  }
+
+  #colorField(key: keyof CastColor): HTMLInputElement {
+    return this.#root.querySelector(`[data-color="${key}"]`)!;
+  }
+
+  #connectColor(): void {
+    const editor = this.#editor;
+    this.#part("reset-color").addEventListener("click", () =>
+      editor.setColor(PLAIN_CAST_COLOR)
+    );
+    for (const key of CAST_COLOR_KEYS) {
+      const field = this.#colorField(key);
+      let sliding = false;
+      field.addEventListener("input", () => {
+        if (!sliding) editor.startGesture();
+        sliding = true;
+        editor.setColor({ [key]: field.valueAsNumber / 100 });
+      });
+      field.addEventListener("change", () => {
+        sliding = false;
+        editor.endGesture();
+      });
+    }
+  }
+
   #part<T = HTMLElement>(name: string): T {
     const found = this.#root.querySelector(`[data-map="${name}"]`);
     if (found === null) throw new Error(`部品がありません: ${name}`);
@@ -270,6 +311,7 @@ export class MappingPanel {
     };
     const point = (): Point => editor.points[editor.selection.point]!;
 
+    this.#connectColor();
     onChange("output", (value) => editor.selectOutput(Number(value)));
     onNumber("point-x", (x) => editor.movePoint({ ...point(), x }));
     onNumber("point-y", (y) => editor.movePoint({ ...point(), y }));
