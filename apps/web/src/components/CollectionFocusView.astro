@@ -3,13 +3,17 @@
  * コレクションのページで 1 本を大きく見る枠 (#918 / #762 の決定「案 B」)。
  *
  * タイルを押すと、ページを移らずに選んだ 1 本を画面いっぱいに重ねる。上に題・作者・前 / 次・
- * 閉じる、その下に作品 (広い画面では左 2・右 1 でコードと並べる)。中身を入れて動かすのは
+ * 閉じる、その下に作品とコード。中身を入れて動かすのは
  * `scripts/studios/collection-focus.ts`。ここは器だけで、作品のコードは描かない。
  *
  * - 作品は別オリジンの実行 iframe で、この 1 本だけを動かす (タイルは静止画 — ADR 0019)
  * - 作業中なら「作業中 — 書き換えに追従しています」を作品の左上に出す (色だけに頼らない)
  * - コードを伏せたピック (ADR 0055) は、コードの欄ごと出さずに作品を横いっぱいに広げ、
  *   「コードは伏せてあります」の札を付ける。作品ページへのリンクも出さない
+ * - 作品とコードは作品ページと同じ部品と見た目 (styles/sketch-work.css) で、重ねる・分ける・コードを
+ *   隠すを切り替えられる (#1419 / ADR 1419)
+ * - 解説 (README.md) のある作品では、その左に解説を足す。狭い画面では作品の下。解説の終わりに次の
+ *   作品へのボタンを置く
  * - 前 / 次の隣に「順に替える」(#920 / ADR 0140 決定 7) のボタンと間隔の選択肢を置く。
  *   ボタンの札は状態で替わる (順に替える → 一時停止 → 再開)。既定の間隔は `rotationIntervalSeconds`
  *   (コレクションの再生設定 — ADR 0137 決定 2 — が入ったらその値を渡す)
@@ -68,6 +72,8 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
       </p>
     </div>
     <div class="focus-nav">
+      {/* 重ねる・分ける・コードを隠す。中身はスクリプトが組む。 */}
+      <div class="focus-group" data-focus-view-mode></div>
       <div class="focus-group" role="group" aria-label={t.neighbors}>
         <button
           class="button button-dense"
@@ -115,22 +121,44 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
     </div>
   </div>
   <div class="focus-body">
-    {/* 作品。実行 iframe はスクリプトがここへ置く。 */}
-    <div class="focus-stage" data-focus-stage>
-      <p class="focus-status" role="status" data-focus-status></p>
-      <p class="focus-follow" data-focus-follow hidden>
-        {t.following}
+    {/* 解説。中身はスクリプトが入れる。読み進められるよう Tab で届く。 */}
+    <section
+      class="focus-readme"
+      tabindex="0"
+      aria-label={t.readme}
+      data-focus-readme
+      hidden
+    >
+      <div class="markdown" data-focus-readme-body></div>
+      <p class="focus-onward">
+        <button
+          class="button button-dense"
+          type="button"
+          data-focus-onward
+        ></button>
       </p>
-    </div>
-    <div class="focus-code" data-focus-code>
-      <div class="focus-tabs" data-focus-tabs></div>
-      {/* 中身はスクリプトが `textContent` で入れる (解釈しない)。読み進められるよう Tab で届く。 */}
-      <pre
-        class="focus-file"
-        tabindex="0"
-        aria-label={t.code}
-        data-focus-file
-      ></pre>
+    </section>
+    {/* 作品とコード。作品ページと同じ器で、見え方は `data-view` が決める。 */}
+    <div class="sketch-page focus-work" data-focus-work>
+      <div class="sketch-view has-stage">
+        {/* 作品。実行 iframe はスクリプトがここへ置く。 */}
+        <div class="sketch-stage" data-focus-stage>
+          <p class="focus-status" role="status" data-focus-status></p>
+          <p class="focus-follow" data-focus-follow hidden>
+            {t.following}
+          </p>
+        </div>
+        <div class="sketch-code" data-focus-code>
+          <div class="sketch-tabs" data-focus-tabs></div>
+          {/* 中身はスクリプトが `textContent` で入れる (解釈しない)。読み進められるよう Tab で届く。 */}
+          <pre
+            class="sketch-file"
+            tabindex="0"
+            aria-label={t.code}
+            data-focus-file
+          ></pre>
+        </div>
+      </div>
     </div>
   </div>
 </dialog>
@@ -254,7 +282,11 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
     height: 1em;
   }
 
-  .focus-group {
+  .focus-group[hidden] {
+    display: none;
+  }
+
+  .focus-group:not([hidden]) {
     display: flex;
     gap: var(--unit);
     align-items: center;
@@ -271,46 +303,103 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
     font-variant-numeric: tabular-nums;
   }
 
-  /* 作品とコード。狭い幅では縦に積み、広い幅では左 2・右 1 で並べる (案 B)。 */
+  /* 解説と作品。広い幅では左に解説、狭い幅では作品の下に解説 (作品ページの解説と同じ割合)。 */
   .focus-body {
     display: grid;
-    grid-template-rows: minmax(16rem, 1fr) minmax(12rem, auto);
+    grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--unit);
     min-height: 0;
-  }
-
-  .focus-view[data-code-hidden] .focus-body {
-    grid-template-rows: minmax(16rem, 1fr);
-  }
-
-  @media (width >= 48rem) {
-    .focus-body {
-      grid-template-rows: minmax(0, 1fr);
-      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    }
-
-    .focus-view[data-code-hidden] .focus-body {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  .focus-stage {
-    position: relative;
-    min-height: 0;
-    overflow: hidden;
     border: var(--stroke-rule) solid var(--rule);
   }
 
-  .focus-stage :global(.preview-frame) {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: none;
+  .focus-view[data-readme] .focus-body {
+    grid-template-rows: minmax(0, 45fr) minmax(0, 55fr);
+  }
+
+  .focus-readme {
+    grid-row: 2;
+    box-sizing: border-box;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-wrap: break-word;
+    overscroll-behavior: contain;
+    padding: calc(var(--unit) * 2);
+    border-top: var(--stroke-rule) solid var(--rule);
+    line-height: 1.8;
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+  }
+
+  @media (width >= 48rem) {
+    .focus-view[data-readme] .focus-body {
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-columns: clamp(20rem, 36%, 34rem) minmax(0, 1fr);
+    }
+
+    .focus-readme {
+      grid-row: 1;
+      padding: calc(var(--unit) * 3);
+      border-top: none;
+      border-right: var(--stroke-rule) solid var(--rule);
+    }
+  }
+
+  .focus-readme .markdown {
+    font-size: var(--text-body);
+  }
+
+  .focus-readme .markdown > :global(h3:first-child) {
+    font-size: 1.5rem;
+  }
+
+  .focus-readme[hidden] {
+    display: none;
+  }
+
+  .focus-readme:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: calc(var(--focus-width) * -1);
+  }
+
+  .focus-view .focus-onward {
+    margin-top: calc(var(--unit) * 3);
+    padding-top: calc(var(--unit) * 2);
+    border-top: var(--stroke-rule) solid var(--rule);
+  }
+
+  .focus-view .focus-onward:has([hidden]) {
+    display: none;
+  }
+
+  /* 作品ページと同じ器。上に帯が重ならないので `--sketch-top` は 0。 */
+  .focus-work {
+    --sketch-top: 0px;
+
+    position: relative;
+    grid-row: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* 重ねたコードは、左上の「追従しています」の下から始める。 */
+  .focus-view:has(.focus-follow:not([hidden]))
+    .focus-work[data-view="overlay"] {
+    --sketch-states-height: calc(var(--text-label) * 1.5 + var(--unit));
+  }
+
+  .focus-work :global(.preview-frame) {
     /* 実行環境の文書は color-scheme を持たない (= light)。サイトの明暗を iframe に継がせない
        (トップの見本と同じ — 食い違うとブラウザが iframe の後ろを不透明に塗る)。 */
     color-scheme: light;
+  }
+
+  .focus-work .sketch-file {
+    font-family: var(--code-font-family);
+  }
+
+  .focus-work .sketch-file:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: calc(var(--focus-width) * -1);
   }
 
   /* 読み込み中・開けないときの一言。作品が出たら消える。 */
@@ -342,74 +431,5 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
 
   .focus-follow[hidden] {
     display: none;
-  }
-
-  .focus-code {
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--unit) / 2);
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .focus-code[hidden] {
-    display: none;
-  }
-
-  .focus-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--unit) / 2);
-  }
-
-  .focus-tabs:empty {
-    display: none;
-  }
-
-  /* ファイルのタブ (作品ページのタブと同じ形)。選んでいるファイルは主色の線。 */
-  .focus-tabs :global(.focus-tab) {
-    padding: 0 var(--unit);
-    border: var(--stroke-rule) solid var(--rule);
-    border-radius: 0;
-    background: var(--bg);
-    color: var(--muted);
-    font: inherit;
-    font-family: var(--code-font-family);
-    font-size: var(--text-label);
-    line-height: 1.8;
-    cursor: pointer;
-  }
-
-  .focus-tabs :global(.focus-tab:hover) {
-    color: var(--fg);
-  }
-
-  .focus-tabs :global(.focus-tab[aria-selected="true"]) {
-    border-color: var(--accent);
-    color: var(--fg);
-  }
-
-  .focus-tabs :global(.focus-tab:focus-visible) {
-    outline: var(--focus-width) solid var(--accent);
-    outline-offset: calc(var(--focus-width) * -1);
-  }
-
-  .focus-file {
-    flex: 1 1 auto;
-    min-height: 0;
-    margin: 0;
-    padding: var(--unit);
-    overflow: auto;
-    overscroll-behavior: contain;
-    background: var(--surface);
-    font-family: var(--code-font-family);
-    font-size: var(--text-label);
-    line-height: 1.6;
-    tab-size: 2;
-  }
-
-  .focus-file:focus-visible {
-    outline: var(--focus-width) solid var(--accent);
-    outline-offset: calc(var(--focus-width) * -1);
   }
 </style>

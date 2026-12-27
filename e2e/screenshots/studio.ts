@@ -8,6 +8,7 @@ import {
   login,
   loginAsSecondViewer,
   openEditor,
+  openInspector,
   openShareMenu,
   replaceEditorContent,
   saveAgain,
@@ -15,6 +16,7 @@ import {
   setProjectName,
   startLive,
   typeIntoEditor,
+  waitForSeal,
 } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import {
@@ -40,6 +42,7 @@ import {
 } from "../studio-helpers";
 import {
   captureFor,
+  README_SAMPLE,
   SEED_AUTHOR,
   SEED_SKETCH,
   settle,
@@ -94,6 +97,19 @@ const SHOTS = [
     file: "studio-collection-focus-narrow.png",
     caption:
       "コレクションのページで 1 本を大きく見た状態 (390 — 作品の下にコードを積む)",
+  },
+  {
+    file: "studio-collection-readme.png",
+    caption:
+      "コレクションを解説を読みながら順に見る (左に解説、右は作品ページと同じ部品でコードと作品を分けた形。解説の終わりに次の作品へのボタン #1419)",
+  },
+  {
+    file: "studio-collection-readme-overlay.png",
+    caption: "同じもので、コードを作品に重ねた形 (#1419)",
+  },
+  {
+    file: "studio-collection-readme-narrow.png",
+    caption: "同じものの狭い画面 (作品を上に残して読み進める #1419)",
   },
   {
     file: "editor-live-frame-notice-light.png",
@@ -970,6 +986,70 @@ function scenes(): void {
       });
     } finally {
       await context.close();
+    }
+  });
+
+  test("コレクションを順に読む @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const id = await createStudioAsHost(page, {
+      title: "表現とプログラミング",
+    });
+    const ids: string[] = [];
+    for (const title of ["潮目の観測", "波を重ねる"]) {
+      await openEditor(page);
+      await typeIntoEditor(
+        page,
+        [
+          "const C = 8;",
+          "function setup() { createCanvas(windowWidth, windowHeight); noStroke(); }",
+          "function draw() { for (let i = 0; i < height; i += C) row(i); }",
+          "function row(y) { for (let x = 0; x < width; x += C) tile(x, y); }",
+          "function tile(x, y) { shade(x, y); rect(x, y, C); }",
+          "function shade(x, y) { fill((x * 255) / width, (y * 255) / height, 60); }",
+        ].join("\n")
+      );
+      await openInspector(page, "readme");
+      await page.locator("#readme-start").click();
+      await replaceEditorContent(page, README_SAMPLE);
+      ids.push(await saveNewSketch(page, title, "public"));
+    }
+    await gotoStudio(page, id);
+    for (const sketch of ids) await waitForSeal(page, sketch);
+    await addCollection(page, { title: "第 3 回 色と座標" });
+    const cid = await collection(page, "第 3 回 色と座標").getAttribute(
+      "data-collection-id"
+    );
+    for (const sketch of ids) {
+      await callApi(
+        page,
+        "POST",
+        `/api/studios/${id}/collections/${cid}/entries`,
+        { sketch }
+      );
+    }
+    for (const [width, height, file] of [
+      [1280, 720, "studio-collection-readme.png"],
+      [390, 844, "studio-collection-readme-narrow.png"],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await gotoCollection(page, "第 3 回 色と座標");
+      await formsReady(page);
+      await page.locator("[data-entries] .card").first().click();
+      const focus = page.locator("dialog[data-focus-view]");
+      await expect(focus.locator("[data-focus-stage]")).toHaveAttribute(
+        "data-state",
+        "running"
+      );
+      await expect(focus.locator("[data-focus-readme] h3")).toBeVisible();
+      await settle(page);
+      await page.screenshot({ path: shotPath(file) });
+      if (width < 768) continue;
+      await focus.locator("#view-split").click();
+      await settle(page);
+      await page.screenshot({
+        path: shotPath("studio-collection-readme-overlay.png"),
+      });
+      await focus.locator("#view-split").click();
     }
   });
 

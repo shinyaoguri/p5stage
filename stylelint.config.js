@@ -87,9 +87,9 @@ export default {
       },
     },
     {
-      // 作品ページの「重ね」のコードも、エディタと同じ変数を引く (ADR 1276 /
+      // 作品ページとコレクションの「重ね」のコードも、エディタと同じ変数を引く (ADR 1276 /
       // ADR 0079)。値はファイルの中で組む CSS 変数 1 つに限る
-      files: ["apps/web/src/styles/sketch-view.css"],
+      files: ["apps/web/src/styles/sketch-work.css"],
       rules: {
         "declaration-property-value-allowed-list": {
           "/^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$/":

@@ -11,6 +11,9 @@
  *   キーボード (Enter) でも開ける
  * - 作業中の作品は、作者が保存するたびに書き換えに追従する (ADR 0017・0131)
  * - コードを伏せたピック (ADR 0055) は動きだけを見せ、コードの欄も作品ページへのリンクも出さない
+ * - 解説 (README.md) のある作品では解説を左に足し、解説の終わりのボタンで次へ進める。作品とコードは
+ *   作品ページと同じ「分ける」「コード」で見え方を替えられる (#1419)。コードを伏せたピックでは解説も
+ *   出さない。狭い画面では作品を残したまま、その下で読み進められる
  * - 順に替える (#920 / ADR 0140 決定 7): 押すまでは回さず、押したら間隔ごとに次へ進む。間隔を
  *   選び直せ、一時停止・再開 (K キーでも) でき、手動で替えたらその作品から数え直す。タブが裏の間は
  *   数えず、閉じたら止める。回すのは絞り込みのチップで見えているタイルだけ
@@ -25,6 +28,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
   openEditor,
+  openInspector,
   replaceEditorContent,
   saveAgain,
   saveNewSketch,
@@ -88,6 +92,21 @@ async function saveDrawn(
 ): Promise<string> {
   await openEditor(page);
   await typeIntoEditor(page, drawing(shade));
+  return saveNewSketch(page, title, visibility);
+}
+
+/** 解説を書いた作品を保存する。作品 ID を返す。 */
+async function saveExplained(
+  page: Page,
+  title: string,
+  readme: string,
+  visibility: "public" | "unlisted" = "public"
+): Promise<string> {
+  await openEditor(page);
+  await typeIntoEditor(page, drawing(44));
+  await openInspector(page, "readme");
+  await page.locator("#readme-start").click();
+  await replaceEditorContent(page, readme);
   return saveNewSketch(page, title, visibility);
 }
 
@@ -276,6 +295,116 @@ test.describe("コレクションのページで 1 本を大きく見る", () =>
     } finally {
       await context.close();
     }
+  });
+
+  test("解説のある作品は解説を横に並べ、終わりのボタンで次へ進み、伏せたピックでは出さない (#1419)", async ({
+    page,
+  }) => {
+    test.slow();
+    const id = await createStudioAsHost(page, {
+      title: `E2E 順に読む ${Date.now()}`,
+    });
+    const long = Array.from({ length: 40 }, (_, i) => `${i + 1} 行目。`);
+    // 限定公開は既定の公開範囲を変える前に作る (`saveNewSketch` は既定をそのまま使う)。
+    const puzzle = await saveExplained(
+      page,
+      "出題",
+      "# 答えのコード",
+      "unlisted"
+    );
+    const grid = await saveExplained(
+      page,
+      "格子",
+      ["# 格子に並べる", ...long].join("\n\n")
+    );
+    const ids = [grid, await saveDrawn(page, "解説なし", 55), puzzle];
+    await gotoStudio(page, id);
+    for (const sketchId of ids) await waitForSeal(page, sketchId);
+    await addCollection(page, { title: "教材" });
+    const cid =
+      (await collection(page, "教材").getAttribute("data-collection-id")) ?? "";
+    for (const sketchId of ids) {
+      await pick(page, id, cid, sketchId, sketchId === puzzle);
+    }
+    await gotoCollection(page, "教材");
+    await formsReady(page);
+
+    const readme = part(page, "readme");
+    const stage = part(page, "stage");
+    await entry(page, "教材", "格子").locator(".card").click();
+    await expect(readme.locator("h3")).toHaveText("格子に並べる");
+    await expectRunning(page);
+    // 左から解説・コード・作品。どれも枠の中に収まり、解説は自分の欄だけを送る。
+    const box = async (name: string) => (await part(page, name).boundingBox())!;
+    const text = await box("readme");
+    const code = await box("code");
+    const work = await box("stage");
+    expect(code.x).toBeGreaterThanOrEqual(text.x + text.width - 1);
+    expect(work.x).toBeGreaterThanOrEqual(code.x + code.width - 1);
+    for (const { y, height } of [text, code, work]) {
+      expect(y + height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    }
+
+    // 作品ページと同じ「分ける」「コード」で、重ねる・隠すに替わる。解説は動かない。
+    const works = part(page, "work");
+    await expect(works).toHaveAttribute("data-view", "split");
+    await focusView(page).locator("#view-split").click();
+    await expect(works).toHaveAttribute("data-view", "overlay");
+    const over = await box("stage");
+    expect(over.x).toBeGreaterThanOrEqual(text.x + text.width - 1);
+    expect(over.width).toBeGreaterThan(work.width * 1.5);
+    expect((await box("code")).x).toBeCloseTo(over.x, 0);
+    await focusView(page).locator("#view-code").click();
+    await expect(works).toHaveAttribute("data-view", "work");
+    await expect(part(page, "code")).toBeHidden();
+    await expect(part(page, "readme")).toBeVisible();
+    // キーでも戻せる。選んだ見え方 (重ねる) は隣へ移っても続く。
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expect(works).toHaveAttribute("data-view", "overlay");
+
+    // 読み終えた所のボタンで次へ。解説の無い作品は、今までの並べ方のまま。
+    const onward = part(page, "onward");
+    await onward.scrollIntoViewIfNeeded();
+    await expect(onward).toHaveText("次: 解説なし");
+    await onward.click();
+    await expect(part(page, "title")).toHaveText("解説なし");
+    await expect(part(page, "file")).toContainText("background(55)");
+    await expect(readme).toBeHidden();
+    await expect(works).toHaveAttribute("data-view", "overlay");
+    await focusView(page).locator("#view-split").click();
+
+    // コードを伏せたピックは、解説にもコードが書いてありうるので出さず、DOM にも置かない。
+    await part(page, "next").click();
+    await expect(part(page, "title")).toHaveText("出題");
+    await expectRunning(page);
+    await expect(readme).toBeHidden();
+    await expect(focusView(page)).not.toContainText("答えのコード");
+    // 作品だけを見せ、コードを出す口も置かない (キーでも出ない)。
+    await expect(focusView(page).locator("#view-code")).toBeHidden();
+    await page.keyboard.press("ControlOrMeta+Backslash");
+    await expect(works).toHaveAttribute("data-view", "work");
+
+    // 狭い画面では作品だけから始め、その下で解説を読む。横にはあふれない。
+    await page.keyboard.press("Escape");
+    await expect(focusView(page)).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 760 });
+    await entry(page, "教材", "格子").locator(".card").click();
+    await expect(readme.locator("h3")).toHaveText("格子に並べる");
+    await expectRunning(page);
+    await expect(works).toHaveAttribute("data-view", "work");
+    const above = await box("stage");
+    expect((await box("readme")).y).toBeGreaterThanOrEqual(
+      above.y + above.height - 1
+    );
+    await onward.scrollIntoViewIfNeeded();
+    await expect(stage).toBeInViewport({ ratio: 1 });
+    expect(
+      await focusView(page).evaluate((el) => el.scrollWidth - el.clientWidth)
+    ).toBe(0);
+    // 隣から戻ると、読み始めの位置に戻る。
+    await part(page, "next").click();
+    await part(page, "prev").click();
+    await expect(readme.locator("h3")).toBeInViewport();
   });
 
   test("コードを伏せたピックは動きだけを見せ、コードも作品ページへのリンクも出さない", async ({

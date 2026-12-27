@@ -58,6 +58,11 @@ export interface ViewToggleOptions {
   readonly value: CodeView;
   /** ボタンが押された。表示を変えるのは使う側 (`value` を書く)。 */
   readonly onChange: (next: CodeView) => void;
+  /**
+   * 狭い幅のメニューに全画面を置くか (既定は置く)。モーダルの中では置かない — ページを全画面に
+   * すると、先に開いているモーダルがその下に隠れる。
+   */
+  readonly fullscreen?: boolean;
 }
 
 export class ViewToggle {
@@ -124,7 +129,8 @@ export class ViewToggle {
     });
     menu.body.appendChild(this.#menuCode);
     menu.body.appendChild(this.#menuSplit);
-    const fullscreen = fullscreenMenuItem();
+    const fullscreen =
+      options.fullscreen === false ? null : fullscreenMenuItem();
     if (fullscreen !== null) menu.body.appendChild(fullscreen);
 
     this.element = group;
