@@ -196,6 +196,7 @@ export const sketchMessages = defineMessages(
     publishListed: "It appears in Sketches and search",
     publishHeld: (reason: string) =>
       `It won't appear in Sketches or search yet: ${reason}. Edit and save to list it`,
+    publishHistory: "Everyone can also see its past revisions",
     publishUndo: "You can make it unlisted again anytime",
     publish: "Make public",
     published: "This sketch is now public",
@@ -435,6 +436,7 @@ export const sketchMessages = defineMessages(
     publishListed: "ギャラリーと検索に載ります",
     publishHeld: (reason) =>
       `今の中身のままでは、ギャラリーと検索に載りません (${reason})。書き換えて保存すると載ります`,
+    publishHistory: "それまでの制作の履歴も、誰でも見られます",
     publishUndo: "いつでも限定公開に戻せます",
     publish: "公開にする",
     published: "公開にしました",

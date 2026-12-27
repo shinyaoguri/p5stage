@@ -880,7 +880,7 @@ export async function listSubmitTargets(
               c.id AS collection_id, c.title AS collection_title, c.position,
               c.deadline_at, c.draft, c.hosts_only, c.opens_at, c.close_at_deadline,
               c.entry_limit, c.public_only, c.share_work,
-              EXISTS (SELECT 1 FROM stages s WHERE s.id = c.stage_id) AS staged,
+              (SELECT s.name FROM stages s WHERE s.id = c.stage_id) AS stageName,
               (SELECT COUNT(*) FROM studio_entries x
                 WHERE x.collection_id = c.id AND x.kind = 'entry' AND x.added_by = m.user_id)
                 AS own_entries,
@@ -914,7 +914,7 @@ export async function listSubmitTargets(
       own_entries: number;
       public_only: number;
       share_work: number;
-      staged: number;
+      stageName: string | null;
       entry_kind: string | null;
       added_revision: string | null;
       added_at: number | null;
@@ -937,7 +937,7 @@ export async function listSubmitTargets(
     ownEntries: row.own_entries,
     publicOnly: row.public_only === 1,
     shareWork: row.share_work === 1,
-    staged: row.staged === 1,
+    stageName: row.stageName,
     draft: row.draft === 1,
     hostsOnly: row.hosts_only === 1,
     existing:

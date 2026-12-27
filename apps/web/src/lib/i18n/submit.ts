@@ -29,8 +29,13 @@ export const submitMessages = defineMessages(
     // 両方のダイアログ
     exposure:
       "Anyone with this studio's URL can see what's submitted here, even unlisted sketches.",
-    staged:
-      "Hosts can only project your sketch on the stage while it's public. You can make it public later without submitting again.",
+    staged: (stage: string) =>
+      `Sketches here are projected on “${stage}”. Hosts can only project yours while it's public. You can make it public later without submitting again.`,
+    publicMeans:
+      "Public sketches can be found while you're still making them, and you can go live. Whenever you make it public, everyone can also see its past revisions.",
+    joinFirst:
+      "You can't submit to this call yet. Check on its page how to join and when it's open.",
+    openCall: "Open the call",
     pickNote: "You're a host, so this is added as a host's pick.",
     cancel: "Cancel",
     sending: "Sending…",
@@ -131,8 +136,13 @@ export const submitMessages = defineMessages(
     late: "締切を過ぎています (出すと締切後の印が付きます)",
     exposure:
       "ここに出すと、限定公開の作品も、このスタジオの URL を知る人に見えます。",
-    staged:
-      "主催がステージに映せるのは、公開中だけです。限定公開で出しても、後から公開すれば映せます (出し直しは要りません)。",
+    staged: (stage) =>
+      `この回の作品は「${stage}」に映します。主催が映せるのは、公開中だけです。限定公開で出しても、後から公開すれば映せます (出し直しは要りません)。`,
+    publicMeans:
+      "公開にすると、作っている途中から見つけてもらえ、公開ライブも始められます。いつ公開しても、それまでの制作の履歴も誰でも見られます。",
+    joinFirst:
+      "この募集には、まだ出せません。参加の仕方と受付の時期を、募集のページで確かめてください。",
+    openCall: "募集のページを開く",
     pickNote: "あなたは主催なので、主催のピックとして置きます。",
     cancel: "やめる",
     sending: "送っています…",

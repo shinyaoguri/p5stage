@@ -76,8 +76,14 @@ export type SubmitSaveResult =
 
 export interface StudioSubmitDialogOptions {
   getSketch(): SubmitSketchState;
-  /** 教材を開いている回 (#1425)。候補にあれば選んでおく。 */
-  getPreferred?(): string | null;
+  /**
+   * 教材を開いている回 (#1425) か、応募しようとしている回 (#1110)。候補にあれば選び、無ければ
+   * 何も選ばずに、その回のページを案内する。
+   */
+  getPreferred?(): {
+    readonly studioId: string;
+    readonly collectionId: string;
+  } | null;
   /** 初回の保存の初期値 (設定の既定)。開いた時点の値を引く。 */
   getDefaults(): FirstSaveChoice;
   /**
@@ -200,6 +206,7 @@ export class StudioSubmitDialog {
     this.#visibility.addEventListener("change", () => this.#renderChosen());
     this.#firstSave.className = "studio-submit-first-save";
     this.#firstSave.appendChild(this.#field(t.visibility, this.#visibility));
+    this.#firstSave.appendChild(this.#message(t.publicMeans));
     this.#saveSection.appendChild(this.#saveNote);
     this.#saveSection.appendChild(this.#firstSave);
 
@@ -299,7 +306,13 @@ export class StudioSubmitDialog {
 
   #renderList(studios: readonly SubmitTargetStudio[]): void {
     this.#choices = new Map();
-    if (studios.length === 0) {
+    const preferred = this.#options.getPreferred?.() ?? null;
+    const missing =
+      preferred !== null &&
+      !studios.some((studio) =>
+        studio.collections.some(({ id }) => id === preferred.collectionId)
+      );
+    if (studios.length === 0 && !missing) {
       const empty = this.#message(t.noTargets);
       const link = document.createElement("a");
       link.href = pagePath(STUDIOS_PATH);
@@ -327,19 +340,33 @@ export class StudioSubmitDialog {
       return group;
     });
     this.#list.replaceChildren(...groups);
+    if (missing) {
+      const note = this.#message(`${t.joinFirst} `);
+      note.dataset.callMissing = "";
+      const link = document.createElement("a");
+      link.href = pagePath(
+        studioCollectionPath(preferred.studioId, preferred.collectionId)
+      );
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = t.openCall;
+      note.appendChild(link);
+      this.#list.insertBefore(note, this.#list.firstChild);
+    }
 
     // 最初に出せる候補を選んでおく (出している候補しか無ければ何も選ばない)。
-    // 教材を開いている回が候補にあれば、それだけを選ぶ。受付が終わっていても、別の回を
+    // 出そうとしている回があれば、それだけを選ぶ。候補に無くても受付が終わっていても、別の回を
     // 代わりに選ばない (気付かずに違う回へ出してしまう)。
     const inputs = [
       ...this.#list.querySelectorAll<HTMLInputElement>(
         "input[name='collection']"
       ),
     ];
-    const preferred = this.#options.getPreferred?.() ?? null;
-    const first =
-      inputs.find((input) => input.value === preferred) ??
-      inputs.find((input) => !input.disabled);
+    const first = inputs.find((input) =>
+      preferred === null
+        ? !input.disabled
+        : input.value === preferred.collectionId
+    );
     if (first !== undefined && !first.disabled) first.checked = true;
     first?.scrollIntoView({ block: "nearest" });
     this.#renderChosen();
@@ -422,8 +449,10 @@ export class StudioSubmitDialog {
     }
 
     // ステージに映す回 (#1111 / ADR 1109)。
-    if (collection.staged && studio.kind === "entry") {
-      this.#notes.appendChild(this.#message(t.staged)).dataset.stagedNote = "";
+    if (collection.stageName !== null && studio.kind === "entry") {
+      this.#notes.appendChild(
+        this.#message(t.staged(collection.stageName))
+      ).dataset.stagedNote = "";
     }
 
     // 公開作品だけのコレクションに限定公開の作品は出せない (#532)。止めて、切り替えるよう言う。

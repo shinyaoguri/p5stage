@@ -49,7 +49,7 @@ export const GET: APIRoute = async ({ request, url }) => {
   // ステージを提供していない環境では、ステージに映す回だと言わない (#1111)。
   const stages = canUseOperation(request, auth.session, { kind: "stage.view" });
   const rows = (await listSubmitTargets(env.DB, userId, requested)).map(
-    (row) => ({ ...row, staged: stages && row.staged })
+    (row) => ({ ...row, stageName: stages ? row.stageName : null })
   );
   const targets = groupSubmitTargets(rows, currentRevision, Date.now());
   // 主催の出し先はピックで、主催の操作を提供していない環境では置けない (#1172)。

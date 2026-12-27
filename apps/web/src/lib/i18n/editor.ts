@@ -7,6 +7,12 @@ export const editorMessages = defineMessages(
   {
     title: "Editor — p5stage",
     home: "Back to home",
+    // ステージで映す作品を作る (#1110)
+    makingFor: (stage: string) =>
+      `You're making a sketch for “${stage}”. See how it looks on the stage anytime.`,
+    seeOnStage: "See it on the stage",
+    openStageFailed:
+      "Your browser blocked the new window. Allow pop-ups and try again.",
     run: "Run",
     runKey: (key: string) => `Run (${key})`,
     stop: "Stop",
@@ -200,6 +206,11 @@ export const editorMessages = defineMessages(
   {
     title: "エディタ | p5stage",
     home: "ホームへ戻る",
+    makingFor: (stage) =>
+      `「${stage}」で映す作品を作っています。映り方はいつでも確かめられます。`,
+    seeOnStage: "ステージに映して見る",
+    openStageFailed:
+      "ブラウザが新しい窓を止めました。ポップアップを許可して、もう一度押してください。",
     run: "実行",
     runKey: (key) => `実行 (${key})`,
     stop: "停止",

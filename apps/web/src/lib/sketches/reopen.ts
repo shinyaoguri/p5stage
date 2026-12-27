@@ -7,6 +7,7 @@
 
 import { splitLocale } from "../i18n/locale";
 import { LESSON_PARAM, lessonFromUrl, lessonParam } from "../studios/lesson";
+import { stageMakeFromUrl, stageMakeQuery } from "../studios/stage-make";
 import { SKETCH_PARAM } from "./content";
 import { isSketchId } from "./id";
 import { REOPEN_PATH } from "./reopen-wait";
@@ -18,7 +19,8 @@ export const DRAFT_PARAM = "draft";
 export const DRAFT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 /**
- * エディタの URL の検索部から、どの作品・下書きか、どの教材を開いているか (#1425) を示す欄だけを、
+ * エディタの URL の検索部から、どの作品・下書きか、どの教材を開いているか (#1425)、どの
+ * ステージのために書いているか (#1110) を示す欄だけを、
  * 形を確かめて採る。
  */
 function slotQuery(search: string): string {
@@ -33,7 +35,10 @@ function slotQuery(search: string): string {
   }
   const lesson = lessonFromUrl(search);
   if (lesson !== null) to.set(LESSON_PARAM, lessonParam(lesson));
-  const query = to.toString();
+  const make = stageMakeFromUrl(search);
+  const query = [to.toString(), make === null ? "" : stageMakeQuery(make)]
+    .filter(Boolean)
+    .join("&");
   return query === "" ? "" : `?${query}`;
 }
 

@@ -81,7 +81,7 @@ export function visibilityChangeConfirm(
     return {
       title: t.publishTitle,
       body: [],
-      points: [listed, t.publishUndo],
+      points: [listed, t.publishHistory, t.publishUndo],
       confirmLabel: t.publish,
     };
   }

@@ -42,6 +42,11 @@ import {
 } from "../../../../../lib/cast/collection";
 import { castEntryOrigin } from "../../../../../lib/cast/release";
 import {
+  stageMakePath,
+  stageMakeQuery,
+  type StageMake,
+} from "../../../../../lib/studios/stage-make";
+import {
   runOriginFor,
   sketchOriginTemplate,
 } from "../../../../../lib/preview/run-origin";
@@ -397,6 +402,20 @@ const castHref =
       ).toString()}`
     : null;
 
+/** このステージで映す作品を作り始めるときに、エディタへ引き継ぐもの (#1110)。 */
+const make: StageMake | null =
+  castHref !== null && stage?.kind === "stage"
+    ? {
+        stageId: stage.id,
+        // 主催がピックに選んだ映し方を、見本にする。
+        mapping:
+          entry.entries.find(
+            (row) => row.entry.kind === "pick" && row.mappingId !== null
+          )?.mappingId ?? null,
+        call: { studioId: id, collectionId: cid },
+      }
+    : null;
+
 const overdue = collection.deadlineAt !== null && now > collection.deadlineAt;
 // 受付の時期 (#530)。メンバーは受付中にだけ出せる (主催のピックは縛らない)。
 const receiving = receivingState(collection, now);
@@ -491,7 +510,9 @@ const awarded = entry.entries.some((item) => item.award !== null);
                 data-limit-reached={limitReached ? "" : undefined}
                 data-public-only={collection.publicOnly ? "" : undefined}
                 data-share-work={collection.shareWork ? "" : undefined}
-                data-staged={stage?.kind === "stage" ? "" : undefined}
+                data-stage-name={
+                  stage?.kind === "stage" ? stage.name : undefined
+                }
                 data-entry-states={entryStates(entry.entries)}
                 data-hidden-code={hiddenCode(entry.entries)}
                 disabled
@@ -639,6 +660,9 @@ const awarded = entry.entries.some((item) => item.award !== null);
               class="button button-primary button-dense"
               type="button"
               data-start-template
+              data-editor-query={
+                make === null ? undefined : stageMakeQuery(make)
+              }
               data-sketch-id={entry.template.sketch.id}
               data-owner-login={entry.template.sketch.ownerLogin}
               data-sketch-title={entry.template.sketch.title}
@@ -673,6 +697,11 @@ const awarded = entry.entries.some((item) => item.award !== null);
                   >
                     {t.simulate}
                   </a>
+                  {make !== null && !archived && receiving !== "closed" && (
+                    <a class="button button-dense" href={stageMakePath(make)}>
+                      {t.makeForStage}
+                    </a>
+                  )}
                 </Fragment>
               )}
             </Fragment>
@@ -1127,7 +1156,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
           limitReached: opener.dataset.limitReached !== undefined,
           publicOnly: opener.dataset.publicOnly !== undefined,
           shareWork: opener.dataset.shareWork !== undefined,
-          staged: opener.dataset.staged !== undefined,
+          stageName: opener.dataset.stageName ?? null,
           states: readJson<Record<string, SubmitTargetState>>(
             opener.dataset.entryStates,
             {}

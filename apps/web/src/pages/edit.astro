@@ -10,7 +10,11 @@ import EditorInspector from "../components/EditorInspector.astro";
 import { ICONS } from "../scripts/ui/toolbar-button";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
+import { castEntryOrigin } from "../lib/cast/release";
+import { localePath } from "../lib/i18n/locale";
 import { presenceTiming } from "../lib/live/presence";
+import { readableStage } from "../lib/stages/access";
+import { stageMakeFromUrl } from "../lib/studios/stage-make";
 // クロームのトークン。下の scoped style が引くので、スクリプトの読み込みを
 // 待たずに当たるようページ側で読む (パネル群の CSS は各スクリプトが持つ)。
 import "../styles/editor-chrome.css";
@@ -44,6 +48,16 @@ try {
   if (!(error instanceof OriginConfigError)) throw error;
   originError = error.message;
 }
+
+/** ステージで映す作品を作っているなら、その名前と Cast のオリジン (#1110)。 */
+const make = stageMakeFromUrl(Astro.url.search);
+const cast = make === null ? null : castEntryOrigin(Astro.request);
+const making =
+  make === null || cast === null
+    ? null
+    : await readableStage(Astro.request, make.stageId);
+if (make !== null)
+  Astro.response.headers.set("Cache-Control", "private, no-store");
 
 // 作者として繋いだ接続が生存確認を送る間隔 (ADR 0037)。**サーバが失効を数える
 // 間隔と同じ設定から導く** — 片方だけ縮めると、生きているエディタが失効する。
@@ -95,6 +109,12 @@ const presencePingMs = presenceTiming(
         data-preview-origin={previewOrigin}
         data-assets-origin={assetsOrigin}
         data-presence-ping-ms={presencePingMs}
+        data-stage-name={making?.browse ? making.stage.name : undefined}
+        data-cast={
+          making?.browse
+            ? cast + localePath(Astro.locals.localeBase, "/")
+            : undefined
+        }
       >
         <div id="editor-workspace">
           {/* 実行キャンバス。エディタはこの上に透過で重なる (要件 3.1)。 */}
@@ -181,6 +201,11 @@ const presencePingMs = presenceTiming(
   import { isReopened, reopenPath } from "../lib/sketches/reopen";
   import { describeParent } from "../lib/sketches/sketch-about";
   import { lessonFromUrl, lessonPath } from "../lib/studios/lesson";
+  import {
+    stageMakeCastQuery,
+    stageMakeFromUrl,
+    stageMakePath,
+  } from "../lib/studios/stage-make";
   import { REOPENED_READY_MS } from "../lib/sketches/reopen-wait";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import { THEME_CHANGE_EVENT } from "../lib/theme";
@@ -300,7 +325,11 @@ const presencePingMs = presenceTiming(
     EditorInfoPanel,
     type SketchAboutSource,
   } from "../scripts/sketch/sketch-info-panel";
-  import { StudioSubmitDialog } from "../scripts/studios/submit-dialog";
+  import {
+    StudioSubmitDialog,
+    type FirstSaveChoice,
+    type SubmitSaveResult,
+  } from "../scripts/studios/submit-dialog";
   import { MotionUploader } from "../scripts/sketch/motion-uploader";
   import { ThumbnailCapture } from "../scripts/sketch/thumbnail-capture";
   import { captureBlockedReason } from "../scripts/sketch/thumbnail-capture-plan";
@@ -429,6 +458,8 @@ const presencePingMs = presenceTiming(
      * あればそれを開く。
      */
     const lessonRef = lessonFromUrl(window.location.search);
+    /** 映すステージと応募先 (#1110)。 */
+    const make = stageMakeFromUrl(window.location.search);
     const lesson = lessonRef === null ? null : await loadLesson(lessonRef);
     let requestedId = sketchIdFromUrl(window.location.search);
     if (
@@ -2457,9 +2488,11 @@ const presencePingMs = presenceTiming(
       leaveGuard.allowLeave();
       window.location.assign(
         pagePath(
-          lessonRef === null
-            ? NEW_SKETCH_PATH
-            : lessonPath(lessonRef, { fresh: true })
+          lessonRef !== null
+            ? lessonPath(lessonRef, { fresh: true })
+            : make === null
+              ? NEW_SKETCH_PATH
+              : stageMakePath(make)
         )
       );
     }
@@ -2570,6 +2603,41 @@ const presencePingMs = presenceTiming(
      * コレクションへ出す。**保存してから出す** — 保存していない変更は保存し、保存前の作品は
      * ダイアログで公開範囲を選んで作ってから出す。ログインしている間だけ出す。
      */
+    const saveForUse = async (
+      first: FirstSaveChoice
+    ): Promise<SubmitSaveResult> => {
+      // 保存のリクエスト中に書き換えた分は、その保存には載らない (#665 — 勝手には
+      // 送り直さない)。明示の保存を送り終えるまで何度か繰り返し、使うのは保存し終えた
+      // 版にする。
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await saver.saveNow(
+          saver.state.sketchId === null
+            ? { title: projectBar.name, ...first }
+            : null
+        );
+        const state = saver.state;
+        if (state.status === "frozen") {
+          return { ok: false, message: FROZEN_MESSAGE };
+        }
+        if (state.status === "error") {
+          return {
+            ok: false,
+            message: state.message ?? savingText.saveFailed,
+          };
+        }
+        if (
+          state.status === "saved" &&
+          state.sketchId !== null &&
+          !saver.hasUnsentChanges
+        ) {
+          return { ok: true, sketchId: state.sketchId };
+        }
+      }
+      return {
+        ok: false,
+        message: savingText.saveUnfinished,
+      };
+    };
     const submitDialog = new StudioSubmitDialog({
       getSketch: () => ({
         sketchId: saver.state.sketchId,
@@ -2578,41 +2646,9 @@ const presencePingMs = presenceTiming(
         frozen: saver.frozen,
         visibility: publicity.visibility,
       }),
-      getPreferred: () => lesson?.ref.collectionId ?? null,
+      getPreferred: () => lesson?.ref ?? make?.call ?? null,
       getDefaults: () => ({ visibility: firstVisibility() }),
-      save: async (first) => {
-        // 保存のリクエスト中に書き換えた分は、その保存には載らない (#665 — 勝手には
-        // 送り直さない)。明示の保存を送り終えるまで何度か繰り返し、出すのは保存し終えた
-        // 版にする。
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          await saver.saveNow(
-            saver.state.sketchId === null
-              ? { title: projectBar.name, ...first }
-              : null
-          );
-          const state = saver.state;
-          if (state.status === "frozen") {
-            return { ok: false, message: FROZEN_MESSAGE };
-          }
-          if (state.status === "error") {
-            return {
-              ok: false,
-              message: state.message ?? savingText.saveFailed,
-            };
-          }
-          if (
-            state.status === "saved" &&
-            state.sketchId !== null &&
-            !saver.hasUnsentChanges
-          ) {
-            return { ok: true, sketchId: state.sketchId };
-          }
-        }
-        return {
-          ok: false,
-          message: savingText.saveUnfinished,
-        };
-      },
+      save: saveForUse,
       onSubmitted: (message, collectionUrl) =>
         showToast(message, "success", {
           label: t.openCollection,
@@ -2634,6 +2670,39 @@ const presencePingMs = presenceTiming(
         login === null ||
         document.getElementById("account")?.dataset.hideStudios !== undefined;
     });
+
+    const { stageName, cast } = root.dataset;
+    if (make !== null && stageName !== undefined && cast !== undefined) {
+      /** 保存してから、自分の作品を会場の模型に映した様子を別の窓で開く (#1110)。 */
+      const seeOnStage = async (): Promise<void> => {
+        if (viewerLogin === null) {
+          // ログインはページを移る。打った直後の分も、戻ったときに残っているようにする。
+          await draftSaver.flush();
+          accountPanel?.openLogin();
+          return;
+        }
+        // 窓を開けるのは押した直後だけ。保存を待たずに開いておく。
+        const opened = window.open("", "_blank");
+        if (opened === null) {
+          showToast(t.openStageFailed, "error");
+          return;
+        }
+        const saved = await saveForUse({ visibility: firstVisibility() });
+        if (!saved.ok) {
+          opened.close();
+          showToast(saved.message, "error");
+          return;
+        }
+        opened.opener = null;
+        opened.location.href = cast + stageMakeCastQuery(make, saved.sketchId);
+      };
+      new NoticeBanner(frozenHost, {
+        id: "stage-make-banner",
+        tone: "info",
+        message: t.makingFor(stageName),
+        action: { id: "stage-make-open", label: t.seeOnStage, run: seeOnStage },
+      }).show();
+    }
 
     if (lesson !== null) {
       const pane = new LessonPane(lesson, {
