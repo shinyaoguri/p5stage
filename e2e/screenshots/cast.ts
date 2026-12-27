@@ -387,8 +387,15 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("cast-collection-link.png") });
     await collectionMenu(collection(page, "第 3 回 波"), "作品の並びと長さ");
     const order = page.locator("dialog[data-entry-order]");
+    // 1 度は残してから戻す。残る前に戻すと、変わった所が無く、閉じてもページを読み直さない。
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() !== "GET" &&
+        response.url().includes("/collections/")
+    );
     await order.getByLabel("Cast で映す作品を選ぶ").check();
     await order.getByLabel("「small-harbor」を映す").uncheck();
+    await saved;
     await settle(page);
     await order.screenshot({ path: shotPath("cast-collection-program.png") });
     // 選んだものは自動で残る。後の画面に響かないよう、元に戻して閉じる。
