@@ -92,7 +92,7 @@ describe("サンプルの定義", () => {
 
   it("タグは本体の正規化を通った形のまま", () => {
     for (const sketch of SAMPLE_SKETCHES) {
-      expect(parseTags(sketch.tags), sketch.id).toEqual(sketch.tags);
+      expect(parseTags(sketch.tags, "ja"), sketch.id).toEqual(sketch.tags);
     }
   });
 
