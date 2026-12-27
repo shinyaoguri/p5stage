@@ -280,6 +280,17 @@ const cueNames: Record<Cue, string> = {
               >
                 {t.useForAll}
               </button>
+              <div class="cast-rehearsal">
+                <p class="cast-meta" data-part="rehearsal" role="status" />
+                <button
+                  type="button"
+                  class="button button-dense"
+                  data-control="mark-checked"
+                >
+                  {t.markChecked}
+                </button>
+                <p class="cast-meta" data-part="check-hint" />
+              </div>
             </div>
           )}
         </div>
@@ -306,6 +317,7 @@ const cueNames: Record<Cue, string> = {
               {t.programs}
             </h3>
             <ol class="cast-works" data-part="programs"></ol>
+            <p class="cast-meta" data-part="checked-count" hidden></p>
             <p class="cast-meta" data-part="programs-note" role="status">
               {t.loadingWorks}
             </p>
@@ -652,7 +664,8 @@ const cueNames: Record<Cue, string> = {
   }
 
   .cast-showing,
-  .cast-showing label {
+  .cast-showing label,
+  .cast-rehearsal {
     display: grid;
     gap: calc(var(--unit) / 2);
   }

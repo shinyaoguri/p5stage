@@ -1,5 +1,6 @@
 /** Cast の操作画面の文言 (#1314)。会場に映る出力窓には、文字を出さない。 */
 
+import type { RehearsalChange, RehearsalPlace } from "../cast/collection";
 import { defineMessages } from "./messages";
 
 const outputs = (count: number): string =>
@@ -90,6 +91,28 @@ export const castMessages = defineMessages(
       "No sketches are chosen. Choose them in “Order and timing” on the collection page.",
     chosenOf: (chosen: number, total: number) =>
       `Showing the ${chosen} chosen of ${total} sketches.`,
+    // 映して確かめる
+    checked: "Checked",
+    unchecked: "Not checked",
+    changedSince: "Changed since check",
+    checkedCount: (count: number, total: number) =>
+      `${count} of ${total} checked and unchanged.`,
+    markChecked: "Mark as checked",
+    checkNeedsShowing: "Project this sketch to mark it as checked.",
+    checkNeedsSave: "Save the mapping to mark this sketch as checked.",
+    checkedAt: (place: RehearsalPlace, time: string) =>
+      `Checked ${place === "output" ? "on an output" : "in the simulation"}, ${time}.`,
+    changes: (names: string) => `Changed since: ${names}.`,
+    changeName: (change: RehearsalChange) =>
+      ({
+        work: "the submitted revision",
+        stage: "the stage",
+        surface: "the surfaces",
+        mapping: "which mapping is used",
+        assignment: "what goes on each surface",
+        fit: "the sketch size",
+      })[change],
+    adjustedSince: "Only projector or mapping fine-tuning has changed since.",
     ownWorks: "Your sketches",
     loadingWorks: "Loading…",
     noWorks: "You haven't saved any sketches yet.",
@@ -280,6 +303,27 @@ export const castMessages = defineMessages(
       "映す作品が選ばれていません。コレクションのページの「作品の並びと長さ」で選べます。",
     chosenOf: (chosen, total) =>
       `${total} 作のうち、選んだ ${chosen} 作を並べています。`,
+    checked: "確認済み",
+    unchecked: "未確認",
+    changedSince: "確認後に変更あり",
+    checkedCount: (count, total) =>
+      `${total} 作のうち ${count} 作が確認済みです。`,
+    markChecked: "確認済みにする",
+    checkNeedsShowing: "この作品を映すと、確認済みにできます。",
+    checkNeedsSave: "マッピングを保存すると、確認済みにできます。",
+    checkedAt: (place, time) =>
+      `${time} に${place === "output" ? "出力" : "模擬投影"}で確認しました。`,
+    changes: (names) => `その後の変更: ${names}`,
+    changeName: (change) =>
+      ({
+        work: "出し直し",
+        stage: "ステージ",
+        surface: "投影面の形",
+        mapping: "使うマッピング",
+        assignment: "面への割り当て",
+        fit: "作品の大きさ",
+      })[change],
+    adjustedSince: "その後に変わったのは、機器やマッピングの微調整だけです。",
     ownWorks: "自分の作品",
     loadingWorks: "読み込んでいます…",
     noWorks: "保存した作品がまだありません。",

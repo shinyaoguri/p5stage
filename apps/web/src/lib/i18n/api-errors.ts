@@ -84,6 +84,8 @@ const API_ERRORS: Readonly<Record<string, string>> = {
   rate_limited: "Too many requests. Wait a moment and try again",
   reserved_file_name:
     "p5stage writes the license in a file with this name. Rename yours",
+  rehearsal_changed:
+    "The sketch or how it's shown has changed since. Project it again to check",
   revision_conflict: "This sketch was updated somewhere else",
   revision_required: "The editor is outdated. Reload it. Your draft is kept",
   research_unavailable: "Usage data isn't available here",

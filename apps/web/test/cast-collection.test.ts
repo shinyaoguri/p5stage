@@ -3,17 +3,23 @@
  * D1 の移行で確かめる。
  */
 
-import { environmentOrigins } from "@p5stage/shared";
+import { defaultCastMapping, environmentOrigins } from "@p5stage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CastCollection } from "../src/lib/cast/collection";
+import { castMessages } from "../src/lib/i18n/cast";
 import * as phases from "../src/lib/release/stages";
 import {
   GET as list,
+  POST as mark,
   PUT as choose,
 } from "../src/pages/api/cast/collections/[ref]";
 import { GET as check } from "../src/pages/api/cast/works/[id]/index";
 import { POST as perform } from "../src/pages/api/cast/works/[id]/perform";
+import {
+  latestRehearsal,
+  rehearsalDetail,
+} from "../src/scripts/cast/rehearsal";
 import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
 
 const env = vi.hoisted((): Record<string, unknown> => ({}));
@@ -381,5 +387,189 @@ describe("作品ごとの映し方 (#1439)", () => {
     expect((await rows(await open()))[PUBLIC]).toEqual([null, true, null]);
     sql.exec(`UPDATE studio_collections SET stage_id=NULL`);
     expect((await rows(await open()))[PUBLIC]).toEqual(NONE);
+  });
+});
+
+describe("映して確かめた記録 (#1113)", () => {
+  const canvas = { width: 1920, height: 1080 };
+  const mapping = defaultCastMapping(canvas, [canvas]);
+  const [output] = mapping.outputs;
+  beforeEach(() => {
+    sql.exec(
+      `INSERT INTO stages (id, owner_id, name, visibility, scene, created_at, updated_at)
+         VALUES ('${WALL}', ${HOST}, '壁', 'unlisted', '{}', 0, 0);
+       UPDATE studio_collections SET stage_id='${WALL}'`
+    );
+    for (const id of [TOWER, OTHER_WALL])
+      sql
+        .prepare(
+          `INSERT INTO cast_mappings (id, owner_id, stage_id, stage_version,
+             stage_shape_version, name, mapping, created_at, updated_at)
+             VALUES (?, ${HOST}, '${WALL}', 1, 1, '塔', ?, 0, 0)`
+        )
+        .run(id, JSON.stringify(mapping));
+  });
+
+  const shown = {
+    work: PUBLIC,
+    place: "output",
+    revision: FIRST,
+    stageVersion: 1,
+    mapping: { id: TOWER, revision: 1 },
+    fit: null,
+  };
+  const post = async (body: unknown): Promise<Response> => {
+    const ref = `${STUDIO}.${OPEN}`;
+    const url = new URL(
+      `/api/cast/collections/${ref}`,
+      String(env.PUBLIC_WEB_ORIGIN)
+    );
+    const request = new Request(url, {
+      method: "POST",
+      headers: {
+        Origin: String(env.PUBLIC_CAST_ORIGIN),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    return mark({ request, url, params: { ref } } as unknown as Parameters<
+      typeof mark
+    >[0]) as Promise<Response>;
+  };
+  const read = async (response: Response) => {
+    const { works } = (await response.json()) as CastCollection;
+    return works.find(({ id }) => id === PUBLIC)!;
+  };
+  /** 決めたマッピングで映す行にして、いまの記録の変わった所を読む。 */
+  const changes = async () => {
+    const [one] = (await read(await open())).rehearsals;
+    return [one?.changed, one?.adjusted];
+  };
+  const saveMapping = (next: unknown) =>
+    sql
+      .prepare(
+        "UPDATE cast_mappings SET mapping=?, revision=revision+1 WHERE id=?"
+      )
+      .run(JSON.stringify(next), TOWER);
+
+  it("主催が残すと、作品ごとの記録になる。主催でない人には渡さない", async () => {
+    expect((await read(await open())).rehearsals).toEqual([]);
+    const { rehearsals } = await read(await post(shown));
+    expect(rehearsals).toMatchObject([
+      { place: "output", mapping: TOWER, changed: [], adjusted: false },
+    ]);
+    expect(rehearsals[0]!.at).toBeGreaterThan(0);
+    viewer = STUDENT;
+    expect((await read(await open())).rehearsals).toEqual([]);
+    expect(await errorOf(await post(shown))).toEqual([404, "not_found"]);
+  });
+
+  it("作者の保存では変わらず、出し直しで変わる。出し直した版を確かめると戻る", async () => {
+    await post(shown);
+    sql.exec(`UPDATE sketches SET current_revision='${"c".repeat(40)}'`);
+    expect(await changes()).toEqual([[], false]);
+    sql.exec(`UPDATE studio_entries SET added_revision='${LATER}'`);
+    expect(await changes()).toEqual([["work"], false]);
+    await post({ ...shown, revision: LATER });
+    expect(await changes()).toEqual([[], false]);
+  });
+
+  it("投影面の形・面への割り当て・会場の微調整を分ける", async () => {
+    await post(shown);
+    // 投影機器だけが動いた。
+    sql.exec("UPDATE stages SET version=2");
+    expect(await changes()).toEqual([[], true]);
+    sql.exec("UPDATE stages SET shape_version=2");
+    expect(await changes()).toEqual([["surface"], false]);
+
+    sql.exec("UPDATE stages SET version=1, shape_version=1");
+    const mask = [
+      { x: 0, y: 0 },
+      { x: 9, y: 0 },
+      { x: 0, y: 9 },
+    ];
+    saveMapping({ ...mapping, outputs: [{ ...output, masks: [mask] }] });
+    expect(await changes()).toEqual([[], true]);
+    const [face] = output!.faces;
+    const source = { ...face!.source, width: 100 };
+    saveMapping({
+      ...mapping,
+      outputs: [{ ...output, faces: [{ ...face, source }] }],
+    });
+    expect(await changes()).toEqual([["assignment"], false]);
+  });
+
+  it("選び直したマッピング・消えたマッピング・合わせ方・別のステージ", async () => {
+    await post(shown);
+    sql.exec(
+      `UPDATE studio_entries SET mapping_id='${OTHER_WALL}', fit='cover'`
+    );
+    expect(await changes()).toEqual([["mapping", "fit"], false]);
+    sql.exec("UPDATE studio_entries SET mapping_id=NULL, fit=NULL");
+    expect(await changes()).toEqual([[], false]);
+    sql.exec(`DELETE FROM cast_mappings WHERE id='${TOWER}'`);
+    expect(await changes()).toEqual([["mapping"], false]);
+    sql.exec(
+      `INSERT INTO stages (id, owner_id, name, visibility, scene, created_at, updated_at)
+         VALUES ('${ELSEWHERE}', ${HOST}, '別', 'unlisted', '{}', 0, 0);
+       UPDATE studio_collections SET stage_id='${ELSEWHERE}'`
+    );
+    expect(await changes()).toEqual([["stage", "mapping"], false]);
+  });
+
+  it("画面が映したものと今が違えば、確かめたことにしない", async () => {
+    const refused = [409, "rehearsal_changed"];
+    for (const other of [
+      { revision: LATER },
+      { stageVersion: 2 },
+      { fit: "cover" },
+      { mapping: { id: TOWER, revision: 2 } },
+      { mapping: { id: "none", revision: 1 } },
+      { work: "NoSuchSketch0000" },
+    ])
+      expect(await errorOf(await post({ ...shown, ...other }))).toEqual(
+        refused
+      );
+    sql.exec(`UPDATE studio_entries SET mapping_id='${OTHER_WALL}'`);
+    expect(await errorOf(await post(shown))).toEqual(refused);
+    expect(await errorOf(await post({ ...shown, mapping: null }))).toEqual(
+      refused
+    );
+    for (const broken of [null, {}, { ...shown, place: "home" }])
+      expect(await errorOf(await post(broken))).toEqual([400, "invalid_input"]);
+    expect((await read(await open())).rehearsals).toEqual([]);
+  });
+
+  it("確かめても、公開をやめた作品は映せない", async () => {
+    await post(shown);
+    sql.exec(`UPDATE sketches SET visibility='unlisted' WHERE id='${PUBLIC}'`);
+    expect((await read(await open())).performable).toBe(false);
+    expect((await play(PUBLIC)).status).toBe(404);
+  });
+
+  it("模擬投影と出力の記録を分けて持ち、変わっていないほうを出す", async () => {
+    await post({ ...shown, mapping: null });
+    sql.exec(`UPDATE studio_entries SET added_revision='${LATER}'`);
+    const work = await read(
+      await post({ ...shown, revision: LATER, place: "simulated" })
+    );
+    expect(work.rehearsals.map(({ place }) => place)).toEqual([
+      "output",
+      "simulated",
+    ]);
+    expect(latestRehearsal(work, TOWER)).toMatchObject({
+      place: "simulated",
+      changed: [],
+    });
+    // 決めていない作品は、別のマッピングを開いていれば、確かめたときと違う形で映る。
+    const other = latestRehearsal(work, OTHER_WALL);
+    expect(other).toMatchObject({
+      place: "output",
+      changed: ["work", "mapping"],
+    });
+    expect(rehearsalDetail(other, castMessages("ja"), "ja")).toContain(
+      "その後の変更: 出し直し・使うマッピング"
+    );
+    expect(latestRehearsal({ ...work, rehearsals: [] }, null)).toBeNull();
   });
 });

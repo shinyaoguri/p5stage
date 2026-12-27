@@ -104,6 +104,21 @@ export class MappingSaves {
     return this.#stage?.id ?? null;
   }
 
+  /** 開いているステージの版。 */
+  get stageVersion(): number | null {
+    return this.#stage?.version ?? null;
+  }
+
+  /** 開いているマッピング。保存したものでなければ null。 */
+  get opened(): MappingSummary | null {
+    return this.#opened;
+  }
+
+  /** マッピングを決めていない作品に使うものの ID。 */
+  get baseId(): string | null {
+    return this.#base.id;
+  }
+
   /** このステージで選べるもの。自分が保存したものと、開いているもの。 */
   get choices(): readonly MappingSummary[] {
     const opened = this.#opened;

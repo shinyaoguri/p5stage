@@ -24,6 +24,45 @@ export interface CastProgram extends CastWork {
   readonly mappingLost: boolean;
   /** 大きさの合わせ方。null はマッピングの設定に従う。 */
   readonly fit: CastFitMode | null;
+  /** 映して確かめた記録 (#1113)。主催にだけ渡す。 */
+  readonly rehearsals: readonly Rehearsal[];
+}
+
+/** 確かめた所。会場の模型に映した様子か、出力窓か。 */
+export const REHEARSAL_PLACES = ["output", "simulated"] as const;
+export type RehearsalPlace = (typeof REHEARSAL_PLACES)[number];
+
+/**
+ * 確かめた後に変わったもの。
+ *
+ * - `work` 作品が出し直された
+ * - `stage` 別のステージになったか、ステージが無い
+ * - `surface` 投影面の形か並び
+ * - `mapping` 使うマッピングが違うか、使えない
+ * - `assignment` マッピングの、面への割り当て
+ * - `fit` 大きさの合わせ方
+ */
+export type RehearsalChange =
+  "work" | "stage" | "surface" | "mapping" | "assignment" | "fit";
+
+export interface Rehearsal {
+  readonly place: RehearsalPlace;
+  readonly at: number;
+  /** 使ったマッピング。保存したものを開いていなければ null。 */
+  readonly mapping: string | null;
+  readonly changed: readonly RehearsalChange[];
+  /** 割り当ては同じで、投影機器やマッピングの微調整だけが変わった。 */
+  readonly adjusted: boolean;
+}
+
+/** 映して確かめたことを残す要求の本文。画面が映していたものを送る。 */
+export interface RehearsalInput {
+  readonly work: string;
+  readonly place: RehearsalPlace;
+  readonly revision: string;
+  readonly stageVersion: number;
+  readonly mapping: Pick<MappingSummary, "id" | "revision"> | null;
+  readonly fit: CastFitMode | null;
 }
 
 /** 作品ごとの映し方を変える要求の本文。`works` は、変える作品の ID から引く。 */
