@@ -125,6 +125,20 @@ export function scrubPosition(index: number, count: number): number {
   return Math.min(1, Math.max(0, index / (count - 1)));
 }
 
+/** 描く目盛りの上限。これより詰まると、線がつながって帯に見える。 */
+const MAX_TICKS = 60;
+
+/**
+ * 目盛りを描く位置 (0 = 左端, 1 = 右端)。並びが長くなったら間引き、両端は必ず残す (#914)。
+ * 間引くのは見た目だけで、つまみはどの版にも止まる。
+ */
+export function scrubTicks(count: number): number[] {
+  const shown = Math.min(count, MAX_TICKS);
+  return Array.from({ length: shown }, (_, index) =>
+    scrubPosition(index, shown)
+  );
+}
+
 /** 版の中身を取る。成功したときだけ resolve する。 */
 export type RevisionFetcher = (revision: string) => Promise<SketchFiles>;
 

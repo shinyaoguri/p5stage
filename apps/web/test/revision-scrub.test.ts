@@ -16,6 +16,7 @@ import {
   RevisionCache,
   revisionFromSearch,
   scrubPosition,
+  scrubTicks,
   scrubTimeline,
   scrubUrl,
   type ScrubEntry,
@@ -467,5 +468,19 @@ describe("revisionBytes", () => {
       (9 + 3 + 4 + 1) * 2
     );
     expect(revisionBytes({})).toBe(0);
+  });
+});
+
+describe("scrubTicks (#914)", () => {
+  it("60 件までは版ごとに 1 本", () => {
+    expect(scrubTicks(5)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(scrubTicks(60)).toHaveLength(60);
+  });
+
+  it("長い並びでは間引き、両端は残す", () => {
+    const ticks = scrubTicks(720);
+    expect(ticks).toHaveLength(60);
+    expect(ticks[0]).toBe(0);
+    expect(ticks.at(-1)).toBe(1);
   });
 });

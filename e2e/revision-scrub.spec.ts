@@ -15,6 +15,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   addOlderGistRevisions,
+  expectGeneration,
   login,
   openEditor,
   openInfoPanel,
@@ -272,11 +273,18 @@ test.describe("版のシークバー", () => {
     request,
   }) => {
     // p5stage で 2 版保存した作品の Gist に、台帳に無いもっと古い版を 2 つ積む
-    // (台帳ができる前の版・GitHub で直接書いた版にあたる)。
-    const id = await sketchWithHistory(page, "Gist の古い版をたどる作品", [
-      "LEDGER_V1",
-      "LEDGER_V2",
-    ]);
+    // (台帳ができる前の版・片付いた版にあたる)。最初の版から台帳に載っている新しい作品では
+    // Gist を見に行かないので、古くからある種の作品に保存する (#914)。
+    const id = "E2EOldHistory001";
+    await openEditor(page);
+    await login(page);
+    await page.goto(`/edit?sketch=${id}`);
+    await expectGeneration(page, 1);
+    for (const marker of ["LEDGER_V1", "LEDGER_V2"]) {
+      await typeIntoEditor(page, sketchCode(marker));
+      await saveAgain(page);
+    }
+    await waitForSeal(page, id);
     await addOlderGistRevisions(request, await openSketchGistId(page), [
       sketchCode("GIST_V1"),
       sketchCode("GIST_V2"),

@@ -64,7 +64,7 @@ UPDATE sketches
               'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
               'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
               'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
-              'E2EKinSameTag001', 'E2ENeedsBeta0001')
+              'E2EKinSameTag001', 'E2ENeedsBeta0001', 'E2EOldHistory001')
     OR id GLOB 'E2ECrowd[0-9]*'
     OR id GLOB 'E2ERelay*'
     OR id GLOB 'E2ESub[0-9]*';
@@ -76,7 +76,7 @@ DELETE FROM sketch_edit_sessions
                      'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
                      'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
                      'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
-                     'E2EKinSameTag001', 'E2ENeedsBeta0001')
+                     'E2EKinSameTag001', 'E2ENeedsBeta0001', 'E2EOldHistory001')
     OR sketch_id GLOB 'E2ECrowd[0-9]*'
     OR sketch_id GLOB 'E2ERelay*';
 
@@ -87,7 +87,7 @@ DELETE FROM sketch_stills
                      'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
                      'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
                      'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
-                     'E2EKinSameTag001', 'E2ENeedsBeta0001')
+                     'E2EKinSameTag001', 'E2ENeedsBeta0001', 'E2EOldHistory001')
     OR sketch_id GLOB 'E2ECrowd[0-9]*'
     OR sketch_id GLOB 'E2ERelay*';
 
@@ -270,6 +270,16 @@ DELETE FROM sketch_daily_views WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM sketch_tags WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM studio_entries WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM sketches WHERE id = 'E2ETombstoneSk01';
+
+-- 台帳が最初の版から揃っているとは言えない頃に作った作品 (#914)。ログインする人のもので、まだ
+-- Gist が無い。`revision-scrub.spec.ts` が保存して、台帳より古い版を Gist からたどる。
+INSERT INTO sketches
+  (id, owner_id, title, visibility, created_at, updated_at)
+VALUES
+  ('E2EOldHistory001', 20250812, 'E2E 古くからの作品', 'unlisted', 0, 0)
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, title = excluded.title, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at;
 
 INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
