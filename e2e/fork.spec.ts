@@ -322,11 +322,9 @@ test.describe("派生", () => {
     await expectGeneration(page, 1);
     await page.locator("#credit-author").fill("青木 凪");
     await page.locator("#credit-original").fill("水野 遥");
-    const author = page.locator("#project-author");
+    // 作者は、右上のログイン中の ID が示す (#1274)。
+    const author = page.locator("#viewer-login");
     await expect(author).toBeVisible();
-    await expect(author).toHaveText(
-      await page.locator("#viewer-login").innerText()
-    );
     await expect(author).not.toContainText(AUTHOR);
     const credit = page.locator("#inspector .editor-credits");
     await expect(credit).toContainText("青木 凪 @");

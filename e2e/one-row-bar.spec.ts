@@ -204,6 +204,9 @@ test.describe("幅ごとに帯の内側に収まる (#714)", () => {
     await saveNewSketch(page, LONG_TITLE, "public");
     await expect(page.locator("#sketch-page-exit")).toBeVisible();
     await expectOneRow(page, ".editor-bar", "保存済み・長い題");
+    await page.locator("#inspect-close").click();
+    await expectOneRow(page, ".editor-bar", "パネルを閉じた・長い題");
+    await page.locator("#inspect-open").click();
 
     await typeIntoEditor(page, "// 書き換え");
     await expect(page.locator("#save")).toHaveAttribute(
@@ -285,18 +288,25 @@ test.describe("狭い幅の帯", () => {
     await page.setViewportSize({ width: 390, height: 844 });
   });
 
-  test("タイトルは中央に残り、書いている間は薄くなる", async ({ page }) => {
+  test("作品名はパネルを閉じている間だけ右端に出て、書いている間は薄くなる", async ({
+    page,
+  }) => {
     await openEditor(page);
-    const title = await page.locator("#project-details").boundingBox();
-    expect(title!.x + title!.width / 2).toBeCloseTo(195, 0);
+    const title = page.locator("#project-details");
+    // 開いている間は入力欄だけに見える。見出しは読み上げに残す。
+    expect((await title.boundingBox())!.width).toBeLessThanOrEqual(1);
+    await expect(title).toHaveRole("heading");
+    await page.locator("#inspect-close").click();
+    const box = (await title.boundingBox())!;
+    expect(box.width).toBeGreaterThan(40);
+    expect(box.x).toBeGreaterThan(100);
     await typeIntoEditor(page, "// coding");
-    await expect(page.locator("#project-identity")).toHaveCSS(
+    await expect(page.locator(".editor-bar .chrome")).toHaveCSS(
       "opacity",
       "0.19"
     );
     await expect(page.locator("#run")).toHaveClass(/is-stale/);
     await expect(page.locator("#run")).toHaveCSS("opacity", "1");
-    await expect(page.locator("#project-bar")).toHaveCSS("opacity", "1");
   });
 
   test("作品ページの題・作者・印は左下の札にまとまる", async ({ page }) => {

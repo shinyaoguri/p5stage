@@ -110,19 +110,16 @@ const presencePingMs = presenceTiming(
       <header class="editor-bar">
         <div class="editor-bar-start">
           <BarLogo id="home-link" label={HOME_LABEL} markOnly />
+          <div id="project-bar" />
           <div id="warning-controls" />
-        </div>
-        <div id="project-bar">
-          <div id="project-identity">
-            <h1 id="project-details">
-              <span></span>
-            </h1>
-            <div id="project-author" aria-label={t.creditAuthor}></div>
-          </div>
         </div>
         <div class="chrome">
           {/* p5stage の更新の札 (#834 の案 A / ADR 0129)。新しい版を確かめるまで出ない。 */}
           <UpdateNotice />
+          {/* 作品名。設定のパネルを開いている間は、パネルの入力欄が見せる (#1274)。 */}
+          <h1 id="project-details">
+            <span></span>
+          </h1>
           <span id="viewer-login"></span>
           <BarMenu />
         </div>
@@ -685,16 +682,15 @@ const presencePingMs = presenceTiming(
       },
       *parts() {
         yield* document.querySelectorAll<HTMLElement>(
-          "#file-tabs > *, #console .console-panel-head, #console .console-line, #console .console-pinned, #editor .cursor, #editor .selected-text, #editor .current-line"
+          ".editor-bar-start > a, .editor-bar-start button, #project-details, #viewer-login, #account-menu-toggle, #editor-tools > button, #file-tabs > *, #console .console-panel-head, #console .console-line, #console .console-pinned, #editor .cursor, #editor .selected-text, #editor .current-line"
         );
       },
     });
 
-    /** 重ねている間だけ合わせる。並べた表示では、文字の下は作品ではなくページの地になる。 */
+    /** 並べた表示でも、作品の上に載る操作は合わせる。コードの下はページの地なので合わせない。 */
     function syncInk(): void {
-      const overlaid = effectiveLayout(currentView()) === "overlay";
       artInk.set(
-        settings.adaptTextColor && overlaid
+        settings.adaptTextColor
           ? {
               name: settings.editorTheme,
               ground: codeGroundFor(settings.editorTheme, currentGround()),
@@ -731,22 +727,28 @@ const presencePingMs = presenceTiming(
     // **動きだけ**を渡す (ADR 0028)。押す・離す・キー入力はコードを書く操作なので
     // エディタに残す。聞くのはエディタの領域だけで、上に浮いている操作列や
     // コンソールの上では渡さない。タッチはスクロールの操作なので渡さない。
-    editorHost.addEventListener(
-      "pointermove",
-      (event) => {
-        if (!settings.pointerToSketch) return;
-        if (event.pointerType === "touch") return;
-        // 操作モードの間は本物の入力がスケッチへ届く。合成すると二重になる (ADR 0031)。
-        // (エディタはクリックを通すので、ここへ来ることもほぼ無い。)
-        if (interact.active) return;
-        // 分割表示ではエディタはスケッチの外にある。渡すと位置がキャンバスの外
-        // (負の座標) で届き、スケッチは本物の入力をそのまま受けられる (ADR 0032)。
-        if (splitView.split) return;
-        host.movePointer(event.clientX, event.clientY);
-      },
+    const relayPointer = (event: PointerEvent) => {
+      if (!settings.pointerToSketch) return;
+      if (event.pointerType === "touch") return;
+      // 操作モードの間は本物の入力がスケッチへ届く。合成すると二重になる (ADR 0031)。
+      // (エディタはクリックを通すので、ここへ来ることもほぼ無い。)
+      if (interact.active) return;
+      // 分割表示ではエディタはスケッチの外にある。渡すと位置がキャンバスの外
+      // (負の座標) で届き、スケッチは本物の入力をそのまま受けられる (ADR 0032)。
+      if (splitView.split) return;
+      host.movePointer(event.clientX, event.clientY);
+    };
+    // 上端の操作の並びも作品に重なっているので、同じように渡す (#1274)。
+    for (const over of [
+      editorHost,
+      document.querySelector<HTMLElement>(".editor-bar"),
+    ]) {
       // 捕捉段で聞く。Monaco の内側が伝播を止めても取りこぼさない。
-      { passive: true, capture: true }
-    );
+      over?.addEventListener("pointermove", relayPointer, {
+        passive: true,
+        capture: true,
+      });
+    }
 
     // 演出は「なし」も選べるので、id が既知のときだけ指定として組み立てる。
     const selectedTransition = (): TransitionRequest | null =>
@@ -2628,42 +2630,60 @@ const presencePingMs = presenceTiming(
     z-index: 20;
     inset: 0 0 auto;
     height: var(--editor-top);
+    display: flex;
+    justify-content: space-between;
+    gap: calc(var(--unit) * 2);
     padding-inline: var(--bar-inset);
-    background: var(--bg);
     color: var(--fg);
     font: 0.8125rem var(--ui-font-family);
-    transition: background-color 0.2s;
+  }
+  /* 作品を直接触れるときは、操作の無い所を作品へ通す。重ねて書いている間は、コードの上と同じく
+     押しても作品へは届けない。 */
+  :global(html:is([data-interact="true"], [data-layout="split"])) .editor-bar {
+    pointer-events: none;
+  }
+  :global(html:is([data-interact="true"], [data-layout="split"]))
+    .editor-bar
+    :global(:is(a, button, h1, [popover])) {
+    pointer-events: auto;
   }
   .editor-bar-start,
   .chrome {
-    position: absolute;
-    top: 0;
     height: var(--bar-height);
     display: flex;
     align-items: center;
     gap: var(--toolbar-gap);
-    transition: opacity 0.2s;
+  }
+  .editor-bar-start {
+    flex: none;
   }
   .chrome {
-    right: var(--bar-inset);
-    max-width: calc(27% - var(--bar-inset));
-    text-align: right;
+    min-width: 0;
   }
-  #project-identity,
+  .editor-bar-start > *,
+  .chrome,
   :global(#run) {
     transition: opacity 0.2s;
   }
   :global(html[data-bar-quiet="true"])
-    .editor-bar:not(:hover, :has(:focus-visible)) {
-    background-color: transparent;
-  }
+    .editor-bar:not(:hover, :has(:focus-visible))
+    .chrome,
   :global(html[data-bar-quiet="true"])
     .editor-bar:not(:hover, :has(:focus-visible))
-    :where(.editor-bar-start, .chrome, #project-identity),
+    :global(#home-link),
+  :global(html[data-bar-quiet="true"])
+    .editor-bar:not(:hover, :has(:focus-visible))
+    #warning-controls
+    > :global(:not(#live-frame-toggle)),
   :global(html[data-bar-quiet="true"])
     .editor-bar:not(:hover, :has(:focus-visible))
     :global(#run:not(.is-stale)) {
     opacity: 0.19;
+  }
+  /* 色は、作品の明るさに合わせて要素ごとに替わる (ADR 1276)。親から継ぐと替わらない。 */
+  #project-details,
+  #viewer-login {
+    color: var(--fg);
   }
   #viewer-login {
     white-space: nowrap;
@@ -2678,7 +2698,7 @@ const presencePingMs = presenceTiming(
   }
   @media (width < 48rem) {
     .editor-bar {
-      padding-inline: 0;
+      padding-inline: 0 var(--bar-inset);
     }
     :global(#home-link) {
       width: 32px;

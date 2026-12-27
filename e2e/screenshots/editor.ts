@@ -55,6 +55,10 @@ const SHOTS = [
     file: "text-on-art.png",
     caption: "黒・白・灰色・黄色の上のコードとログ #1276",
   },
+  {
+    file: "editor-top-art.png",
+    caption: "パネルを閉じた画面の上端と作品名 #1274",
+  },
   { file: "text-on-fine-art.png", caption: "細かい格子の上のコード #1276" },
   {
     file: "editor-output-motion.webp",
@@ -328,6 +332,10 @@ function scenes(): void {
       "background(0);noStroke();fill(255);rect(width*0.2,0,width,height);fill(128);rect(0,height*0.35,width,60);fill(255,210,0);rect(0,height*0.5,width,60)",
     ],
     [
+      "editor-top-art.png",
+      "background(40,60,200);noStroke();fill(255,240,200);circle(width*0.75,0,700);fill(255,90,60);circle(0,0,260)",
+    ],
+    [
       "text-on-fine-art.png",
       "background(255);for(let i=0;i<width;i+=6){line(i,0,i,height);line(0,i,width,i)}",
     ],
@@ -344,9 +352,10 @@ function scenes(): void {
         ).join("\n")}`
       );
       await page.keyboard.press("ControlOrMeta+Enter");
+      await page.locator("#inspect-close").click();
       await expect(
         page.locator("#console .console-line").last()
-      ).toHaveAttribute("data-ink", "dark");
+      ).toHaveAttribute("data-ink");
       await settle(page);
       await page.screenshot({ path: shotPath(file) });
     });
@@ -396,21 +405,18 @@ function scenes(): void {
       clip: { x: 0, y: 0, width: 1280, height: 76 },
     });
 
-    // 書いている間は帯の地が透ける (#622 / ADR 0097 決定 2)。打った直後の画面全体。
+    // 書いている間は上端の操作が薄くなる (#622 / ADR 0097 決定 2)。打った直後の画面全体。
     await page.locator("#editor .view-lines").click();
     await page.keyboard.press("End");
     await page.keyboard.type(" // e2e");
-    await expect(page.locator(".editor-bar")).toHaveCSS(
-      "background-color",
-      "rgba(0, 0, 0, 0)"
+    await expect(page.locator(".editor-bar .chrome")).toHaveCSS(
+      "opacity",
+      "0.19"
     );
     await settle(page);
     await page.screenshot({ path: shotPath("editor-bar-quiet.png") });
     await page.mouse.move(640, 20);
-    await expect(page.locator(".editor-bar")).toHaveCSS(
-      "background-color",
-      "rgb(11, 11, 12)"
-    );
+    await expect(page.locator(".editor-bar .chrome")).toHaveCSS("opacity", "1");
 
     // 保存前の「情報」には、保存の案内と一緒に下書きを捨てる操作が並ぶ (ADR 0115 決定 4)。
     await openInfoPanel(page);
@@ -770,19 +776,19 @@ function scenes(): void {
       await page.locator("#editor .view-lines").click();
       await page.keyboard.press("End");
       await settle(page);
-      const bar = page.locator(".editor-bar");
+      const bar = page.locator(".editor-bar .chrome");
       const from = elapsed();
 
       // 出ている帯 → 打つと地が透ける → しばらく打ち続ける → 作品の上でポインタを
       // 動かしても透けたまま → 帯に乗せると戻る (#622 / ADR 0097)。
       await page.waitForTimeout(800);
       await page.keyboard.type(" // quiet while typing", { delay: 60 });
-      await expect(bar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(bar).toHaveCSS("opacity", "0.19");
       await page.waitForTimeout(800);
       await page.mouse.move(640, 300, { steps: 8 });
       await page.waitForTimeout(600);
       await page.mouse.move(660, 20, { steps: 8 });
-      await expect(bar).toHaveCSS("background-color", "rgb(11, 11, 12)");
+      await expect(bar).toHaveCSS("opacity", "1");
       await page.waitForTimeout(1000);
 
       // 帯と、打っているコードの先頭の数行を切り出す。

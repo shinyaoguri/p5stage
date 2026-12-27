@@ -189,6 +189,9 @@ export class ArtInk {
     add(`html[${ROOT_ATTRIBUTE}]`, {
       "editor-text-shadow": `${this.#supported ? "none" : edgeShadow(theme.ground.bg)} !important`,
     });
+    this.#sheet.insertRule(
+      "[data-ink] { text-shadow: var(--editor-text-shadow); }"
+    );
     for (const ink of ["light", "dark"] as const) {
       const values: Record<string, string> = { bg: groundFor(ink, site).bg };
       for (const token of PART_TOKENS) {
@@ -208,6 +211,18 @@ export class ArtInk {
       add(`[data-ink="${ink}"][data-ink-edge]`, {
         "editor-text-shadow": shadowFor(ink, true, side),
       });
+      // 絵のボタンには文字の影が効かないので、同じ太さの縁を絵の形に付ける。
+      const edge = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]
+        .map(([x, y]) => `drop-shadow(${x}px ${y}px 0 ${values.bg})`)
+        .join(" ");
+      this.#sheet.insertRule(
+        `[data-ink="${ink}"][data-ink-edge] svg { filter: ${edge}; }`
+      );
     }
   }
 
@@ -215,6 +230,19 @@ export class ArtInk {
     if (this.#theme === null || !this.#known) return;
     const stage = this.#options.stage.getBoundingClientRect();
     if (stage.width === 0 || stage.height === 0) return;
+    // 並べた表示では、作品に重なるものと、ページの地に載るものが混ざる。
+    const overArt = (box: DOMRect) => {
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      return (
+        box.width > 0 &&
+        box.height > 0 &&
+        x >= stage.left &&
+        x <= stage.right &&
+        y >= stage.top &&
+        y <= stage.bottom
+      );
+    };
     const styleAt = (x: number, y: number) =>
       this.#field.styleAt(
         this.#field.cellAt(
@@ -222,11 +250,14 @@ export class ArtInk {
           (y - stage.top) / stage.height
         )
       );
-    if (this.#supported) this.#paintText(styleAt);
-    this.#paintParts(styleAt);
+    if (this.#supported) this.#paintText(styleAt, overArt);
+    this.#paintParts(styleAt, overArt);
   }
 
-  #paintText(styleAt: (x: number, y: number) => number): void {
+  #paintText(
+    styleAt: (x: number, y: number) => number,
+    overArt: (box: DOMRect) => boolean
+  ): void {
     const painted = new Map<string, StaticRange[]>();
     for (const { node, start, end } of this.#options.pieces()) {
       const parent = node.parentElement;
@@ -234,7 +265,7 @@ export class ArtInk {
       this.#range.setStart(node, start);
       this.#range.setEnd(node, end);
       const box = this.#range.getBoundingClientRect();
-      if (box.width === 0) continue;
+      if (!overArt(box)) continue;
       const color = this.#colorOf(parent);
       const y = box.top + box.height / 2;
       for (const run of inkRuns(node.data.slice(start, end), (share) =>
@@ -262,11 +293,14 @@ export class ArtInk {
     }
   }
 
-  #paintParts(styleAt: (x: number, y: number) => number): void {
+  #paintParts(
+    styleAt: (x: number, y: number) => number,
+    overArt: (box: DOMRect) => boolean
+  ): void {
     const seen = new Set<HTMLElement>();
     for (const element of this.#options.parts?.() ?? []) {
       const box = element.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0) continue;
+      if (!overArt(box)) continue;
       seen.add(element);
       this.#inked.add(element);
       const samples = Math.max(3, Math.min(24, Math.round(box.width / 16)));

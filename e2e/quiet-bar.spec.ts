@@ -12,8 +12,6 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { openEditor } from "./helpers";
 
-/** 墨 (`--bg`)。暗い配色の既定。 */
-const INK = "rgb(11, 11, 12)";
 const TRANSPARENT = "rgba(0, 0, 0, 0)";
 
 async function expectQuiet(page: Page, quiet: boolean): Promise<void> {
@@ -21,10 +19,10 @@ async function expectQuiet(page: Page, quiet: boolean): Promise<void> {
     "data-bar-quiet",
     String(quiet)
   );
-  // 地は消え、中身だけが薄く残る (帯ごと薄くすると墨の地も残る — ADR 0097 決定 2)。
+  // 地はいつも無く、中身だけが薄くなる (#1274)。
   await expect(page.locator(".editor-bar")).toHaveCSS(
     "background-color",
-    quiet ? TRANSPARENT : INK
+    TRANSPARENT
   );
   await expect(page.locator(".editor-bar")).toHaveCSS("opacity", "1");
   await expect(page.locator(".editor-bar .chrome")).toHaveCSS(
@@ -44,7 +42,7 @@ test.describe("書いている間の帯", () => {
     await openEditor(page);
   });
 
-  test("打つと地が透け、帯に乗せると戻る", async ({ page }) => {
+  test("打つと薄くなり、帯に乗せると戻る", async ({ page }) => {
     await expectQuiet(page, false);
     await typeInEditor(page);
     await expectQuiet(page, true);
