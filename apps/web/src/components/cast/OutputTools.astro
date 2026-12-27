@@ -6,6 +6,7 @@
  */
 import { castMessages } from "../../lib/i18n/cast";
 import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
+import RowMarks from "./RowMarks.astro";
 import "../../styles/cast-panel.css";
 
 const t = castMessages(Astro.locals.locale);
@@ -41,6 +42,12 @@ const SOURCE_FIELDS = [
       </button>
     </div>
     <div role="group" aria-labelledby="cast-items" data-map="items"></div>
+    <template data-map="row">
+      <div class="cast-row">
+        <button type="button" class="cast-row-name"></button>
+        <RowMarks />
+      </div>
+    </template>
   </div>
 
   <fieldset class="cast-numbers">
@@ -51,7 +58,9 @@ const SOURCE_FIELDS = [
         <input type="number" class="field field-dense" data-map={name} />
       </label>
     ))}
-    <p class="output-note">{t.dragNote}</p>
+    <p class="output-note" data-map="drag-note">
+      {t.dragNote}
+    </p>
   </fieldset>
 
   <fieldset class="cast-numbers" data-map="source">

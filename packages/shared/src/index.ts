@@ -257,6 +257,7 @@ export type {
   CastFace,
   CastMapping,
   CastMask,
+  CastMaskMarks,
   CastOutput,
   CastPlacement,
   OutputLayout,
