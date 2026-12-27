@@ -90,7 +90,7 @@ describe("sanitizeSettings", () => {
 
   it("知らない選択肢は既定へ倒す", () => {
     expect(sanitizeSettings({ wordWrap: "on" }).wordWrap).toBe("on");
-    expect(sanitizeSettings({ wordWrap: "bounded" }).wordWrap).toBe(
+    expect(sanitizeSettings({ wordWrap: "wordWrapColumn" }).wordWrap).toBe(
       DEFAULT_SETTINGS.wordWrap
     );
     expect(sanitizeSettings({ editorTheme: "light" }).editorTheme).toBe(

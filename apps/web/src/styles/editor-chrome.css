@@ -4,7 +4,7 @@
  *
  * 透過エディタの中身は editor-overlay.css が持つ。あちらは **Monaco が作る DOM の
  * 見た目**で、値は設定パネルが書き換える。こちらは **エディタの外側の骨格**で、
- * 設定では変わらない (要件 3.1 の調整対象ではない)。
+ * 設定で変わるのは書体と画面の端からの余白だけ。
  *
  * 移植元は canvastage の style.css。あちらは余白を `--editor-padding` 1 本で
  * 決めており、エディタ・タブ・操作列が常に同じ縦線に揃う。p5stage は機能から
@@ -20,7 +20,7 @@
    * 使う側は `max(0.5rem, var(--editor-padding))` の形で引く (canvastage と同じ)。
    * 狭い画面でトークンを詰めたとき、縁に貼り付かない下限をここで担保する。
    */
-  --editor-padding: 32px;
+  --editor-padding: var(--editor-edge-padding, 32px);
 
   /*
    * 書体は 2 本立て (canvastage と同じ使い分け)。

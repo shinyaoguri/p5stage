@@ -55,6 +55,8 @@
 .drawer.is-open {
   visibility: visible;
   transform: none;
+  /* 開くときはすぐ見えるものとして扱う。遷移に含めると、開いた直後にフォーカスを移せない。 */
+  transition: transform var(--dur-cross) var(--ease-out);
 }
 
 /* ---- 開き方 2: popover (作品ページの履歴・関連作品) ---- */

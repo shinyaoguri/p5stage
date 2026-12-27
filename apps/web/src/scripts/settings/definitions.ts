@@ -163,6 +163,58 @@ export const SETTING_DEFS = {
     default: 1.5,
   },
 
+  letterSpacing: {
+    kind: "number",
+    label: { en: "Letter spacing", ja: "文字の間隔" },
+    min: -1,
+    max: 4,
+    step: 0.5,
+    default: 0,
+    unit: "px",
+  },
+  fontLigatures: {
+    kind: "boolean",
+    label: {
+      en: "Ligatures (for fonts that have them)",
+      ja: "合字 (書体が持つとき)",
+    },
+    default: false,
+  },
+  /*
+   * 前の設定の `textOpacity` とは別の名前にする。同じ名前だと、使わなくなった保存値が
+   * 触っていない人に効き始める。
+   */
+  codeOpacity: {
+    kind: "number",
+    label: { en: "Text strength", ja: "文字の濃さ" },
+    min: 0.3,
+    max: 1,
+    step: 0.05,
+    default: 1,
+  },
+  lineNumbers: {
+    kind: "enum",
+    label: { en: "Line numbers", ja: "行番号" },
+    options: [
+      { value: "on", label: { en: "All", ja: "すべて" } },
+      {
+        value: "relative",
+        label: { en: "Relative to the cursor", ja: "カーソルからの行数" },
+      },
+      { value: "interval", label: { en: "Every 10 lines", ja: "10 行ごと" } },
+      { value: "off", label: { en: "None", ja: "なし" } },
+    ],
+    default: "on",
+  },
+  lineNumberOpacity: {
+    kind: "number",
+    label: { en: "Line number strength", ja: "行番号の濃さ" },
+    min: 0.1,
+    max: 1,
+    step: 0.05,
+    default: 1,
+  },
+
   /*
    * 重ねた文字の色を、下に見えている作品の明るさに合わせる (ADR 1276)。切ると配色の色の
    * まま重ね、作品の明るさも読まない。
@@ -242,6 +294,17 @@ export const SETTING_DEFS = {
     default: "blink",
   },
 
+  cursorSmoothMove: {
+    kind: "boolean",
+    label: { en: "Smooth movement", ja: "なめらかに動かす" },
+    default: false,
+  },
+
+  selectionColor: {
+    kind: "color",
+    label: { en: "Selection color", ja: "選択範囲の色" },
+    default: "#ffffff",
+  },
   selectionOpacity: {
     kind: "number",
     label: { en: "Selection strength", ja: "選択範囲の濃さ" },
@@ -264,6 +327,47 @@ export const SETTING_DEFS = {
     default: 0.05,
   },
 
+  highlightOccurrences: {
+    kind: "boolean",
+    label: {
+      en: "Highlight the same name elsewhere",
+      ja: "同じ名前をほかの行でも目立たせる",
+    },
+    default: false,
+  },
+
+  /** 狭い画面では効かない (余白を詰めたままにする — editor-chrome.css)。 */
+  edgePadding: {
+    kind: "number",
+    label: { en: "Margin from the screen edge", ja: "画面の端からの余白" },
+    min: 8,
+    max: 64,
+    step: 4,
+    default: 32,
+    unit: "px",
+  },
+  cursorSurroundingLines: {
+    kind: "number",
+    label: {
+      en: "Lines kept above and below the cursor",
+      ja: "カーソルの上下に残す行",
+    },
+    min: 0,
+    max: 10,
+    step: 1,
+    default: 0,
+  },
+  scrollBeyondLastLine: {
+    kind: "boolean",
+    label: { en: "Scroll past the last line", ja: "最後の行より下まで送る" },
+    default: false,
+  },
+  scrollbar: {
+    kind: "boolean",
+    label: { en: "Show the scrollbar", ja: "スクロールバーを出す" },
+    default: false,
+  },
+
   tabSize: {
     kind: "number",
     label: { en: "Tab size", ja: "タブ幅" },
@@ -276,10 +380,35 @@ export const SETTING_DEFS = {
     kind: "enum",
     label: { en: "Word wrap", ja: "折り返し" },
     options: [
-      { value: "on", label: { en: "On", ja: "する" } },
+      { value: "on", label: { en: "At the edge", ja: "端で折り返す" } },
+      { value: "bounded", label: { en: "At a column", ja: "桁数で折り返す" } },
       { value: "off", label: { en: "Off", ja: "しない" } },
     ],
     default: "on",
+  },
+  /** 「桁数で折り返す」を選んだときだけ効く。それより狭い画面では端で折り返す。 */
+  wrapColumn: {
+    kind: "number",
+    label: { en: "Column to wrap at", ja: "折り返す桁数" },
+    min: 40,
+    max: 160,
+    step: 5,
+    default: 80,
+  },
+  wrappingIndent: {
+    kind: "enum",
+    label: { en: "Indent wrapped lines", ja: "折り返した行の字下げ" },
+    options: [
+      { value: "none", label: { en: "None", ja: "なし" } },
+      { value: "same", label: { en: "Same as the line", ja: "元の行と同じ" } },
+      { value: "indent", label: { en: "One level deeper", ja: "1 段深く" } },
+    ],
+    default: "same",
+  },
+  tabIndent: {
+    kind: "boolean",
+    label: { en: "Indent with tabs", ja: "字下げにタブ文字を使う" },
+    default: false,
   },
   renderWhitespace: {
     kind: "enum",
@@ -303,9 +432,19 @@ export const SETTING_DEFS = {
     label: { en: "Bracket guides", ja: "括弧のガイド" },
     default: false,
   },
+  bracketColors: {
+    kind: "boolean",
+    label: { en: "Color brackets by depth", ja: "括弧を深さで色分け" },
+    default: false,
+  },
   bracketMatching: {
     kind: "boolean",
     label: { en: "Highlight matching brackets", ja: "対応する括弧の強調" },
+    default: false,
+  },
+  folding: {
+    kind: "boolean",
+    label: { en: "Fold blocks", ja: "まとまりを折りたたむ" },
     default: false,
   },
   smoothScrolling: {
@@ -331,6 +470,43 @@ export const SETTING_DEFS = {
       en: "Underline type errors (typos, missing arguments)",
       ja: "型の誤りに赤線を引く (名前の打ち間違い・引数の不足など)",
     },
+    default: false,
+  },
+
+  /** 切っても、キー (Ctrl+Space) で呼べる。 */
+  quickSuggestions: {
+    kind: "boolean",
+    label: { en: "Suggest while typing", ja: "打っている間に候補を出す" },
+    default: true,
+  },
+  acceptOnEnter: {
+    kind: "boolean",
+    label: { en: "Accept a suggestion with Enter", ja: "Enter で候補を確定" },
+    default: true,
+  },
+  parameterHints: {
+    kind: "boolean",
+    label: { en: "Show argument hints", ja: "引数のヒントを出す" },
+    default: true,
+  },
+  hoverInfo: {
+    kind: "boolean",
+    label: { en: "Show descriptions on hover", ja: "名前に重ねると説明を出す" },
+    default: true,
+  },
+  colorSwatches: {
+    kind: "boolean",
+    label: { en: "Show color swatches", ja: "色の値に見本を付ける" },
+    default: true,
+  },
+  autoClose: {
+    kind: "boolean",
+    label: { en: "Close brackets and quotes", ja: "括弧と引用符を閉じる" },
+    default: true,
+  },
+  formatOnPaste: {
+    kind: "boolean",
+    label: { en: "Format pasted code", ja: "貼り付けたコードを整形" },
     default: false,
   },
 
@@ -508,9 +684,17 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
     groups: [
       {
         title: { en: "Theme", ja: "テーマ" },
-        keys: ["editorTheme", "fontWeight"],
+        keys: ["editorTheme"],
         siteTheme: true,
         defaultOpen: true,
+      },
+      {
+        title: { en: "Text", ja: "文字" },
+        keys: ["fontWeight", "letterSpacing", "codeOpacity", "fontLigatures"],
+      },
+      {
+        title: { en: "Line numbers", ja: "行番号" },
+        keys: ["lineNumbers", "lineNumberOpacity"],
       },
       {
         title: { en: "Cursor", ja: "カーソル" },
@@ -520,23 +704,61 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
           "cursorWidth",
           "cursorStyle",
           "cursorBlinking",
+          "cursorSmoothMove",
         ],
       },
       {
         title: { en: "Selection and current line", ja: "選択と現在行" },
-        keys: ["selectionOpacity", "currentLineColor", "currentLineOpacity"],
+        keys: [
+          "selectionColor",
+          "selectionOpacity",
+          "currentLineColor",
+          "currentLineOpacity",
+          "highlightOccurrences",
+        ],
       },
       {
-        title: { en: "Editing", ja: "編集" },
+        title: { en: "Margin and scrolling", ja: "余白とスクロール" },
         keys: [
-          "tabSize",
-          "wordWrap",
-          "renderWhitespace",
-          "indentGuides",
-          "bracketPairGuides",
-          "bracketMatching",
+          "edgePadding",
+          "cursorSurroundingLines",
+          "scrollBeyondLastLine",
           "smoothScrolling",
           "stickyScroll",
+          "scrollbar",
+        ],
+      },
+      {
+        title: { en: "Wrapping and indentation", ja: "折り返しと字下げ" },
+        keys: [
+          "wordWrap",
+          "wrapColumn",
+          "wrappingIndent",
+          "tabSize",
+          "tabIndent",
+          "renderWhitespace",
+          "indentGuides",
+        ],
+      },
+      {
+        title: { en: "Brackets and folding", ja: "括弧と折りたたみ" },
+        keys: [
+          "bracketMatching",
+          "bracketColors",
+          "bracketPairGuides",
+          "autoClose",
+          "folding",
+        ],
+      },
+      {
+        title: { en: "Suggestions and checks", ja: "補完と確認" },
+        keys: [
+          "quickSuggestions",
+          "acceptOnEnter",
+          "parameterHints",
+          "hoverInfo",
+          "colorSwatches",
+          "formatOnPaste",
           "semanticDiagnostics",
         ],
       },

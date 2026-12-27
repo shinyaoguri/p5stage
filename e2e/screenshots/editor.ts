@@ -18,6 +18,7 @@ import {
   saveAgain,
   saveNewSketch,
   setProjectName,
+  settingControl,
   startLive,
   toasts,
   typeIntoEditor,
@@ -123,6 +124,11 @@ const SHOTS = [
       "エディタ — 右端のメニュー (844×390 の横向き・ログイン中。器は表示領域の下端までで、内側を下までスクロールした所 — 設定・ログアウトに届く #672)",
   },
   { file: "settings.png", caption: "設定ドロワー" },
+  {
+    file: "settings-custom.png",
+    caption:
+      "細かい設定を変えたエディタ (行番号・余白・括弧の色分け・折りたたみ・折り返し) #1376",
+  },
   {
     file: "settings-narrow.png",
     caption:
@@ -722,6 +728,20 @@ function scenes(): void {
       .evaluate((element) => element.scrollTo(0, element.scrollHeight));
     await settle(page);
     await page.screenshot({ path: shotPath("account-menu-landscape.png") });
+  });
+
+  test("細かい設定を変えたエディタ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await openInspector(page, "view");
+    await page.locator("#more-settings").click();
+    await (await settingControl(page, "lineNumbers")).selectOption("relative");
+    await (await settingControl(page, "edgePadding")).fill("48");
+    await (await settingControl(page, "wordWrap")).selectOption("bounded");
+    await (await settingControl(page, "bracketColors")).check();
+    await (await settingControl(page, "folding")).check();
+    await settle(page);
+    await page.screenshot({ path: shotPath("settings-custom.png") });
   });
 
   test("設定ドロワー (狭い画面) @shots", async ({ page }) => {
