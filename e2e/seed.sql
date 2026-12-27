@@ -27,6 +27,10 @@
 INSERT OR REPLACE INTO users (id, login, avatar_url, created_at, updated_at)
 VALUES (424242, 'e2e-author', NULL, 0, 0);
 
+-- この人の前のユーザー名 (#1497)。
+INSERT OR REPLACE INTO user_former_logins (login, user_id, last_used_at)
+VALUES ('e2e-former-author', 424242, 0);
+
 -- 作品の種は**同じ行を書き換えて**入れ直す (`INSERT … ON CONFLICT(id) DO UPDATE` — #782)。
 --
 -- 検索の索引 (`sketch_search` — migrations/0012) は作品の rowid で作品と結ぶ。

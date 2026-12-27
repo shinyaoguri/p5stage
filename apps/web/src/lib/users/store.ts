@@ -33,20 +33,32 @@ interface UserRow {
  * ログインしたときなので、古い login を持ったままの行と、その login を新たに取った
  * 人の行が並ぶ時間帯がある (0010)。そのときは**最後にログインした方**を選ぶ。
  * 今その名前で GitHub にいる人の方が、訪問者の探している相手である見込みが高い。
+ *
+ * その名前の人がいなければ、**前にその名前だった人**を返す (#1497)。返る `login` は今の名前なので、
+ * 呼び出し側の正規 URL への 302 がそのまま新しい名前へ移す。
  */
 export async function getUserByLogin(
   db: D1Database,
   login: string
 ): Promise<PublicUser | null> {
-  const row = await db
-    .prepare(
-      `SELECT id, login, avatar_url, created_at FROM users
-        WHERE login = ? COLLATE NOCASE
-        ORDER BY updated_at DESC
-        LIMIT 1`
-    )
-    .bind(login)
-    .first<UserRow>();
+  const row =
+    (await db
+      .prepare(
+        `SELECT id, login, avatar_url, created_at FROM users
+          WHERE login = ? COLLATE NOCASE
+          ORDER BY updated_at DESC
+          LIMIT 1`
+      )
+      .bind(login)
+      .first<UserRow>()) ??
+    (await db
+      .prepare(
+        `SELECT u.id, u.login, u.avatar_url, u.created_at
+           FROM user_former_logins f JOIN users u ON u.id = f.user_id
+          WHERE f.login = ?`
+      )
+      .bind(login)
+      .first<UserRow>());
 
   if (row === null) return null;
   return {
