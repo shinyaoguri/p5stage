@@ -104,6 +104,7 @@ export {
   isSupportedRunnerVersion,
   parseCaptureMedia,
   parseFixedCanvasSetting,
+  parseHostName,
   parseGatedFeatures,
   parseHostMessage,
   parseRunnerMessage,

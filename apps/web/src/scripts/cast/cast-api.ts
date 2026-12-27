@@ -79,6 +79,9 @@ function refusalOf(status: number, body: unknown): Refusal {
   return kind === null || message === null ? OFFLINE : { kind, message };
 }
 
+/** 答えを待つ上限。回線が半端に切れると、エラーも返らずに待ち続ける (#835)。 */
+const API_TIMEOUT_MS = 20_000;
+
 export class CastApi {
   readonly #web: string;
 
@@ -168,6 +171,10 @@ export class CastApi {
       const response = await fetch(new URL(path, this.#web), {
         ...init,
         credentials: "include",
+        signal: AbortSignal.any([
+          AbortSignal.timeout(API_TIMEOUT_MS),
+          ...(init.signal ? [init.signal] : []),
+        ]),
       });
       const body: unknown = await response.json();
       return response.ok

@@ -407,6 +407,11 @@ test("ステージのプロジェクタごとに出力を持ち、別々に合�
     "1920×1080",
     "1280×800",
   ]);
+  // 作品を読み込んでいる最中に窓を開くと、Playwright が窓へつなぐ間に作品のプロセスごと止まることが
+  // ある (つながない素の Chrome では起きない)。
+  await expect(page.locator('[data-part="output-state"]').first()).toHaveText(
+    "映しています"
+  );
   const popup = page.waitForEvent("popup");
   await page.getByRole("button", { name: "出力 2を開く" }).click();
   const second = await popup;
@@ -416,6 +421,8 @@ test("ステージのプロジェクタごとに出力を持ち、別々に合�
   await tool(page, "output").selectOption("1");
   await shrinkToRight(page);
   await expectColors(second, RIGHT_HALF, SHRUNK);
+  // 開いた窓は同じ所に重なる。隠れた窓は描かないので、前に出してから見る。
+  await first.bringToFront();
   await expectColors(first, CORNERS, WHOLE);
 
   // 暗転と終了は、開いているすべての出力に効く。

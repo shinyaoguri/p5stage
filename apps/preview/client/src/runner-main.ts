@@ -16,6 +16,7 @@ import {
   parseFixedCanvasSetting,
   parseGatedFeatures,
   parseHostMessage,
+  parseHostName,
   shortcutAction,
   type AssetUrls,
   type CaptureMedia,
@@ -36,6 +37,7 @@ import {
   consoleBridgeScript,
   fileLoaderBridgeScript,
   mediaUseBridgeScript,
+  networkBridgeScript,
   permissionBridgeScript,
   projectionBridgeScript,
   shortcutBridgeScript,
@@ -50,6 +52,7 @@ import { readParentOrigin } from "./parent-origin";
 import { relayKey } from "./key-relay";
 import { PointerRelay } from "./pointer-relay";
 import { SketchStage } from "./sketch-stage";
+import { storeAssets, type StoredAssets } from "./stored-assets";
 import { buildRuntimeUrlMap } from "./virtual-files";
 import { trailingThrottle } from "./trailing-throttle";
 
@@ -66,6 +69,9 @@ const CONSOLE_LEVELS: readonly ConsoleLevel[] = [
   "error",
   "debug",
 ];
+
+/** 知らせる外部のホストの上限。作品が呼び先を変え続けても溢れさせない (#835)。 */
+const MAX_EXTERNAL_HOSTS = 10;
 
 /** スケッチが名乗った種別を既知の値へ丸める (本体のパーサに弾かれないように)。 */
 function toConsoleLevel(value: unknown): ConsoleLevel {
@@ -180,6 +186,11 @@ function main(): void {
     }
   );
 
+  /** 世代 → 上演の前に揃えた素材 (#835)。 */
+  const storedAssets = new Map<number, StoredAssets>();
+  /** 上演の作品が通信した外部のホスト。ホストごとに 1 回だけ、上限まで知らせる (#835)。 */
+  const externalHosts = new Set<string>();
+
   /**
    * 世代の配り先を片付ける。
    *
@@ -188,6 +199,8 @@ function main(): void {
    * ステージが「そのフレームは降りた」と知らせてきた時点に合わせる。
    */
   const releaseFileUrls = (generation: number): void => {
+    storedAssets.get(generation)?.release();
+    storedAssets.delete(generation);
     void fileServer.then((server) => server.release(generation));
   };
 
@@ -209,11 +222,16 @@ function main(): void {
     relaysSave: boolean
   ): Promise<void> => {
     const server = await fileServer;
+    let stored: StoredAssets | null = null;
+    if (projected) {
+      stored = await storeAssets(assets);
+      storedAssets.set(generation, stored);
+    }
     let prepared: PreparedFiles;
     try {
-      prepared = await server.prepare(generation, files, assets);
+      prepared = await server.prepare(generation, files, assets, stored?.blobs);
     } catch (error) {
-      server.release(generation);
+      releaseFileUrls(generation);
       report(
         "error",
         `${
@@ -226,13 +244,17 @@ function main(): void {
     }
     // 準備の間に、より新しい実行か停止が届いていた (#779)。画面に出さずに捨てる。
     if (!stage.accepts(generation)) {
-      server.release(generation);
+      releaseFileUrls(generation);
       return;
     }
+    if (stored !== null && stored.missing > 0) {
+      toHost({ type: "assets-missing", count: stored.missing });
+    }
+    const assetUrls = stored?.urls ?? assets;
     // 解放するのは配り方が用意した分だけ。アセットの URL は配信先を指しているので
     // 実行の終わりに手放すものが無い。
-    const rewriteUrls = buildRuntimeUrls(prepared.rewriteUrls, assets);
-    const servedUrls = buildRuntimeUrls(prepared.servedUrls, assets);
+    const rewriteUrls = buildRuntimeUrls(prepared.rewriteUrls, assetUrls);
+    const servedUrls = buildRuntimeUrls(prepared.servedUrls, assetUrls);
     // 文書の基準 URL。`<base>` を差し込むならそれが、差し込まなければ
     // srcdoc が受け継ぐランナー文書の URL が、相対参照の基準になる。
     const baseUrl = prepared.baseHref ?? document.baseURI;
@@ -250,7 +272,10 @@ function main(): void {
           mediaUseBridgeScript(window.location.origin),
           // 上演の固定 (#1334)。作品と p5 が canvas を作る前に効かせる。
           ...(projected
-            ? [projectionBridgeScript(window.location.origin)]
+            ? [
+                projectionBridgeScript(window.location.origin),
+                networkBridgeScript(window.location.origin),
+              ]
             : []),
           consoleBridgeScript(window.location.origin, language),
           fileLoaderBridgeScript(buildRuntimeUrlMap(servedUrls, baseUrl)),
@@ -258,7 +283,7 @@ function main(): void {
         resolveFileUrl: (name) => rewriteUrls.get(name) ?? null,
       });
     } catch (error) {
-      server.release(generation);
+      releaseFileUrls(generation);
       report(
         "error",
         error instanceof MissingEntryFileError
@@ -315,6 +340,7 @@ function main(): void {
         timestamp?: unknown;
         features?: unknown;
         setting?: unknown;
+        host?: unknown;
       };
       if (data?.source !== "p5stage-sketch") return;
       // 見る人の手の知らせ (#505)。中身は持たない。
@@ -338,6 +364,20 @@ function main(): void {
       if (data.kind === "canvas-fixed") {
         const setting = parseFixedCanvasSetting(data.setting);
         if (setting !== null) toHost({ type: "canvas-fixed", setting });
+        return;
+      }
+      // 上演の作品が外部と通信した (#835)。
+      if (data.kind === "external-host") {
+        const host = parseHostName(data.host);
+        if (
+          host === null ||
+          externalHosts.has(host) ||
+          externalHosts.size >= MAX_EXTERNAL_HOSTS
+        ) {
+          return;
+        }
+        externalHosts.add(host);
+        toHost({ type: "external-host", host });
         return;
       }
       // ショートカットの中継 (ADR 0031)。知っている動作だけを本体の言葉に直して送る。
@@ -373,6 +413,7 @@ function main(): void {
     switch (message.type) {
       case "run":
         blockedFeatures.clear();
+        externalHosts.clear();
         relaySave = message.relaySave === true;
         void run(
           message.gen,

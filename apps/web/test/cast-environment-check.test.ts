@@ -96,6 +96,8 @@ describe("作品", () => {
     canvas: HD,
     fit: "contain",
     fixed: new Set<never>(),
+    externalHosts: new Set<string>(),
+    missingAssets: 0,
   } as const;
 
   it("仮想キャンバスと同じ大きさなら、ブラウザの行だけ", () => {
@@ -103,6 +105,20 @@ describe("作品", () => {
     expect(levels(performanceChecks({ ...facts, content: null }, t))).toEqual([
       "ok",
     ]);
+  });
+
+  it("揃わなかった素材は警告し、外部との通信は知らせる (#835)", () => {
+    const checks = performanceChecks(
+      {
+        ...facts,
+        externalHosts: new Set(["a.example", "b.example"]),
+        missingAssets: 2,
+      },
+      t
+    );
+    expect(levels(checks)).toEqual(["ok", "warn", "note"]);
+    expect(checks[1]!.text).toContain("素材 2 件");
+    expect(checks[2]!.text).toContain("a.example, b.example");
   });
 
   it("大きさの違いと効かなかった指定は、警告ではなく知らせる", () => {

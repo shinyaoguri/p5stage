@@ -59,7 +59,9 @@ export interface FileServer {
   prepare(
     generation: number,
     files: SketchFiles,
-    assets: AssetUrls
+    assets: AssetUrls,
+    /** 上演の前に手元へ揃えた素材 (#835)。 */
+    stored?: ReadonlyMap<string, Blob>
   ): Promise<PreparedFiles>;
   /** その世代の配り先を片付ける。何度呼んでもよい。 */
   release(generation: number): void;
@@ -128,9 +130,10 @@ export class ServiceWorkerFileServer implements FileServer {
   async prepare(
     generation: number,
     files: SketchFiles,
-    assets: AssetUrls
+    assets: AssetUrls,
+    stored?: ReadonlyMap<string, Blob>
   ): Promise<PreparedFiles> {
-    const entries = buildEntries(files, assets);
+    const entries = buildEntries(files, assets, stored);
     this.#entries.set(generation, entries);
     await this.#put(generationKey(this.#runnerId, generation), entries);
 

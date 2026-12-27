@@ -7,6 +7,7 @@ import {
   consoleBridgeScript,
   fileLoaderBridgeScript,
   mediaUseBridgeScript,
+  networkBridgeScript,
   modelFormatNoticeScript,
   permissionBridgeScript,
   projectionBridgeScript,
@@ -1126,5 +1127,72 @@ describe("projectionBridgeScript (実行) — #1334", () => {
     // `createGraphics` の canvas は p5 のインスタンスではない。そのまま通す。
     P5.prototype.pixelDensity.call({} as P5, 3);
     expect(densities).toEqual([1, 1, 3]);
+  });
+});
+
+describe("networkBridgeScript (実行) — #835", () => {
+  function runBridge() {
+    const hosts: string[] = [];
+    let observe: (
+      entries: { initiatorType: string; name: string }[]
+    ) => void = () => undefined;
+    class Observer {
+      constructor(callback: (list: object) => void) {
+        observe = (entries) => callback({ getEntries: () => entries });
+      }
+      observe() {}
+    }
+    class Socket {
+      constructor(readonly url: string) {}
+    }
+    const win = {
+      WebSocket: Socket,
+      parent: {
+        postMessage: ({ host }: { host: string }, target: string) => {
+          expect(target).toBe("https://c-key.example");
+          hosts.push(host);
+        },
+      },
+    };
+    new Function(
+      "window",
+      "document",
+      "PerformanceObserver",
+      scriptBody(networkBridgeScript("https://c-key.example"))
+    )(win, { baseURI: "https://c-key.example/runner/" }, Observer);
+    return {
+      win,
+      hosts,
+      observe: (...args: Parameters<typeof observe>) => observe(...args),
+    };
+  }
+
+  it("外部のホストをホストごとに 1 回だけ知らせる", () => {
+    const { hosts, observe } = runBridge();
+    observe([
+      { initiatorType: "fetch", name: "https://api.example/a" },
+      { initiatorType: "img", name: "https://api.example/b.png" },
+      { initiatorType: "img", name: "https://c-key.example/runner/files/x" },
+    ]);
+    expect(hosts).toEqual(["api.example"]);
+  });
+
+  it("始めに読めば足りるスクリプトと CSS は知らせない", () => {
+    const { hosts, observe } = runBridge();
+    observe(
+      ["script", "link", "css"].map((initiatorType) => ({
+        initiatorType,
+        name: "https://cdn.example/p5.js",
+      }))
+    );
+    expect(hosts).toEqual([]);
+  });
+
+  it("WebSocket は接続先を知らせ、そのまま使える", () => {
+    const { win, hosts } = runBridge();
+    const socket = new win.WebSocket("wss://live.example/room");
+    expect(socket).toBeInstanceOf(win.WebSocket);
+    expect(socket.url).toBe("wss://live.example/room");
+    expect(hosts).toEqual(["live.example"]);
   });
 });

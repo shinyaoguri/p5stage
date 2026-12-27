@@ -619,6 +619,28 @@ describe("parseGatedFeatures", () => {
   });
 });
 
+describe("通信が切れたときに続けられないことの知らせ (#835)", () => {
+  const read = (message: object) => parseRunnerMessage(envelope(message));
+
+  it("外部のホストは、ホストの形だけを読む", () => {
+    for (const host of ["api.example.com", "localhost:8080", "[::1]:80"]) {
+      const message = { type: "external-host", host };
+      expect(read(message)).toEqual(message);
+    }
+    for (const host of ["", "<b>", "a b", "a/b", "a".repeat(254), 1]) {
+      expect(read({ type: "external-host", host })).toBeNull();
+    }
+  });
+
+  it("揃えられなかった素材の数は、1 以上の整数だけを読む", () => {
+    const message = { type: "assets-missing", count: 2 };
+    expect(read(message)).toEqual(message);
+    for (const count of [0, -1, 1.5, "2", undefined]) {
+      expect(read({ type: "assets-missing", count })).toBeNull();
+    }
+  });
+});
+
 describe("上演の固定 (#1334)", () => {
   const files = { "index.html": "" };
   const run = (projected: unknown) =>

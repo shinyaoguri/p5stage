@@ -110,6 +110,10 @@ export interface PreviewHostOptions {
   readonly projected?: boolean;
   /** 上演の固定と違う値を作品が指定した。指定は効いていない。 */
   onCanvasFixed?(setting: FixedCanvasSetting): void;
+  /** 上演の作品が外部のサーバと通信した (#835)。ホストごとに 1 回。 */
+  onExternalHost?(host: string): void;
+  /** 上演の前に揃えられなかった素材がある (#835)。 */
+  onAssetsMissing?(count: number): void;
 }
 
 /** ランナーのパス。 */
@@ -603,6 +607,12 @@ export class PreviewHost {
         return;
       case "canvas-fixed":
         this.#options.onCanvasFixed?.(message.setting);
+        return;
+      case "external-host":
+        this.#options.onExternalHost?.(message.host);
+        return;
+      case "assets-missing":
+        this.#options.onAssetsMissing?.(message.count);
         return;
     }
   };

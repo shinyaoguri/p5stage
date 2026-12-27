@@ -9,8 +9,10 @@ import {
 } from "@p5stage/shared";
 
 import { castMessages } from "../../lib/i18n/cast";
+import { REVISION_PATH } from "../../lib/site/revision-check";
 import type { Stage } from "../../lib/stages/model";
 import { apiMessage, pageLocale } from "../ui/page-locale";
+import { watchRevision } from "../ui/revision-watch";
 import { CastApi, readWorkReference, type CastWork } from "./cast-api";
 import {
   outputChecks,
@@ -70,11 +72,16 @@ export function setUpConsole(root: HTMLElement): void {
   let rendered = false;
   /** 映している作品の、使い捨てのオリジン。 */
   let runOrigin: string | null = null;
+  /** 次の作品のために用意したオリジン。 */
+  let nextOrigin: string | null = null;
   /** 主の窓・出力窓で気付いたこと。 */
   let stalled = false;
   let warning = "";
   /** 映している作品が指定して、上演では効かなかったもの。 */
   const fixed = new Set<FixedCanvasSetting>();
+  /** 通信が切れると、映している作品が続けられないかもしれないもの (#835)。 */
+  const externalHosts = new Set<string>();
+  let missingAssets = 0;
 
   const main = new MainWindow(part("frame"), part("canvas"), {
     onRendered: () => {
@@ -91,6 +98,14 @@ export function setUpConsole(root: HTMLElement): void {
     },
     onCanvasFixed: (setting) => {
       fixed.add(setting);
+      render();
+    },
+    onExternalHost: (host) => {
+      externalHosts.add(host);
+      render();
+    },
+    onAssetsMissing: (count) => {
+      missingAssets = count;
       render();
     },
   });
@@ -135,6 +150,12 @@ export function setUpConsole(root: HTMLElement): void {
     return output;
   }
 
+  function forgetFindings(): void {
+    fixed.clear();
+    externalHosts.clear();
+    missingAssets = 0;
+  }
+
   function showOn(next: string | null): void {
     runOrigin = next;
     for (const output of outputs) output.show(next);
@@ -144,25 +165,32 @@ export function setUpConsole(root: HTMLElement): void {
   const performance = new Performance(
     (id, signal) => api.perform(id, signal),
     {
+      async prepare(program, signal) {
+        if (runTemplate === null) {
+          return { kind: "work", message: t.noRunOrigin };
+        }
+        // 読み込むたびに使い捨てのオリジンを替える。前の作品が止まらなくなっていても道連れに
+        // ならず、前の作品が置いたデータも読めない (ADR 0081 決定 5)。
+        nextOrigin = castRunOrigin(runTemplate);
+        return (await main.prepare(program, nextOrigin, signal))
+          ? null
+          : { kind: "offline", message: t.notConnected };
+      },
       show(program) {
-        if (runTemplate === null) return;
         keys.release();
         rendered = false;
         stalled = false;
-        fixed.clear();
+        forgetFindings();
         // 前の作品の知らせを残さない。出力窓を開けなかった知らせは、開くまで残す。
         if (openOutputs().length > 0) warning = "";
-        // 読み込むたびに使い捨てのオリジンを替える。前の作品が止まらなくなっていても道連れに
-        // ならず、前の作品が置いたデータも読めない (ADR 0081 決定 5)。
-        const next = castRunOrigin(runTemplate);
-        main.load(program, next);
-        showOn(next);
+        main.start(program);
+        showOn(nextOrigin);
       },
       black(on) {
         for (const output of outputs) output.black(on);
       },
       end() {
-        fixed.clear();
+        forgetFindings();
         showOn(null);
         for (const output of outputs) {
           output.black(false);
@@ -188,6 +216,7 @@ export function setUpConsole(root: HTMLElement): void {
     part("title").textContent = playing?.title ?? t.chooseWork;
     part("author").textContent = playing?.author ?? "";
     setText(part("state"), stateLabel());
+    setText(part("offline"), navigator.onLine ? "" : t.disconnected);
     setText(part("warning"), stalled ? t.stalled : warning);
     setText(
       part("refusal"),
@@ -262,6 +291,8 @@ export function setUpConsole(root: HTMLElement): void {
           canvas,
           fit,
           fixed,
+          externalHosts,
+          missingAssets,
         },
         t
       )
@@ -311,7 +342,12 @@ export function setUpConsole(root: HTMLElement): void {
   }
 
   function openOutput(index: number): void {
-    warning = outputs[index]?.open() ? "" : t.popupBlocked;
+    // 通信が切れていると、開いた窓にはブラウザのエラーが出る。
+    warning = !navigator.onLine
+      ? t.outputNeedsConnection
+      : outputs[index]?.open()
+        ? ""
+        : t.popupBlocked;
     render();
   }
 
@@ -409,6 +445,16 @@ export function setUpConsole(root: HTMLElement): void {
     if (performance.state.playing !== null || saves.dirty)
       event.preventDefault();
   });
+
+  // 通信の様子と新しい版は、操作画面にだけ出す。どちらも上演には手を付けない (#835)。
+  for (const change of ["online", "offline"]) {
+    window.addEventListener(change, () => render());
+  }
+  watchRevision(
+    import.meta.env.P5STAGE_SHA,
+    () => setText(part("update"), t.updated),
+    { url: new URL(REVISION_PATH, web).href }
+  );
 
   syncOutputs();
   void showSession();

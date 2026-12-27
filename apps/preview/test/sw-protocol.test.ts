@@ -80,6 +80,24 @@ describe("buildEntries / readEntries", () => {
     });
   });
 
+  it("手元へ揃えた素材は、転送せずに中身で答える (#835)", () => {
+    const cat = new Blob(["cat"], { type: "image/png" });
+    const sent = buildEntries(
+      {},
+      {
+        "cat.png": "https://assets.example/cat.png",
+        "dog.png": "https://assets.example/dog.png",
+      },
+      new Map([["cat.png", cat]])
+    );
+    expect(readEntries(sent)).toEqual(
+      new Map<string, unknown>([
+        ["cat.png", { body: cat, type: "image/png" }],
+        ["dog.png", { redirect: "https://assets.example/dog.png" }],
+      ])
+    );
+  });
+
   it("同じ名前ならファイルがアセットに勝つ", () => {
     const entries = new Map(
       buildEntries(
