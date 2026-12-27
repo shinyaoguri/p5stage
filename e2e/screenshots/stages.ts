@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import { exhibition } from "../stage-example";
+import { project, type Optics } from "../../apps/web/src/lib/stages/calibrate";
+import type { Vec3 } from "../../apps/web/src/lib/stages/model";
 import { captureFor, settle, type ShotArea } from "./capture";
 
 const SHOTS = [
@@ -93,6 +95,15 @@ const SHOTS = [
   {
     file: "stage-editor-platform.png",
     caption: "6点の輪郭から作った L 字の台。上面は1つの投影面になる #1142",
+  },
+  {
+    file: "stage-editor-calibrate.png",
+    caption:
+      "7点の十字からプロジェクタの設定を求める。点ごとのずれと、採用の前の結果を見る #1122",
+  },
+  {
+    file: "stage-calibrate-output.png",
+    caption: "テスト図形の窓。求めた設定で模型の輪郭を映して確かめる #1122",
   },
 ] as const;
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
@@ -526,6 +537,65 @@ function scenes() {
     await panel.locator("[data-build-create]").click();
     await settle(page);
     await app.screenshot({ path: shotPath("stage-editor-platform.png") });
+  });
+
+  test("会場でプロジェクタの設定を合わせる @shots", async ({ page }) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await page.goto("/edit");
+    await login(page);
+    const response = await page.request.post("/api/stages", {
+      headers: { Origin: WEB_ORIGIN },
+      data: { name: "展示室", visibility: "unlisted", scene: exhibition },
+    });
+    expect(response.status()).toBe(201);
+    await page.goto(`/stages/${(await response.json()).id}/edit`);
+    const app = page.locator("[data-stage-editor]");
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await app.locator("button[data-projector]").first().click();
+    const panel = app.locator('[data-part="calibrate"]');
+    await panel.locator("summary").first().click();
+    const opened = page.waitForEvent("popup");
+    await panel.locator("[data-output]").click();
+    const output = await opened;
+    await output.setViewportSize({ width: 960, height: 540 });
+    const real: Optics = {
+      pos: [-2.1, 2.7, 2.45],
+      rot: [-0.4, -0.38, 0.02],
+      throwRatio: 1.25,
+      shiftV: 0.05,
+      width: 1920,
+      height: 1080,
+    };
+    const corners: Vec3[] = [
+      [-1.8, 1.4, -3],
+      [1.5, 1.6, -3],
+      [1.5, 0.2, -3],
+      [-0.15, 1.2, -1.15],
+      [-1.35, 1.2, -1.15],
+      [-0.15, 0, -1.15],
+      [1, 0, -1.4],
+    ];
+    for (const [i, at] of corners.entries()) {
+      if (i) await panel.locator("[data-match-add]").click();
+      await panel.locator('[data-k="mark-way"]').selectOption("place");
+      for (const [axis, n] of at.entries())
+        await panel
+          .locator(`[data-k="mark-place"][data-axis="${axis}"]`)
+          .fill(String(n));
+      for (const [axis, n] of project(real, at)!.entries())
+        await panel
+          .locator(`[data-k="match-px"][data-axis="${axis}"]`)
+          .fill(String(Math.round(n) + ((i + axis) % 3) - 1));
+      await panel.locator("[data-match-set]").click();
+    }
+    const apply = panel.locator("[data-calibrate-apply]");
+    await expect(apply).toBeEnabled();
+    await apply.scrollIntoViewIfNeeded();
+    await settle(page);
+    await app.screenshot({ path: shotPath("stage-editor-calibrate.png") });
+    await panel.locator('[data-k="pattern"]').selectOption("outline");
+    await output.screenshot({ path: shotPath("stage-calibrate-output.png") });
   });
 
   test("採寸点に合わせて物の位置と向きを決める @shots", async ({
