@@ -24,6 +24,8 @@ import markdownIt, {
   type Token,
 } from "markdown-it";
 
+import { highlightCode } from "../markdown/highlight";
+
 /** リンクにしてよい URL の形。`normalizeLink` を通った後の値に当てる。 */
 const SAFE_LINK = /^(?:https?:|mailto:)/i;
 
@@ -117,13 +119,16 @@ type RenderEnv = {
 };
 
 function createRenderer(): MarkdownIt {
-  const md = markdownIt({
+  const md: MarkdownIt = markdownIt({
     html: false,
     // 書かれた URL もリンクにする (validateLink は linkify にも効く)。
     linkify: true,
     // 改行をそのまま改行にする。プレーンテキストだった頃の説明が同じ見た目で移る。
     breaks: true,
     typographer: false,
+    // `js` と書いたコード例に色を付ける。空文字を返した言語は、既定どおり文字のまま出る。
+    highlight: (code, language) =>
+      highlightCode(code, language, md.utils.escapeHtml),
   });
   const escape = md.utils.escapeHtml;
 

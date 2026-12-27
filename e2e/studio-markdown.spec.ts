@@ -7,6 +7,7 @@
  *   (サーバで描く) ので、ここでは描かれた DOM を見る
  * - 生の HTML は文字のまま出て、要素にならない
  * - YouTube の URL だけの行は、`youtube-nocookie.com` の再生器に組み直して埋め込む
+ * - `js` と書いたコード例に色が付き、ボタンでコピーできる (#1406)
  * - リンクに rel が付き、`javascript:` はリンクにならない
  */
 
@@ -82,6 +83,20 @@ test("説明を Markdown で書くと、記法が要素として描かれる", a
   const body = collection(page, "第 1 回").locator(".collection-description");
   await expect(body.locator("code").first()).toHaveText("circle()");
   await expect(body.locator("pre code")).toHaveText("circle(200, 200, 100);");
+  await expect(body.locator('pre [data-token="number"]')).toHaveText([
+    "200",
+    "200",
+    "100",
+  ]);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const copy = body.getByRole("button", { name: "コードをコピー" });
+  await copy.click();
+  await expect(
+    body.getByRole("button", { name: "コピーしました" })
+  ).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "circle(200, 200, 100);\n"
+  );
   const image = body.getByRole("img", { name: "見本" });
   await expect(image).toHaveAttribute(
     "src",
