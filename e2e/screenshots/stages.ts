@@ -85,6 +85,11 @@ const SHOTS = [
     caption:
       "採寸点の座標を入れると輪郭が動き、「配置を適用」で箱がそこへ移る #1132",
   },
+  {
+    file: "stage-editor-build.png",
+    caption:
+      "測った4点から続きの壁を作る。作る前に、輪郭・辺の長さ・映す側を見る #1364",
+  },
 ] as const;
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 function scenes() {
@@ -461,6 +466,37 @@ function scenes() {
     } finally {
       await context.close();
     }
+  });
+
+  test("測った角から壁を作る @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1100 });
+    await page.goto("/edit");
+    await login(page);
+    await page.goto("/stages/new");
+    const app = page.locator('[data-part="app"]');
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await app.getByRole("button", { name: "追加", exact: true }).click();
+    await app.locator('[data-add="build"]').click();
+    const panel = app.locator('[data-part="build"]');
+    await panel.locator('[data-length="height"]').fill("1.4");
+    const corners = [
+      ["-3", "0", "1"],
+      ["-1", "0", "-1.5"],
+      ["1", "0", "-1"],
+      ["2", "0", "1"],
+    ];
+    for (const [i, at] of corners.entries()) {
+      if (i > 1) await panel.locator("[data-corner-add]").click();
+      await panel.locator(`[data-corner="${i}"]`).click();
+      for (const [axis, value] of at.entries())
+        await panel
+          .locator(`[data-k="mark-place"][data-axis="${axis}"]`)
+          .fill(value);
+    }
+    await expect(panel.locator("[data-build-create]")).toBeEnabled();
+    await panel.locator("[data-build-create]").scrollIntoViewIfNeeded();
+    await settle(page);
+    await app.screenshot({ path: shotPath("stage-editor-build.png") });
   });
 
   test("採寸点に合わせて物の位置と向きを決める @shots", async ({

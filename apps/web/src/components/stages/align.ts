@@ -16,38 +16,37 @@ import {
   add,
   callout,
   distanceForm,
-  field,
   group,
-  kept,
   MAX,
   metres,
-  noDistances,
   read,
-  solve,
   text,
   typed,
-  type Distances,
 } from "./distances";
+import {
+  button,
+  changePlace,
+  choices,
+  markInvalid,
+  noPlace,
+  placeFields,
+  readPlace,
+  triple,
+  type Place,
+} from "./place-fields";
 import { disposeTag, makeTag } from "./markers";
 import type { Spot, Subject } from "./measure";
-import { stageNames } from "../../lib/i18n/stage-names";
 import { stageSurveyMessages } from "../../lib/i18n/stage-survey";
 import { pageLocale } from "../../scripts/ui/page-locale";
 
 const t = stageSurveyMessages(pageLocale());
-const names = stageNames(pageLocale());
 
-interface Mark {
+interface Mark extends Place {
   /** spots の key。PICKED は模型を押して選んだ所、空は未指定。 */
   spot: string;
   picked?: { pos: Vec3; name: string };
   /** 選んだ所から、物の右・上・手前 (正面) へのずれ。 */
   shift: string[];
-  way: "place" | "distance";
-  /** 座標を測った基準点の識別子。空はステージの原点。 */
-  base: string;
-  place: string[];
-  distances: Distances;
 }
 interface Draft {
   turn: Turn;
@@ -104,10 +103,7 @@ export function mountAlign(
     return {
       spot: free?.key ?? "",
       shift: ["", "", ""],
-      way: "place",
-      base: "",
-      place: ["", "", ""],
-      distances: noDistances(),
+      ...noPlace(),
     };
   }
   /** 向きを決めるのに要る数までは、最初から並べておく。 */
@@ -138,76 +134,8 @@ export function mountAlign(
     const shift = m.shift.map((value) => read(value, -MAX));
     if (shift.includes(null)) return state(t.checkOffset, true);
     const pos = spot.pos.map((n, i) => n + (shift[i] ?? 0)) as Vec3;
-    if (m.way === "distance") {
-      const { error, candidates, chosen, anchors } = solve(m.distances, points);
-      if (chosen)
-        return {
-          pos,
-          pair: { pos, at: chosen.pos, spread: chosen.spread },
-          note: "",
-          bad: false,
-        };
-      if (error) return state(t.checkDistance, true, pos);
-      return state(
-        candidates.length
-          ? t.chooseCandidate
-          : anchors.length
-            ? t.undecided
-            : t.notMeasured,
-        false,
-        pos
-      );
-    }
-    const place = m.place.map((value) => read(value, -MAX));
-    if (place.includes(null)) return state(t.checkPlace, true, pos);
-    if (place.includes(undefined))
-      return state(
-        place.every((n) => n === undefined) ? t.notMeasured : t.partial,
-        false,
-        pos
-      );
-    const from = points.find((p) => p.code === m.base)?.pos ?? [0, 0, 0];
-    const at = place.map((n, i) => n! + from[i]!) as Vec3;
-    return { pos, pair: { pos, at }, note: "", bad: false };
-  }
-
-  const button = (label: string, key: string) => {
-    const el = text("button", label, "button button-dense");
-    el.type = "button";
-    el.dataset[key] = "";
-    return el;
-  };
-  function choices(
-    label: string,
-    key: string,
-    options: [string, string][],
-    value: string,
-    caption = ""
-  ) {
-    const el = document.createElement("select");
-    el.className = "field field-dense";
-    el.dataset.k = key;
-    el.autocomplete = "off";
-    if (!caption) el.setAttribute("aria-label", label);
-    add(
-      el,
-      ...options.map(([v, name]) => new Option(name, v, false, v === value))
-    );
-    const row = text("label", "");
-    if (caption) add(row, text("span", caption));
-    add(row, el);
-    return row;
-  }
-  function triple(key: string, labels: string[], values: string[]) {
-    const row = text("div", "", "se-r3");
-    add(
-      row,
-      ...labels.map((label, i) => {
-        values[i] = kept(values[i]!);
-        return field(label, values[i]!, { k: key, axis: String(i) });
-      })
-    );
-    return row;
+    const { at, spread, note, bad } = readPlace(m, points);
+    return { pos, pair: at && { pos, at, spread }, note, bad };
   }
 
   /** 組み立て直す。focus は、組み立て直した後に戻す欄。 */
@@ -240,7 +168,6 @@ export function mountAlign(
   function compose(s: Subject, body: HTMLElement) {
     const draft = draftOf(s);
     const m = draft.marks[draft.current]!;
-    const points = view.points();
     const list = text("ul", "", "se-marks");
     draft.marks.forEach((_, i) => {
       const item = text("li", "");
@@ -295,49 +222,14 @@ export function mountAlign(
       "m",
       triple("mark-shift", [t.right, t.up, t.forward], m.shift)
     );
-    const at = group(
+    const real = placeFields(
+      m,
+      () => view.points(),
       t.realPointOf(draft.current + 1),
-      m.way === "place" ? "m" : "",
-      choices(
-        t.realPoint,
-        "mark-way",
-        [
-          ["place", t.enterPlace],
-          ["distance", t.enterDistance],
-        ],
-        m.way
-      )
+      "align-candidate"
     );
-    add(body, spot, shift, at);
-    if (m.way === "place") {
-      // 測った基準を消したら、別の所からの値として読まない。
-      if (m.base && !points.some((p) => p.code === m.base)) {
-        m.base = "";
-        m.place = ["", "", ""];
-      }
-      if (points.length)
-        add(
-          at,
-          choices(
-            t.measuredFrom,
-            "mark-base",
-            [
-              ["", t.origin],
-              ...points.map((p): [string, string] => [
-                p.code,
-                `${names.code(p.code)} ${names.name(p.name)}`,
-              ]),
-            ],
-            m.base,
-            t.from
-          )
-        );
-      add(at, triple("mark-place", ["X", "Y", "Z"], m.place));
-    } else if (points.length) {
-      form = distanceForm(m.distances, () => view.points(), "align-candidate");
-      form.result.dataset.part = "mark-result";
-      add(body, ...form.fields, form.result);
-    } else add(at, text("p", t.needPoints, "se-muted"));
+    form = real.form;
+    add(body, spot, shift, ...real.fields);
     if (draft.marks.length > 1) add(body, button(t.removeMark, "markRemove"));
 
     const result = text("div", "", "se-measured");
@@ -406,16 +298,9 @@ export function mountAlign(
         note || (misses ? t.off(mm(misses[at]!)) : t.measured);
       small.className = bad ? "se-chip-none" : "";
     }
-    for (const input of host.querySelectorAll<HTMLInputElement>(
-      '[data-k="mark-shift"], [data-k="mark-place"]'
-    )) {
-      const m = draft.marks[draft.current]!;
-      const values = input.dataset.k === "mark-shift" ? m.shift : m.place;
-      input.setAttribute(
-        "aria-invalid",
-        String(read(values[Number(input.dataset.axis)]!, -MAX) === null)
-      );
-    }
+    const m = draft.marks[draft.current]!;
+    markInvalid(host, "mark-shift", m.shift);
+    markInvalid(host, "mark-place", m.place);
 
     // 向きの表し方は 1 通りでないので、物の端が動くかどうかで比べる。
     const here =
@@ -555,8 +440,7 @@ export function mountAlign(
     const { k = "", axis } = el.dataset;
     if (el instanceof HTMLInputElement) {
       if (k === "mark-shift") m.shift[Number(axis)] = typed(el);
-      else if (k === "mark-place") m.place[Number(axis)] = typed(el);
-      else form?.input(el);
+      else if (!changePlace(m, el)) form?.input(el);
       return refresh();
     }
     if (k === "turn") {
@@ -564,8 +448,7 @@ export function mountAlign(
       fill(subject, draft);
     }
     if (k === "mark-spot") m.spot = el.value;
-    if (k === "mark-way") m.way = el.value as Mark["way"];
-    if (k === "mark-base") m.base = el.value;
+    changePlace(m, el);
     render(`[data-k="${k}"]`);
   });
   host.addEventListener("click", (e) => {

@@ -143,6 +143,63 @@ export const stageSurveyMessages = defineMessages(
       "The match points are a mirror image of the model. Check that left, right, front, and back aren't swapped.",
     sizeConflict: (a: number, b: number, model: string, real: string) =>
       `The distances between match points don't fit the model. The largest difference is between ${a} and ${b}: ${model}\u00a0m in the model, ${real}\u00a0m measured. Measure again, or check the model's size.`,
+    // 採寸から作る
+    build: "Build from measurements",
+    usePoint: "Use a reference point",
+    pointNeeded: "Choose a reference point",
+    form: "Shape",
+    formWall: "Upright wall",
+    formBox: "Box on the floor",
+    formPlate: "Tilted panel",
+    formNeeds: (name: string, corners: number) =>
+      `${name} (${corners}+ points)`,
+    wallNote:
+      "Any two points along the wall will do. Add corners in order to continue it around bends.",
+    boxNote:
+      "Measure both ends of one bottom edge. A neighboring corner also sets the depth.",
+    plateNote:
+      "Measure one corner and the corners on both sides of it. Make it point 2.",
+    corners: "Points, in order",
+    addCorner: "Add a point",
+    removeCorner: "Delete this point",
+    earlier: "Move earlier",
+    realCorner: (n: number) => `Point ${n}: real position`,
+    size: "Size",
+    bottom: "Bottom edge height",
+    tall: "Height",
+    depth: "Depth",
+    before: "Extend past point 1",
+    after: "Extend past the last point",
+    closeLoop: "Join the last point to point 1",
+    flipFace: "Switch the lit side",
+    flipSide: "Switch the side it sits on",
+    create: (count: number) => (count > 1 ? `Create ${count} walls` : "Create"),
+    cancel: "Discard",
+    needCorners: (need: number) => `Enter ${more(need)} to build this shape.`,
+    noPlaceYet: (numbers: number[]) =>
+      `Enter the position of point ${numbers.join(", ")}, or delete it.`,
+    badCorners: (numbers: number[]) =>
+      `Point ${numbers.join(", ")} has a value that can't be used. Enter lengths in m (3,000 mm is 3).`,
+    badSize: (max: number) =>
+      `Sizes must be more than 0 and up to ${max} m (3,000 mm is 3).`,
+    needHeight: "Enter the height.",
+    needDepth: "Enter the depth, or add the corner next to point 2.",
+    samePlace: (a: number, b: number) =>
+      `Points ${a} and ${b} are in the same place. Measure one again, or delete it.`,
+    sameAbove: (a: number, b: number) =>
+      `Points ${a} and ${b} are right above each other. Measure farther to the side.`,
+    cornersInLine:
+      "The three points are in a line, so there's no surface. Measure point 3 again.",
+    crossing: (a: number, b: number) =>
+      `The wall from point ${a} crosses the wall from point ${b}. Check the order of the points and the extensions.`,
+    tooMany: (max: number) =>
+      `A stage can have up to ${max} objects and room surfaces.`,
+    squared: (n: number, distance: string) =>
+      `Made square: point ${n} moves ${distance}.`,
+    levelled: (distance: string) =>
+      `Made level and square: points move up to ${distance}.`,
+    notSquare: "That's a large difference. Measure again before you create it.",
+    widths: (list: string[]) => `Edges ${list.join(", ")}\u00a0m`,
   },
   {
     modelOrigin: "模型の原点",
@@ -257,5 +314,57 @@ export const stageSurveyMessages = defineMessages(
       "採寸点の並びが、模型を鏡に映した形になっています。左右や前後を取り違えていないか確かめてください。",
     sizeConflict: (a, b, model, real) =>
       `採寸点どうしの距離が模型と合いません。最も違うのは採寸点${a}と採寸点${b}で、模型では ${model}\u00a0m、実測では ${real}\u00a0m です。測り直すか、模型の大きさを確かめてください。`,
+    build: "採寸から作る",
+    usePoint: "基準点を使う",
+    pointNeeded: "基準点を選ぶ",
+    form: "作る形",
+    formWall: "垂直な壁",
+    formBox: "床に置いた箱",
+    formPlate: "傾いた板",
+    formNeeds: (name, corners) => `${name}（${corners}点から）`,
+    wallNote:
+      "壁の途中でもよいので、離れた2点を測ります。曲がり角を順に足すと、続きの壁になります。",
+    boxNote:
+      "底の1辺の両端を測ります。隣の角も測ると、奥行きと側が決まります。",
+    plateNote: "1つの角と、その両隣の角を測ります。間の角を点2にしてください。",
+    corners: "測った点（順番どおり）",
+    addCorner: "点を足す",
+    removeCorner: "この点を削除",
+    earlier: "順番を前へ",
+    realCorner: (n) => `点${n} 実物の位置`,
+    size: "寸法",
+    bottom: "下端の高さ",
+    tall: "高さ",
+    depth: "奥行き",
+    before: "点1から先へ延ばす",
+    after: "最後の点から先へ延ばす",
+    closeLoop: "最後の点と点1もつなぐ",
+    flipFace: "映す側を逆にする",
+    flipSide: "置く側を逆にする",
+    create: (count) => (count > 1 ? `壁を${count}枚作る` : "この形を作る"),
+    cancel: "やめる",
+    needCorners: (need) => `この形を作るには、あと${need}点の位置が要ります。`,
+    noPlaceYet: (numbers) =>
+      `点${numbers.join("・")}の位置を入れるか、点を削除してください。`,
+    badCorners: (numbers) =>
+      `点${numbers.join("・")}に使えない値があります。長さは m で入れてください（3,000 mm は 3）。`,
+    badSize: (max) =>
+      `寸法は 0 より大きく ${max} m までで入れてください（3,000 mm は 3）。`,
+    needHeight: "高さを入れてください。",
+    needDepth: "奥行きを入れるか、点2の隣の角を足してください。",
+    samePlace: (a, b) =>
+      `点${a}と点${b}が同じ所にあります。どちらかを測り直すか、削除してください。`,
+    sameAbove: (a, b) =>
+      `点${a}と点${b}が真上から見て重なっています。水平に離れた所を測ってください。`,
+    cornersInLine:
+      "3つの点が一直線に並んでいるので、面になりません。点3を測り直してください。",
+    crossing: (a, b) =>
+      `点${a}から始まる壁と点${b}から始まる壁が交わっています。点の順番と、延ばす長さを確かめてください。`,
+    tooMany: (max) => `立体と部屋の面は、合わせて${max}個までです。`,
+    squared: (n, distance) => `直角に整えると、点${n}が ${distance} ずれます。`,
+    levelled: (distance) =>
+      `水平と直角に整えると、点が最大 ${distance} ずれます。`,
+    notSquare: "ずれが大きいので、作る前に測り直してください。",
+    widths: (list) => `辺の長さ ${list.join("、")}\u00a0m`,
   }
 );

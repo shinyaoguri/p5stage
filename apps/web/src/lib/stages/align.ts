@@ -62,7 +62,7 @@ export type Aligned =
       measured: number;
     };
 
-type Rows = [Vec3, Vec3, Vec3];
+export type Rows = [Vec3, Vec3, Vec3];
 const mul = (m: Rows, v: Vec3): Vec3 => [
   dot(m[0], v),
   dot(m[1], v),
@@ -84,7 +84,7 @@ function rowsOf([x, y, z]: Vec3): Rows {
     [c * b * f - d * e, d * f + c * b * e, a * c],
   ];
 }
-function anglesOf(m: Rows): Vec3 {
+export function anglesOf(m: Rows): Vec3 {
   const x = Math.asin(Math.min(1, Math.max(-1, -m[1][2])));
   // 真上か真下を向くと Y と Z の軸が重なる。Z を 0 にして 1 つに決める。
   if (Math.abs(m[1][2]) > 0.9999999)

@@ -44,8 +44,12 @@ export const along = (p: Vec3, v: Vec3, k: number): Vec3 => [
   p[1] + v[1] * k,
   p[2] + v[2] * k,
 ];
-const scale = (v: Vec3, k: number): Vec3 => [v[0] * k, v[1] * k, v[2] * k];
-const cross = (a: Vec3, b: Vec3): Vec3 => [
+export const scale = (v: Vec3, k: number): Vec3 => [
+  v[0] * k,
+  v[1] * k,
+  v[2] * k,
+];
+export const cross = (a: Vec3, b: Vec3): Vec3 => [
   a[1] * b[2] - a[2] * b[1],
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],

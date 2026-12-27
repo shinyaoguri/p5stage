@@ -34,6 +34,7 @@ const NAMES: Record<string, string> = {
   手前の壁: "Front wall",
   右の壁: "Right wall",
   天井: "Ceiling",
+  壁: "Wall",
   箱: "Box",
   斜面: "Slope",
   多面体: "Polyhedron",

@@ -34,6 +34,7 @@ import { groupFaces, type Surface, type ModelMesh } from "./mesh";
 import { blockers, shadowSide } from "./occlusion";
 import { disposeTag, makeTag } from "./markers";
 import { mountAlign } from "./align";
+import { mountBuild } from "./build-form";
 import { mountMeasure, spotsOf, type Subject } from "./measure";
 import { stageEditorMessages } from "../../lib/i18n/stage-editor";
 import { stageNames } from "../../lib/i18n/stage-names";
@@ -1196,7 +1197,12 @@ export function mountStageEditor(
   function setPicking(next: typeof picking) {
     picking = next && picking?.button === next.button ? null : next;
     if (canvas) canvas.style.cursor = picking ? "crosshair" : "";
-    for (const key of ["data-pick-spot", "data-pick-point", "data-pick-mark"])
+    for (const key of [
+      "data-pick-spot",
+      "data-pick-point",
+      "data-pick-mark",
+      "data-pick-corner",
+    ])
       root
         .querySelector(`[${key}]`)
         ?.setAttribute("aria-pressed", String(picking?.button === key));
@@ -1321,6 +1327,7 @@ export function mountStageEditor(
   function select(next: Selection) {
     redraw = true;
     sel = next;
+    if (sel) building = false;
     highlight();
     setPicking(null);
     if (sel?.type === "projector")
@@ -1357,7 +1364,15 @@ export function mountStageEditor(
     renderInspector();
     measure.show(measured());
     align.show(alignable());
+    builder.show(building);
     renderPanelChrome();
+  }
+
+  /** 何も選ばずに「採寸から作る」の欄を出しているか。ほかの物を選ぶと閉じる。 */
+  let building = false;
+  function setBuilding(next: boolean) {
+    building = next;
+    select(null);
   }
 
   /** 距離から位置を求められる物と、その物の上で測れる所。 */
@@ -1436,6 +1451,40 @@ export function mountStageEditor(
     },
   });
 
+  const builder = mountBuild(part("build"), {
+    scene,
+    token,
+    invalidate,
+    points: () => points.map(pointDef),
+    room: () => MAX_SOLIDS - solids.length,
+    pick: canvas
+      ? () =>
+          setPicking({
+            button: "data-pick-corner",
+            done: (at) => {
+              setPicking(null);
+              builder.pickCorner(at);
+            },
+          })
+      : null,
+    stop() {
+      if (picking?.button === "data-pick-corner") setPicking(null);
+    },
+    close: () => setBuilding(false),
+    create(defs) {
+      const [first] = defs.map((def) => addSolid({ ...def, code: nextCode() }));
+      added(first!);
+    },
+  });
+
+  /** 立体を足した後の計算と、最初の 1 つの選択。 */
+  function added(first: Solid) {
+    markDirty("projection");
+    computeCoverage();
+    projectors.forEach(updateBeam);
+    select({ type: "solid", solid: first });
+  }
+
   /** 位置を決め直した後の、物の種類ごとの後始末。 */
   function moved(group: THREE.Group) {
     if (group.userData.point) return pointChanged();
@@ -1508,7 +1557,7 @@ export function mountStageEditor(
         ],
         false
       )[0];
-      if (!h) return select(null);
+      if (!h) return building ? undefined : select(null);
       const o = h.object;
       if (o.userData.projector)
         return select({
@@ -1543,8 +1592,8 @@ export function mountStageEditor(
       setPicking(null);
       return;
     }
-    if (e.key === "Escape" && sel) {
-      select(null);
+    if (e.key === "Escape" && (sel || building)) {
+      setBuilding(false);
       return;
     }
     const key = e.key.toLowerCase();
@@ -1650,6 +1699,7 @@ export function mountStageEditor(
     updatePlacementButton();
     measure.refresh();
     align.refresh();
+    builder.refresh();
     renderStatus();
   }
   function renderStatus() {
@@ -1910,6 +1960,11 @@ export function mountStageEditor(
 
   function renderInspector() {
     const title = part("selection-title");
+    if (!sel && building) {
+      title.textContent = t.build;
+      insEl.replaceChildren();
+      return;
+    }
     if (!sel) {
       title.innerHTML = t.selection;
       insEl.innerHTML = `<div class="se-ins">
@@ -2502,6 +2557,7 @@ export function mountStageEditor(
     seat,
     measure.overlay,
     align.overlay,
+    builder.overlay,
     ...points.map((p) => p.group),
     ...(gizmoHelper ? [gizmoHelper] : []),
     ...projectors.flatMap((q) => [q.group, q.beam, q.frame]),
@@ -2742,6 +2798,7 @@ export function mountStageEditor(
     );
     if (!b || b.disabled) return;
     const kind = b.dataset.add;
+    if (kind === "build") return setBuilding(true);
     if (kind === "projector") {
       if (projectors.length >= MAX_PROJECTORS) {
         statusEl.textContent = t.tooManyProjectors(MAX_PROJECTORS);
@@ -2833,10 +2890,7 @@ export function mountStageEditor(
     if (!def) return;
     const s = addSolid(def);
     expanded.add(s.code);
-    markDirty("projection");
-    computeCoverage();
-    projectors.forEach(updateBeam);
-    select({ type: "solid", solid: s });
+    added(s);
   });
 
   /* ---------- loop ---------- */
@@ -3009,6 +3063,7 @@ export function mountStageEditor(
       for (const s of solids) disposeFaces(s);
       measure.dispose();
       align.dispose();
+      builder.dispose();
       for (const p of points) disposeTag(p.tag);
       atlas.depthTexture?.dispose();
       atlas.dispose();
