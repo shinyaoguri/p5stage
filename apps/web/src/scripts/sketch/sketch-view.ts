@@ -88,7 +88,11 @@ function historyEntries(root: HTMLElement): ScrubEntry[] {
     const revision = link.dataset.revision;
     const createdAt = Number(link.dataset.createdAt);
     if (revision === undefined || !Number.isFinite(createdAt)) continue;
-    entries.push({ revision, createdAt });
+    entries.push({
+      revision,
+      createdAt,
+      sessionEnd: link.dataset.sessionEnd !== undefined,
+    });
   }
   return entries;
 }
@@ -141,12 +145,16 @@ async function fetchOlder(
   const entries: ScrubEntry[] = [];
   for (const item of body.revisions as unknown[]) {
     if (typeof item !== "object" || item === null) continue;
-    const { revision, createdAt, source } = item as Record<string, unknown>;
+    const { revision, createdAt, source, sessionEnd } = item as Record<
+      string,
+      unknown
+    >;
     if (typeof revision !== "string" || typeof createdAt !== "number") continue;
     entries.push({
       revision,
       createdAt,
       source: source === "gist" ? "gist" : "copy",
+      sessionEnd: sessionEnd === true,
     });
   }
   return { entries, more: body.more === true };

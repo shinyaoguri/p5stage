@@ -23,6 +23,8 @@ export interface ScrubEntry {
    * (#702 / ADR 0109 決定 6)。過去の版の帯の言い方 (「のコピー」「の版」) を分ける。
    */
   readonly source?: "copy" | "gist";
+  /** 編集の回の終わりの版。次の版との間に境目の印を付ける (ADR 0156 決定 7)。 */
+  readonly sessionEnd?: boolean;
 }
 
 /**

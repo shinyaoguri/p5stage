@@ -23,6 +23,7 @@ export const ICONS = {
   import: decorative(lucide.Upload),
   download: decorative(lucide.Download),
   visibility: decorative(lucide.Eye),
+  hidden: decorative(lucide.EyeOff),
   reorder: decorative(lucide.ArrowUpDown),
   settings: decorative(lucide.Settings),
   fullscreen: decorative(lucide.Maximize),
@@ -35,6 +36,9 @@ export const ICONS = {
   // 実行・停止は 12px でも潰れないよう塗りで描く。
   play: decorative(`<svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
     <polygon points="6,3 20,12 6,21"/>
+  </svg>`),
+  pause: decorative(`<svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+    <path d="M6 4h4v16H6zM14 4h4v16h-4z"/>
   </svg>`),
   stop: decorative(`<svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
     <rect x="5" y="5" width="14" height="14" rx="2"/>

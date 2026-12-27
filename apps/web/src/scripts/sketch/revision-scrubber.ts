@@ -246,9 +246,13 @@ export class RevisionScrubber {
     const count = this.#timeline.length;
     this.#range.max = String(count - 1);
     this.#ticks.replaceChildren(
-      ...this.#timeline.map((_, index) => {
+      ...this.#timeline.map((entry, index) => {
         const tick = document.createElement("span");
         tick.className = "sketch-scrub-tick";
+        // 右端は最新で、いつも回の終わり。境目になるのはその手前まで。
+        if (entry.sessionEnd === true && index < count - 1) {
+          tick.dataset.sessionEnd = "1";
+        }
         tick.style.setProperty(
           "--scrub-pos",
           String(scrubPosition(index, count))
