@@ -44,6 +44,7 @@ import {
 import { findReplacement } from "./revision-aliases";
 import { findRevision, shownAt } from "./revision-log";
 import { getRevision } from "./revision-store";
+import { isHiddenEntry, type HiddenSessions } from "./hidden-sessions";
 import { faceOf, isSealedAt, type Sketch } from "./sketch";
 import {
   markDeliveryBlocked,
@@ -422,13 +423,17 @@ export type RevisionContent =
  * **返す版 (`revision`) は、頼んだ版と違うことがある。** 競合の解消で付け直され、旧い版のコピーが
  * もう無い版は、付け直した後の版を返す (#1173 — `revision-aliases.ts`)。旧い版の中身だと偽らない
  * よう、新しい ID を添える。
+ *
+ * `hidden` は相手に伏せる、引っ込めた回 (#1499 — `readHiddenSessions`)。台帳にある版だけをここで見る。
+ * Gist から取る版は `history` が同じものを持つ。
  */
 export async function resolveRevisionContent(
   gistId: string,
   revision: string,
   visibleThrough?: number | null,
   history?: HistorySubject | null,
-  sketch?: Sketch
+  sketch?: Sketch,
+  hidden: HiddenSessions | null = null
 ): Promise<RevisionContent> {
   // URL から来た値なので、R2 を引く前に台帳を通す。
   const entry = await findRevision(env.DB, gistId, revision);
@@ -446,7 +451,8 @@ export async function resolveRevisionContent(
         replacement,
         visibleThrough,
         history,
-        sketch
+        sketch,
+        hidden
       );
     }
     const opened = await openGistRevision(
@@ -479,6 +485,7 @@ export async function resolveRevisionContent(
   ) {
     return { kind: "unknown" };
   }
+  if (isHiddenEntry(hidden, entry)) return { kind: "unknown" };
 
   const files = await readCopy(
     gistId,

@@ -14,6 +14,11 @@
 
 import type { GistCommit } from "../github/gist-history";
 
+import {
+  hiddenCommits,
+  isHiddenEntry,
+  type HiddenSessions,
+} from "./hidden-sessions";
 import { shownAt, type RevisionEntry } from "./revision-log";
 
 /** 一覧の 1 件。時刻は見せるためのもの。台帳の版は `shownAt`、Gist の版はコミット時刻。 */
@@ -55,6 +60,7 @@ export interface OlderCommits {
  * - `includeAnchor` なら錨そのものから並べる。作品の顔がまだ Gist に無く、届いた先端 (顔より
  *   古い版) を錨にしたとき (#1173)
  * - `before` が一覧に無ければ何も並べない (どこから続けるか分からない)
+ * - 引っ込めた回の版は飛ばす (#1499)。引っ込めた回のものか決めるのに続きのページが要ることがある
  *
  * @param complete 一覧を最後まで読み終えたか (これ以上のページは無い)
  */
@@ -64,7 +70,8 @@ export function pickOlderCommits(
   anchor: string,
   before: string | null,
   limit: number,
-  includeAnchor = false
+  includeAnchor = false,
+  hidden: HiddenSessions | null = null
 ): OlderCommits | null {
   const list = dedupe(commits);
   const none: OlderCommits = { entries: [], more: false };
@@ -79,7 +86,15 @@ export function pickOlderCommits(
     start = Math.max(start, beforeIndex + 1);
   }
 
-  const rest = list.slice(start);
+  const verdicts = hiddenCommits(
+    list.map((commit) => commit.revision),
+    complete,
+    hidden
+  );
+  // 決められないのは一覧の末尾の続きだけ (`complete` なら無い)。その手前までで足りなければ次を読む。
+  const rest = list
+    .slice(start)
+    .filter((_, index) => verdicts[start + index] === false);
   if (rest.length >= limit) {
     return {
       entries: rest.slice(0, limit).map(toEntry),
@@ -102,13 +117,15 @@ export type LocatedCommit =
  * 答えるのにまだページが要るなら null。
  *
  * **ここで見つかった SHA でしか、GitHub へ中身を取りに行かない** (ADR 0109 決定 3 —
- * URL のクエリ 1 つで GitHub の中身の API を叩かせない)。
+ * URL のクエリ 1 つで GitHub の中身の API を叩かせない)。引っ込めた回の版は、無い版と同じに
+ * 答える (#1499)。
  */
 export function locateCommit(
   commits: readonly GistCommit[],
   complete: boolean,
   anchor: string,
-  revision: string
+  revision: string,
+  hidden: HiddenSessions | null = null
 ): LocatedCommit | null {
   const list = dedupe(commits);
 
@@ -118,6 +135,13 @@ export function locateCommit(
   const index = list.findIndex((commit) => commit.revision === revision);
   if (index >= 0) {
     const commit = list[index];
+    const verdict = hiddenCommits(
+      list.map((entry) => entry.revision),
+      complete,
+      hidden
+    )[index];
+    if (verdict === null) return null;
+    if (verdict === true) return { kind: "absent" };
     return index >= anchorIndex && commit !== undefined
       ? { kind: "found", entry: toEntry(commit) }
       : { kind: "absent" };
@@ -143,14 +167,15 @@ export type WindowPick =
  * 台帳の窓 (最新 N 行・新しい順) から、`before` より古い版を `limit` 件まで選ぶ。
  *
  * 窓の中は作品ページの履歴と同じく `visibleThrough` で絞る (`undefined` は絞らない —
- * ライブ中。null は作者以外に見せる版が無い)。**窓の境目は絞る前の行で決める** — 伏せた版で
+ * ライブ中。null は作者以外に見せる版が無い)。引っ込めた回の版も飛ばす (#1499)。**窓の境目は絞る前の行で決める** — 伏せた版で
  * 窓が埋まっていても、Gist の一覧は窓の最古の下から続ける (Gist の側は錨で絞る)。
  */
 export function pickFromWindow(
   window: readonly RevisionEntry[],
   before: string | null,
   limit: number,
-  visibleThrough: number | null | undefined
+  visibleThrough: number | null | undefined,
+  hidden: HiddenSessions | null = null
 ): WindowPick {
   let start = 0;
   if (before !== null) {
@@ -163,8 +188,9 @@ export function pickFromWindow(
     .slice(start)
     .filter(
       (entry) =>
-        visibleThrough === undefined ||
-        (visibleThrough !== null && entry.createdAt <= visibleThrough)
+        (visibleThrough === undefined ||
+          (visibleThrough !== null && entry.createdAt <= visibleThrough)) &&
+        !isHiddenEntry(hidden, entry)
     )
     .map((entry) => ({ revision: entry.revision, createdAt: shownAt(entry) }));
 

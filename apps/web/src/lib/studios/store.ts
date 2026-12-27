@@ -32,6 +32,7 @@ import {
   isModerationHold,
   type StudioReportSubject,
 } from "../moderation/report";
+import { notHiddenSql } from "../sketches/hidden-sessions";
 import { notReplacedSql, replacementSql } from "../sketches/revision-aliases";
 import type { RevisionEntry } from "../sketches/revision-log";
 import type { SketchWithOwner } from "../sketches/sketch";
@@ -2413,16 +2414,20 @@ export async function loadCollectionProgress(
           withGist.map((row) =>
             db
               .prepare(
-                // 付け直された旧い版は並べない (#1183)。出した版だけは、提出の印を付ける行として残す。
+                // 付け直された旧い版 (#1183) と、引っ込めた回の版 (#1499) は並べない。出した版だけは、
+                // 提出の印を付ける行として残す。
                 `SELECT revision, created_at FROM gist_revisions
-                  WHERE gist_id = ?
-                    AND (revision = ? OR ${notReplacedSql("gist_revisions")})
-                  ORDER BY created_at DESC LIMIT ?`
+                  WHERE gist_id = ?1
+                    AND (revision = ?2
+                         OR (${notReplacedSql("gist_revisions")}
+                             AND ${notHiddenSql("?4", "gist_revisions.revision", "gist_revisions.created_at")}))
+                  ORDER BY created_at DESC LIMIT ?3`
               )
               .bind(
                 row.gist_id,
                 row.entry_added_revision,
-                options.revisionLimit
+                options.revisionLimit,
+                row.id
               )
           )
         );
