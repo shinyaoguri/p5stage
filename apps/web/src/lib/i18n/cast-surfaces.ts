@@ -57,6 +57,12 @@ export const castSurfaceMessages = defineMessages(
     spreadApply: "Spread from here",
     spreadCancel: "Cancel",
     spreadReplaces: "Replaces what is on these surfaces. Undo restores it.",
+    overlap: "Where projectors overlap",
+    overlapBlend: "Fade between them",
+    overlapSplit: "Split at the middle",
+    overlapAll: "Leave both on",
+    overlapWidth: "Fade width",
+    litBy: "Projectors for this surface",
   },
   {
     way: "合わせ方",
@@ -111,5 +117,11 @@ export const castSurfaceMessages = defineMessages(
     spreadCancel: "やめる",
     spreadReplaces:
       "これらの面に置いてあるものと入れ替えます。元に戻すで戻ります。",
+    overlap: "映像の重なり",
+    overlapBlend: "ぼかして入れ替わる",
+    overlapSplit: "境目で分ける",
+    overlapAll: "そのまま重ねる",
+    overlapWidth: "ぼかす幅",
+    litBy: "この面に映すプロジェクタ",
   }
 );

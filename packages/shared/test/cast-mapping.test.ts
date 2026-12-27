@@ -7,7 +7,6 @@ import {
   MAX_CAST_FACES,
   MAX_CAST_MASKS,
   MAX_CAST_MASK_POINTS,
-  MAX_CAST_OUTPUTS,
   defaultCastMapping,
   parseCastMapping,
   parseOutputLayout,
@@ -16,6 +15,7 @@ import {
   type CastOutput,
 } from "../src/cast-mapping";
 import { parseVenueMessage } from "../src/cast-receiver";
+import { MAX_CAST_OUTPUTS } from "../src/cast-view";
 import { envelope } from "../src/protocol";
 
 const canvas = { width: 1920, height: 1080 };
@@ -281,5 +281,46 @@ describe("投影面への配置 (版 3)", () => {
     ])
       expect(read([bad])).toBeNull();
     expect(read(Array(MAX_CAST_OUTPUTS + 1).fill(beam))).toBeNull();
+  });
+
+  it("重なりの分け方と、映さない面を読み戻せる。無い設定には足さない (#1410)", () => {
+    const outputs = mapping.outputs.map((one) => ({ ...one, off: ["A前"] }));
+    const full = { ...placed, outputs, blend: { width: 0.4 } };
+    expect(read(full)).toEqual(full);
+    expect(read(placed)).toEqual(placed);
+    // 手で四隅を置く設定には、分け方が無い。
+    expect(read({ ...mapping, blend: { width: 1 } })).toEqual(mapping);
+    for (const blend of [null, {}, { width: -0.1 }, { width: 1.1 }])
+      expect(read({ ...placed, blend })).toBeNull();
+    for (const off of [null, [""], [1], Array(513).fill("A前")])
+      expect(readOutput({ off })).toBeNull();
+  });
+
+  it("重なりの受け持ちの材料は、機器の数がそろったものだけを読む (#1410)", () => {
+    const matrix = Array<number>(12).fill(0);
+    const lens = { matrix, depth: [0, 0, 0, 1], from: [0, 1, 2], part: null };
+    const share = { self: 1, width: 0.5, throws: [lens, lens], off: [[3], []] };
+    const read = (change: object) =>
+      parseOutputLayout({
+        canvas,
+        fit: "contain",
+        output,
+        view: {
+          matrix,
+          depth: [0, 0, 0, 1],
+          alone: null,
+          draws: [],
+          share: { ...share, ...change },
+        },
+      });
+    expect(read({})!.view!.share).toEqual(share);
+    for (const bad of [
+      { self: 2 },
+      { width: NaN },
+      { off: [[]] },
+      { off: [[-1], []] },
+      { throws: [lens, { ...lens, from: null }] },
+    ])
+      expect(read(bad)).toBeNull();
   });
 });

@@ -87,7 +87,6 @@ export function mappedPicture(
           return {
             size,
             picture: mappedPicture(layout, content, size, mesh),
-            native: layout.output.size,
             throw: thrown,
           };
         }),
@@ -104,6 +103,7 @@ export function mappedPicture(
         depth: view.depth,
         alone: view.alone,
         ...(view.shade && { shade: true }),
+        ...(view.share && { share: view.share }),
         draws: view.draws.map(({ part, place, source }) => {
           const [px, py, pw] = rows(place);
           return {

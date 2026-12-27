@@ -236,11 +236,11 @@ export {
   CAST_MAPPING_VERSION,
   CAST_PLACED_VERSION,
   CAST_OUTPUT_OVERSHOOT,
+  MAX_CAST_OFF,
   MAX_CAST_CANVAS_EDGE,
   MAX_CAST_FACES,
   MAX_CAST_MASKS,
   MAX_CAST_MASK_POINTS,
-  MAX_CAST_OUTPUTS,
   MIN_CAST_MASK_POINTS,
   defaultCastMapping,
   defaultCastOutput,
@@ -250,6 +250,7 @@ export {
 } from "./cast-mapping";
 export type {
   CastBeam,
+  CastBlend,
   CastFace,
   CastMapping,
   CastMask,
@@ -258,7 +259,7 @@ export type {
   OutputLayout,
 } from "./cast-mapping";
 
-export { MAX_CAST_PLACEMENTS } from "./cast-view";
+export { MAX_CAST_OUTPUTS, MAX_CAST_PLACEMENTS } from "./cast-view";
 export type {
   CastThrow,
   Matrix34,
@@ -266,6 +267,7 @@ export type {
   VenueMesh,
   VenuePart,
   ViewDraw,
+  ViewShare,
 } from "./cast-view";
 
 export {

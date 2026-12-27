@@ -9,6 +9,7 @@ import {
   CAST_MAPPING_VERSION,
   CAST_OUTPUT_OVERSHOOT,
   CAST_PLACED_VERSION,
+  MAX_CAST_OFF,
   MAX_CAST_PLACEMENTS,
   MIN_CAST_MASK_POINTS,
   QUAD_CORNERS,
@@ -18,6 +19,7 @@ import {
   parseCastMapping,
   rectQuad,
   type CastBeam,
+  type CastBlend,
   type CastFace,
   type CastFitMode,
   type CastMapping,
@@ -236,13 +238,16 @@ export class MappingEditor {
       return {
         ...(same
           ? current
-          : defaultCastOutput({ width, height }, mapping.canvas)),
+          : {
+              ...defaultCastOutput({ width, height }, mapping.canvas),
+              off: current?.off,
+            }),
         code,
       };
     });
     // 開いたものに無い値を、前の設定から持ち込まない。
     this.#commit(
-      { placements: undefined, ...mapping, outputs },
+      { placements: undefined, blend: undefined, ...mapping, outputs },
       { output: 0, ...FIRST_FACE }
     );
     this.#past = [];
@@ -257,12 +262,38 @@ export class MappingEditor {
     this.#surface = null;
     this.#placed = null;
     this.#commit(
-      { placements: on ? [] : undefined },
+      on
+        ? { placements: [], blend: { width: 1 } }
+        : { placements: undefined, blend: undefined },
       {
         output: this.#selection.output,
         ...FIRST_FACE,
       }
     );
+  }
+
+  /** 重なりの分け方。null なら、どの機器もそのまま映す。 */
+  setBlend(blend: CastBlend | null): void {
+    if (this.onSurfaces) this.#commit({ blend: blend ?? undefined });
+  }
+
+  /** 選んでいる投影面に、`index` 番目の出力から映すかを切り替える。 */
+  toggleOutput(index: number): void {
+    const surface = this.#surface;
+    const { outputs } = this.#mapping;
+    const output = outputs[index];
+    if (surface === null || output === undefined) return;
+    const { off = [] } = output;
+    const next = off.includes(surface)
+      ? off.filter((code) => code !== surface)
+      : [...off, surface];
+    if (next.length > MAX_CAST_OFF) return;
+    this.#commit({
+      outputs: replaced(outputs, index, {
+        ...output,
+        off: next.length > 0 ? next : undefined,
+      }),
+    });
   }
 
   /** 投影面を選ぶ。作品を置いてあれば、いちばん手前の配置も選ぶ。 */

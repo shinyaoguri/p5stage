@@ -15,6 +15,7 @@ import {
   type Size,
   type VenueMesh,
   type ViewDraw,
+  type ViewShare,
 } from "@p5stage/shared";
 import { rowsOf } from "./align";
 import type { Optics } from "./calibrate";
@@ -240,7 +241,7 @@ function aimed(
     : null;
 }
 
-/** 模擬投影で、`index` 番目の出力の絵を当てる機器。 */
+/** `index` 番目の出力の絵を当てる機器。 */
 export function throwOf(
   { surfaces, outputs }: Venue,
   index: number,
@@ -250,7 +251,11 @@ export function throwOf(
   const aim = target && aimed(surfaces, target, size);
   return target && aim
     ? {
-        matrix: flat(aim.rows),
+        matrix: [
+          ...aim.rows[0].map((n) => n / size.width),
+          ...aim.rows[1].map((n) => n / size.height),
+          ...aim.rows[2],
+        ],
         depth: aim.depth,
         from: target.kind === "projector" ? target.optics.pos : null,
         part: aim.screen?.part ?? null,
@@ -258,12 +263,35 @@ export function throwOf(
     : null;
 }
 
+/** 重なりの受け持ちを決める材料。機器が 1 台なら要らない。 */
+function shareOf(
+  venue: Venue,
+  { blend, outputs }: CastMapping,
+  index: number
+): ViewShare | undefined {
+  if (!blend) return undefined;
+  const lamps = outputs.flatMap(({ size, off = [] }, at) => {
+    const thrown = throwOf(venue, at, size);
+    const parts = off.flatMap((code) => venue.surfaces.get(code)?.part ?? []);
+    return thrown ? [{ at, thrown, parts }] : [];
+  });
+  if (lamps.filter(({ thrown }) => thrown.from).length < 2) return undefined;
+  return {
+    self: lamps.findIndex(({ at }) => at === index),
+    width: blend.width,
+    throws: lamps.map(({ thrown }) => thrown),
+    off: lamps.map(({ parts }) => parts),
+  };
+}
+
 /** `index` 番目の出力の見え方。配置を持たない設定なら null。 */
 export function outputView(
-  { surfaces, outputs }: Venue,
-  { placements, outputs: mapped }: CastMapping,
+  venue: Venue,
+  mapping: CastMapping,
   index: number
 ): OutputView | null {
+  const { surfaces, outputs } = venue;
+  const { placements, outputs: mapped } = mapping;
   const target = outputs[index];
   const output = mapped[index];
   if (!placements || !target || !output) return null;
@@ -283,14 +311,16 @@ export function outputView(
     placements.filter(({ surface }) =>
       target.kind === "display"
         ? surface === target.surface
-        : !screens.has(surface)
+        : !screens.has(surface) && !output.off?.includes(surface)
     )
   );
+  const share = screen ? undefined : shareOf(venue, mapping, index);
   return {
     matrix: flat(rows),
     depth,
     alone: screen ? screen.part : null,
     draws,
+    ...(share && { share }),
   };
 }
 

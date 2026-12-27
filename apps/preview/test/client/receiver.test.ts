@@ -322,14 +322,13 @@ describe("模擬投影 (#1404)", () => {
     expect(beam!.throw).toBe(thrown);
   });
 
-  it("4K の出力は縮めて描き、当てる位置は元の画素のまま求める", () => {
+  it("4K の出力は縮めて描く", () => {
     const size = { width: 3840, height: 2160 };
     const plain = layoutOf();
     const layout = { ...plain, output: { ...plain.output, size } };
     const roam = layoutOf({ view, beams: [{ layout, throw: thrown }] });
     const [beam] = mappedPicture(roam, HD, HD, mesh).beams!;
     expect(beam!.size).toEqual(HD);
-    expect(beam!.native).toEqual(size);
   });
 });
 

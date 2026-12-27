@@ -69,6 +69,20 @@ const NUMBERS = [
   <button type="button" class="button button-dense" data-surface="spread">
     {t.spread}
   </button>
+  <div class="surface-chosen" data-surface="overlap-tools" hidden>
+    <label class="surface-row">
+      {t.overlap}
+      <select class="field field-dense" data-surface="overlap">
+        <option value="blend">{t.overlapBlend}</option>
+        <option value="split">{t.overlapSplit}</option>
+        <option value="all">{t.overlapAll}</option>
+      </select>
+    </label>
+    <label class="surface-row" data-surface="overlap-width-row">
+      {t.overlapWidth}
+      <input type="range" min="5" max="100" data-surface="overlap-width" />
+    </label>
+  </div>
   <div class="surface-chosen" data-surface="single">
     <label class="surface-row">
       {t.surface}
@@ -81,6 +95,15 @@ const NUMBERS = [
     >
       {t.place}
     </button>
+    <div class="surface-chosen" data-surface="lit-by-row" hidden>
+      {t.litBy}
+      <div
+        class="surface-items"
+        role="group"
+        aria-label={t.litBy}
+        data-surface="lit-by"
+      ></div>
+    </div>
     <div
       class="surface-items"
       role="group"
@@ -155,6 +178,10 @@ const NUMBERS = [
     justify-content: space-between;
     align-items: center;
     white-space: nowrap;
+  }
+
+  .surface-row[hidden] {
+    display: none;
   }
 
   .surface-row select {

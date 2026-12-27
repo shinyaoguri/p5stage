@@ -177,6 +177,7 @@ export class SurfacePanel {
     start.hidden = spreading;
     start.disabled = editor.venue === null;
     this.#renderList();
+    this.#renderOverlap();
     this.#renderSpread();
     this.#renderVenue();
     this.#renderChosen();
@@ -253,6 +254,57 @@ export class SurfacePanel {
         placement.surface
       );
       button.setAttribute("aria-pressed", String(index === placed));
+    });
+  }
+
+  /** 重なりの分け方と、選んでいる面に映す機器。プロジェクタが 2 台からの話なので、1 台なら出さない。 */
+  #renderOverlap(): void {
+    const { venue, surface, mapping } = this.#editor;
+    const projectors = (venue?.outputs ?? []).flatMap(({ kind }, index) =>
+      kind === "projector" ? [index] : []
+    );
+    const many = projectors.length > 1;
+    this.#part("overlap-tools").hidden = !many || this.#spread !== null;
+    const { blend } = mapping;
+    this.#part<HTMLSelectElement>("overlap").value = !blend
+      ? "all"
+      : blend.width > 0
+        ? "blend"
+        : "split";
+    this.#part("overlap-width-row").hidden = !blend?.width;
+    if (blend)
+      this.#part<HTMLInputElement>("overlap-width").valueAsNumber =
+        blend.width * 100;
+
+    const screen = venue?.outputs.some(
+      (output) => output.kind === "display" && output.surface === surface
+    );
+    this.#part("lit-by-row").hidden =
+      !many || screen || surface === null || !venue?.surfaces.has(surface);
+    const list = this.#part("lit-by");
+    const listed = projectors.join();
+    if (list.dataset.listed !== listed) {
+      list.dataset.listed = listed;
+      list.replaceChildren(
+        ...projectors.map((index) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button button-dense";
+          button.addEventListener("click", () =>
+            this.#editor.toggleOutput(index)
+          );
+          return button;
+        })
+      );
+    }
+    projectors.forEach((index, at) => {
+      const button = list.children[at]!;
+      button.textContent = this.#outputNames[index] ?? "";
+      const off = surface !== null && mapping.outputs[index]?.off;
+      button.setAttribute(
+        "aria-pressed",
+        String(!(off && off.includes(surface)))
+      );
     });
   }
 
@@ -722,8 +774,32 @@ export class SurfacePanel {
         this.render();
       });
     }
+    this.#connectOverlap();
     this.#connectVenue();
     this.#connectSpread();
+  }
+
+  #connectOverlap(): void {
+    const editor = this.#editor;
+    const overlap = this.#part<HTMLSelectElement>("overlap");
+    overlap.addEventListener("change", () =>
+      editor.setBlend(
+        overlap.value === "all"
+          ? null
+          : { width: overlap.value === "split" ? 0 : 1 }
+      )
+    );
+    const width = this.#part<HTMLInputElement>("overlap-width");
+    let sliding = false;
+    width.addEventListener("input", () => {
+      if (!sliding) editor.startGesture();
+      sliding = true;
+      editor.setBlend({ width: width.valueAsNumber / 100 });
+    });
+    width.addEventListener("change", () => {
+      sliding = false;
+      editor.endGesture();
+    });
   }
 
   #fill(): void {
