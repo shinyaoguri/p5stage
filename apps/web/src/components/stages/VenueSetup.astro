@@ -59,10 +59,10 @@ const kinds = [
       value={stage?.name ?? t.newStage}
       autocomplete="off"
     />
-    <p class="vs-status" data-status role="status"></p>
-    <button type="button" class="button button-dense" data-retry hidden>
-      {t.retry}
-    </button>
+    <span data-status hidden></span>
+    <span class="vs-note" data-waiting role="status" hidden>
+      {l.unsized}
+    </span>
   </header>
   <nav class="vs-steps" aria-label={t.steps}>
     <ol data-steps>
@@ -363,16 +363,6 @@ const kinds = [
   .vs-bar :is(input, a):focus-visible {
     outline: var(--focus-width) solid var(--accent);
     outline-offset: var(--focus-offset);
-  }
-
-  .vs-status {
-    margin-left: auto !important;
-    color: var(--muted);
-    overflow-wrap: anywhere;
-  }
-
-  .vs-status[data-state="failed"] {
-    color: var(--danger);
   }
 
   .vs-steps {
@@ -689,8 +679,7 @@ const kinds = [
     cursor: crosshair;
   }
 
-  .vs-picture :global(svg),
-  .vs-monitor :global(svg) {
+  .vs-app :global(:is(.vs-picture, .vs-monitor) svg) {
     display: block;
     max-width: 100%;
     max-height: 100%;

@@ -599,7 +599,10 @@ function scenes() {
     await setup.locator('[data-open="2"]').click();
     await setup.locator('[data-k="to"]').selectOption("0");
     await setup.locator('[data-k="side"]').selectOption("above");
-    await expect(setup.locator("[data-status]")).toHaveText("保存済み");
+    await expect(setup.locator("[data-status]")).toHaveAttribute(
+      "data-save-state",
+      "saved"
+    );
     await settle(page);
     await page.screenshot({ path: shotPath("stage-venue-place.png") });
 
@@ -629,7 +632,10 @@ function scenes() {
       "data-state",
       "ok"
     );
-    await expect(setup.locator("[data-status]")).toHaveText("保存済み");
+    await expect(setup.locator("[data-status]")).toHaveAttribute(
+      "data-save-state",
+      "saved"
+    );
     await settle(page);
     await page.screenshot({ path: shotPath("stage-venue-align.png") });
     await forward.click();
