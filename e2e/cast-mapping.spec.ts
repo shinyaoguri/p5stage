@@ -84,6 +84,29 @@ async function onlyVenue(page: Page): Promise<void> {
 }
 
 const tool = (page: Page, name: string) => page.locator(`[data-map="${name}"]`);
+/** 自動保存の状態。 */
+const status = (page: Page) => tool(page, "save-state");
+/** 動かした形が残るまで待つ。 */
+const expectKept = async (page: Page): Promise<void> => {
+  await expect(status(page)).toHaveAttribute("data-save-state", "saved");
+  await expect(status(page)).toBeVisible();
+};
+/** いまの形を残し、続きは複製のほうを触る。 */
+async function editCopy(page: Page): Promise<void> {
+  await expectKept(page);
+  await openMappingSettings(page);
+  await tool(page, "duplicate").click();
+  await expect(tool(page, "save-title")).toHaveText(/ のコピー$/);
+}
+/** 複製の元を、保存した所から開き直す。 */
+async function openOriginal(page: Page): Promise<void> {
+  await expectKept(page);
+  await openMappingSettings(page);
+  const title = await tool(page, "save-title").innerText();
+  const label = title.replace(/ のコピー$/, "");
+  await tool(page, "save-list").selectOption({ label });
+  await expect(tool(page, "save-title")).toHaveText(label);
+}
 const point = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
@@ -554,7 +577,7 @@ test("ステージのプロジェクタごとに出力を持ち、別々に合�
   await expect(count).toHaveText("0/3");
 });
 
-test("保存した形は、開き直しても差し替えても同じ。ほかの人は別に保存する", async ({
+test("保存した形は、開き直しても差し替えても同じ。ほかの人が触ると複製になる", async ({
   page,
   browser,
 }) => {
@@ -570,27 +593,36 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
   await relayCastApi(page);
   await openConsole(page, stage);
   await page.locator('[data-panel-toggle="mapping"]').click();
-  await expect(tool(page, "save-state")).toHaveText("未保存");
   await expect(tool(page, "save-title")).toHaveText("展示室");
+  // 開いただけでは作らない。
+  await expect(tool(page, "save-state")).toBeHidden();
 
   await shrinkToRight(page);
-  await expect(tool(page, "save-state")).toHaveText("変更あり");
-  await openMappingSettings(page);
-  // 名前を空にしたまま保存はできない。
-  await tool(page, "save-name").fill("");
-  await tool(page, "settings").click();
-  await tool(page, "save").click();
-  await expect(tool(page, "save-name")).toBeVisible();
-  await tool(page, "save-name").fill("正面の壁");
-  await tool(page, "save").click();
-  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await expectKept(page);
   expect(new URL(page.url()).searchParams.has("mapping")).toBe(true);
   const shared = page.url();
+  await openMappingSettings(page);
+  // 空の名前では残らず、直す欄が見える。
+  await tool(page, "save-name").fill("");
+  await expect(status(page)).toHaveAttribute("data-save-state", "dirty");
+  await expect(tool(page, "save-name")).toHaveAttribute("aria-invalid", "true");
+  await tool(page, "save-name").fill("正面の壁");
+  await expectKept(page);
 
-  // 保存した後の変更は捨てられる。
+  // 複製すると、元の形を残して別のものになる。
+  await tool(page, "duplicate").click();
+  await expect(tool(page, "save-title")).toHaveText("正面の壁 のコピー");
+  expect(page.url()).not.toBe(shared);
   await movePoint(page, "右上", 1500, 0);
-  await tool(page, "revert").click();
-  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await expectKept(page);
+  await tool(page, "save-list").selectOption({ label: "正面の壁" });
+  await expect(tool(page, "save-title")).toHaveText("正面の壁");
+  expect(page.url()).toBe(shared);
+  await point(page, "右上").focus();
+  await expect(tool(page, "point-x")).toHaveValue("1920");
+  await setNumber(page, "point-x", 1900);
+  await setNumber(page, "point-x", 1920);
+  await expectKept(page);
 
   // ステージだけを指して開き直すと、最後に保存した形が開く。
   await openConsole(page, stage);
@@ -609,7 +641,7 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
     ...Array<string>(4).fill(BLUE),
   ]);
 
-  // ほかの人は URL から同じ形を開き、変えた形は自分のものとして保存する。
+  // ほかの人は URL から同じ形を開き、変えた形は自分のものとして残る。
   const context = await browser.newContext({
     baseURL: WEB_ORIGIN,
     locale: "ja-JP",
@@ -625,10 +657,12 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
     await expect(tool(other, "save-name")).toHaveValue("正面の壁");
     await point(other, "左上").focus();
     await expect(tool(other, "point-x")).toHaveValue("960");
-    await expect(tool(other, "save-new")).toBeHidden();
+    await expect(tool(other, "duplicate")).toBeHidden();
     await setNumber(other, "point-x", 480);
-    await tool(other, "save").click();
-    await expect(tool(other, "save-state")).toHaveText("保存済み");
+    await expectKept(other);
+    await expect(tool(other, "save-notice")).toContainText(
+      "自分用に複製しました"
+    );
     expect(other.url()).not.toBe(shared);
   } finally {
     await context.close();
@@ -638,7 +672,7 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
   await page.locator('[data-control="end"]').click();
   await page.goto(shared);
   await page.locator('[data-panel-toggle="mapping"]').click();
-  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await expect(tool(page, "save-title")).toHaveText("正面の壁");
   await point(page, "左上").focus();
   await expect(tool(page, "point-x")).toHaveValue("960");
   expect(await stageNow()).toEqual(before);
@@ -665,6 +699,87 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
   );
   await point(page, "左上").focus();
   await expect(tool(page, "point-x")).toHaveValue("0");
+  // 見ただけでは書き換えず、このまま使うと決めたら知らせが消える。
+  await page.getByRole("button", { name: "このまま使う" }).click();
+  await expect(tool(page, "save-notice")).toBeHidden();
+  await expectKept(page);
+  await page.reload();
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await expect(tool(page, "save-title")).toHaveText("正面の壁");
+  await expect(tool(page, "save-notice")).toBeHidden();
+});
+
+test("別の画面で変わった形は上書きせず、読み直すか複製するかを選ぶ。つながらない間の変更は、戻ると残る (#1495)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const scene = { ...exhibition, projectors: [exhibition.projectors[0]!] };
+  const stage = await createStage(page, "展示室", scene);
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await expect(tool(page, "save-title")).toHaveText("展示室");
+  const moveTo = async (window: Page, x: number) => {
+    await point(window, "左上").focus();
+    await setNumber(window, "point-x", x);
+  };
+  await moveTo(page, 100);
+  await expectKept(page);
+
+  const other = await page.context().newPage();
+  await relayCastApi(other);
+  await other.goto(page.url());
+  await other.locator('[data-panel-toggle="mapping"]').click();
+  await expect(tool(other, "save-title")).toHaveText("展示室");
+  await moveTo(other, 200);
+  await expectKept(other);
+
+  // 先に変わっていたら送らない。読み直すと、別の画面の形になる。
+  await moveTo(page, 300);
+  await expect(tool(page, "save-notice")).toContainText(
+    "別の画面で変更されました"
+  );
+  await expect(status(page)).toHaveAttribute("data-save-state", "failed");
+  await page.getByRole("button", { name: "読み直す" }).click();
+  await expect(tool(page, "save-notice")).toBeHidden();
+  await point(page, "左上").focus();
+  await expect(tool(page, "point-x")).toHaveValue("200");
+
+  // 複製すると、両方の形が残る。
+  await moveTo(page, 400);
+  await expectKept(page);
+  await moveTo(other, 500);
+  await tool(other, "save-notice")
+    .getByRole("button", { name: "複製する" })
+    .click();
+  await expect(tool(other, "save-title")).toHaveText("展示室 のコピー");
+  await expect(tool(other, "save-notice")).toBeHidden();
+  await expect(tool(other, "save-list").locator("option")).toHaveCount(2);
+  await other.close();
+
+  // 返事だけが届かなかった保存を、別の画面の変更と取り違えない。
+  const path = "**/api/cast/mappings/**";
+  await page.route(path, async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    await page.request.fetch(route.request().url(), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Origin: CAST_ORIGIN },
+      data: route.request().postDataBuffer()!,
+    });
+    await route.abort();
+  });
+  await moveTo(page, 600);
+  await expect(status(page)).toHaveAttribute("data-save-state", "failed");
+  await moveTo(page, 700);
+  await page.unroute(path);
+  await expectKept(page);
+  await expect(tool(page, "save-notice")).toBeHidden();
+  await page.reload();
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await expect(tool(page, "save-title")).toHaveText("展示室");
+  await point(page, "左上").focus();
+  await expect(tool(page, "point-x")).toHaveValue("700");
 });
 
 test("作品を映さなくても、出力の番号と上向きの矢印を映して画面を見分けられる (#1373)", async ({
@@ -1093,8 +1208,7 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
   await tool(page, "reset").click();
   await expectColors(output, CORNERS, [BLACK, GREEN, BLACK, YELLOW]);
 
-  await tool(page, "save").click();
-  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await expectKept(page);
   await page.locator('[data-control="end"]').click();
   await openConsole(page, stage);
   await selectWork(page, work);
@@ -1637,13 +1751,10 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   );
 
   await page.bringToFront();
-  await tool(page, "save").click();
-  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await editCopy(page);
   await lit.first().click();
   await overlap("そのまま重ねる");
-  await openMappingSettings(page);
-  await tool(page, "revert").click();
-  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await openOriginal(page);
   await openPanel(page, "output");
   await expect(part("overlap")).toHaveValue("blend");
   await openPanel(page, "mapping");
@@ -2020,15 +2131,12 @@ test("出力ごとの明るさと色は、重なりの分け方と一緒に効�
     expect(right![1]! - left![1]!).toBeGreaterThan(30);
   }).toPass({ timeout: 20_000 });
 
-  // 保存して、元の色に戻してから開き直す。
-  await tool(page, "save").click();
-  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  // 複製のほうを元の色に戻してから、残した形を開き直す。
+  await editCopy(page);
   await openPanel(page, "output");
   await tool(page, "reset-color").click();
   await expectPixels([gray(128), gray(128 * half)]);
-  await openMappingSettings(page);
-  await tool(page, "revert").click();
-  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await openOriginal(page);
   await expectPixels([tinted, tinted.map((value) => value * half)]);
 });
 
@@ -2131,13 +2239,10 @@ test("面とマスクのふちをぼかすと、光の量がなだらかに変�
   // 置いたときのマスクは、出力の中央の 1/4。
   await expectLight(across, [0, 0, 0.5, 1]);
 
-  await tool(page, "save").click();
-  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await editCopy(page);
   await setNumber(page, "mask-blur", 0);
   await expectLight(across, [0, 0, 1, 1]);
-  await openMappingSettings(page);
-  await tool(page, "revert").click();
-  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await openOriginal(page);
   await expectLight(across, [0, 0, 0.5, 1]);
   await expectLight(column, top);
 

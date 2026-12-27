@@ -175,7 +175,7 @@ export function setUpConsole(root: HTMLElement): void {
     void loadVenue();
     syncOutputs();
     mapping.render();
-    saves.render();
+    saves.changed();
     renderOutputs();
     renderTesting();
   });
@@ -184,7 +184,7 @@ export function setUpConsole(root: HTMLElement): void {
     editor,
     new MappingPanel(root, editor)
   );
-  const saves = new MappingSaves(root, api, editor);
+  const saves = new MappingSaves(root, api, editor, () => render());
   /** 出力窓。設定の出力 (ステージの機器) と同じ並び。 */
   const outputs: OutputWindow[] = [];
   /** ステージで付けた機器の名前。ステージを開いていなければ空。 */
@@ -966,7 +966,8 @@ export function setUpConsole(root: HTMLElement): void {
     for (const output of outputs) output.close();
   });
   window.addEventListener("beforeunload", (event) => {
-    if (!visiting() && (performance.state.playing !== null || saves.dirty))
+    // 保存できていない形があれば、自動保存が自分で止める。
+    if (!visiting() && performance.state.playing !== null)
       event.preventDefault();
   });
 

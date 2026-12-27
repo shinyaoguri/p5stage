@@ -21,6 +21,7 @@ import { exhibition } from "./stage-example";
 import {
   addCollection,
   callApi,
+  closeSaved,
   collection,
   collectionMenu,
   createStudioAsHost,
@@ -134,9 +135,7 @@ test("応募 30 作から 5 作を選んで上演し、翌日に見た人が作�
     await expect(order.locator("[data-program-count]")).toHaveText(
       `5 / ${ENTRIES + 1}`
     );
-    const saved = page.waitForEvent("load");
-    await order.getByRole("button", { name: "保存" }).click();
-    await saved;
+    await closeSaved(order);
     await expect(page.locator("[data-entries] [data-tile]")).toHaveCount(
       ENTRIES + 1
     );
@@ -169,7 +168,7 @@ test("応募 30 作から 5 作を選んで上演し、翌日に見た人が作�
     await show.getByLabel("上演した").check();
     // 選んでいた 5 作に、初めから印が付いている。
     await expect(show.locator('input[type="checkbox"]:checked')).toHaveCount(5);
-    await show.getByRole("button", { name: "保存" }).click();
+    await show.getByRole("button", { name: "載せる" }).click();
     await expect(page.locator("[data-show='held']")).toBeVisible();
 
     // 翌日、会場で知ったステージの URL を、ログインせずにスマホで開く。
