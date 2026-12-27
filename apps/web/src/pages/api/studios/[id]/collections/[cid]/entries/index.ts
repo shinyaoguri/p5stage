@@ -1,9 +1,10 @@
 /**
  * 作品をコレクションに出す / 出し直す (POST — #207 / #282、ADR 0035・0043) と、出された作品の
- * 並べ替え (PUT — #1417。主催だけ)。
+ * 並びと長さの変更 (PUT — #1417・#1435。主催だけ)。
  *
- * PUT の本文は `{ order: string[] }` (作品 ID の並び)。含まれない作品は後ろに付き、空なら元の並びに
- * 戻る。主催でない・コレクションが無い・作品が 1 つも無い、はどれも同じ 404。
+ * PUT の本文は `{ order?: string[], seconds?: { [作品 ID]: 秒 | null } }`。`order` に含まれない作品は
+ * 後ろに付き、空なら元の並びに戻る。省けば並びに触らない。`seconds` は挙げた作品だけの長さを変え、
+ * null で外す。主催でない・コレクションが無い・作品が 1 つも無い、はどれも同じ 404。
  *
  * POST の本文は `{ sketch, hideCode? }` — 作品 ID か、このサイトの作品の URL (`parseSketchReference`)。
  * `hideCode` は主催のピックでコードを隠すフラグ (#273 / ADR 0055 の決定 3)。限定公開の作品の
@@ -40,7 +41,6 @@ import {
   requireSession,
   requireTermsAccepted,
 } from "../../../../../../../lib/http/api";
-import { isSketchId } from "../../../../../../../lib/sketches/id";
 import { latestSavedRevision } from "../../../../../../../lib/sketches/archive";
 import type { Sketch } from "../../../../../../../lib/sketches/sketch";
 import { hurryRevision } from "../../../../../../../lib/sketches/push-save-flow";
@@ -56,14 +56,15 @@ import {
 import { isStudioId } from "../../../../../../../lib/studios/id";
 import {
   StudioInputError,
+  parseEntryArrangement,
   parseGistCloneNotice,
   parseHideCode,
   parseSketchReference,
 } from "../../../../../../../lib/studios/input";
 import { studioUnavailable } from "../../../../../../../lib/studios/release";
 import {
+  arrangeEntries,
   getEntryContext,
-  reorderEntries,
   upsertEntry,
   type EntryContext,
 } from "../../../../../../../lib/studios/store";
@@ -280,9 +281,6 @@ export const POST: APIRoute = async ({ request, url, params }) => {
   );
 };
 
-/** 1 つのコレクションの作品の数として十分に大きい上限。並べ替えの本文の足切り。 */
-const MAX_ENTRIES = 2000;
-
 export const PUT: APIRoute = async ({ request, url, params }) => {
   const foreign = rejectForeignOrigin(request, url);
   if (foreign !== null) return foreign;
@@ -298,29 +296,22 @@ export const PUT: APIRoute = async ({ request, url, params }) => {
 
   const parsed = await readJsonBody(request);
   if ("response" in parsed) return parsed.response;
-  const order =
-    typeof parsed.body === "object" && parsed.body !== null
-      ? (parsed.body as Record<string, unknown>).order
-      : undefined;
-  if (
-    !Array.isArray(order) ||
-    order.length > MAX_ENTRIES ||
-    !order.every((item) => typeof item === "string" && isSketchId(item)) ||
-    new Set(order).size !== order.length
-  ) {
-    return jsonError(
-      400,
-      "invalid_input",
-      "並び順は作品の ID の重ならない配列で指定してください"
-    );
+  let arrangement;
+  try {
+    arrangement = parseEntryArrangement(parsed.body);
+  } catch (error) {
+    if (error instanceof StudioInputError) {
+      return jsonError(400, "invalid_input", error.message);
+    }
+    throw error;
   }
 
-  const reordered = await reorderEntries(
+  const reordered = await arrangeEntries(
     env.DB,
     id,
     cid,
     auth.session.user.id,
-    order as string[]
+    arrangement
   );
   if (!reordered) return notFound();
   return Response.json(

@@ -12,6 +12,8 @@ import type { StudioCollection } from "../lib/studios/studio";
 import MarkdownHint from "./MarkdownHint.astro";
 import {
   ENTRY_LIMIT_MAX,
+  PLAY_SECONDS_MAX,
+  PLAY_SECONDS_MIN,
   STUDIO_DESCRIPTION_MAX_LENGTH,
   STUDIO_TITLE_MAX_LENGTH,
 } from "../lib/studios/input";
@@ -120,6 +122,22 @@ const t = collectionMessages(Astro.locals.locale);
       autocomplete="off"
       placeholder={`${Astro.url.origin}/@login/…`}
       value={templateUrl ?? ""}
+    />
+  </label>
+  <label>
+    <span>
+      {t.playSeconds}
+      <small>{t.playSecondsNote}</small>
+    </span>
+    <input
+      class="field"
+      name="playSeconds"
+      type="number"
+      inputmode="numeric"
+      min={PLAY_SECONDS_MIN}
+      max={PLAY_SECONDS_MAX}
+      step="1"
+      value={collection?.playSeconds ?? ""}
     />
   </label>
   {!Astro.locals.hideStages && (

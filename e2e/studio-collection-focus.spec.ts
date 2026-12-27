@@ -41,6 +41,7 @@ import {
   addOwn,
   callApi,
   collection,
+  collectionMenu,
   createStudioAsHost,
   entry,
   formsReady,
@@ -595,6 +596,69 @@ test.describe("大きく見る枠で順に替える (#920)", () => {
     await expect(rotate).toHaveText("順に替える");
     await page.clock.runFor(WITHOUT_ROTATION_MS);
     await expect(part(page, "title")).toHaveText("一つ目の見本");
+  });
+
+  test("主催が決めた間隔と、作品ごとの長さで替わる (#1435)", async ({
+    page,
+  }) => {
+    test.slow();
+    const id = await createStudioAsHost(page, {
+      title: `E2E 長さ ${Date.now()}`,
+    });
+    const ids: string[] = [];
+    for (const [index, title] of ["速い見本", "遅い見本"].entries()) {
+      ids.push(await saveDrawn(page, title, 10 + index));
+    }
+    await gotoStudio(page, id);
+    for (const sketchId of ids) await waitForSeal(page, sketchId);
+    await addCollection(page, { title: "展示の回", playSeconds: 15 });
+    const target = collection(page, "展示の回");
+    const cid = (await target.getAttribute("data-collection-id")) ?? "";
+    for (const sketchId of ids) await pick(page, id, cid, sketchId);
+    await gotoCollection(page, "展示の回");
+
+    // 遅い見本だけ 40 秒にする。範囲の外は送らずに止める。
+    await collectionMenu(target, "作品の並びと長さ");
+    const dialog = page.locator("dialog[data-entry-order]");
+    const field = dialog.getByLabel("「遅い見本」を見せる秒数");
+    const save = dialog.getByRole("button", { name: "保存" });
+    await expect(save).toBeDisabled();
+    await field.fill("2");
+    await save.click();
+    await expect(field).toBeFocused();
+    await expect(dialog).toBeVisible();
+    await field.fill("40");
+    const saved = page.waitForEvent("load");
+    await save.click();
+    await saved;
+    // 長さだけを変えても、並べ替えたことにはならない。
+    await collectionMenu(target, "作品の並びと長さ");
+    await expect(field).toHaveValue("40");
+    await expect(
+      dialog.getByRole("button", { name: "元の並びに戻す" })
+    ).toHaveCount(0);
+
+    await page.clock.install();
+    await gotoCollection(page, "展示の回");
+    await formsReady(page);
+    await entry(page, "展示の回", "速い見本").locator(".card").click();
+    await expect(part(page, "title")).toHaveText("速い見本");
+    await expect(part(page, "interval")).toHaveValue("15");
+    await pauseClock(page);
+    await part(page, "rotate").click();
+    await page.clock.runFor(15_000);
+    await expect(part(page, "title")).toHaveText("遅い見本");
+    await page.clock.runFor(39_500);
+    await expect(part(page, "title")).toHaveText("遅い見本");
+    await page.clock.runFor(500);
+    await expect(part(page, "title")).toHaveText("速い見本");
+
+    // 見る人が間隔を選んだら、作品ごとの長さより優先する。
+    await part(page, "interval").selectOption("10");
+    await page.clock.runFor(10_000);
+    await expect(part(page, "title")).toHaveText("遅い見本");
+    await page.clock.runFor(10_000);
+    await expect(part(page, "title")).toHaveText("速い見本");
   });
 
   test("回すのは、絞り込みのチップで見えているタイルだけ", async ({

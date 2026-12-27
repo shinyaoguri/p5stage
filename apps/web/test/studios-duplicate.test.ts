@@ -80,6 +80,7 @@ describe("duplicateCollections", () => {
       entryLimit: null,
       publicOnly: false,
       stageId: null,
+      playSeconds: null,
       shareWork: false,
       resultsPublishedAt: null,
       createdAt: CREATED,
@@ -105,6 +106,7 @@ describe("duplicateCollections", () => {
             publicOnly: false,
             shareWork: true,
             stageId: "stage-1",
+            playSeconds: 30,
           }),
           collection({
             position: 1,
@@ -132,6 +134,7 @@ describe("duplicateCollections", () => {
         publicOnly: false,
         shareWork: true,
         stageId: "stage-1",
+        playSeconds: 30,
       },
       {
         sourceId: "c1",
@@ -148,6 +151,7 @@ describe("duplicateCollections", () => {
         publicOnly: false,
         shareWork: false,
         stageId: null,
+        playSeconds: null,
       },
     ]);
   });

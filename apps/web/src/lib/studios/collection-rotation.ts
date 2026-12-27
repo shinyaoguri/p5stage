@@ -18,8 +18,7 @@ import type { Locale } from "../i18n/locale";
 export const ROTATION_INTERVALS_SECONDS: readonly number[] = [10, 20, 30, 60];
 
 /**
- * 既定の間隔 (秒)。コレクションの再生設定 (ADR 0137 決定 2 の「既定の切り替え間隔」) が入ったら、
- * その値を `rotationIntervalDefault` に渡して既定にする。
+ * 既定の間隔 (秒)。コレクションの間隔 (#1435) があれば、`rotationIntervalDefault` に渡して既定にする。
  */
 export const DEFAULT_ROTATION_INTERVAL_SECONDS = 20;
 
@@ -50,6 +49,18 @@ export function parseRotationInterval(value: string): number | null {
   if (!/^[1-9][0-9]*$/.test(value)) return null;
   const seconds = Number(value);
   return Number.isSafeInteger(seconds) ? seconds : null;
+}
+
+/**
+ * 今の作品を見せる長さ (秒。#1435)。見る人がその場で選んだ間隔を最優先し、無ければ主催が決めた
+ * 作品ごとの長さ、それも無ければ既定の間隔。
+ */
+export function rotationSeconds(
+  chosen: number | null,
+  own: number | null,
+  fallback: number
+): number {
+  return chosen ?? own ?? fallback;
 }
 
 /**

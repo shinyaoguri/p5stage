@@ -302,10 +302,24 @@ describe("duplicateStudio", () => {
     it("主催が並べ替えた順も写す", async () => {
       pick("Pick000000000001", CREATED, { position: 2 });
       pick("Pick000000000002", CREATED + 1, { position: 0 });
+      sqlite.exec(
+        "UPDATE studio_entries SET play_seconds = 40 WHERE sketch_id = 'Pick000000000001'"
+      );
       const created = await duplicateStudio(db, SOURCE, HOST, INPUT, NOW);
+      const id = created?.studio.id ?? "";
+      expect(picks(id).map(({ sketch }) => sketch)).toEqual([
+        "Pick000000000002",
+        "Pick000000000001",
+      ]);
+      // 作品ごとの長さ (#1435) も写す。
       expect(
-        picks(created?.studio.id ?? "").map(({ sketch }) => sketch)
-      ).toEqual(["Pick000000000002", "Pick000000000001"]);
+        rows(
+          `SELECT e.play_seconds AS seconds FROM studio_entries e
+             JOIN studio_collections c ON c.id = e.collection_id
+            WHERE c.studio_id = ? ORDER BY e.position`,
+          id
+        )
+      ).toEqual([{ seconds: null }, { seconds: 40 }]);
     });
 
     it("削除した作品は写さず、外に出していなかった限定公開の作品は出さないまま写す", async () => {

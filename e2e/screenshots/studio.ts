@@ -101,6 +101,15 @@ const SHOTS = [
       "コレクションのページで 1 本を大きく見た状態 (390 — 作品の下にコードを積む)",
   },
   {
+    file: "studio-entry-order.png",
+    caption:
+      "主催が作品の並びと、順に見せるときの長さを決めるダイアログ (秒数が空ならコレクションの間隔 #1417 / #1435)",
+  },
+  {
+    file: "studio-entry-order-narrow.png",
+    caption: "作品の並びと長さのダイアログ (390)",
+  },
+  {
     file: "studio-collection-readme.png",
     caption:
       "コレクションを解説を読みながら順に見る (左に解説、右は作品ページと同じ部品でコードと作品を分けた形。解説の終わりに次の作品へのボタン #1419)",
@@ -995,7 +1004,24 @@ function scenes(): void {
         await expect(page.locator("dialog[data-focus-view]")).toBeHidden();
       }
       await setTheme(page, "light");
+      await openCollection(page);
+      const order = page.locator("dialog[data-entry-order]");
+      const openOrder = async () => {
+        await collectionMenu(
+          collection(page, collectionTitle),
+          "作品の並びと長さ"
+        );
+        await order.getByLabel("「ノイズの群れ」を見せる秒数").fill("90");
+        await settle(page);
+      };
+      await openOrder();
+      await order.screenshot({ path: shotPath("studio-entry-order.png") });
       await page.setViewportSize({ width: 390, height: 844 });
+      await openCollection(page);
+      await openOrder();
+      await order.screenshot({
+        path: shotPath("studio-entry-order-narrow.png"),
+      });
       await openCollection(page);
       await openFocus(page);
       await page.screenshot({

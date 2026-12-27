@@ -13,10 +13,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   loadStudioPage,
-  reorderEntries,
+  arrangeEntries,
   setEntryAward,
   upsertEntry,
 } from "../src/lib/studios/store";
+import {
+  StudioInputError,
+  parseEntryArrangement,
+} from "../src/lib/studios/input";
 
 interface FakeStatement {
   readonly sql: string;
@@ -162,11 +166,27 @@ const reorder = (
   ids: readonly string[],
   by = HOST,
   studioId = STUDIO
-): Promise<boolean> => reorderEntries(db, studioId, COLLECTION, by, ids);
+): Promise<boolean> =>
+  arrangeEntries(db, studioId, COLLECTION, by, { order: ids, seconds: {} });
+
+/** 長さだけを変える。 */
+const setSeconds = (
+  seconds: Record<string, number | null>,
+  by = HOST
+): Promise<boolean> =>
+  arrangeEntries(db, STUDIO, COLLECTION, by, { order: null, seconds });
+
+async function lengths(): Promise<(number | null | boolean)[][]> {
+  const page = await loadStudioPage(db, STUDIO, MEMBER_A);
+  return (page?.collections[0]?.entries ?? []).map((item) => [
+    item.playSeconds,
+    item.placed,
+  ]);
+}
 
 const DEFAULT = [PICK, A_FIRST, B_FIRST, A_SECOND];
 
-describe("作品の並べ替え (reorderEntries)", () => {
+describe("作品の並べ替え (arrangeEntries)", () => {
   // 主催だけのコレクションでは、メンバーに他人の作品が見えない。
   beforeEach(() => {
     sqlite.exec("UPDATE studio_collections SET hosts_only = 0");
@@ -232,5 +252,64 @@ describe("作品の並べ替え (reorderEntries)", () => {
     expect(await reorder([B_FIRST], OUTSIDER)).toBe(false);
     expect(await reorder([B_FIRST], MEMBER_A, OTHER_STUDIO)).toBe(false);
     expect(await seen()).toEqual(DEFAULT);
+  });
+
+  it("長さだけを変えても並びに触らず、挙げた作品だけが変わる (#1435)", async () => {
+    expect(await setSeconds({ [A_FIRST]: 40, [B_FIRST]: 90 })).toBe(true);
+    expect(await seen()).toEqual(DEFAULT);
+    expect(await lengths()).toEqual([
+      [null, false],
+      [40, false],
+      [90, false],
+      [null, false],
+    ]);
+    await setSeconds({ [A_FIRST]: null });
+    // 並べ替えても、出し直しても、長さは残る。
+    await reorder([B_FIRST]);
+    await upsertEntry(
+      db,
+      {
+        collectionId: COLLECTION,
+        sketchId: B_FIRST,
+        addedBy: MEMBER_B,
+        revision: "rev2",
+        kind: "entry",
+        hideCode: false,
+        gistCloneNotice: true,
+      },
+      NOW
+    );
+    expect(await lengths()).toEqual([
+      [90, true],
+      [null, false],
+      [null, false],
+      [null, false],
+    ]);
+    expect(await setSeconds({ [A_FIRST]: 10 }, MEMBER_A)).toBe(false);
+  });
+});
+
+describe("並びと長さの本文 (parseEntryArrangement)", () => {
+  it("片方だけでも読める", () => {
+    expect(parseEntryArrangement({ order: [PICK] })).toEqual({
+      order: [PICK],
+      seconds: {},
+    });
+    expect(
+      parseEntryArrangement({ seconds: { [PICK]: 5, [A_FIRST]: null } })
+    ).toEqual({ order: null, seconds: { [PICK]: 5, [A_FIRST]: null } });
+  });
+
+  it.each([
+    {},
+    { order: [PICK, PICK] },
+    { order: "x" },
+    { seconds: { [PICK]: 4 } },
+    { seconds: { [PICK]: 3601 } },
+    { seconds: { [PICK]: 1.5 } },
+    { seconds: { [PICK]: "30" } },
+    { seconds: { "bad id": 30 } },
+  ])("%j は断る", (body) => {
+    expect(() => parseEntryArrangement(body)).toThrow(StudioInputError);
   });
 });

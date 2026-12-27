@@ -206,6 +206,8 @@ export async function addCollection(
     hostsOnly?: boolean;
     /** 雛形の作品ページの URL か作品 ID (#276)。 */
     template?: string;
+    /** 1 作品を見せる秒数 (#1435)。 */
+    playSeconds?: number;
     /** 映すステージのページの URL (#1432)。 */
     stage?: string;
   }
@@ -243,6 +245,11 @@ export async function addCollection(
   }
   if (fields.template !== undefined) {
     await panel.getByLabel(/^雛形/).fill(fields.template);
+  }
+  if (fields.playSeconds !== undefined) {
+    await panel
+      .getByLabel(/^1 作品を見せる秒数/)
+      .fill(String(fields.playSeconds));
   }
   if (fields.stage !== undefined) {
     await panel.getByLabel(/^映すステージ/).fill(fields.stage);
