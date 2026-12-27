@@ -26,7 +26,7 @@ import {
   openInfoPanel,
   readStoredDraft,
   saveAgain,
-  saveButton,
+  saveState,
   saveNewSketch,
   startFreshSketch,
 } from "./helpers";
@@ -39,18 +39,15 @@ test.describe("下書き", () => {
 
     await typeIntoEditor(page, 'console.log("e2e-draft");');
     // 下書きが今どうなっているかは**状態**なので、常時見える場所に残る (#41 の 5)。
-    // 帯に別の印は置かず、保存のボタンの説明とホバーが言う (ADR 0099 決定 6)。
+    // 帯に別の印は置かず、保存の状態の説明が言う (ADR 0099 決定 6)。
     await expect(draftIndicator(page)).toBeVisible();
     await expect(draftIndicator(page)).toHaveAttribute(
       "data-draft-saved-at",
       /^\d+$/
     );
-    await expect(saveButton(page)).toHaveAttribute(
+    await expect(saveState(page)).toHaveAttribute(
       "title",
       /下書きを端末に退避しました/
-    );
-    await expect(page.locator("#save-draft")).toHaveText(
-      /^下書きを端末に退避しました \(/
     );
 
     await page.reload();
@@ -306,7 +303,7 @@ test.describe("作品ごとの下書き (#168)", () => {
     // 開き直すと保存した中身から始まり、「復元しました」は出ない。
     await page.reload();
     await expect(page.locator("#editor")).toContainText("SENT_LATER");
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
     await expect(toasts(page, "info")).toHaveCount(0);
   });
 
@@ -408,7 +405,7 @@ test.describe("同じ作品を 2 つのタブで書く下書き (#947)", () => {
     const other = await page.context().newPage();
     await other.goto(`/edit?sketch=${sketchId}`);
     // 下書きから始めたタブは、開いた時点で送っていない変更を持つ (dirty)。
-    await expect(saveButton(other)).toHaveAttribute(
+    await expect(saveState(other)).toHaveAttribute(
       "data-save-status",
       /^(saved|dirty)$/
     );

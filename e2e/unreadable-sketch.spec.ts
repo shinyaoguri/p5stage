@@ -16,7 +16,7 @@ import {
   login,
   openEditor,
   openInfoPanel,
-  saveButton,
+  saveState,
   typeIntoEditor,
   warningIndicator,
 } from "./helpers";
@@ -30,7 +30,7 @@ async function expectNewSketch(page: Page): Promise<void> {
   // 削除は「情報」にあり、保存前は出ない (ADR 0110 決定 3)。
   await expect(panel.locator("#sketch-delete-button")).toBeHidden();
   await expect(panel.locator("#sketch-info-unsaved")).toContainText(
-    "まだ保存していません"
+    "作品にすると、動かすたびに"
   );
   // 保存前でも、作品のライセンス (どれも CC BY 4.0) を言う。
   await expect(panel.locator("dd[data-fact='license'] a")).toHaveText(
@@ -80,7 +80,7 @@ test.describe("読めなかった作品を開く (#546)", () => {
 
     await typeIntoEditor(page, 'console.log("e2e-unreadable");');
     await page.locator("#save").click();
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
 
     // 他人の id へは何も送っていない。できたのは自分の新しい作品。
     expect(sent.filter((line) => line.includes(FOREIGN_SKETCH))).toEqual([]);

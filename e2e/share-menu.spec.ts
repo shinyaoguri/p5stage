@@ -19,7 +19,7 @@ import {
   openEditor,
   openShareMenu,
   saveNewSketch,
-  saveButton,
+  saveState,
   startLive,
   switchVisibility,
   toasts,
@@ -55,7 +55,7 @@ test.describe("エディタの「共有」", () => {
 
     await openShareMenu(page);
     await expect(page.locator("#sketch-info-unsaved")).toContainText(
-      "公開範囲・URL"
+      "作品にすると"
     );
     for (const id of [
       "share-visibility-public",
@@ -69,7 +69,7 @@ test.describe("エディタの「共有」", () => {
     await expect(shareMenu(page).locator("#studio-submit")).toBeVisible();
 
     await page.locator("#save").click();
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
     await openShareMenu(page);
     await expect(page.locator("#sketch-info-unsaved")).toBeHidden();
     await expect(page.locator("#share-copy-url")).toBeVisible();

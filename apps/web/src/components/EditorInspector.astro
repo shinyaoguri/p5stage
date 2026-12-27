@@ -125,13 +125,26 @@ const views = [
     <div id="sketch-info" role="group" aria-label={saving.sketchInfo}>
       <div id="sketch-info-unsaved" hidden>
         <p>{sketch.unsavedInfo}</p>
-        {/* 要らない書きかけから抜ける道 (ADR 0115 決定 4)。確認と移動はページ側が持つ。 */}
-        <button
-          type="button"
-          class="button button-dense"
-          id="sketch-info-discard"
-        >
-          {sketch.discardDraft}
+        <div class="sketch-info-start">
+          {/* 作品にするのは、最初の 1 回だけ本人が決める (ADR 0010 決定 5 / 1461)。 */}
+          <button
+            type="button"
+            class="button button-primary button-dense"
+            id="save"
+          >
+            {sketch.createSketch}
+          </button>
+          {/* 要らない書きかけから抜ける道 (ADR 0115 決定 4)。確認と移動はページ側が持つ。 */}
+          <button
+            type="button"
+            class="button button-dense"
+            id="sketch-info-discard"
+          >
+            {sketch.discardDraft}
+          </button>
+        </div>
+        <button type="button" class="save-destination" id="save-about">
+          {saving.storage}
         </button>
       </div>
       <dl class="sketch-facts" id="sketch-info-facts"></dl>

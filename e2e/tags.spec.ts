@@ -94,7 +94,7 @@ test.describe("タグを付ける", () => {
     await openInfoPanel(page);
 
     await expect(page.locator("#sketch-info-unsaved")).toContainText(
-      "まだ保存していません"
+      "作品にすると、動かすたびに"
     );
     // タグの置き場は D1 の作品なので、器ができるまで書く欄への入口を出さない。
     await expect(page.locator("#sketch-edit")).toBeHidden();

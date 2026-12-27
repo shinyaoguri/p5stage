@@ -154,7 +154,7 @@ const SHOTS = [
   {
     file: "studio-autosave.png",
     caption:
-      "スタジオの設定の自動保存 (サーバーの不調で保存できない間。理由と「今すぐやり直す」を見出しの隣に残す #1463)",
+      "スタジオの設定の自動保存 (サーバーの不調で保存できない間。理由と「再試行」を見出しの隣に残す #1463)",
   },
   {
     file: "studio-join-name.png",
@@ -789,7 +789,7 @@ function scenes(): void {
     await settle(page);
     await edit.screenshot({ path: shotPath("studio-autosave.png") });
     await page.unroute(api);
-    await edit.getByRole("button", { name: "今すぐやり直す" }).click();
+    await edit.getByRole("button", { name: "再試行" }).click();
     await autoSaved(edit);
 
     const context = await memberContext(browser);

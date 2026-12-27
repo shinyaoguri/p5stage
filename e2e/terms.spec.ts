@@ -33,7 +33,7 @@ import {
   loginAsFreshViewer,
   openAccountMenu,
   openEditor,
-  saveButton,
+  saveState,
   setProjectName,
   useFreshViewer,
 } from "./helpers";
@@ -119,7 +119,7 @@ test.describe("利用規約への同意", () => {
         new URL(response.url()).pathname === "/api/sketches" &&
         response.request().method() === "POST"
     );
-    await saveButton(page).click();
+    await page.locator("#save").click();
 
     // サーバは作品を作らずに断り、エディタは同意のダイアログを出す。
     const response = await refused;
@@ -131,13 +131,13 @@ test.describe("利用規約への同意", () => {
     });
     await expect(termsDialog(page)).toBeVisible();
     await expect(termsDialog(page)).toContainText(E2E_TERMS_VERSION);
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "error");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "error");
     expect(new URL(page.url()).searchParams.get("sketch")).toBeNull();
 
     // 同意すると、同じ保存 (名前ごと) がやり直されて通る。
     await termsDialog(page).locator(".terms-dialog-accept").click();
     await expect(termsDialog(page)).toHaveCount(0);
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
     expect(new URL(page.url()).searchParams.get("sketch")).not.toBeNull();
 
     // 同意は人に残る。ログインし直しても同意の画面を挟まず、エディタへ戻る。

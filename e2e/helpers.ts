@@ -606,35 +606,34 @@ export async function logout(page: Page): Promise<void> {
   await page.locator("#logout").click();
 }
 
-/**
- * 保存の状態を支援技術へ渡している文字 (#41 の 6)。
- *
- * 画面に出ているのは保存アイコンの色とドットだけで、この文字は読み上げ専用
- * (`.save-status-sr` で面積を潰してある)。**色は読み上げられない**ので、ここが
- * 空になっていないことにも意味がある。
- */
+/** 保存の状態の言葉 (ADR 1461)。保存済みの間は、乗せるまで見えない。 */
 export function saveStatus(page: Page): Locator {
-  return page.locator("#save-status");
+  return page.locator("#save-state .save-state-text");
 }
 
 /**
- * 保存ボタン。**右上の操作列**にある (押す場所はそちらへ揃えてある)。
+ * 保存の状態。右のパネルの見出しにある (ADR 1461)。
  *
  * 状態は 2 つの属性から読む — `data-gist` が「Gist に載っているか」、
  * `data-save-status` が「手元に送っていない変更があるか / 送っている最中か」。
- * 色とドットの意匠ではなくこちらを見る。
+ * 印と言葉ではなくこちらを見る。
  */
-export function saveButton(page: Page): Locator {
-  return page.locator("#save");
+export function saveState(page: Page): Locator {
+  return page.locator("#save-state");
+}
+
+/** 実行を待たずに今すぐ送る (⌘/Ctrl + S)。「保存」ボタンは無い (ADR 1461)。 */
+export async function saveNow(page: Page): Promise<void> {
+  await page.keyboard.press("ControlOrMeta+s");
 }
 
 /**
- * 下書きを端末に退避した印。帯に別の印は無く、保存のボタンの説明とホバーに畳まれている
- * (ADR 0099 決定 6)。時刻は保存のボタンの `data-draft-saved-at` から読む。退避していない
+ * 下書きを端末に退避した印。帯に別の印は無く、保存の状態の説明に畳まれている
+ * (ADR 0099 決定 6)。時刻は `data-draft-saved-at` から読む。退避していない
  * 間はこの locator に当たる要素が無い (`toBeHidden` が通る)。
  */
 export function draftIndicator(page: Page): Locator {
-  return page.locator("#save[data-draft-saved-at]");
+  return page.locator("#save-state[data-draft-saved-at]");
 }
 
 /**
@@ -709,7 +708,7 @@ export async function saveNewSketch(
   if (visibility !== "unlisted") await setDefaultVisibility(page, visibility);
   await page.locator("#save").click();
 
-  await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+  await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
 
   // 保存できると URL に作品 ID が載る (open-sketch.ts)。
   const id = new URL(page.url()).searchParams.get("sketch");
@@ -764,12 +763,12 @@ export async function waitForSeal(page: Page, sketchId: string): Promise<void> {
  */
 export async function saveAgain(page: Page): Promise<void> {
   await openInspector(page);
-  await expect(saveButton(page)).not.toHaveAttribute(
+  await expect(saveState(page)).not.toHaveAttribute(
     "data-save-status",
     "saved"
   );
-  await page.locator("#save").click();
-  await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+  await saveNow(page);
+  await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
 }
 
 /** 帯の「共有」のメニューを開く (開いていれば何もしない — 押し直すと閉じる)。 */

@@ -20,7 +20,7 @@
 |---|---|---|
 | [共通の操作](decisions/0124-hover-feedback.md) | 白黒反転と四隅の L 字で、ポインターのある操作を示す | 採用。作品リンクは下記の例外 |
 | [メニュー](https://github.com/shinyaoguri/p5stage/issues/402#issuecomment-7799129734) | 右上から外枠を描く。外枠の十字は外し、項目の L 字は残す | 採用（[ADR 0154](decisions/0154-menus-as-one-popover-component.md)） |
-| [保存の状態](https://github.com/shinyaoguri/p5stage/issues/1461) | 「保存」を押させず、見出しの隣に状態を出す。保存済みは控えめなチェック、できない間は理由と次の操作 | [ADR 1461](decisions/1461-autosave-without-save-buttons.md) の試行。スタジオの設定から |
+| [保存の状態](https://github.com/shinyaoguri/p5stage/issues/1461) | 「保存」を押させず、見出しの隣に状態を出す。保存済みは控えめなチェック、できない間は印と一語と次の操作。事情は乗せたとき | [ADR 1461](decisions/1461-autosave-without-save-buttons.md) の試行。スタジオの設定・作品の情報・エディタ |
 | [作品一覧](https://github.com/shinyaoguri/p5stage/issues/984) | 交点の十字を外す。作品名と作者は左下の札を維持 | 採用。札は案 A、交点の十字なし |
 | [作品のホバー](https://github.com/shinyaoguri/p5stage/issues/984#issuecomment-7812729163) | カーソルが画像に入った点から太い白枠を両方向に伸ばす | 採用。8px・200ms（[ADR 0159](decisions/0159-grid-entry-frame.md)） |
 | [トップ](https://github.com/shinyaoguri/p5stage/issues/900#issuecomment-7765443927) | 「棚を巡る」案。行き先の名前をナビに出す | 採用（[ADR 0155](decisions/0155-home-shelves-and-site-nav.md)）。派生の棚は系譜の木で、[ADR 0146](decisions/0146-derivative-shelf.md) の試行。個人の公開コレクションは後続 |

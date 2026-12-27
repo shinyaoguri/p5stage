@@ -15,8 +15,6 @@ export const ICONS = {
   copy: decorative(lucide.Copy),
   check: decorative(lucide.Check),
   expand: decorative(lucide.ChevronDown),
-  cloudCheck: decorative(lucide.CloudCheck),
-  cloudUpload: decorative(lucide.CloudUpload),
   panelOpen: decorative(lucide.PanelRightOpen),
   panelClose: decorative(lucide.PanelRightClose),
   save: decorative(lucide.Save),

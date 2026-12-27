@@ -6,13 +6,18 @@ export const savingMessages = defineMessages(
   {
     /** 文を続ける。 */
     sentences: (...parts: string[]) => parts.join(". "),
-    save: "Save",
-    // 保存の状態
+    // 保存の状態 (保存中・保存済み・送り直しは lib/i18n/autosave.ts と同じ言葉)
     unsaved: "Not saved",
-    unsavedChanges: "You have unsaved changes",
-    saving: "Saving…",
-    saved: "Saved",
-    savedAt: (time: string) => `Saved (${time})`,
+    unsavedRunDetail: "Not saved. Run to save",
+    unsavedSoonDetail: "Not saved yet. Saving soon",
+    restoredDetail: "Your restored draft isn't saved",
+    saveAsIs: "Save as is",
+    draftDetail: "Draft (this browser only)",
+    notInGistDetail: "Not in your Gist yet",
+    conflictShort: "Changed elsewhere",
+    conflictDetail: "Not saved. It was saved elsewhere first",
+    mergeShort: "Merge",
+    reviewTerms: "Review the Terms",
     saveFailed: "Couldn't save",
     saveFailedStatus: (status: number) => `Couldn't save (${status})`,
     saveOffline: "Couldn't save. Check your connection",
@@ -22,13 +27,10 @@ export const savingMessages = defineMessages(
     saveUnfinished: "The save didn't finish. Try again",
     frozenStatus: "Can't save because its Gist was deleted",
     draftAt: (time: string) => `Draft kept on this device (${time})`,
-    skippedSyntaxError: "The last run has a syntax error, so it wasn't saved",
-    // 保存のボタンの札 (版の短い番号に続ける)
-    unsavedMark: (revision: string) => `${revision} + unsaved`,
-    savingLabel: "Saving",
-    savingMark: (revision: string) => `${revision} saving`,
-    failedLabel: "Not saved (failed)",
-    failedMark: (revision: string) => `${revision} save failed`,
+    syntaxError: "Syntax error",
+    syntaxErrorDetail: "Not saved because of a syntax error",
+    draftLabel: "Draft",
+    syncLabel: "Not in the Gist",
     frozenLabel: "Read-only",
     storage: "Where it's saved",
     storageOf: (place: string) => `${place}: where your sketch is saved`,
@@ -59,7 +61,7 @@ export const savingMessages = defineMessages(
     limitedAuto: (reason: string, time: string) =>
       `${reason}. It will save by itself after ${time}`,
     limitedRetry: (reason: string, time: string) =>
-      `${reason}. Save again after ${time}`,
+      `${reason}. Try again after ${time}`,
     // ログイン・同意
     loggedOut: "You've been logged out. Log in again",
     termsRequired: "You need to agree to the Terms",
@@ -84,7 +86,7 @@ export const savingMessages = defineMessages(
     deleteFailed: "Couldn't delete the sketch",
     // 食い違い
     conflict:
-      "This sketch was saved elsewhere first. Your edits are still here. Merge the latest revision, then save.",
+      "This sketch was saved elsewhere first. Your edits are still here. Merge the latest revision to keep saving.",
     merge: "Merge the latest",
     openLatest: "Open the latest in another tab",
     latestFailed: "Couldn't load the latest revision. Try again later",
@@ -94,7 +96,7 @@ export const savingMessages = defineMessages(
       `Can't merge because the latest revision has more than ${max} files`,
     merged: "Merged the latest revision",
     mergedConflicts: (names: string) =>
-      `Merged the latest revision. Your own version of ${names} was kept, so saving overwrites the latest changes`,
+      `Merged the latest revision. Your own version of ${names} was kept, so your next run overwrites the latest changes`,
     // 下書き
     draftFailed: "Couldn't keep a draft",
     runsFailed:
@@ -144,9 +146,9 @@ export const savingMessages = defineMessages(
       "Couldn't capture. The sketch has no canvas, or uses images from other sites",
     motionUncapturable: "Couldn't record motion",
     stillOnly: (reason: string) => `Set the still as the thumbnail. ${reason}`,
-    captureUnsaved: "Save the sketch to add a thumbnail",
+    captureUnsaved: "Create the sketch to add a thumbnail",
     captureFrozen: "Its Gist was deleted, so the thumbnail can't be changed",
-    captureDirty: "Save your changes to take a thumbnail",
+    captureDirty: "Run your changes to save them, then take a thumbnail",
     captureNotShown: "Run the saved revision to take a thumbnail",
     captureImpossible:
       "This sketch can't be captured (no canvas, or it uses images from other sites)",
@@ -212,12 +214,17 @@ export const savingMessages = defineMessages(
   },
   {
     sentences: (...parts) => parts.join("。"),
-    save: "保存",
     unsaved: "未保存",
-    unsavedChanges: "未保存の変更があります",
-    saving: "保存中…",
-    saved: "保存済み",
-    savedAt: (time) => `保存しました (${time})`,
+    unsavedRunDetail: "未保存。実行すると保存します",
+    unsavedSoonDetail: "未保存。まもなく保存します",
+    restoredDetail: "戻した下書きは未保存です",
+    saveAsIs: "このまま保存",
+    draftDetail: "下書き (このブラウザだけ)",
+    notInGistDetail: "まだ Gist にありません",
+    conflictShort: "ほかで更新あり",
+    conflictDetail: "未保存。ほかの場所で先に保存されました",
+    mergeShort: "合わせる",
+    reviewTerms: "規約を見る",
     saveFailed: "保存できませんでした",
     saveFailedStatus: (status) => `保存できませんでした (${status})`,
     saveOffline: "保存できませんでした。接続を確認してください",
@@ -227,13 +234,11 @@ export const savingMessages = defineMessages(
     saveUnfinished: "保存が終わりませんでした。もう一度押してください",
     frozenStatus: "Gist が削除されたため保存できません",
     draftAt: (time) => `下書きを端末に退避しました (${time})`,
-    skippedSyntaxError: "構文エラーのため、最後の実行は自動保存していません",
-    unsavedMark: (revision) => `${revision} + 未保存`,
-    savingLabel: "保存中",
-    savingMark: (revision) => `${revision} 保存中`,
-    failedLabel: "保存失敗",
-    failedMark: (revision) => `${revision} 保存失敗`,
-    frozenLabel: "凍結",
+    syntaxError: "構文エラー",
+    syntaxErrorDetail: "構文エラーのため未保存です",
+    draftLabel: "下書き",
+    syncLabel: "Gist に未送信",
+    frozenLabel: "読み取り専用",
     storage: "保存先と退避方法",
     storageOf: (place) => `${place} の保存先と退避方法`,
     close: "閉じる",
@@ -260,7 +265,7 @@ export const savingMessages = defineMessages(
     limitedAuto: (reason, time) =>
       `${reason}。${time} を過ぎたら自動で保存します`,
     limitedRetry: (reason, time) =>
-      `${reason}。${time} を過ぎたら、もう一度保存してください`,
+      `${reason}。${time} を過ぎたら、もう一度押してください`,
     loggedOut: "ログインが切れました。ログインし直してください",
     termsRequired: "利用規約への同意が必要です",
     logInAgain: "ログインし直す",
@@ -283,7 +288,7 @@ export const savingMessages = defineMessages(
     deleteSketch: "この作品を削除",
     deleteFailed: "削除できませんでした",
     conflict:
-      "この作品は、ほかの場所で先に保存されました。手元の編集は残っています。最新の版と合わせてから保存してください。",
+      "この作品は、ほかの場所で先に保存されました。手元の編集は残っています。最新の版と合わせると、続けて保存できます。",
     merge: "最新の版と合わせる",
     openLatest: "最新の版を別のタブで開く",
     latestFailed:
@@ -294,7 +299,7 @@ export const savingMessages = defineMessages(
       `最新の版のファイルが ${max} を超えているため、合わせられません`,
     merged: "最新の版と合わせました",
     mergedConflicts: (names) =>
-      `最新の版と合わせました。${names} は手元の内容を残したので、保存すると最新の版の変更を上書きします`,
+      `最新の版と合わせました。${names} は手元の内容を残したので、次に実行すると最新の版の変更を上書きします`,
     draftFailed: "下書きを保存できません",
     runsFailed:
       "実行した版を端末に残せません。保存が済むまで、このタブを閉じないでください",
@@ -342,9 +347,9 @@ export const savingMessages = defineMessages(
       "撮影できませんでした。canvas が無い・外の画像で汚れている作品は撮れません",
     motionUncapturable: "動きを撮れませんでした",
     stillOnly: (reason) => `コマはサムネイルにしましたが、${reason}`,
-    captureUnsaved: "保存した作品にサムネイルを付けられます",
+    captureUnsaved: "作品にすると、サムネイルを付けられます",
     captureFrozen: "Gist が削除された作品のサムネイルは変えられません",
-    captureDirty: "保存していない変更があります。保存すると撮れます",
+    captureDirty: "未保存の変更があります。実行して保存されると撮れます",
     captureNotShown: "保存した版を実行すると撮れます",
     captureImpossible:
       "この作品は画面を撮れません (canvas が無い・外の画像で汚れている)",

@@ -12,7 +12,8 @@
  * - **自動保存** (`scheduleSave`) … 実行のたびに送る (要件 3.2)。打鍵ごとではなく
  *   実行ごとにするのは、リビジョンが「動かした形」の履歴になるため。
  *   送るのは**実行した中身** (#665)。送るのを待つ間に打った分は、まだ動かしていない
- *   ので送らない (ライブの観覧者が、作者の画面で動いていないコードを受け取らないため)
+ *   ので送らない (ライブの観覧者が、作者の画面で動いていないコードを受け取らないため)。
+ *   実行と関係の無い解説 (`README.md`) だけは、書く手が止まったら送る (ADR 1461)
  *
  * どちらも**受け取られるまでの列** (`run-queue.ts`) に並べ、実行した順に 1 版ずつ送る
  * (#1228 / ADR 1228)。送信中・通信が切れている間・制限の待ちの間に続けて実行しても、
@@ -60,6 +61,7 @@ import {
   GIST_SAVE_LIMIT,
   PUSH_SAVE_LIMIT,
 } from "../../lib/sketches/save-quota";
+import { readmeName } from "../../lib/sketches/readme";
 import { isVisibility, type Visibility } from "../../lib/sketches/sketch";
 import { readApiFailure } from "../legal/terms-required";
 import { formatSavedAt } from "../ui/format-saved-at";
@@ -93,6 +95,12 @@ const SETTLE_TIMEOUT_MS = 10_000;
  * 保存する側に倒す。言語サービスが答えないせいで自動保存が止まり続けるよりよい。
  */
 const SYNTAX_CHECK_TIMEOUT_MS = 5000;
+
+/**
+ * 解説を書く手が止まってから送るまで (ADR 1461)。1 回ごとに版が残るので、ほかの欄 (0.8 秒) より
+ * 長く待つ。
+ */
+export const DOC_IDLE_MS = 5000;
 
 /** レート制限で断られ、待つ秒数を読めなかったときに待つ秒数 (#705)。 */
 const RATE_LIMIT_DEFAULT_SECONDS = 60;
@@ -185,6 +193,32 @@ export type SaveStatus =
  */
 export type SkippedRun = "syntax-error";
 
+/**
+ * 保存できなかった理由の種類 (ADR 1461)。画面はこれで、次に起きることとできることを言い分ける。
+ *
+ * - `offline` / `server` … Gist のある作品は、間を空けて自動で送り直す
+ * - `limited` … 回数の上限。明ける時刻は `message` が言う
+ * - `loggedOut` / `terms` / `conflict` … 作者がすることがある (ログイン・同意・最新の版と合わせる)
+ * - `rejected` … 受け取れないと言われた。理由は `message` が言う
+ */
+export type SaveFailureKind =
+  | "offline"
+  | "server"
+  | "limited"
+  | "loggedOut"
+  | "terms"
+  | "conflict"
+  | "rejected";
+
+/**
+ * 送っていない変更が、次にいつ送られるか (ADR 1461)。Gist がまだ無い・送る変更が無いなら null。
+ *
+ * - `soon` … 待っていれば送る (実行した後・解説を書いた後)
+ * - `run` … 次に実行したら送る
+ * - `manual` … 下書きから戻したままの中身。編集するか、本人が送ると決めるまで送らない (#1057)
+ */
+export type PendingSave = "soon" | "run" | "manual";
+
 export interface SavedGist {
   readonly id: string;
   readonly url: string;
@@ -225,6 +259,12 @@ export interface SaveState {
   readonly savedAt: number | null;
   /** 失敗の理由 (status が error のときだけ)。 */
   readonly message: string | null;
+  /** 失敗の種類 (status が error のときだけ)。 */
+  readonly failure: SaveFailureKind | null;
+  /** 回数の制限が明ける時刻 (failure が limited のときだけ)。言えるよう、分に切り上げてある。 */
+  readonly limitedUntil: number | null;
+  /** 送っていない変更が次にいつ送られるか (status が dirty のときだけ意味がある)。 */
+  readonly pending: PendingSave | null;
   /**
    * 最後に保存できたときに**その保存が送った中身** (#334)。保存で送っていない
    * (開いただけ・切り離した・凍結した) なら null。
@@ -360,6 +400,13 @@ export class SketchSaver {
   #status: SaveStatus = "unsaved";
   #savedAt: number | null = null;
   #message: string | null = null;
+  #failure: SaveFailureKind | null = null;
+  #pending: PendingSave | null = null;
+  /** 書いている解説のファイルと、手が止まったら送る予約 (ADR 1461)。無ければ null。 */
+  #doc: {
+    readonly name: string;
+    readonly timer: ReturnType<typeof setTimeout>;
+  } | null = null;
   /** 最後に保存できたときに送った中身 (#334)。`SaveState.savedFiles`。 */
   #savedFiles: SketchFiles | null = null;
   /** 最後の実行を自動保存から外した理由 (#959)。`SaveState.skippedRun`。 */
@@ -488,6 +535,10 @@ export class SketchSaver {
       gist: this.#gist,
       savedAt: this.#savedAt,
       message: this.#message,
+      failure: this.#failure,
+      limitedUntil:
+        this.#failure === "limited" ? this.#limitedUntilMinute() : null,
+      pending: this.#pending,
       savedFiles: this.#savedFiles,
       skippedRun: this.#skippedRun,
       sync: this.#sync,
@@ -579,6 +630,7 @@ export class SketchSaver {
     this.#conflicted = false;
     // 送り先が無くなった。最新の中身は下書きにある。
     this.#clearRetry();
+    this.#clearDoc();
     this.#setQueue([]);
     this.#skippedRun = null;
     // 凍結した作品にはもう送らない。止めた理由 (`gone`) を重ねて言わない。
@@ -707,17 +759,30 @@ export class SketchSaver {
    * Gist へ送らない。明示の保存は編集の前でも送る。
    */
   markRestored(): void {
-    this.markDirty();
+    this.#dirty = true;
     this.#restoredOnly = true;
+    if (this.#status === "frozen") return;
+    this.#emit(this.#gist === null ? "unsaved" : "dirty");
   }
 
-  /** 内容が変わった。ここでは送らない (送るのは実行か明示の保存)。 */
-  markDirty(): void {
+  /**
+   * 内容が変わった。送るのは実行か明示の保存。
+   *
+   * 解説 (`README.md`) だけは実行と関係が無いので、`edited` に渡されたら、手が止まったところで
+   * そのファイルだけを送る (ADR 1461)。
+   */
+  markDirty(edited: string | null = null): void {
     this.#dirty = true;
     this.#restoredOnly = false;
     // 凍結中はフラグだけ持つ。表示は凍結のまま (どこにも保存しないので「未保存」と
     // 言い直す意味が無い)。
     if (this.#status === "frozen") return;
+    if (
+      edited !== null &&
+      readmeName(Object.keys(this.#getFiles())) === edited
+    ) {
+      this.#awaitDoc(edited);
+    }
 
     // 保存の通信の間に打った分は、着地の後に勝手には送らない。送るのは次の実行か
     // 明示の保存 (#665 — まだ動かしていない中身を履歴とライブに載せない)。
@@ -727,7 +792,54 @@ export class SketchSaver {
     if (this.#status === "error") return;
 
     const next = this.#gist === null ? "unsaved" : "dirty";
-    if (this.#status !== next) this.#emit(next);
+    if (this.#status !== next || this.#pending !== this.#nextPending()) {
+      this.#emit(next);
+    }
+  }
+
+  /** 解説を書いている。手が止まったら送る。 */
+  #awaitDoc(name: string): void {
+    this.#clearDoc();
+    if (this.#gist === null) return;
+    this.#doc = { name, timer: setTimeout(() => this.#sendDoc(), DOC_IDLE_MS) };
+  }
+
+  #clearDoc(): void {
+    if (this.#doc === null) return;
+    clearTimeout(this.#doc.timer);
+    this.#doc = null;
+  }
+
+  /**
+   * 書いた解説だけを、最後の版に載せて送る (ADR 1461)。まだ実行していないほかのファイルの変更は
+   * 混ぜない (#665)。最新の版と合わせるのを待っている間は、合わせた後の実行が解説も送る。
+   */
+  #sendDoc(): void {
+    const name = this.#doc?.name;
+    this.#clearDoc();
+    if (name === undefined || this.#gist === null) return;
+    if (this.#held || this.#conflicted) return;
+    const last = this.#queue.at(-1)?.files ?? this.#baseFiles;
+    const text = this.#getFiles()[name];
+    // 空のファイルは Gist に置けない。消した・改名した解説は、次の実行が送る。
+    if (last === null || text === undefined || text.trim() === "") return;
+    this.#enqueue({ ...last, [name]: text });
+  }
+
+  /** 送っていない変更が、次にいつ送られるか。 */
+  #nextPending(): PendingSave | null {
+    if (this.#gist === null) return null;
+    if (this.#restoredOnly) return "manual";
+    const queued = this.#held ? undefined : this.#queue.at(-1)?.files;
+    if (queued === undefined && this.#doc === null) return "run";
+    const files = this.#getFiles();
+    const last = queued ?? this.#baseFiles;
+    if (last === null) return "run";
+    const doc = this.#doc?.name;
+    const text = doc === undefined ? undefined : files[doc];
+    const next =
+      doc === undefined || text === undefined ? last : { ...last, [doc]: text };
+    return sameSketchFiles(files, next) ? "soon" : "run";
   }
 
   /**
@@ -745,12 +857,24 @@ export class SketchSaver {
     this.#clearSkippedRun();
     if (this.#gist === null && this.#creating === null) return;
     this.#held = false;
+    // 書いていた解説も、この実行の中身に入っている。
+    const doc = this.#doc?.name;
+    if (doc !== undefined && files[doc] === this.#getFiles()[doc]) {
+      this.#clearDoc();
+    }
+    this.#enqueue(files);
+  }
+
+  /** 列に足して、少し後に送る。最後の版から変わっていなければ足さない。 */
+  #enqueue(files: SketchFiles): void {
     if (this.#queue.length > 0 || !this.#unchanged(files)) {
       this.#append(files, false);
     }
-    if (this.#queue.length === 0 || this.#termsBlocked || this.#conflicted) {
+    if (this.#queue.length === 0) {
+      this.#settleUnchanged();
       return;
     }
+    if (this.#termsBlocked || this.#conflicted) return;
     if (this.#rateLimited()) {
       this.#holdForRateLimit();
       return;
@@ -758,6 +882,22 @@ export class SketchSaver {
     // 送っている間に足した分は、その流れの続きが送る。
     if (this.#inFlight !== null) return;
     this.#schedule(Math.max(AUTO_SAVE_DELAY_MS, this.#waitMs()));
+    if (this.#status === "dirty" || this.#status === "saved") {
+      this.#emit("dirty");
+    }
+  }
+
+  /**
+   * 書き換えてから元に戻した中身を実行した。送るものは無く、画面の中身は保存した版と同じなので、
+   * 「未保存」を下ろす (ADR 1461。ボタンが無いので、下ろさないと直す手段が無い)。
+   */
+  #settleUnchanged(): void {
+    if (this.#status !== "dirty" || this.#baseFiles === null) return;
+    if (!sameSketchFiles(this.#getFiles(), this.#baseFiles)) return;
+    this.#clearDoc();
+    this.#dirty = false;
+    this.#savedFiles = this.#baseFiles;
+    this.#emit("saved");
   }
 
   /** 送り始める予約を入れる。先に入っている予約の方が早ければ、そのままにする。 */
@@ -896,6 +1036,7 @@ export class SketchSaver {
    */
   saveNow(meta: SketchMeta | null = null): Promise<void> {
     this.#clearTimer();
+    this.#clearDoc();
     this.#leaving = false;
     if (this.#status === "frozen") return Promise.resolve();
     // 作者が送ると決めた。外した実行の中身も、変わっていればこの保存に入る (#959)。
@@ -935,6 +1076,8 @@ export class SketchSaver {
    * 一度隠しただけで、「自動で保存します」と言った保存が無くなってしまう。
    */
   leave(): void {
+    // 書いたばかりの解説も、列に入れてから離れる。
+    if (this.#doc !== null) this.#sendDoc();
     this.#clearTimer();
     if (this.#sync === null) return;
     this.#leaving = true;
@@ -987,6 +1130,7 @@ export class SketchSaver {
   /** 別の作品へ移る。送り切れていない列は端末に残し、次にその作品を開いたときに送る。 */
   #leaveQueue(): void {
     this.#clearRetry();
+    this.#clearDoc();
     if (this.#queue.length > 0) this.#journal?.leave();
     this.#queue = [];
     this.#creating = null;
@@ -1196,7 +1340,7 @@ export class SketchSaver {
       return "next";
     } catch {
       if (generation !== this.#generation) return "next";
-      this.#failAndRetry(t.saveOffline);
+      this.#failAndRetry(t.saveOffline, "offline");
       return "stop";
     }
   }
@@ -1218,6 +1362,10 @@ export class SketchSaver {
     const landed = new Set(received.map((run) => run.id));
     this.#setQueue(this.#queue.filter((run) => !landed.has(run.id)));
     this.#emit("saved");
+    // 送っている間に書いた分は、まだ送っていない。「保存済み」のまま見せない (ADR 1461)。
+    if (this.#queue.length > 0 || !this.#dirty) return;
+    this.#dirty = files === null || !sameSketchFiles(files, this.#getFiles());
+    if (this.#dirty) this.#emit("dirty");
   }
 
   /**
@@ -1251,12 +1399,12 @@ export class SketchSaver {
       failure.currentRevision !== null
     ) {
       this.#conflicted = true;
-      this.#fail(failure.message);
+      this.#fail(failure.message, "conflict");
       this.#onConflict?.(failure.currentRevision);
       return "next";
     }
     if (this.#gist === null) {
-      this.#fail(failure.message);
+      this.#fail(failure.message, failureKind(status));
       this.#abandonCreation();
       return "stop";
     }
@@ -1265,8 +1413,8 @@ export class SketchSaver {
       this.#fail(failure.message);
       return "next";
     }
-    if (status >= 500) this.#failAndRetry(failure.message);
-    else this.#fail(failure.message);
+    if (status >= 500) this.#failAndRetry(failure.message, "server");
+    else this.#fail(failure.message, failureKind(status));
     return "stop";
   }
 
@@ -1281,8 +1429,8 @@ export class SketchSaver {
    * 通信の失敗かサーバーの不調。列はそのままにして、間隔を延ばしながら送り直す (#1228)。
    * 届いていて応答だけが失われていても、同じ ID なので版は重ならない。
    */
-  #failAndRetry(message: string): void {
-    this.#fail(message);
+  #failAndRetry(message: string, failure: "offline" | "server"): void {
+    this.#fail(message, failure);
     this.#abandonCreation();
     if (this.#gist === null) return;
     this.#clearRetry();
@@ -1317,7 +1465,7 @@ export class SketchSaver {
       if (failure.termsVersion !== null) {
         this.#requireTerms(failure.message, failure.termsVersion);
       } else {
-        this.#fail(failure.message);
+        this.#fail(failure.message, failureKind(response.status));
         if (response.status === 401) this.#requireLogin(failure.message);
       }
       return null;
@@ -1351,7 +1499,7 @@ export class SketchSaver {
    */
   #requireTerms(message: string, version: string): void {
     this.#termsBlocked = true;
-    this.#fail(message);
+    this.#fail(message, "terms");
     this.#onTermsRequired?.(version);
   }
 
@@ -1403,6 +1551,13 @@ export class SketchSaver {
     this.#limitTimer = setTimeout(() => this.#resumeAfterRateLimit(), waitMs);
   }
 
+  /** 出すのは分まで。秒を切り捨てると、言った時刻に押しても断られる。 */
+  #limitedUntilMinute(): number {
+    return (
+      Math.ceil((this.#limitedUntil ?? Date.now()) / MINUTE_MS) * MINUTE_MS
+    );
+  }
+
   #clearRateLimit(): void {
     this.#limitedUntil = null;
     if (this.#limitTimer === null) return;
@@ -1433,15 +1588,14 @@ export class SketchSaver {
           : [last]
       );
     }
-    // 出すのは分まで。秒を切り捨てると、言った時刻に押しても断られる。
-    const until =
-      Math.ceil((this.#limitedUntil ?? Date.now()) / MINUTE_MS) * MINUTE_MS;
+    const until = this.#limitedUntilMinute();
     const limit = this.#sync === null ? GIST_SAVE_LIMIT : PUSH_SAVE_LIMIT;
     const reason =
       this.#limitKind === "quota" ? t.saveLimit(limit) : t.githubLimit;
     const time = formatSavedAt(until);
     this.#fail(
-      saved ? t.limitedAuto(reason, time) : t.limitedRetry(reason, time)
+      saved ? t.limitedAuto(reason, time) : t.limitedRetry(reason, time),
+      "limited"
     );
   }
 
@@ -1458,16 +1612,21 @@ export class SketchSaver {
     }
   }
 
-  #fail(message: string): void {
+  #fail(message: string, failure: SaveFailureKind = "rejected"): void {
     // 送れなかった内容はまだ手元にしか無い。次の保存で送り直せるようフラグを戻す。
     this.#dirty = true;
     this.#message = message;
+    this.#failure = failure;
     this.#emit("error");
   }
 
   #emit(status: SaveStatus): void {
     this.#status = status;
-    if (status !== "error") this.#message = null;
+    if (status !== "error") {
+      this.#message = null;
+      this.#failure = null;
+    }
+    this.#pending = status === "dirty" ? this.#nextPending() : null;
     this.#onState(this.state);
   }
 
@@ -1564,6 +1723,12 @@ function readSavedGist(value: unknown): SavedGist | null {
   return typeof committedAt === "number" || committedAt === null
     ? { id, url, revision, committedAt }
     : { id, url, revision };
+}
+
+/** 断られた応答の番号から、理由の種類を引く。 */
+function failureKind(status: number): SaveFailureKind {
+  if (status === 401) return "loggedOut";
+  return status >= 500 ? "server" : "rejected";
 }
 
 interface SaveFailure {

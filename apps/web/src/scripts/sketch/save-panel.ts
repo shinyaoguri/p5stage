@@ -1,48 +1,50 @@
 /**
- * 保存の導線 (Phase 2-3)。
+ * エディタの保存の状態と、最初の 1 回だけ押す「作品にする」(ADR 1461)。
  *
- * **何も尋ねない** (#87 の段階 5)。押せばその場で保存される。エディタは大勢の前へ
- * 投影されながら書かれる場所でもあるので、保存のたびに画面いっぱいの尋ねるダイアログが
- * 出るのは邪魔でしかない。
+ * **「保存」ボタンは無い。** 作品になった後は、実行のたびに送る (`sketch-saver.ts`)。ここが
+ * 出すのは今の状態と、保存できていないときに次に起きること・できること。⌘/Ctrl + S は、
+ * 実行を待たずに今すぐ送る。
  *
- * 公開範囲は**設定で 1 度決める** (`settings/definitions.ts` の `defaultVisibility`)。
- * 作った後は帯の「共有」から変えられる (#165。Gist は常に secret で作り、公開範囲は
- * p5stage 側だけで持つ)。作るたびに聞く理由は無い — 決め方は
- * 「作るたびに選ぶ」ではなく「自分の既定を持つ」で足りる。決めた通りに作られたことは
- * 初回の保存でトーストが言う (edit.astro)。
+ * **何も尋ねない** (#87 の段階 5)。エディタは大勢の前へ投影されながら書かれる場所でもあるので、
+ * 作品にするときも画面いっぱいのダイアログは出さない。公開範囲は設定が決め
+ * (`settings/definitions.ts` の `defaultVisibility`)、後から変えられる (#165)。決めた通りに
+ * 作られたことは、トーストが言う (edit.astro)。
  *
- * 中央のタイトルの隣に、保存先の Gist の短い版とクラウドの状態をまとめる。
+ * 状態は右のパネルの見出しに、ほかの画面と同じ部品 (`autosave/save-state.ts`) で出す。パネルを
+ * 閉じている間は、開くボタンに短い言葉で添える。失敗は次に保存できるまで消えない。
  *
- * - 上向き矢印の雲 … 保存できる
- * - チェック付きの雲 … 保存済み
- * - 橙のドット … 前の版から未保存の変更がある
- * - 明滅 … 送っている最中
- * - 赤 … 保存できなかった。**次の保存まで消えない** (段階 5 でトーストに載せ
- *   なかったのはこのため — 打鍵で消えると、保存できていないまま書き続ける)
+ * **Gist への同期は、作者の操作が要るときだけ言う** (#1041 / #1188)。待てば届く間は何も言わない。
+ * 止まったときの入口はエディタの帯に出す (#1219)。
  *
- * **Gist への同期は、作者の操作が要るときだけここが言う** (#1041 / #1188)。待てば届く間は
- * 何も言わない。「ログインし直す案内」と「止めた理由とできること」は保存の状態の後に文言で続ける。
- * 止まったときだけは、再開する画面への入口をエディタの帯に出す (#1219)。
- *
- * **下書きの退避もここが言う** (ADR 0099 決定 6)。下書きの印を帯に別に置いていた頃は、
- * 保存の状態と同じことを 2 か所で言っていた。端末へ退避した時刻はボタンの説明
- * (`aria-describedby`) とホバーの文面に入れ、色とドットは保存の状態のまま。下書きが
- * 書けないことは今どおり警告アイコンが示す (scripts/ui/warning-indicator.ts)。
+ * 下書きを端末に退避した時刻は、状態に乗せたときの説明が言う (ADR 0099 決定 6)。
  */
 
+import { autosaveMessages } from "../../lib/i18n/autosave";
 import { savingMessages } from "../../lib/i18n/saving";
+import {
+  actionButton,
+  formatSaveTime,
+  mountSaveView,
+  type SaveViewHandle,
+} from "../autosave/save-state";
 import { pageLocale } from "../ui/page-locale";
 import { storageNotice, storageEnvironment } from "./storage-notice";
 import { frameDialog } from "../ui/dialog-frame";
 import "../../styles/save-panel.css";
 
 import { formatSavedAt } from "../ui/format-saved-at";
-import { makeToolbarButton, setToolbarButtonIcon } from "../ui/toolbar-button";
 
 import type { SyncView } from "./save-sync";
 import type { SaveState, SketchMeta } from "./sketch-saver";
 
 const t = savingMessages(pageLocale());
+const auto = autosaveMessages(pageLocale());
+
+/** 「保存中」がこれより長いと、時間がかかっていると言う (`auto-saver.ts` と同じ)。 */
+const SLOW_MS = 5_000;
+
+/** パネルを閉じている間、保存した直後に「保存しました」と添えておく長さ。 */
+const FRESH_MS = 2_400;
 
 /** 送るのを止めた理由の文言 (#1041)。サーバーの `SyncStop` と揃える。 */
 const SYNC_STOP_REASONS: Readonly<Record<string, string>> = {
@@ -81,51 +83,164 @@ export function describeSync(sync: SyncView | null): string | null {
   return t.sentences(head, isResumable(sync) ? t.syncResumable : t.syncGone);
 }
 
-/**
- * 保存の状態の文面 (読み上げの `status` に流す)。
- *
- * 最後の実行を自動保存から外したら (#959)、状態の後にそのことを続ける。外した実行は
- * 送らないので、状態 (未保存の変更がある・前の実行を保存中・保存できた) はそのまま
- * 正しく、それだけでは「今動かした中身がなぜ保存されないか」が分からない。
- *
- * Gist へ後から送る作品で、同期に作者の操作が要るときは、さらにその案内を続ける (#1041 / #1188)。
- */
-export function describeSaveState(state: SaveState): string {
-  const base = describeStatus(state);
+/** 状態に添える操作。 */
+export type SaveAction = "save" | "retry" | "login" | "merge" | "terms";
+
+export interface SaveNotice {
+  readonly status: "saved" | "dirty" | "saving" | "failed";
+  /** 見える言葉。印に添える一語で足りるようにする (ADR 1461 決定 11)。 */
+  readonly words: string;
+  /** 事情と次に起きることまで言う文。乗せたときの説明と読み上げに渡す。 */
+  readonly detail: string;
+  readonly action: SaveAction | null;
+  readonly actionLabel?: string;
+  /** 読み上げにも渡すか (失敗は、これが無くても渡す)。 */
+  readonly announce?: boolean;
+}
+
+/** 状態を、見える言葉とできることにする。 */
+export function describeSave(state: SaveState): SaveNotice {
   switch (state.status) {
+    case "unsaved":
+      return state.sketchId === null
+        ? {
+            status: "dirty",
+            words: t.draftLabel,
+            detail: t.draftDetail,
+            action: null,
+          }
+        : {
+            status: "dirty",
+            words: t.unsaved,
+            detail: t.notInGistDetail,
+            action: "save",
+            actionLabel: t.saveAsIs,
+          };
     case "dirty":
+      return describeDirty(state);
     case "saving":
-    case "saved":
-      return t.sentences(
-        ...[
-          base,
-          state.skippedRun === null ? null : t.skippedSyntaxError,
-          describeSync(state.sync),
-        ].filter((part) => part !== null)
-      );
-    default:
-      // 未保存 (自動保存しない)・失敗 (理由を優先する)・凍結 (保存しない) では言わない。
-      return base;
+      return {
+        status: "saving",
+        words: auto.saving,
+        detail: auto.saving,
+        action: null,
+      };
+    case "saved": {
+      // 受け取りは済んでいるが、ログインし直すまで Gist には届かない。
+      if (state.sync?.signedOut === true && state.sync.pending > 0) {
+        return {
+          status: "failed",
+          words: t.syncLabel,
+          detail: t.syncSignedOut,
+          action: "login",
+          actionLabel: t.logInAgain,
+        };
+      }
+      const words =
+        state.savedAt === null
+          ? auto.allSaved
+          : auto.savedAt(formatSavedAt(state.savedAt));
+      return { status: "saved", words, detail: words, action: null };
+    }
+    case "error":
+      return { status: "failed", ...describeError(state) };
+    case "frozen":
+      return {
+        status: "failed",
+        words: t.frozenLabel,
+        detail: t.frozenStatus,
+        action: null,
+      };
   }
 }
 
-function describeStatus(state: SaveState): string {
-  switch (state.status) {
-    case "unsaved":
-      return t.unsaved;
-    case "dirty":
-      return t.unsavedChanges;
-    case "saving":
-      return t.saving;
-    case "saved":
-      return state.savedAt === null
-        ? t.saved
-        : t.savedAt(formatSavedAt(state.savedAt));
-    case "error":
-      return state.message ?? t.saveFailed;
-    case "frozen":
-      return t.frozenStatus;
+function describeDirty(state: SaveState): SaveNotice {
+  // 構文エラーのある中身は動かないので、実行しても送らない (#959)。
+  if (state.skippedRun !== null) {
+    return {
+      status: "dirty",
+      words: t.syntaxError,
+      detail: t.syntaxErrorDetail,
+      action: "save",
+      actionLabel: t.saveAsIs,
+      announce: true,
+    };
   }
+  const base = { status: "dirty", words: t.unsaved } as const;
+  switch (state.pending) {
+    case "manual":
+      return {
+        ...base,
+        detail: t.restoredDetail,
+        action: "save",
+        actionLabel: t.saveAsIs,
+      };
+    case "soon":
+      return { ...base, detail: t.unsavedSoonDetail, action: null };
+    default:
+      return { ...base, detail: t.unsavedRunDetail, action: null };
+  }
+}
+
+function describeError(state: SaveState): Omit<SaveNotice, "status"> {
+  const reason = state.message ?? auto.failed;
+  switch (state.failure) {
+    case "conflict":
+      return {
+        words: t.conflictShort,
+        detail: t.conflictDetail,
+        action: "merge",
+        actionLabel: t.mergeShort,
+      };
+    case "terms":
+      return {
+        words: t.unsaved,
+        detail: reason,
+        action: "terms",
+        actionLabel: t.reviewTerms,
+      };
+    case "loggedOut":
+      return {
+        words: t.unsaved,
+        detail: reason,
+        action: "login",
+        actionLabel: t.logInAgain,
+      };
+    case "limited":
+      return {
+        words:
+          state.limitedUntil === null
+            ? auto.failed
+            : auto.limited(formatSaveTime(state.limitedUntil)),
+        detail: reason,
+        action: null,
+      };
+    case "offline":
+    case "server": {
+      const offline = state.failure === "offline";
+      const words = offline ? auto.offline : auto.failed;
+      const retry = { action: "retry", actionLabel: auto.retry } as const;
+      // 自動で送り直すのは Gist のある作品だけ。まだ作品でなければ「作品にする」が残っている。
+      if (state.gist === null) {
+        return state.sketchId === null
+          ? { words, detail: reason, action: null }
+          : { words, detail: reason, ...retry };
+      }
+      const detail = offline ? auto.offlineDetail : auto.serverDetail;
+      return { words, detail, ...retry };
+    }
+    default:
+      // 直し方は理由にしか書いていないので、これだけは見える所に出す。
+      return { words: reason, detail: reason, action: null };
+  }
+}
+
+/** パネルを閉じている間、開くボタンに添える短い言葉。保存済みなら空。 */
+export function shortSaveLabel(state: SaveState): string {
+  const { status, words } = describeSave(state);
+  if (status === "saved") return "";
+  const reasoned = state.failure === "rejected" || state.failure === null;
+  return state.status === "error" && reasoned ? auto.failed : words;
 }
 
 /**
@@ -138,28 +253,41 @@ export function describeDraft(draftSavedAt: number | null): string | null {
   return draftSavedAt === null ? null : t.draftAt(formatSavedAt(draftSavedAt));
 }
 
-/**
- * 保存のボタンのホバーの文面。名前 (「保存」) の後に、保存の状態と下書きの退避を続ける。
- * 読み上げは名前と説明 (`aria-describedby`) を別に読むので、ここはマウスの人のためのもの。
- */
-export function saveButtonTitle(
+/** 状態に乗せたときの説明。パネルでは省いた分 (版・同期・下書き) を続ける。 */
+export function saveTitle(
   state: SaveState,
   draftSavedAt: number | null
 ): string {
-  const draft = describeDraft(draftSavedAt);
-  return [t.save, describeSaveState(state), draft]
-    .filter((part) => part !== null)
-    .join(" — ");
+  const { detail } = describeSave(state);
+  const quiet = state.status === "frozen" || state.status === "error";
+  const sync = quiet ? null : describeSync(state.sync);
+  return t.sentences(
+    ...[
+      detail,
+      // ログインの切れた知らせは、状態がもう言っている。
+      sync === detail ? null : sync,
+      describeDraft(draftSavedAt),
+    ].filter((part) => part !== null)
+  );
 }
 
 export interface SavePanelOptions {
+  /** 「作品にする」のボタン (「作品」のタブの、保存前の案内の中)。 */
+  readonly button: HTMLButtonElement;
+  /** 保存先の説明を開くボタン (同じ案内の中)。 */
+  readonly about: HTMLButtonElement;
+  /** パネルを閉じている間の、短い言葉の置き場。 */
+  readonly brief: HTMLElement | null;
   /**
-   * 保存が押された。初回だけ公開範囲が付く (2 回目以降は null)。
+   * 今すぐ送る。初回だけ公開範囲が付く (2 回目以降は null)。
    *
-   * タイトルはここで尋ねない。名前は作品情報の名前欄が常時持っている (#41 の 3) ので、
-   * 保存のたびに聞き直すと同じことを 2 か所で決めることになる。
+   * タイトルはここで尋ねない。名前は作品情報の名前欄が常時持っている (#41 の 3)。
    */
   onSave(visibility: SketchMeta["visibility"] | null): void;
+  /** ログインし直して、同じ作品へ戻る。 */
+  onLogin(): void;
+  /** 先に保存された版と、手元を合わせる (#664)。 */
+  onMerge(): void;
   /**
    * 初回に作るときの公開範囲 (#87 の段階 5)。
    *
@@ -170,68 +298,44 @@ export interface SavePanelOptions {
 }
 
 export class SavePanel {
-  readonly #host: HTMLElement;
-  readonly #onSave: SavePanelOptions["onSave"];
-  readonly #button: HTMLButtonElement;
-  readonly #status: HTMLElement;
+  readonly #options: SavePanelOptions;
+  readonly #root = document.createElement("span");
+  readonly #view: SaveViewHandle;
+  readonly #destination: HTMLButtonElement;
   readonly #revision = document.createElement("span");
-  readonly #draft: HTMLElement;
-  readonly #getVisibility: SavePanelOptions["getVisibility"];
   #state: SaveState | null = null;
   #draftSavedAt: number | null = null;
+  #slow: ReturnType<typeof setTimeout> | null = null;
+  #briefTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(host: HTMLElement, options: SavePanelOptions) {
-    this.#host = host;
-    this.#onSave = options.onSave;
-    this.#getVisibility = options.getVisibility;
-    this.#host.classList.add("save-panel");
+    this.#options = options;
+    host.classList.add("save-panel");
+    this.#root.id = "save-state";
+    this.#view = mountSaveView(this.#root);
 
-    this.#button = makeToolbarButton({
-      id: "save",
-      icon: "cloudUpload",
-      label: t.save,
-      onClick: () => this.save(),
-    });
-    this.#button.classList.add("save-btn");
+    options.button.addEventListener("click", () => this.save());
+
+    // 保存先の説明は、押したときだけ開く。作品になる前は案内の中、なった後は見出しから。
+    // 見出しでは、いまの版の短い番号も一緒に出す。
+    const place = storageEnvironment(location.origin, pageLocale()) + " · Gist";
+    this.#destination = document.createElement("button");
+    this.#destination.type = "button";
+    this.#destination.className = "save-destination";
+    this.#destination.title = t.storage;
+    this.#destination.setAttribute("aria-haspopup", "dialog");
     this.#revision.id = "save-revision";
-    this.#button.appendChild(this.#revision);
-
-    // 状態は保存アイコンの色とドットが持つが、**色もドットも読み上げられない**。
-    // 支援技術へは文字で伝える (画面から消すのは見た目の話で、これごと消すと
-    // 保存できていないことに気付けなくなる)。
-    //
-    // ボタンの**名前**ではなく**説明**として渡すのがここの要点。名前に混ぜると
-    // 「保存」を押すつもりでホバーするたび状態まで読まされ、`保存 (保存しました
-    // (8/14 18:03))` のような入れ子になる。読み上げは「保存 ボタン、未保存の
-    // 変更があります」と続けて読む。
-    this.#status = document.createElement("span");
-    this.#status.className = "save-status-sr";
-    this.#status.id = "save-status";
-    this.#status.setAttribute("role", "status");
-    // 下書きの退避は説明の 2 つ目。**読み上げの `status` には載せない** — 打鍵のたびに
-    // 書き直されるので、載せると書いている間ずっと読み上げが割り込む。
-    this.#draft = document.createElement("span");
-    this.#draft.className = "save-status-sr";
-    this.#draft.id = "save-draft";
-    this.#button.setAttribute(
-      "aria-describedby",
-      `${this.#status.id} ${this.#draft.id} ${this.#revision.id}`
-    );
-
-    // 保存を遮らず、タッチ操作でも保存前後に読み返せるようにする。
-    const destination = document.createElement("button");
-    destination.type = "button";
-    destination.className = "save-destination";
-    destination.textContent =
-      storageEnvironment(location.origin, pageLocale()) + " · Gist";
-    destination.title = t.storage;
-    destination.setAttribute("aria-haspopup", "dialog");
+    const placeName = document.createElement("span");
+    placeName.textContent = place;
+    for (const node of [placeName, this.#revision]) {
+      this.#destination.appendChild(node);
+    }
     const dialog = document.createElement("dialog");
     dialog.className = "account-consent";
     dialog.setAttribute("aria-labelledby", "save-destination-title");
     const heading = document.createElement("h2");
     heading.id = "save-destination-title";
-    heading.textContent = t.storageOf(destination.textContent);
+    heading.textContent = t.storageOf(place);
     dialog.appendChild(heading);
     for (const paragraph of storageNotice()) dialog.appendChild(paragraph);
     const close = document.createElement("button");
@@ -241,56 +345,63 @@ export class SavePanel {
     close.addEventListener("click", () => dialog.close());
     dialog.appendChild(close);
     frameDialog(dialog);
-    destination.addEventListener("click", () => dialog.showModal());
+    for (const opener of [this.#destination, options.about]) {
+      opener.addEventListener("click", () => dialog.showModal());
+    }
 
     // Gist へは帯の「情報」(ADR 0110 決定 3) から、作品ページへは帯の「共有」(別の窓で見る・URL を
     // コピー) と出口から行く (ADR 0110 決定 2 / ADR 0099 決定 2)。
-    for (const node of [
-      this.#status,
-      this.#draft,
-      this.#button,
-      destination,
-      dialog,
-    ]) {
-      this.#host.appendChild(node);
+    for (const node of [this.#root, this.#destination, dialog]) {
+      host.appendChild(node);
     }
   }
 
   /** 状態を描き直す。 */
   render(state: SaveState): void {
-    if (this.#state?.status !== state.status) {
-      setToolbarButtonIcon(
-        this.#button,
-        state.status === "saved" ? "cloudCheck" : "cloudUpload"
-      );
-    }
+    const previous = this.#state;
     this.#state = state;
-    const revision = state.gist?.revision.slice(0, 7);
-    const label = {
-      saved: revision ?? t.saved,
-      dirty: revision ? t.unsavedMark(revision) : t.unsaved,
-      unsaved: t.unsaved,
-      saving: revision ? t.savingMark(revision) : t.savingLabel,
-      error: revision ? t.failedMark(revision) : t.failedLabel,
-      frozen: t.frozenLabel,
-    }[state.status];
-    this.#revision.textContent = label;
-    const status = document.getElementById("inspect-status");
-    if (status) status.textContent = state.status === "saved" ? "" : label;
-    // 見た目 (色とドット) は CSS が属性から決める。E2E も意匠ではなくこちらを見る。
-    this.#button.dataset.saveStatus = state.status;
-    // 最後の実行を自動保存から外した理由 (#959)。E2E もここを見る。
-    if (state.skippedRun === null) delete this.#button.dataset.skippedRun;
-    else this.#button.dataset.skippedRun = state.skippedRun;
+    if (this.#slow !== null && state.status !== "saving") {
+      clearTimeout(this.#slow);
+      this.#slow = null;
+    }
+    if (state.status === "saving" && this.#slow === null) {
+      this.#slow = setTimeout(() => {
+        this.#root.title = auto.savingSlowDetail;
+      }, SLOW_MS);
+    }
+
+    const notice = describeSave(state);
+    this.#view.show({
+      status: notice.status,
+      words: notice.words,
+      detail: notice.detail,
+      at: state.savedAt,
+      action: this.#action(notice),
+      announce: notice.announce ?? false,
+    });
+
+    // 見た目は部品が持つ。E2E と、失敗の間パネルを薄めない決まり (editor-tools.css) が見る属性。
+    const { dataset } = this.#root;
+    dataset.saveStatus = state.status;
+    if (state.skippedRun === null) delete dataset.skippedRun;
+    else dataset.skippedRun = state.skippedRun;
     // **Gist に載っているかどうかは status とは別の軸** (#87 の段階 4)。未保存の変更が
     // あっても前の版は載っているし、凍結した作品はもう載っていない (ADR 0026)。
-    this.#button.dataset.gist = state.gist === null ? "none" : "present";
-    // 名前は「保存」のまま動かさない。状態は `aria-describedby` の先が持つ。
-    this.#status.textContent = describeSaveState(state);
-    this.#paintDraft();
-    // 凍結した作品は押しても何も起きない。押せる形のまま置くと「保存できる」と読める。
-    this.#button.disabled =
-      state.status === "saving" || state.status === "frozen";
+    dataset.gist = state.gist === null ? "none" : "present";
+
+    // 言葉が要る間は、保存先の説明に場所を取らせない。
+    this.#destination.hidden = notice.status !== "saved";
+    this.#revision.textContent = state.gist?.revision.slice(0, 7) ?? "";
+    // 送っている間にもう 1 度押しても、同じ作品を 2 つ作らない。
+    this.#options.button.disabled = state.status === "saving";
+
+    this.#renderBrief(
+      shortSaveLabel(state),
+      state.status === "saved" &&
+        state.savedAt !== null &&
+        state.savedAt !== previous?.savedAt
+    );
+    this.#paintTitle();
   }
 
   /**
@@ -299,42 +410,76 @@ export class SavePanel {
    */
   setDraftSavedAt(savedAt: number | null): void {
     this.#draftSavedAt = savedAt;
-    this.#paintDraft();
+    // 時刻そのものは文面を経由せずに読めるようにしておく (E2E はこちらを見る)。
+    if (savedAt === null) delete this.#root.dataset.draftSavedAt;
+    else this.#root.dataset.draftSavedAt = String(savedAt);
+    this.#paintTitle();
   }
 
-  #paintDraft(): void {
-    const savedAt = this.#draftSavedAt;
-    this.#draft.textContent = describeDraft(savedAt) ?? "";
-    // 時刻そのものは文面を経由せずに読めるようにしておく (E2E はこちらを見る)。
-    if (savedAt === null) delete this.#button.dataset.draftSavedAt;
-    else this.#button.dataset.draftSavedAt = String(savedAt);
-    // ホバーの文面。状態がまだ無い (描く前) うちは名前だけ。
-    this.#button.title =
-      this.#state === null ? t.save : saveButtonTitle(this.#state, savedAt);
+  #paintTitle(): void {
+    if (this.#state === null) return;
+    this.#root.title = saveTitle(this.#state, this.#draftSavedAt);
+  }
+
+  #renderBrief(words: string, fresh: boolean): void {
+    const { brief } = this.#options;
+    if (brief === null) return;
+    if (fresh) {
+      this.#flashBrief();
+      return;
+    }
+    // 保存した直後の言葉は、保存済みのまま描き直されても残す。
+    if (words === "" && this.#briefTimer !== null) return;
+    if (this.#briefTimer !== null) clearTimeout(this.#briefTimer);
+    this.#briefTimer = null;
+    brief.textContent = words;
+  }
+
+  #flashBrief(): void {
+    const { brief } = this.#options;
+    if (brief === null) return;
+    if (this.#briefTimer !== null) clearTimeout(this.#briefTimer);
+    brief.textContent = auto.saved;
+    this.#briefTimer = setTimeout(() => {
+      this.#briefTimer = null;
+      brief.textContent =
+        this.#state === null ? "" : shortSaveLabel(this.#state);
+    }, FRESH_MS);
+  }
+
+  #action({ action, actionLabel }: SaveNotice): HTMLElement | null {
+    if (action === null || actionLabel === undefined) return null;
+    return actionButton(actionLabel, () => {
+      if (action === "login") this.#options.onLogin();
+      else if (action === "merge") this.#options.onMerge();
+      else this.save();
+    });
   }
 
   /**
-   * ⌘/Ctrl + S (#1296)。ボタンを押したのと同じにするため、ボタンを押す。保存中・凍結中で
-   * 押せない間は何も起きない。
+   * ⌘/Ctrl + S (#1296)。実行を待たずに今すぐ送る。送るものが無ければ、保存できていることを
+   * もう一度見せる。
    */
   press(): void {
-    this.#button.click();
+    const state = this.#state;
+    if (state === null || state.status === "frozen") return;
+    // 作っている途中。もう 1 つ作らない。
+    if (state.status === "saving" && state.gist === null) return;
+    if (state.status === "saved") {
+      this.#view.flash();
+      this.#flashBrief();
+      return;
+    }
+    this.save();
   }
 
-  /**
-   * 押されたら保存する。**尋ねない** (#87 の段階 5)。
-   *
-   * 初回だけは器を作る値 (名前と公開範囲) が要る。名前は作品情報の名前欄が、
-   * 公開範囲は設定が、それぞれ押す前から持っているので、ここで聞き直すものは何も
-   * 残らない。
-   */
-  /** 保存する。ボタンを押したときと、保存前の「共有」の案内から (#711)。 */
+  /** 今すぐ送る。「作品にする」と ⌘S と、保存前の「共有」の案内から (#711)。 */
   save(): void {
     // 2 回目からは公開範囲も要らない (変えるのは「共有」の役 — #711)。
     if (this.#state !== null && this.#state.sketchId !== null) {
-      this.#onSave(null);
+      this.#options.onSave(null);
       return;
     }
-    this.#onSave(this.#getVisibility());
+    this.#options.onSave(this.#options.getVisibility());
   }
 }

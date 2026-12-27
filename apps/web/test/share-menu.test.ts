@@ -73,7 +73,7 @@ describe("liveStatusLine", () => {
       liveStatusLine({ ...SAVED_PUBLIC, visibility: "unlisted", saved: false })
     ).toContain("限定公開なので");
     expect(liveStatusLine({ ...SAVED_PUBLIC, saved: false })).toContain(
-      "まだ Gist に保存していない"
+      "作品にすると"
     );
   });
 
@@ -144,7 +144,7 @@ describe("visibilityNote (#551 / #451)", () => {
 
   it("公開でも一覧に載らない作品では、載ると言わずに理由を言う", () => {
     expect(visibilityNote({ ...SAVED_PUBLIC, listingHold: "template" })).toBe(
-      "このままでは一覧に載りません (雛形から変えていません)。書き換えて保存すると載ります"
+      "このままでは一覧に載りません (雛形から変えていません)。書き換えて実行すると載ります"
     );
     // 限定公開ならどのみち載らないので、理由は言わない。
     expect(
@@ -180,7 +180,7 @@ describe("shareLabel", () => {
       "共有 (ライブ中)"
     );
     expect(shareLabel({ ...SAVED_PUBLIC, sketchId: null }, false)).toBe(
-      "共有 (まだ保存していません)"
+      "共有 (作品にすると使えます)"
     );
   });
 

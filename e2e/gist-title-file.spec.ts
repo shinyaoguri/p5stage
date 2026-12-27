@@ -18,7 +18,7 @@ import {
   openEditor,
   readGistFiles,
   saveAgain,
-  saveButton,
+  saveState,
   saveNewSketch,
   setProjectName,
   typeIntoEditor,
@@ -96,7 +96,7 @@ test.describe("Gist のタイトルファイル", () => {
     expect(names).toEqual(
       expect.arrayContaining(["index.html", "sketch.js", "style.css"])
     );
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
   });
 
   test("改名してからコードを保存しても、古いタイトルファイルは残らない", async ({

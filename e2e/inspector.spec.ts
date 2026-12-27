@@ -42,7 +42,7 @@ test("パネルは 5 つのタブに分かれ、切り替えも開閉も作品�
   await page.locator("#project-name").fill("Tidal Lines");
   await expect(title).toHaveText("Tidal Lines");
   const before = await stage.boundingBox();
-  const save = await page.locator("#save").boundingBox();
+  const save = await page.locator("#save-state").boundingBox();
   for (const [name, content] of [
     ["表示", "#view-mode-controls"],
     ["アセット", "#assets-panel-body"],
@@ -58,8 +58,8 @@ test("パネルは 5 つのタブに分かれ、切り替えも開閉も作品�
     await expect(dock.getByRole("tabpanel")).toHaveCount(1);
     await expect(dock.locator(content)).toBeVisible();
     await expectPlainFrame(dock);
-    // 保存と全画面は、どのタブでも同じ所から押せる。
-    expect(await page.locator("#save").boundingBox()).toEqual(save);
+    // 保存の状態と全画面は、どのタブでも同じ所にある。
+    expect(await page.locator("#save-state").boundingBox()).toEqual(save);
     await expect(page.locator("#fullscreen")).toBeInViewport({ ratio: 1 });
     expect(await stage.boundingBox()).toEqual(before);
   }
@@ -69,11 +69,11 @@ test("パネルは 5 つのタブに分かれ、切り替えも開閉も作品�
   await openInspector(page, "view");
   await page.locator("#inspect-close").click();
   await expect(dock).toBeHidden();
-  await expect(page.locator("#inspect-status")).toHaveText("未保存");
+  await expect(page.locator("#inspect-status")).toHaveText("下書き");
   expect(await stage.boundingBox()).toEqual(before);
   await page.locator("#inspect-open").click();
   await expect(dock).toHaveAttribute("data-tab", "view");
-  await expect(page.locator("#save-revision")).toHaveText("未保存");
+  await expect(page.locator("#save-state")).toContainText("下書き");
 });
 
 test("1280×720 では、保存した作品でも「作品」と「表示」が送らずに収まる", async ({
@@ -95,11 +95,11 @@ test("1280×720 では、保存した作品でも「作品」と「表示」が�
   await switchVisibility(page, "public");
   await expect(page.locator("#share-visibility-note")).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
-  // 見出しは、いちばん長い「未保存」の間も 1 段に収まる。
+  // 見出しは、「未保存」の間も 1 段に収まる。
   const head = page.locator(".inspector-head");
   const height = (await head.boundingBox())!.height;
   await typeIntoEditor(page, "// 書き換え");
-  await expect(page.locator("#save")).toHaveAttribute(
+  await expect(page.locator("#save-state")).toHaveAttribute(
     "data-save-status",
     "dirty"
   );

@@ -22,7 +22,7 @@ import {
   projectName,
   readGistFiles,
   saveAgain,
-  saveButton,
+  saveState,
   saveNewSketch,
   switchVisibility,
   typeIntoEditor,
@@ -283,12 +283,12 @@ test.describe("派生", () => {
 
     // 公開の親からの派生は公開を継ぐ (#165)。中身は親のまま (ADR 0084 の unchanged_fork)。
     const forkedId = await fork(page, FOREIGN_ID);
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
 
     await openShareMenu(page);
     const note = page.locator("#share-visibility-note");
     await expect(note).toHaveText(
-      "このままでは一覧に載りません (派生元から変えていません)。書き換えて保存すると載ります"
+      "このままでは一覧に載りません (派生元から変えていません)。書き換えて実行すると載ります"
     );
 
     // 公開にし直すときの確認も、載ると言わずに載らない理由を言う。

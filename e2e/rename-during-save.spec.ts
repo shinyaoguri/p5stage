@@ -14,9 +14,10 @@ import {
   openFile,
   readGistFiles,
   saveNewSketch,
-  saveButton,
+  saveState,
   setProjectName,
   typeIntoEditor,
+  saveNow,
 } from "./helpers";
 
 /** 作品の Gist の ID。 */
@@ -77,13 +78,13 @@ test.describe("コード保存の応答を待つ間の改名 (#780)", () => {
     await openFile(page, "sketch.js");
     await typeIntoEditor(page, "// SAVED_WHILE_RENAMING");
     const hold = await holdNextCodeSave(page, id);
-    await page.locator("#save").click();
+    await saveNow(page);
     await hold.held;
 
     // 改名を予約し (800 ミリ秒待ち)、その待ちの間にコード保存を着地させる。
     await setProjectName(page, "E2E 保存中の改名 (改)");
     hold.release();
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
 
     await expect
       .poll(() => storedTitle(page, id))
@@ -103,7 +104,7 @@ test.describe("コード保存の応答を待つ間の改名 (#780)", () => {
     await openFile(page, "sketch.js");
     await typeIntoEditor(page, "// SAVED_AFTER_RENAME");
     const hold = await holdNextCodeSave(page, id);
-    await page.locator("#save").click();
+    await saveNow(page);
     await hold.held;
 
     // 改名 (D1 と Gist の見出し) を終えてから、止めていたコード保存を送り出す。
@@ -116,7 +117,7 @@ test.describe("コード保存の応答を待つ間の改名 (#780)", () => {
     await renamed;
     hold.release();
 
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
     await expect(page.locator("#save-conflict-banner")).toBeHidden();
     expect(await storedTitle(page, id)).toBe("E2E 改名が先 (改)");
     const saved = await readGistFiles(page.request, gistId);

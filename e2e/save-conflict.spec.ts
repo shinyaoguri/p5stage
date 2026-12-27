@@ -17,10 +17,12 @@ import {
   openFile,
   readGistFiles,
   saveAgain,
-  saveButton,
+  saveState,
   saveNewSketch,
   setProjectName,
   typeIntoEditor,
+  saveNow,
+  saveStatus,
 } from "./helpers";
 
 /** 作品の Gist の ID。保存済みの作品だけ。 */
@@ -35,7 +37,7 @@ async function gistIdOf(page: Page, sketchId: string): Promise<string> {
 async function openInAnotherTab(page: Page, sketchId: string): Promise<Page> {
   const other = await page.context().newPage();
   await other.goto(`/edit?sketch=${sketchId}`);
-  await expect(saveButton(other)).toHaveAttribute("data-save-status", "saved");
+  await expect(saveState(other)).toHaveAttribute("data-save-status", "saved");
   return other;
 }
 
@@ -57,13 +59,13 @@ test.describe("2 つのタブからの保存 (#664)", () => {
     // 古いタブ (追加を知らない) で別のファイルを書いて保存する。
     await openFile(page, "sketch.js");
     await typeIntoEditor(page, "// EDITED_IN_STALE_TAB");
-    await page.locator("#save").click();
+    await saveNow(page);
 
     // 書かずに断られる。正本には足したファイルが残っている。
     const banner = page.locator("#save-conflict-banner");
     await expect(banner).toBeVisible();
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "error");
-    await expect(page.locator("#save-revision")).toContainText("保存失敗");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "error");
+    await expect(saveStatus(page)).toHaveText("ほかで更新あり");
     // 競合を解消するまで、設定を閉じても打鍵中でも失敗が読める。
     await page.locator("#editor .view-lines").click();
     await page.keyboard.press("ArrowRight");
@@ -73,14 +75,14 @@ test.describe("2 つのタブからの保存 (#664)", () => {
     );
     await expect(page.locator(".chrome")).toHaveCSS("opacity", "0.19");
     await expect(page.locator(".inspector-head")).toHaveCSS("opacity", "1");
-    await expect(page.locator(".save-destination")).toBeInViewport();
+    await expect(saveStatus(page)).toBeInViewport();
     await expect(page.locator("#inspect-close")).toBeInViewport();
     await page.locator("#inspect-close").click();
     await page.locator("#editor .view-lines").click();
     await page.keyboard.press("ArrowLeft");
     await expect(page.locator(".chrome")).toHaveCSS("opacity", "0.19");
     await expect(page.locator("#editor-tools")).toHaveCSS("opacity", "1");
-    await expect(page.locator("#inspect-status")).toContainText("保存失敗");
+    await expect(page.locator("#inspect-status")).toHaveText("ほかで更新あり");
     await page.locator("#inspect-open").click();
     const kept = await readGistFiles(page.request, gistId);
     expect(kept["added.js"]).toContain("ADDED_IN_OTHER_TAB");
@@ -119,9 +121,9 @@ test.describe("2 つのタブからの保存 (#664)", () => {
 
     await openFile(page, "sketch.js");
     await typeIntoEditor(page, "// AFTER_RENAME_ELSEWHERE");
-    await page.locator("#save").click();
+    await saveNow(page);
 
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
     await expect(page.locator("#save-conflict-banner")).toBeHidden();
     const saved = await readGistFiles(page.request, gistId);
     expect(saved["sketch.js"]).toContain("AFTER_RENAME_ELSEWHERE");
@@ -158,7 +160,7 @@ test.describe("2 つのタブからの保存 (#664)", () => {
 
     await openFile(page, "sketch.js");
     await typeIntoEditor(page, "// EDITED_AFTER_RENAME");
-    await page.locator("#save").click();
+    await saveNow(page);
 
     await expect(page.locator("#save-conflict-banner")).toBeVisible();
     const kept = await readGistFiles(page.request, gistId);
@@ -192,9 +194,9 @@ test.describe("2 つのタブからの保存 (#664)", () => {
 
     await openFile(page, "sketch.js");
     await typeIntoEditor(page, "// EDITED_AFTER_OWN_RENAME");
-    await page.locator("#save").click();
+    await saveNow(page);
 
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
     await expect(page.locator("#save-conflict-banner")).toBeHidden();
     const saved = await readGistFiles(page.request, gistId);
     expect(saved["sketch.js"]).toContain("EDITED_AFTER_OWN_RENAME");

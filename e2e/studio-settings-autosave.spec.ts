@@ -63,18 +63,18 @@ test.describe("スタジオの設定の自動保存 (#1463)", () => {
     // 通信が切れている。つながると、何もしなくても残る。
     await context.setOffline(true);
     await description.fill("オフラインで書いた");
-    await expect(state(page)).toContainText("つながったら自動で保存します");
+    await expect(state(page)).toContainText("オフライン");
     await context.setOffline(false);
     await autoSaved(edit);
 
-    // サーバーの不調。「今すぐやり直す」で待たずに送れる。
+    // サーバーの不調。「再試行」で待たずに送れる。
     let stop = await intercept(page, id, (route) =>
       route.fulfill({ status: 503, json: { error: "unavailable" } })
     );
     await description.fill("不調の間に書いた");
-    await expect(state(page)).toContainText("自動でやり直しています");
+    await expect(state(page)).toContainText("保存できません");
     await stop();
-    await state(page).getByRole("button", { name: "今すぐやり直す" }).click();
+    await state(page).getByRole("button", { name: "再試行" }).click();
     await autoSaved(edit);
 
     // ログイン切れ。書きかけを残したまま、別のタブでログインし直せる。
@@ -115,7 +115,7 @@ test.describe("スタジオの設定の自動保存 (#1463)", () => {
     await click;
     await expect(page).toHaveURL(`/studios/${id}/settings`);
     await stop();
-    await state(page).getByRole("button", { name: "今すぐやり直す" }).click();
+    await state(page).getByRole("button", { name: "再試行" }).click();
     await autoSaved(page.locator("#studio-edit"));
   });
 });

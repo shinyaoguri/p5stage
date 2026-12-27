@@ -46,7 +46,7 @@ export const submitMessages = defineMessages(
     visibility: "Visibility",
     unlistedChoice: "Unlisted (anyone with the URL)",
     publicChoice: "Public (shown in the gallery)",
-    saveFirst: "This sketch is saved first, then submitted.",
+    saveFirst: "This draft becomes a sketch first, then it's submitted.",
     saveChanges: "Your unsaved changes are saved first, then submitted.",
     notOwn:
       "You can only submit your own sketches. Remix this one to make it yours.",
@@ -152,7 +152,7 @@ export const submitMessages = defineMessages(
     visibility: "公開範囲",
     unlistedChoice: "限定公開 (URL を知る人だけ)",
     publicChoice: "公開 (ギャラリーに載る)",
-    saveFirst: "この作品はまだ保存していません。保存してから出します。",
+    saveFirst: "まだ作品になっていません。作品にしてから出します。",
     saveChanges: "保存していない変更があります。保存してから出します。",
     notOwn: "出せるのは自分の作品だけです。派生させてから出してください。",
     noTargets: "所属するスタジオに、作品を出せるコレクションがありません。",

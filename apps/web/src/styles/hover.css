@@ -31,15 +31,9 @@
       .file-tab-add,
       a[href].chip,
       button.chip
-    ):hover:not(
-      :focus-visible,
-      :disabled,
-      [aria-disabled="true"],
-      [data-save-status="error"]
-    ) {
-    /* エディタの保存状態と操作列には ID 指定の平常色がある。 */
+    ):hover:not(:focus-visible, :disabled, [aria-disabled="true"]) {
+    /* エディタの操作列には ID 指定の平常色がある。 */
     &,
-    &#save,
     #editor-tools & {
       background: var(--fg);
       color: var(--bg);

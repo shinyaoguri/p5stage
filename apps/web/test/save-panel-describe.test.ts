@@ -1,37 +1,45 @@
 /**
- * 保存のボタンの説明とホバーの文面 (ADR 0099 決定 6)。
- *
- * 下書きの印を帯に別に置くのをやめ、端末へ退避した時刻を保存のボタンの説明へ畳んだ。
- * 名前は「保存」のまま動かさず (押すと何が起きるかだけ)、状態と退避は説明が持つ。
+ * エディタの保存の状態の言葉 (ADR 1461)。「保存」ボタンが無いので、次に起きることと
+ * できることを状態そのものが言う。端末へ退避した時刻は、乗せたときの説明が持つ
+ * (ADR 0099 決定 6)。
  */
 
 import { describe, expect, it } from "vitest";
 
 import {
   describeDraft,
-  describeSaveState,
+  describeSave,
   describeSync,
   isResumable,
-  saveButtonTitle,
+  saveTitle,
+  shortSaveLabel,
 } from "../src/scripts/sketch/save-panel";
 import type { SyncView } from "../src/scripts/sketch/save-sync";
 import type { SaveState } from "../src/scripts/sketch/sketch-saver";
 import { formatSavedAt } from "../src/scripts/ui/format-saved-at";
 
-const SKIPPED = "構文エラーのため、最後の実行は自動保存していません";
-
 const DIRTY: SaveState = {
   status: "dirty",
   sketchId: "AbCdEfGhIjKlMnOp",
-  gist: null,
+  gist: { id: "g", url: "https://gist.github.com/u/g", revision: "cafe1234" },
   savedAt: null,
   message: null,
+  failure: null,
+  limitedUntil: null,
+  pending: "run",
   savedFiles: null,
   skippedRun: null,
   sync: null,
 };
 
 const DRAFT_AT = Date.UTC(2026, 7, 12, 5, 30);
+
+const SAVED: SaveState = {
+  ...DIRTY,
+  status: "saved",
+  savedAt: DRAFT_AT,
+  pending: null,
+};
 
 describe("describeDraft", () => {
   it("退避していなければ何も言わない", () => {
@@ -45,50 +53,137 @@ describe("describeDraft", () => {
   });
 });
 
-describe("saveButtonTitle", () => {
-  it("名前の後に、未保存の変更と下書きの退避の時刻を続ける", () => {
-    expect(saveButtonTitle(DIRTY, DRAFT_AT)).toBe(
-      `保存 — 未保存の変更があります — 下書きを端末に退避しました (${formatSavedAt(DRAFT_AT)})`
+describe("saveTitle — 状態に乗せたときの説明", () => {
+  it("状態の後に、下書きの退避の時刻を続ける", () => {
+    expect(saveTitle(DIRTY, DRAFT_AT)).toBe(
+      `未保存。実行すると保存します。下書きを端末に退避しました (${formatSavedAt(DRAFT_AT)})`
     );
   });
 
-  it("下書きが無ければ保存の状態だけ (保存が通ると下書きは消える)", () => {
-    const saved: SaveState = { ...DIRTY, status: "saved", savedAt: DRAFT_AT };
-    expect(saveButtonTitle(saved, null)).toBe(
-      `保存 — ${describeSaveState(saved)}`
+  it("保存が通って下書きが無ければ、保存した時刻だけ", () => {
+    expect(saveTitle(SAVED, null)).toBe(`${formatSavedAt(DRAFT_AT)} に保存`);
+  });
+
+  it("保存できない間は、同期の案内より状態を言う", () => {
+    const sync = { pending: 3, stopped: null, signedOut: true };
+    const failed: SaveState = {
+      ...DIRTY,
+      status: "error",
+      failure: "rejected",
+      message: "保存できませんでした",
+      sync,
+    };
+    expect(saveTitle(failed, null)).toBe("保存できませんでした");
+    expect(saveTitle({ ...DIRTY, status: "frozen", sync }, null)).toBe(
+      "Gist が削除されたため保存できません"
     );
-    expect(saveButtonTitle(saved, null)).not.toContain("下書き");
   });
 });
 
-describe("describeSaveState — 構文エラーで外した実行 (#959)", () => {
-  it("未保存の変更に続けて、最後の実行を自動保存していないことを言う", () => {
-    expect(describeSaveState({ ...DIRTY, skippedRun: "syntax-error" })).toBe(
-      `未保存の変更があります。${SKIPPED}`
-    );
-  });
-
-  it("前の実行の保存が着いても、外したことは言い続ける", () => {
-    const saved: SaveState = {
-      ...DIRTY,
-      status: "saved",
-      savedAt: DRAFT_AT,
-      skippedRun: "syntax-error",
-    };
-    expect(describeSaveState(saved)).toBe(
-      `保存しました (${formatSavedAt(DRAFT_AT)})。${SKIPPED}`
-    );
-  });
-
-  it("失敗の理由は外したことより優先する", () => {
+describe("describeSave — 次に起きることと、できること (ADR 1461)", () => {
+  it("まだ作品でない下書きは、このブラウザにだけあると言う", () => {
     expect(
-      describeSaveState({
-        ...DIRTY,
-        status: "error",
-        message: "保存できませんでした",
-        skippedRun: "syntax-error",
-      })
-    ).toBe("保存できませんでした");
+      describeSave({ ...DIRTY, status: "unsaved", sketchId: null, gist: null })
+    ).toMatchObject({
+      words: "下書き",
+      detail: "下書き (このブラウザだけ)",
+      action: null,
+    });
+  });
+
+  it.each([
+    ["run", "未保存。実行すると保存します", null],
+    ["soon", "未保存。まもなく保存します", null],
+    ["manual", "戻した下書きは未保存です", "save"],
+  ] as const)("送っていない変更 (%s)", (pending, detail, action) => {
+    expect(describeSave({ ...DIRTY, pending })).toMatchObject({
+      status: "dirty",
+      words: "未保存",
+      detail,
+      action,
+    });
+  });
+
+  it("構文エラーで外した実行は、読み上げにも渡し、このまま保存もできる (#959)", () => {
+    expect(
+      describeSave({ ...DIRTY, skippedRun: "syntax-error" })
+    ).toMatchObject({
+      words: "構文エラー",
+      detail: "構文エラーのため未保存です",
+      action: "save",
+      announce: true,
+    });
+  });
+
+  it.each([
+    ["offline", "オフライン", "未保存。つながったら自動で保存します", "retry"],
+    [
+      "server",
+      "保存できません",
+      "保存できません。自動でやり直しています",
+      "retry",
+    ],
+    ["loggedOut", "未保存", "理由", "login"],
+    ["terms", "未保存", "理由", "terms"],
+    [
+      "conflict",
+      "ほかで更新あり",
+      "未保存。ほかの場所で先に保存されました",
+      "merge",
+    ],
+    ["limited", "14:30 まで待機", "理由", null],
+    // 直し方は理由にしか書いていないので、見える所に出す。
+    ["rejected", "理由", "理由", null],
+  ] as const)("保存できない (%s)", (failure, words, detail, action) => {
+    const failed: SaveState = {
+      ...DIRTY,
+      status: "error",
+      failure,
+      message: "理由",
+      limitedUntil:
+        failure === "limited" ? new Date(2026, 7, 12, 14, 30).getTime() : null,
+    };
+    expect(describeSave(failed)).toMatchObject({
+      status: "failed",
+      words,
+      detail,
+      action,
+    });
+    // 閉じている間に開くボタンへ添えるのも同じ一語。長い理由だけは、保存できないことだけを言う。
+    expect(shortSaveLabel(failed)).toBe(
+      failure === "rejected" ? "保存できません" : words
+    );
+  });
+
+  it("作品を作れなかったときは、自動でやり直すとは言わない", () => {
+    const failed: SaveState = {
+      ...DIRTY,
+      status: "error",
+      failure: "offline",
+      message: "理由",
+      gist: null,
+    };
+    expect(describeSave({ ...failed, sketchId: null })).toMatchObject({
+      words: "オフライン",
+      detail: "理由",
+      action: null,
+    });
+    // 器だけできていれば「作品にする」はもう無いので、ここからやり直す。
+    expect(describeSave(failed)).toMatchObject({
+      words: "オフライン",
+      detail: "理由",
+      action: "retry",
+    });
+  });
+
+  it("GitHub との連携が切れたら、保存済みでもログインし直す道を出す", () => {
+    const sync = { pending: 3, stopped: null, signedOut: true };
+    expect(describeSave({ ...SAVED, sync })).toMatchObject({
+      status: "failed",
+      action: "login",
+    });
+    expect(shortSaveLabel({ ...SAVED, sync })).toBe("Gist に未送信");
+    expect(shortSaveLabel(SAVED)).toBe("");
   });
 });
 
@@ -104,16 +199,10 @@ describe("describeSync — 作者の操作が要るときだけ言う (#1041 / #
     ["届き終えた", { ...PENDING, pending: 0 }],
   ])("%s なら何も言わない", (_, sync) => {
     expect(describeSync(sync)).toBeNull();
-    // 読み上げにもホバーにも、保存できたことだけが出る。
-    const saved: SaveState = {
-      ...DIRTY,
-      status: "saved",
-      savedAt: DRAFT_AT,
-      sync,
-    };
-    const text = `保存しました (${formatSavedAt(DRAFT_AT)})`;
-    expect(describeSaveState(saved)).toBe(text);
-    expect(saveButtonTitle(saved, null)).toBe(`保存 — ${text}`);
+    // 状態にもホバーにも、保存できたことだけが出る。
+    const text = `${formatSavedAt(DRAFT_AT)} に保存`;
+    expect(describeSave({ ...SAVED, sync }).words).toBe(text);
+    expect(saveTitle({ ...SAVED, sync }, null)).toBe(text);
   });
 
   it("止めたら理由と、いまできることを言う。版の数は言わない", () => {
@@ -159,31 +248,11 @@ describe("describeSync — 作者の操作が要るときだけ言う (#1041 / #
     expect(describeSync({ ...signedOut, pending: 0 })).toBeNull();
   });
 
-  it("保存の状態と、外した実行の後に続ける", () => {
-    const saved: SaveState = {
-      ...DIRTY,
-      status: "saved",
-      savedAt: DRAFT_AT,
-      skippedRun: "syntax-error",
-      sync: { ...PENDING, stopped: "diverged" },
-    };
-    expect(describeSaveState(saved)).toBe(
-      `保存しました (${formatSavedAt(DRAFT_AT)})。${SKIPPED}。Gist が p5stage の外で変更されたため、Gist への同期を止めています。${REMEDY}`
-    );
-  });
-
-  it("失敗・凍結の間は、同期の案内より状態を言う (保存できていないのに保存済みと言わない)", () => {
-    const sync = { ...PENDING, signedOut: true };
+  it("保存の状態の後に続ける", () => {
     expect(
-      describeSaveState({
-        ...DIRTY,
-        status: "error",
-        message: "保存できませんでした",
-        sync,
-      })
-    ).toBe("保存できませんでした");
-    expect(describeSaveState({ ...DIRTY, status: "frozen", sync })).toBe(
-      "Gist が削除されたため保存できません"
+      saveTitle({ ...SAVED, sync: { ...PENDING, stopped: "diverged" } }, null)
+    ).toBe(
+      `${formatSavedAt(DRAFT_AT)} に保存。Gist が p5stage の外で変更されたため、Gist への同期を止めています。${REMEDY}`
     );
   });
 });

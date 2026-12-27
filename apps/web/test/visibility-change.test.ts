@@ -69,7 +69,7 @@ describe("一覧に載らない理由を持ち主に知らせる (#551)", () => 
     );
     expect(template).toContain("ギャラリーと検索に載りません");
     expect(template).toContain("雛形から変えていません");
-    expect(template).toContain("書き換えて保存すると載ります");
+    expect(template).toContain("書き換えて実行すると載ります");
     expect(template).not.toContain("ギャラリーと検索に載ります");
 
     expect(
@@ -85,7 +85,7 @@ describe("一覧に載らない理由を持ち主に知らせる (#551)", () => 
 
   it("公開範囲の下の注意は理由と載せ方を言う", () => {
     expect(listingHoldNote("template", "ja")).toBe(
-      "このままでは一覧に載りません (雛形から変えていません)。書き換えて保存すると載ります"
+      "このままでは一覧に載りません (雛形から変えていません)。書き換えて実行すると載ります"
     );
     expect(listingHoldNote("unchanged_fork", "ja")).toContain(
       "派生元から変えていません"

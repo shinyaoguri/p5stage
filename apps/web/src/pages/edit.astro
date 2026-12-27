@@ -396,6 +396,8 @@ const presencePingMs = presenceTiming(
   };
   const reactionFeedHost = document.getElementById("reaction-feed-host");
   const saveHost = document.getElementById("save-controls");
+  const publishButton = document.querySelector<HTMLButtonElement>("#save");
+  const saveAbout = document.querySelector<HTMLButtonElement>("#save-about");
   const infoPanelHost = document.getElementById("sketch-info");
   const editDrawerHost = document.getElementById("sketch-edit");
   const thumbnailHost = document.getElementById("sketch-thumbnail");
@@ -429,6 +431,8 @@ const presencePingMs = presenceTiming(
       !shareHost ||
       !reactionFeedHost ||
       !saveHost ||
+      !publishButton ||
+      !saveAbout ||
       !infoPanelHost ||
       !editDrawerHost ||
       !thumbnailHost ||
@@ -1011,7 +1015,7 @@ const presencePingMs = presenceTiming(
     const draftSaver = new DraftSaver({
       onSaved: (saved) => {
         draftFailing = false;
-        // 退避の時刻は保存のボタンの説明が言う (ADR 0099 決定 6)。
+        // 退避の時刻は保存の状態の説明が言う (ADR 0099 決定 6)。
         savePanel.setDraftSavedAt(saved.savedAt);
         // 書けた = さっきの失敗はもう続いていない (容量が空けば通るようになる)。
         warnings.set("draft", null);
@@ -1144,9 +1148,9 @@ const presencePingMs = presenceTiming(
       inspector.hideOnNarrowScreen();
     };
 
-    const onEdited = () => {
+    const onEdited = (edited: string | null = null) => {
       saveDraft();
-      saver.markDirty();
+      saver.markDirty(edited);
       // 動かした後に書き換えた = 画面のスケッチは今の中身ではない。
       projectBar.setStale(true);
       // 保存していない変更ができた。撮影モードには居られない (#891)。
@@ -1166,7 +1170,7 @@ const presencePingMs = presenceTiming(
       ground: currentGround(),
       onRun: run,
       onChange: (fileName) => {
-        onEdited();
+        onEdited(fileName);
         if (fileName === ASSET_MANIFEST_FILE) refreshAssets();
         readmePanel.sync();
       },
@@ -1402,9 +1406,8 @@ const presencePingMs = presenceTiming(
     };
 
     /**
-     * ⌘/Ctrl + S (#1296)。「保存」を押したときと同じにする。確認のダイアログが開いている間は、
-     * ボタンにも手が届かないので何もしない。打ちかけのファイル名は、ボタンを押したときと同じく
-     * フォーカスを外して確定させてから送る。
+     * ⌘/Ctrl + S (#1296)。実行を待たずに今すぐ送る。確認のダイアログが開いている間は
+     * 何もしない。打ちかけのファイル名は、フォーカスを外して確定させてから送る。
      */
     const saveByShortcut = () => {
       if (document.querySelector("dialog:modal") !== null) return;
@@ -1416,8 +1419,13 @@ const presencePingMs = presenceTiming(
       savePanel.press();
     };
 
-    // タイトルの横に保存と現在の版をまとめる。
+    // 保存の状態と、最初の 1 回だけ押す「作品にする」(ADR 1461)。
     const savePanel = new SavePanel(saveHost, {
+      button: publishButton,
+      about: saveAbout,
+      brief: document.getElementById("inspect-status"),
+      onLogin: () => void loginAgain(),
+      onMerge: () => void mergeWithLatest(),
       // 名前は作品情報の名前欄が持つ。初回の保存はそれと公開範囲を束ねて送る。
       onSave: (visibility) =>
         void saver.saveNow(
@@ -1540,8 +1548,8 @@ const presencePingMs = presenceTiming(
        * 必要です」の error になっている。同意してもらえたら同じ保存をやり直す。
        *
        * 器がまだ無い (初回の) 保存なら、名前と公開範囲・ライセンスを付け直して送る —
-       * 保存ボタンが束ねるのと同じ値 (画面上部の名前と、設定の公開範囲・ライセンス)。
-       * やめたら error のままにしておき、次に保存を押したときにもう一度尋ねる。
+       * 「作品にする」が束ねるのと同じ値 (画面上部の名前と、設定の公開範囲・ライセンス)。
+       * やめたら error のままにしておき、「規約を見る」か ⌘S でもう一度尋ねる。
        */
       onTermsRequired: (version) => {
         void confirmTerms(version).then((accepted) => {
