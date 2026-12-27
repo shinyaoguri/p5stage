@@ -45,6 +45,32 @@ export function mappingNudge(event: KeyInput): Point | null {
   return NUDGES[event.key] ?? null;
 }
 
+/** Cast が使うか、これから使うキー (#873)。押し方によらず、作品には渡さない。 */
+const CAST_KEYS: ReadonlySet<string> = new Set([
+  ...Object.keys(NUDGES),
+  " ",
+  "b",
+  "Escape",
+]);
+/** 押すと動く部品。Enter は部品の操作に使う。 */
+const PRESSABLE = "button, a, summary";
+
+/** 作品へ渡すキーか。Cast の操作・画面の移動・文字の入力・ブラウザのショートカットには使わせない。 */
+export function isSketchKey(event: KeyInput): boolean {
+  const { key, target } = event;
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey)
+    return false;
+  if (
+    key === "Tab" ||
+    CAST_KEYS.has(key.length === 1 ? key.toLowerCase() : key)
+  )
+    return false;
+  return (
+    !isWithin(target, FIELDS) &&
+    !(key === "Enter" && isWithin(target, PRESSABLE))
+  );
+}
+
 export function castShortcut(event: KeyInput): CastShortcut | null {
   if (isModified(event)) return null;
   if (event.key === "Escape") return "close-surface";

@@ -43,8 +43,9 @@ import { GATED_FEATURES, type GatedFeature } from "./embedding";
  * 14: ショートカットに保存を足した (`shortcut` の `save` と、実行の指示の `relaySave` — #1296)。
  * 15: 上演として動かす指示 (`run` の `projected`) と、そのために効かなくなった作品の指定の
  *     知らせ (`canvas-fixed`) を足した (#1334)。
+ * 16: cast の画面が受けたキーを作品へ渡す経路を足した (`key` — #873)。
  */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -145,6 +146,15 @@ export const FIXED_CANVAS_SETTINGS = [
 
 export type FixedCanvasSetting = (typeof FIXED_CANVAS_SETTINGS)[number];
 
+/** 作品へ渡すキー。`KeyboardEvent` の同じ名前の値。 */
+export interface SketchKey {
+  readonly key: string;
+  readonly code: string;
+  readonly keyCode: number;
+  readonly shiftKey: boolean;
+  readonly repeat: boolean;
+}
+
 /** 本体 → ランナー。 */
 export type HostMessage =
   | {
@@ -194,6 +204,15 @@ export type HostMessage =
    * 入力を受けられるようにするため。世代は持たない (`pointer` と同じ理由)。
    */
   | { readonly type: "focus" }
+  /**
+   * cast の画面でキーが押された・離された (#873)。上演では作品にフォーカスを渡さないので、
+   * cast が使わないキーだけを渡す。世代は持たない (`pointer` と同じ理由)。
+   */
+  | {
+      readonly type: "key";
+      readonly phase: "down" | "up";
+      readonly key: SketchKey;
+    }
   /**
    * 応えられるか (#586)。ランナーは作品と同じイベントループで動くので、作品が無限ループに
    * 入ると `pong` が返らなくなる。尋ねているのは実行ではなくイベントループなので、世代は
@@ -422,6 +441,21 @@ function isPointerCoordinate(value: unknown): value is number {
   );
 }
 
+function parseSketchKey(value: unknown): SketchKey | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { key, code, keyCode, shiftKey, repeat } = value as Partial<
+    Record<keyof SketchKey, unknown>
+  >;
+  return typeof key === "string" &&
+    key !== "" &&
+    typeof code === "string" &&
+    isNonNegativeInteger(keyCode) &&
+    typeof shiftKey === "boolean" &&
+    typeof repeat === "boolean"
+    ? { key, code, keyCode, shiftKey, repeat }
+    : null;
+}
+
 /** 受信データを本体 → ランナーのメッセージとして読み取る。妥当でなければ null。 */
 export function parseHostMessage(value: unknown): HostMessage | null {
   const message = unwrap(value);
@@ -436,6 +470,13 @@ export function parseHostMessage(value: unknown): HostMessage | null {
     const { x, y } = message as { x?: unknown; y?: unknown };
     if (!isPointerCoordinate(x) || !isPointerCoordinate(y)) return null;
     return { type: "pointer", x, y };
+  }
+  if (type === "key") {
+    const { phase, key } = message as { phase?: unknown; key?: unknown };
+    const input = parseSketchKey(key);
+    return input === null || (phase !== "down" && phase !== "up")
+      ? null
+      : { type: "key", phase, key: input };
   }
 
   if (!isNonNegativeInteger(gen)) return null;

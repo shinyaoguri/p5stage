@@ -30,6 +30,9 @@ export interface OutputEvents {
   /** Cast を使えない環境になっていて、窓に映せなかった。 */
   onClosedByPhase(): void;
   onKeydown(event: KeyboardEvent): void;
+  onKeyup(event: KeyboardEvent): void;
+  /** 窓からフォーカスが外れた。 */
+  onBlur(): void;
 }
 
 export class OutputWindow {
@@ -126,6 +129,8 @@ export class OutputWindow {
         } else void document.exitFullscreen();
       });
       document.addEventListener("keydown", this.#events.onKeydown);
+      document.addEventListener("keyup", this.#events.onKeyup);
+      output.addEventListener("blur", this.#events.onBlur);
     }
     this.#ready = true;
     this.#receiver?.remove();

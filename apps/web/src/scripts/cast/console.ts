@@ -17,6 +17,7 @@ import {
   performanceChecks,
   type Check,
 } from "./environment-check";
+import { KeyRelay } from "./key-relay";
 import { MainWindow, VIRTUAL_CANVAS } from "./main-window";
 import { MappingEditor } from "./mapping";
 import { MappingPanel } from "./mapping-panel";
@@ -93,6 +94,7 @@ export function setUpConsole(root: HTMLElement): void {
       render();
     },
   });
+  const keys = new KeyRelay((phase, key) => main.sendKey(phase, key));
   // ステージを開かなければ、仮想キャンバスと同じ大きさの出力が 1 つ。
   const editor = new MappingEditor(VIRTUAL_CANVAS, [VIRTUAL_CANVAS], () => {
     syncOutputs();
@@ -125,6 +127,8 @@ export function setUpConsole(root: HTMLElement): void {
         render();
       },
       onKeydown: (event) => onKeydown(event),
+      onKeyup: (event) => keys.up(event),
+      onBlur: () => keys.release(),
     });
     output.show(runOrigin);
     output.black(performance.state.black);
@@ -142,6 +146,7 @@ export function setUpConsole(root: HTMLElement): void {
     {
       show(program) {
         if (runTemplate === null) return;
+        keys.release();
         rendered = false;
         stalled = false;
         fixed.clear();
@@ -330,7 +335,10 @@ export function setUpConsole(root: HTMLElement): void {
       return;
     }
     const action = castShortcut(event);
-    if (action === null) return;
+    if (action === null) {
+      keys.down(event);
+      return;
+    }
     event.preventDefault();
     // 押しっぱなしで点滅させない。
     if (event.repeat) return;
@@ -348,6 +356,13 @@ export function setUpConsole(root: HTMLElement): void {
   }
 
   window.addEventListener("keydown", onKeydown);
+  window.addEventListener("keyup", (event) => keys.up(event));
+  window.addEventListener("blur", () => {
+    keys.release();
+    // 作品が `focus()` で奪ったら取り戻す。`inert` は、コードからの移動までは止めない。
+    if (part("canvas").contains(document.activeElement))
+      setTimeout(() => root.focus());
+  });
   control("blackout").addEventListener("click", () =>
     performance.setBlack(!performance.state.black)
   );
