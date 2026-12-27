@@ -607,15 +607,17 @@ const presencePingMs = presenceTiming(
         else stalledBanner.hide();
       },
       // 操作モードの間はフォーカスがスケッチにあり、ショートカットはランナーが中継してくる
-      // (ADR 0031)。戻るのと実行の 2 つだけ。
+      // (ADR 0031)。中継されるのは、戻る・分割の切り替え・実行・保存だけ。
       // 分割表示でスケッチをクリックした後も同じ (ADR 0032)。
       // `exit-interact` は ⌘\ の中継で、名前は操作モードから戻るだけだった頃のもの
       // (プロトコルの値は変えない)。今は「コード」の出し入れとして受ける — 分けて
       // 並べた作品を押した後の ⌘\ はコードを隠す (ADR 0099 決定 4)。
+      relaySave: true,
       onShortcut: (action) => {
         if (action === "exit-interact") selectView(toggleCode(currentView()));
         else if (action === "toggle-split")
           selectView(toggleSplit(currentView()));
+        else if (action === "save") saveByShortcut();
         else run();
       },
     });
@@ -1164,6 +1166,21 @@ const presencePingMs = presenceTiming(
     const setListingHold = (next: ListingHold | null) => {
       listingHold = next;
       shareMenu.update({ listingHold: next });
+    };
+
+    /**
+     * ⌘/Ctrl + S (#1296)。「保存」を押したときと同じにする。確認のダイアログが開いている間は、
+     * ボタンにも手が届かないので何もしない。打ちかけのファイル名は、ボタンを押したときと同じく
+     * フォーカスを外して確定させてから送る。
+     */
+    const saveByShortcut = () => {
+      if (document.querySelector("dialog:modal") !== null) return;
+      const focused = document.activeElement;
+      if (focused?.classList.contains("file-tab-input") === true) {
+        (focused as HTMLElement).blur();
+        editor.focus();
+      }
+      savePanel.press();
     };
 
     // タイトルの横に保存と現在の版をまとめる。
@@ -2420,6 +2437,13 @@ const presencePingMs = presenceTiming(
       "keydown",
       (event) => {
         const action = shortcutAction(event);
+        if (action === "save") {
+          // 変更が無くても、ブラウザの「ページを保存」は出さない。
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) saveByShortcut();
+          return;
+        }
         if (action !== "toggle-interact" && action !== "toggle-split") return;
         event.preventDefault();
         event.stopPropagation();

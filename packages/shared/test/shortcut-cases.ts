@@ -165,6 +165,31 @@ export const SHORTCUT_CASES: readonly ShortcutCase[] = [
     expected: null,
   },
   {
+    name: "⌘ + S は保存",
+    event: press({ key: "s", code: "KeyS", metaKey: true }),
+    expected: "save",
+  },
+  {
+    name: "Ctrl + S は保存 (CapsLock の間は S で届く)",
+    event: press({ key: "S", code: "KeyS", ctrlKey: true }),
+    expected: "save",
+  },
+  {
+    name: "⌘ + Shift + S は残す",
+    event: press({ key: "S", code: "KeyS", metaKey: true, shiftKey: true }),
+    expected: null,
+  },
+  {
+    name: "s だけはスケッチへ",
+    event: press({ key: "s", code: "KeyS" }),
+    expected: null,
+  },
+  {
+    name: "IME の変換中の ⌘ + S は除く",
+    event: press({ key: "s", metaKey: true, isComposing: true }),
+    expected: null,
+  },
+  {
     name: "⌘ + Shift + Enter も実行 (Shift は実行の判定に関わらない)",
     event: press({
       key: "Enter",

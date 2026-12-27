@@ -362,10 +362,14 @@ export function fileLoaderBridgeScript(
  * ある (この中身は文字列で、モジュールを読み込めない)。両者は同じ表でテストする
  * (`packages/shared/test/shortcut-cases.ts`)。
  */
-export function shortcutBridgeScript(runnerOrigin: string): string {
+export function shortcutBridgeScript(
+  runnerOrigin: string,
+  relaySave: boolean
+): string {
   return `<script>
 (function () {
   var TARGET = ${serializeForScript(runnerOrigin)};
+  var RELAY_SAVE = ${serializeForScript(relaySave)};
 
   function actionFor(event) {
     if (event.isComposing || event.keyCode === 229) return null;
@@ -375,6 +379,9 @@ export function shortcutBridgeScript(runnerOrigin: string): string {
       event.key === "\\\\" || event.key === "\\u00a5" || event.code === "IntlYen";
     if (event.shiftKey) {
       return backslash || event.key === "|" ? "toggle-split" : null;
+    }
+    if (event.key === "s" || event.key === "S") {
+      return RELAY_SAVE ? "save" : null;
     }
     return backslash ? "toggle-interact" : null;
   }
@@ -386,6 +393,7 @@ export function shortcutBridgeScript(runnerOrigin: string): string {
       if (action === null) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (action === "save" && event.repeat) return;
       try {
         window.parent.postMessage(
           { source: "p5stage-sketch", kind: "shortcut", action: action },

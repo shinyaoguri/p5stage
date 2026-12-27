@@ -79,6 +79,11 @@ export interface PreviewHostOptions {
    */
   onShortcut?(action: RunnerShortcut): void;
   /**
+   * 作品にフォーカスがある間の ⌘/Ctrl + S も `onShortcut` で受ける (#1296)。渡すのはエディタだけ。
+   * ほかのページでは、作品とブラウザのキーのまま残す。
+   */
+  readonly relaySave?: true;
+  /**
    * 見る人が作品の上で手を動かした (#505)。ランナーが `ACTIVITY_INTERVAL_MS` に 1 回まで
    * 絞って知らせる。古いランナー (版 8 まで) からは来ない。
    */
@@ -228,6 +233,7 @@ export class PreviewHost {
       files,
       assets,
       transition,
+      ...(this.#options.relaySave === true ? { relaySave: true } : {}),
     });
   }
 
