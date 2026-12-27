@@ -203,6 +203,16 @@ describe("AutoSaver", () => {
     expect(e.sent).toEqual(["b", "c"]);
   });
 
+  it("失敗の間は、送り直しても「保存中」へ替えず、押しかけたボタンを消さない", async () => {
+    const e = editor();
+    e.fail({ kind: "rejected", message: "変更されました", final: false });
+    await e.choose("b");
+    e.fail({ kind: "rejected", message: "変更されました", final: false });
+    await e.choose("c");
+    expect(e.sent).toEqual(["b", "c"]);
+    expect(e.statuses()).toEqual(["saving", "failed", "failed"]);
+  });
+
   it("離れるとき、まだ送っていない変更を送る。残るものが無ければ引き止めない", async () => {
     const e = editor();
     expect(e.saver.leave()).toBe(false);
@@ -298,6 +308,7 @@ describe("saveRequest", () => {
     respond(400, { error: "invalid_input", message: "長すぎます" });
     expect(await failure()).toEqual({
       kind: "rejected",
+      code: "invalid_input",
       message: "長すぎます",
       final: true,
     });

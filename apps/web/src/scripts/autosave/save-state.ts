@@ -232,20 +232,28 @@ function remedy(
 export function mountSaveState(
   root: HTMLElement,
   onRetry: () => void,
-  loginHref?: string
+  options: Pick<AutoSaveOptions, "loginHref" | "remedy"> = {}
 ): (state: SaveState) => void {
   const view = mountSaveView(root);
+  const actionFor = (failure: SaveFailure): HTMLElement | null => {
+    const own = options.remedy?.(failure);
+    return own === undefined
+      ? remedy(failure, onRetry, options.loginHref)
+      : own;
+  };
+  let shown = "";
   const render = (state: SaveState): void => {
+    // 同じ失敗が続く間は、押しかけているボタンを作り直さない。
+    const next = JSON.stringify(state);
+    if (state.status === "failed" && next === shown) return;
+    shown = next;
     const wording = describeSaveState(state);
     root.title = wording.detail ?? "";
     view.show({
       status: state.status,
       ...wording,
       at: state.status === "saved" ? state.at : null,
-      action:
-        state.status === "failed"
-          ? remedy(state.failure, onRetry, loginHref)
-          : null,
+      action: state.status === "failed" ? actionFor(state.failure) : null,
       announce: state.status === "dirty" && state.invalid,
     });
   };
@@ -258,6 +266,8 @@ export interface AutoSaveOptions {
   readonly signal?: AbortSignal;
   /** ログインし直す先。本体と別のオリジンの画面 (Cast) が渡す。 */
   readonly loginHref?: string;
+  /** 失敗に添える、画面ごとの操作。undefined なら、いつもの操作にする。 */
+  readonly remedy?: (failure: SaveFailure) => HTMLElement | null | undefined;
   /** 状態が変わるたびに、表示を直した後で呼ぶ。 */
   readonly onState?: (state: SaveState) => void;
 }
@@ -271,12 +281,13 @@ export interface AutoSaveOptions {
 export function startAutoSave(
   root: HTMLElement,
   collect: () => Collected,
-  { signal, loginHref, onState }: AutoSaveOptions = {}
+  options: AutoSaveOptions = {}
 ): AutoSaver {
   const confirmLeave = (event: BeforeUnloadEvent): void => {
     if (saver.leave()) event.preventDefault();
   };
-  const render = mountSaveState(root, () => saver.retry(), loginHref);
+  const { signal, onState } = options;
+  const render = mountSaveState(root, () => saver.retry(), options);
   const saver = new AutoSaver({
     collect,
     onState: (state) => {

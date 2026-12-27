@@ -22,6 +22,8 @@ export type SaveFailure =
    */
   | {
       readonly kind: "rejected";
+      /** API の符号。画面ごとに、続けられる操作を選ぶときに見る。 */
+      readonly code?: string | null;
       readonly message: string | null;
       readonly final: boolean;
     };
@@ -42,20 +44,35 @@ export const fitsKeepalive = (body: string): boolean =>
   new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES;
 
 /** 1 回送る。投げない。`read` は、通った返事の中身を使うときに渡す。 */
-export async function saveRequest(
+export function saveRequest(
   url: string,
   method: "PATCH" | "POST" | "PUT",
   payload: unknown,
   read?: (response: Response) => Promise<void>
 ): Promise<SaveResult> {
   const body = JSON.stringify(payload);
-  let response: Response;
-  try {
-    response = await fetch(url, {
+  return sendSave(
+    url,
+    {
       method,
       headers: { "Content-Type": "application/json" },
       body,
       keepalive: fitsKeepalive(body),
+    },
+    read
+  );
+}
+
+/** JSON でないもの (模型のファイル) も送る形。 */
+export async function sendSave(
+  url: string,
+  init: RequestInit,
+  read?: (response: Response) => Promise<void>
+): Promise<SaveResult> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (response.ok) await read?.(response);
@@ -70,9 +87,10 @@ export async function saveRequest(
     return failed({ kind: "limited", until: Date.now() + wait });
   }
   if (response.status >= 500) return failed({ kind: "server" });
-  const { message } = await readFailureResponse(response);
+  const { code, message } = await readFailureResponse(response);
   return failed({
     kind: "rejected",
+    code,
     message,
     // 受け取れない中身 (400) と、作品の凍結など今の状態との食い違い (409)。
     final: response.status === 400 || response.status === 409,

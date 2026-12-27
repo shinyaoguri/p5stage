@@ -514,9 +514,10 @@ test.describe("英語を既定にした環境", () => {
     );
 
     await app.getByLabel("Name", { exact: true }).fill("Black box");
-    await app.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(app.locator('[data-part="status"]')).toHaveText(
-      "Saved · revision 1"
+    await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+    await expect(app.locator('[data-part="save-state"]')).toHaveAttribute(
+      "data-save-state",
+      "saved"
     );
     expect(await untranslated(page)).toEqual([]);
     await page.getByRole("link", { name: "Stage page" }).click();

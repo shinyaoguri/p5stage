@@ -28,7 +28,7 @@ export async function writer(
     jsonError(
       403,
       "stage_unavailable",
-      "この環境ではステージを保存できません。入力内容を手元に保存できます。"
+      "この環境ではステージを保存できません。入力内容はダウンロードできます。"
     );
   if (
     !canUseOperation(request, session, { kind: "stage.view" }) ||
@@ -98,11 +98,7 @@ export async function save(request: Request, url: URL, id?: string) {
     if (result === "forbidden")
       return jsonError(403, "forbidden", "持ち主だけが編集できます");
     if (result === "conflict")
-      return jsonError(
-        409,
-        "conflict",
-        "別の画面で保存されました。変更を残すには複製してください"
-      );
+      return jsonError(409, "conflict", "別の画面で変更されました");
     if (result === "missing") return jsonError(404, "not_found");
     return json(result);
   } catch (error) {
