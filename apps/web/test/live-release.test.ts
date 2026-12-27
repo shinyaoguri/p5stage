@@ -351,6 +351,7 @@ const HANDLERS: Record<string, "view" | "broadcast" | "none"> = {
   "POST [id]/motion.ts": "none",
   "POST [id]/report.ts": "none",
   "POST [id]/seal.ts": "none",
+  "PUT [id]/sessions/[seq].ts": "none",
   "POST [id]/stills.ts": "none",
   "GET [id]/sync.ts": "none",
   "POST [id]/sync.ts": "none",

@@ -186,7 +186,7 @@ describe("付け直した版を旧い ID で開く (#1173)", () => {
       GIST,
       OLD,
       visibleThrough,
-      historySubject(sketch),
+      historySubject(sketch, null),
       sketch
     );
   }

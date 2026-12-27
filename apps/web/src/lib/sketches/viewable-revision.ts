@@ -13,6 +13,7 @@ import { liveSeenBy } from "../live/release";
 import { viewerIdOf } from "../session/context";
 import { resolveRevisionContent, type RevisionContent } from "./delivery";
 import { viewerSeesLatest } from "./edit-visibility";
+import { readHiddenSessions } from "./hidden-sessions";
 import { historySubject } from "./older-revisions";
 import { listableGistId } from "./revision-view";
 import { isSealedAt, type Sketch } from "./sketch";
@@ -22,7 +23,7 @@ export type ViewableRevision =
       readonly kind: "ready";
       readonly revision: string;
       readonly files: SketchFiles;
-      /** 区切り済みの版か。途中の版は共有キャッシュに載せない。 */
+      /** 誰にでも見せてよい版か (区切り済みで、引っ込めていない)。違えば共有キャッシュに載せない。 */
       readonly sealed: boolean;
     }
   /** Gist から取る版が今は取れない。 */
@@ -41,13 +42,19 @@ export async function viewableRevision(
   const gistId = listableGistId(sketch);
   if (gistId === null) return { kind: "missing" };
 
+  // 引っ込めた回の版 (#1499) は作者本人にだけ返す。
+  const hidden = await readHiddenSessions(env.DB, sketch);
+  const own = hidden !== null && (await viewerIdOf(request)) === sketch.ownerId;
+  const withheld = own ? null : hidden;
+
   const content: RevisionContent = await resolveRevisionContent(
     gistId,
     revision,
     undefined,
     // 台帳に無い (N より古い) 版は作者の Gist から取る (#701 / ADR 0109 決定 3)。
-    historySubject(sketch),
-    sketch
+    historySubject(sketch, withheld),
+    sketch,
+    withheld
   );
   if (content.kind === "unavailable") return { kind: "unavailable" };
   // 台帳にあるのにコピーが読めない (`gone`) も「無い」に倒す。呼び出し側の次の一手は
@@ -73,6 +80,7 @@ export async function viewableRevision(
     kind: "ready",
     revision: content.revision,
     files: content.files,
-    sealed,
+    // 引っ込めた回のある作品を作者が読んだときは、伏せた版かもしれない。
+    sealed: sealed && !own,
   };
 }

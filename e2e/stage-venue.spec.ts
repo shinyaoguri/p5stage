@@ -17,6 +17,7 @@ import {
   match,
   parcel,
   real,
+  ring,
   wall,
 } from "./venue-light";
 import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
@@ -495,6 +496,52 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
       /箱 1/,
     ]);
     await expect(size(page, "depth")).toHaveValue("60");
+  });
+
+  test("箱を 3 台で囲んでも、位置を求めている間に画面が止まらない (#1491)", async ({
+    page,
+  }) => {
+    test.slow();
+    await open(page);
+    for (let i = 0; i < 3; i++) await addLamp(page);
+    await next(page).click();
+    await forward(page);
+    await add(page, "box");
+    for (const key of ["width", "height", "depth"] as const)
+      await size(page, key).fill("140");
+    await page.evaluate(() => {
+      const kept = window as unknown as { longest: number };
+      kept.longest = 0;
+      new PerformanceObserver((list) => {
+        for (const { duration } of list.getEntries())
+          kept.longest = Math.max(kept.longest, duration);
+      }).observe({ type: "longtask" });
+    });
+    for (const [i, corners] of ring.entries()) {
+      await setup(page).locator(`[data-lamp-tab="${i}"]`).click();
+      for (const [n, px] of corners) await match(page, n, px);
+    }
+    await expect(result(page)).toContainText("位置が決まりました");
+    await expect(result(page)).not.toHaveAttribute("data-busy");
+    // 求める計算は 1 回に何百 ms もかかる。画面の外で動いていれば、ここには出てこない。
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { longest: number }).longest
+      )
+    ).toBeLessThan(500);
+    await stored(page);
+    const { scene } = await saved(page);
+    expect(scene.projectors).toHaveLength(3);
+    // どの 2 台の間も、箱を囲む正三角形の 1 辺になる。
+    const at = scene.projectors.map((p: { pos: number[] }) => p.pos);
+    for (const [a, b] of [
+      [0, 1],
+      [1, 2],
+      [2, 0],
+    ])
+      expect(
+        Math.hypot(...[0, 1, 2].map((k) => at[a!][k] - at[b!][k]))
+      ).toBeCloseTo(5 * Math.sqrt(3), 0);
   });
 
   test("会場に行く前に、壁と箱の大きさだけを作って残せる", async ({ page }) => {

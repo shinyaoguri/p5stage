@@ -22,6 +22,7 @@ import {
 import { sketchRevisionPath } from "../../../../../lib/sketches/content";
 import { collectionPageMessages } from "../../../../../lib/i18n/collection-page";
 import { diffSketchFiles } from "../../../../../lib/sketches/diff";
+import { readHiddenSessions } from "../../../../../lib/sketches/hidden-sessions";
 import { isSketchId } from "../../../../../lib/sketches/id";
 import { isRevisionSha } from "../../../../../lib/sketches/revision-view";
 import { isStudioId } from "../../../../../lib/studios/id";
@@ -79,14 +80,22 @@ const { studio, collection } = progress;
 const { entry, sketch } = item;
 const gistId = sketch.gistId;
 
+const hiddenSessions = await readHiddenSessions(env.DB, sketch);
 const unknown: RevisionContent = { kind: "unknown" };
+// 引っ込めた回の版 (#1499) は主催にも出さない。出した版だけは、作者が見せると選んだもの。
+const contentFor = (gist: string, revision: string): Promise<RevisionContent> =>
+  resolveRevisionContent(
+    gist,
+    revision,
+    undefined,
+    null,
+    undefined,
+    revision === entry.addedRevision ? null : hiddenSessions
+  );
 const [before, after] =
   gistId === null
     ? [unknown, unknown]
-    : await Promise.all([
-        resolveRevisionContent(gistId, from),
-        resolveRevisionContent(gistId, to),
-      ]);
+    : await Promise.all([contentFor(gistId, from), contentFor(gistId, to)]);
 const diffs =
   before.kind === "ready" && after.kind === "ready"
     ? diffSketchFiles(before.files, after.files)

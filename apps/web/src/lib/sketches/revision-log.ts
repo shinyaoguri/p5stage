@@ -11,6 +11,7 @@
  * どの作品からも引けない Gist の行は Cron が回収する (`orphan-gists.ts` — ADR 0027)。
  */
 
+import { notHiddenSql } from "./hidden-sessions";
 import { notReplacedSql } from "./revision-aliases";
 import {
   RECENT_RETENTION_LIMIT,
@@ -218,27 +219,37 @@ export async function recordRevisions(
  * **先に困るのは記録ではなく表示**になる (ADR 0016)。
  *
  * 付け直された旧い版は並べない (#1183)。同じ時刻で新しい版の行がある。
+ *
+ * `hiddenOf` に作品の ID を渡すと、その作品の引っ込めた回の版も外す (#1499)。作者以外に見せる一覧は
+ * 必ず渡す。
  */
 export async function listRevisions(
   db: D1Database,
   gistId: string,
   limit: number,
-  visibleThrough?: number | null
+  visibleThrough?: number | null,
+  hiddenOf?: string
 ): Promise<RevisionEntry[]> {
   // 作者以外に並べるのは、編集の回の区切りまでに載った版だけ (#679 / ADR 0108)。
   // `undefined` は絞らない (作者・スタジオの差分)。null は区切りが一度も付いていない。
   if (visibleThrough === null) return [];
-  const sealed = visibleThrough !== undefined;
   const { results } = await db
     .prepare(
       `SELECT revision, created_at, ran_at
          FROM gist_revisions
-        WHERE gist_id = ?${sealed ? " AND created_at <= ?" : ""}
+        WHERE gist_id = ?1 AND created_at <= ?2
           AND ${notReplacedSql("gist_revisions")}
+          AND (?4 IS NULL
+               OR ${notHiddenSql("?4", "gist_revisions.revision", "gist_revisions.created_at")})
         ORDER BY created_at DESC
-        LIMIT ?`
+        LIMIT ?3`
     )
-    .bind(...(sealed ? [gistId, visibleThrough, limit] : [gistId, limit]))
+    .bind(
+      gistId,
+      visibleThrough ?? Number.MAX_SAFE_INTEGER,
+      limit,
+      hiddenOf ?? null
+    )
     .all<RevisionRow>();
 
   return results.map(toEntry);
