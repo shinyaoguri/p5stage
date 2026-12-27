@@ -36,6 +36,7 @@ import { blockers, shadowSide } from "./occlusion";
 import { disposeTag, makeTag } from "./markers";
 import { mountAlign } from "./align";
 import { mountBuild } from "./build-form";
+import { mountCalibrate, type Target } from "./calibrate-form";
 import { mountMeasure, spotsOf, type Subject } from "./measure";
 import { stageEditorMessages } from "../../lib/i18n/stage-editor";
 import { stageNames } from "../../lib/i18n/stage-names";
@@ -1200,6 +1201,7 @@ export function mountStageEditor(
       "data-pick-point",
       "data-pick-mark",
       "data-pick-corner",
+      "data-pick-match",
     ])
       root
         .querySelector(`[${key}]`)
@@ -1363,6 +1365,9 @@ export function mountStageEditor(
     measure.show(measured());
     align.show(alignable());
     builder.show(building);
+    calibration.show(
+      sel?.type === "projector" ? targetOf(sel.projector) : null
+    );
     renderPanelChrome();
   }
 
@@ -1473,6 +1478,62 @@ export function mountStageEditor(
       const [first] = defs.map((def) => addSolid({ ...def, code: nextCode() }));
       added(first!);
     },
+  });
+
+  const calibration = mountCalibrate(part("calibrate"), {
+    scene,
+    token,
+    invalidate,
+    points: () => points.map(pointDef),
+    edges: () =>
+      faces.flatMap((f) => {
+        f.solid.group.updateWorldMatrix(true, true);
+        const at = f.line.geometry.getAttribute("position");
+        const end = (i: number) =>
+          new THREE.Vector3()
+            .fromBufferAttribute(at, i)
+            .applyMatrix4(f.line.matrixWorld)
+            .toArray();
+        return Array.from({ length: at.count / 2 }, (_, i): [Vec3, Vec3] => [
+          end(i * 2),
+          end(i * 2 + 1),
+        ]);
+      }),
+    pick: canvas
+      ? () =>
+          setPicking({
+            button: "data-pick-match",
+            done: (at) => {
+              setPicking(null);
+              calibration.pickMatch(at);
+            },
+          })
+      : null,
+    stop() {
+      if (picking?.button === "data-pick-match") setPicking(null);
+    },
+    apply({ key }, { pos, rot, throwRatio, shiftV }) {
+      const p = key as Projector;
+      p.group.position.set(...pos);
+      p.group.rotation.set(...rot, "YXZ");
+      p.throwRatio = throwRatio;
+      p.shiftV = shiftV;
+      renderInspector();
+      moved(p.group);
+      updateBeam(p);
+    },
+  });
+  const targetOf = (p: Projector): Target => ({
+    key: p,
+    number: p.n,
+    optics: () => ({
+      pos: p.group.position.toArray(),
+      rot: [p.group.rotation.x, p.group.rotation.y, p.group.rotation.z],
+      throwRatio: p.throwRatio,
+      shiftV: p.shiftV,
+      width: p.width,
+      height: p.height,
+    }),
   });
 
   /** 立体を足した後の計算と、最初の 1 つの選択。 */
@@ -1698,6 +1759,7 @@ export function mountStageEditor(
     measure.refresh();
     align.refresh();
     builder.refresh();
+    calibration.refresh();
     renderStatus();
   }
   function renderStatus() {
@@ -2560,6 +2622,7 @@ export function mountStageEditor(
     measure.overlay,
     align.overlay,
     builder.overlay,
+    calibration.overlay,
     ...points.map((p) => p.group),
     ...(gizmoHelper ? [gizmoHelper] : []),
     ...projectors.flatMap((q) => [q.group, q.beam, q.frame]),
@@ -3066,6 +3129,7 @@ export function mountStageEditor(
       measure.dispose();
       align.dispose();
       builder.dispose();
+      calibration.dispose();
       for (const p of points) disposeTag(p.tag);
       atlas.depthTexture?.dispose();
       atlas.dispose();

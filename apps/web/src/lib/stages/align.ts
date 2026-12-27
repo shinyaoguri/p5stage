@@ -63,7 +63,7 @@ export type Aligned =
     };
 
 export type Rows = [Vec3, Vec3, Vec3];
-const mul = (m: Rows, v: Vec3): Vec3 => [
+export const mul = (m: Rows, v: Vec3): Vec3 => [
   dot(m[0], v),
   dot(m[1], v),
   dot(m[2], v),
@@ -74,7 +74,7 @@ const mean = (points: Vec3[]): Vec3 => {
   return sum.map((n) => n / points.length) as Vec3;
 };
 
-function rowsOf([x, y, z]: Vec3): Rows {
+export function rowsOf([x, y, z]: Vec3): Rows {
   const [a, b] = [Math.cos(x), Math.sin(x)];
   const [c, d] = [Math.cos(y), Math.sin(y)];
   const [e, f] = [Math.cos(z), Math.sin(z)];
@@ -130,7 +130,7 @@ function principal(m: number[][]) {
 }
 
 /** from を to に最もよく重ねる回転。どちらも重心を原点にした座標で渡す。 */
-function rotation(from: Vec3[], to: Vec3[], turn: Turn): Rows {
+export function rotation(from: Vec3[], to: Vec3[], turn: Turn): Rows {
   /** from の k 成分と to の l 成分の積の和。 */
   const s = (k: number, l: number) =>
     from.reduce((sum, v, i) => sum + v[k]! * to[i]![l]!, 0);

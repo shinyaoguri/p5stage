@@ -4,6 +4,12 @@ import sharp from "sharp";
 import { login, loginAsSecondViewer } from "./helpers";
 import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
 import { exhibition } from "./stage-example";
+import {
+  project,
+  type Optics,
+  type Pixel,
+} from "../apps/web/src/lib/stages/calibrate";
+import type { Vec3 } from "../apps/web/src/lib/stages/model";
 const headers = { Origin: WEB_ORIGIN };
 async function openEditor(
   page: Page,
@@ -2286,4 +2292,241 @@ test("Dev の指定解除後は保存を拒み、自作の JSON と参照中の 
   expect((await request("/api" + path, CAST_ORIGIN)).status()).toBe(404);
   await page.context().clearCookies();
   expect((await request(model!)).status()).toBe(404);
+});
+
+test.describe("会場で合わせる (#1122)", () => {
+  const panel = (app: Locator) => part(app, "calibrate");
+  const outcome = (app: Locator) => part(app, "calibrate-result");
+  const apply = (app: Locator) => panel(app).locator("[data-calibrate-apply]");
+  const value = (app: Locator, key: string) =>
+    panel(app).locator(`[data-k="${key}"]`);
+  const row = (app: Locator, n: number) =>
+    panel(app).locator(`[data-match="${n - 1}"]`);
+  /** 実物の側のプロジェクタ。模型の設定 (1台目) とは少し違う。 */
+  const real: Optics = {
+    pos: [-2.1, 2.7, 2.45],
+    rot: [-0.4, -0.38, 0.02],
+    throwRatio: 1.25,
+    shiftV: 0.05,
+    width: 1920,
+    height: 1080,
+  };
+  // 奥の壁・床・箱の角。奥行きが散らばる。
+  const corners: Vec3[] = [
+    [-1.8, 1.4, -3],
+    [1.5, 1.6, -3],
+    [1.5, 0.2, -3],
+    [-0.15, 1.2, -1.15],
+    [-1.35, 1.2, -1.15],
+    [-0.15, 0, -1.15],
+    [1, 0, -1.4],
+  ];
+  function hit(at: Vec3) {
+    const px = project(real, at)!.map(Math.round) as Pixel;
+    // 画面の外は合わせられない。
+    expect(px[0]).toBeGreaterThan(0);
+    expect(px[0]).toBeLessThan(real.width);
+    expect(px[1]).toBeGreaterThan(0);
+    expect(px[1]).toBeLessThan(real.height);
+    return px;
+  }
+
+  async function start(page: Page) {
+    const app = await openEditor(page);
+    await part(app, "tree").locator("button[data-projector]").first().click();
+    await panel(app).locator("summary").first().click();
+    return app;
+  }
+  async function place(app: Locator, at: Vec3) {
+    await value(app, "mark-way").selectOption("place");
+    for (const [i, x] of at.entries())
+      await panel(app)
+        .locator(`[data-k="mark-place"][data-axis="${i}"]`)
+        .fill(String(x));
+  }
+  async function aim(app: Locator, px: Pixel) {
+    for (const [i, x] of px.entries())
+      await panel(app)
+        .locator(`[data-k="match-px"][data-axis="${i}"]`)
+        .fill(String(x));
+  }
+  async function match(app: Locator, list: [Vec3, Pixel][]) {
+    for (const [i, [at, px]] of list.entries()) {
+      if (i) await panel(app).locator("[data-match-add]").click();
+      await place(app, at);
+      await aim(app, px);
+      await panel(app).locator("[data-match-set]").click();
+    }
+  }
+
+  test("7点から設定を求め、採用して保存すると、プロジェクタだけが変わる", async ({
+    page,
+  }) => {
+    const app = await start(page);
+    const before = await savedStage(page);
+    await expect(outcome(app)).toContainText("あと6点");
+    await match(
+      app,
+      corners.map((at) => [at, hit(at)])
+    );
+    await expect(outcome(app)).toContainText("ずれの RMS");
+    await expect(row(app, 7)).toContainText("ずれ");
+    // 採用するまで、ステージは変わらない。
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+    await apply(app).click();
+    await expect(part(app, "status")).toHaveAttribute(
+      "data-dirty",
+      "projection"
+    );
+    await expect(apply(app)).toHaveText("この設定にしてあります");
+    // 戻すと元の設定になり、もう一度採用できる。
+    await panel(app).locator("[data-calibrate-undo]").click();
+    await expect(apply(app)).toBeEnabled();
+    await apply(app).click();
+    await app.locator('[data-control="save"]').click();
+    await expect(part(app, "status")).toHaveText("保存済み · 版 2");
+    const { scene } = await savedStage(page);
+    expect(scene.solids).toEqual(before.scene.solids);
+    expect(scene.projectors.slice(1)).toEqual(before.scene.projectors.slice(1));
+    const [p] = scene.projectors;
+    const found: Optics = {
+      ...real,
+      pos: p.pos,
+      rot: p.rot.map((n: number) => (n * Math.PI) / 180),
+      throwRatio: p.throwRatio,
+      shiftV: p.shiftV,
+    };
+    // 合わせるのに使っていない所でも、同じ画素に映る。
+    for (const at of [
+      [0, 1.2, -3],
+      [-1, 0.4, -3],
+      [0.3, 0.8, -1.6],
+    ] as Vec3[]) {
+      const [a, b] = [project(found, at)!, project(real, at)!];
+      expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeLessThan(4);
+    }
+    await page.reload();
+    await expect(app).toHaveAttribute("data-ready", "true");
+    expect((await savedStage(page)).scene).toEqual(scene);
+  });
+
+  test("足りない・平らに偏る・取り違えたときは、直し方を示して設定を変えない", async ({
+    page,
+  }) => {
+    const app = await start(page);
+    const wall: Vec3[] = [
+      [-1.8, 1.4, -3],
+      [1.5, 1.6, -3],
+      [1.5, 0.2, -3],
+      [-1, 0.4, -3],
+      [0, 1.2, -3],
+      [0.6, 0.8, -3],
+    ];
+    await match(
+      app,
+      wall.map((at) => [at, hit(at)])
+    );
+    await expect(outcome(app)).toContainText("平らな面に偏っている");
+    await expect(apply(app)).toBeDisabled();
+    // 手前の点を足せば決まる。
+    await panel(app).locator("[data-match-add]").click();
+    await place(app, corners[3]!);
+    await aim(app, hit(corners[3]!));
+    await panel(app).locator("[data-match-set]").click();
+    await panel(app).locator("[data-match-add]").click();
+    await place(app, corners[6]!);
+    await aim(app, hit(corners[6]!));
+    await panel(app).locator("[data-match-set]").click();
+    await expect(apply(app)).toBeEnabled();
+    // 2番だけ、別の角に合わせてしまった。
+    await row(app, 2).click();
+    await aim(app, hit([1.5, 1, -3]));
+    await expect(outcome(app)).toContainText("点2だけが");
+    // 模型の点を変えると、合わせ直すまで使わない。
+    await place(app, [1.5, 1, -3]);
+    await expect(row(app, 2)).toContainText("合わせていない");
+    await expect(outcome(app)).not.toContainText("点2だけが");
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+  });
+
+  test("テスト図形の窓で十字を動かして合わせ、暗くでき、閉じたら分かる", async ({
+    page,
+  }) => {
+    const app = await start(page);
+    const state = part(app, "output-state");
+    await expect(state).toHaveText("テスト図形の窓は閉じています。");
+    await place(app, corners[0]!);
+    const opened = page.waitForEvent("popup");
+    await panel(app).locator("[data-output]").click();
+    const output = await opened;
+    await output.setViewportSize({ width: 960, height: 540 });
+    const ratio = await output.evaluate(() => devicePixelRatio);
+    await expect(state).toContainText(
+      `窓は ${960 * ratio}×${540 * ratio} 画素`
+    );
+    const px = (axis: number) =>
+      panel(app).locator(`[data-k="match-px"][data-axis="${axis}"]`);
+    // 窓に描かれた画素の明るさ。
+    const light = (x: number, y: number) =>
+      output.evaluate(
+        ([x, y]) =>
+          document
+            .querySelector("canvas")!
+            .getContext("2d")!
+            .getImageData(x!, y!, 1, 1).data[0],
+        [x, y]
+      );
+    await output.mouse.move(300, 200);
+    await output.mouse.down();
+    await output.mouse.move(400, 250);
+    await output.mouse.up();
+    await expect(px(0)).toHaveValue("800");
+    await expect(px(1)).toHaveValue("500");
+    await output.keyboard.press("ArrowRight");
+    await output.keyboard.press("Shift+ArrowUp");
+    await expect(px(0)).toHaveValue("801");
+    await expect(px(1)).toHaveValue("490");
+    expect(await light(801, 490)).toBe(255);
+    expect(await light(800, 500)).toBe(0);
+    await output.keyboard.press("b");
+    await expect(value(app, "pattern")).toHaveValue("black");
+    expect(await light(801, 490)).toBe(0);
+    await output.keyboard.press("b");
+    expect(await light(801, 490)).toBe(255);
+    await output.keyboard.press("Enter");
+    await expect(row(app, 1)).toContainText("合わせた");
+    // 模型の輪郭と格子に切り替える。
+    const drawn = () =>
+      output.evaluate(() => {
+        const c = document.querySelector("canvas")!;
+        const { data } = c
+          .getContext("2d")!
+          .getImageData(0, 0, c.width, c.height);
+        return data.filter((n, i) => i % 4 === 0 && n > 128).length;
+      });
+    const cross = await drawn();
+    await value(app, "pattern").selectOption("outline");
+    expect(await drawn()).toBeGreaterThan(cross * 3);
+    await value(app, "pattern").selectOption("grid");
+    expect(await light(0, 540)).toBeGreaterThan(0);
+    // 別の物を選ぶと、前の図形を残さない。
+    await pointRow(app, 1)
+      .or(part(app, "tree").locator("button[data-code]"))
+      .first()
+      .click();
+    await expect.poll(drawn).toBe(0);
+    await part(app, "tree").locator("button[data-projector]").first().click();
+    await output.close();
+    await expect(state).toHaveText("テスト図形の窓は閉じています。");
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+  });
+
+  test("窓を止められたら、許可の仕方を案内する", async ({ page }) => {
+    await page.addInitScript(() => (window.open = () => null));
+    const app = await start(page);
+    await panel(app).locator("[data-output]").click();
+    await expect(part(app, "output-state")).toContainText(
+      "ポップアップを許可してから"
+    );
+  });
 });
