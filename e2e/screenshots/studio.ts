@@ -311,6 +311,8 @@ const { shotPath } = captureFor<typeof SHOTS>();
 
 function scenes(): void {
   test("スタジオ @shots", async ({ page, browser }) => {
+    // 撮る枚数が多く、手元でも 24 秒かかる。遅い runner では既定の 30 秒に収まらない。
+    test.setTimeout(60_000);
     // 主催がスタジオを作り、2 人目が招待 URL から参加する (#207 / #282)。
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
