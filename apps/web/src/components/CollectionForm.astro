@@ -21,11 +21,13 @@ interface Props {
   collection?: StudioCollection;
   /** 今の雛形の作品ページの URL (#276)。編集の欄の初期値にする。 */
   templateUrl?: string;
+  /** 今指定しているステージのページの URL (#1432)。編集の欄の初期値にする。 */
+  stageUrl?: string;
   /** ダイアログの中に置くとき、「やめる」を添える (#397)。閉じるのは置いた側。 */
   cancelable?: boolean;
 }
 
-const { collection, templateUrl, cancelable = false } = Astro.props;
+const { collection, templateUrl, stageUrl, cancelable = false } = Astro.props;
 const t = collectionMessages(Astro.locals.locale);
 ---
 
@@ -120,6 +122,22 @@ const t = collectionMessages(Astro.locals.locale);
       value={templateUrl ?? ""}
     />
   </label>
+  {!Astro.locals.hideStages && (
+    <label>
+      <span>
+        {t.stage}
+        <small>{t.stageNote}</small>
+      </span>
+      <input
+        class="field"
+        name="stage"
+        inputmode="url"
+        autocomplete="off"
+        placeholder={new URL("/stages/", Astro.url.origin).href}
+        value={stageUrl ?? ""}
+      />
+    </label>
+  )}
   <label class="studio-checkbox">
     <input
       name="publicOnly"

@@ -79,6 +79,7 @@ describe("duplicateCollections", () => {
       closeAtDeadline: false,
       entryLimit: null,
       publicOnly: false,
+      stageId: null,
       shareWork: false,
       resultsPublishedAt: null,
       createdAt: CREATED,
@@ -103,6 +104,7 @@ describe("duplicateCollections", () => {
             entryLimit: 1,
             publicOnly: false,
             shareWork: true,
+            stageId: "stage-1",
           }),
           collection({
             position: 1,
@@ -129,6 +131,7 @@ describe("duplicateCollections", () => {
         entryLimit: 1,
         publicOnly: false,
         shareWork: true,
+        stageId: "stage-1",
       },
       {
         sourceId: "c1",
@@ -144,6 +147,7 @@ describe("duplicateCollections", () => {
         entryLimit: null,
         publicOnly: false,
         shareWork: false,
+        stageId: null,
       },
     ]);
   });

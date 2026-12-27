@@ -154,6 +154,11 @@ export interface StudioCollection {
    */
   readonly shareWork: boolean;
   /**
+   * 指定したステージの ID (#1432 / ADR 1432)。null は指定なし (見る人の画面で再生する)。
+   * ステージが消えても残る。画面に出してよいかは `loadCollectionStage` が決める。
+   */
+  readonly stageId: string | null;
+  /**
    * 結果を発表した時刻 (#533 / ADR 0093)。null は未発表で、出された作品の印は主催にしか
    * 見えない。発表は受付の終わりや「メンバーに見せる」と別の操作。複製では写さない。
    */
@@ -183,6 +188,11 @@ export interface CollectionInput {
   readonly publicOnly: boolean;
   /** 作業中を見せ合うか (#859)。 */
   readonly shareWork: boolean;
+  /**
+   * 指定するステージの ID (#1432)。null は指定なし。省けば今の指定を保つ (ステージを提供して
+   * いない環境のフォームは送らない)。あるかは呼び出し側が `stageAssignable` で見る。
+   */
+  readonly stageId?: string | null;
 }
 
 /**

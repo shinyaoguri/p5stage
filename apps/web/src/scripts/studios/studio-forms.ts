@@ -627,6 +627,8 @@ export function startCollectionForm(
       hostsOnly: data.get("hostsOnly") !== null,
       // 雛形 (#276)。空なら雛形なし。作品にできるかはサーバが確かめる。
       template: text("template"),
+      // 映すステージ (#1432)。欄が無い (ステージを提供していない) ときは送らず、指定を保つ。
+      ...(data.has("stage") ? { stage: text("stage") } : {}),
     };
     const collectionId = form.dataset.collectionId;
 
