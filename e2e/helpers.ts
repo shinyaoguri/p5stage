@@ -391,7 +391,7 @@ export async function unlistedTab(page: Page): Promise<Locator> {
   await expect(page.locator("main[data-own-tabs-ready='true']")).toBeAttached();
   return page
     .getByRole("navigation", { name: "プロフィールの表示", exact: true })
-    .locator("[data-own-tab]");
+    .locator("[data-own-tab]", { hasText: "限定公開" });
 }
 
 /**

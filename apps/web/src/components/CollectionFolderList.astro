@@ -23,6 +23,8 @@ export interface CollectionFolder {
   readonly title: string;
   /** 準備中 (メンバーには見えない — 主催にだけ並ぶ)。 */
   readonly draft: boolean;
+  /** URL を知る人だけが見る、利用者のコレクション (#1526)。 */
+  readonly unlisted?: boolean;
   /** 主催だけが見るコレクション (#273)。 */
   readonly hostsOnly: boolean;
   /** 受付の札 (`receivingChip`)。出さないなら null。 */
@@ -57,6 +59,7 @@ const t = collectionMessages(Astro.locals.locale);
             {folder.title}
           </span>
           {(folder.draft ||
+            folder.unlisted ||
             folder.hostsOnly ||
             folder.chip !== null ||
             folder.deadlineAt !== null ||
@@ -65,6 +68,11 @@ const t = collectionMessages(Astro.locals.locale);
               {folder.draft && (
                 <span class="chip chip-small chip-scope" data-draft-mark>
                   {t.draft}
+                </span>
+              )}
+              {folder.unlisted && (
+                <span class="chip chip-small chip-scope" data-unlisted-mark>
+                  {t.unlisted}
                 </span>
               )}
               {folder.hostsOnly && (

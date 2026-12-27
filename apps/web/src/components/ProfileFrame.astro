@@ -19,6 +19,7 @@
  */
 import { profileMessages } from "../lib/i18n/profile";
 import { PAGE_ICONS } from "../lib/ui/page-icons";
+import { userCollectionsPath } from "../lib/collections/collection";
 import type { HeadlineView } from "../lib/users/headline";
 import {
   OWN_TAB_SELECTOR_ATTRIBUTE,
@@ -37,7 +38,12 @@ interface Props {
   sketchCount: number;
   topTags: readonly TagCount[];
   /** いま見ているタブ。 */
-  current: "works" | "unlisted";
+  current: "works" | "collections" | "unlisted";
+  /**
+   * 公開しているコレクションの数 (#1526)。0 なら、最初の 1 つを作れる本人にだけタブを出す。
+   * コレクションを出していない環境では null で、タブごと出さない。
+   */
+  collectionCount: number | null;
   /**
    * 限定公開の作品の数。**本人にだけ返すページでだけ渡す** (`current` が "unlisted")。
    * 渡さなければ「限定公開」タブは隠して描き、件数も出さない。
@@ -47,8 +53,15 @@ interface Props {
   headline: HeadlineView | null;
 }
 
-const { user, sketchCount, topTags, current, unlistedCount, headline } =
-  Astro.props;
+const {
+  user,
+  sketchCount,
+  topTags,
+  current,
+  collectionCount,
+  unlistedCount,
+  headline,
+} = Astro.props;
 
 const t = profileMessages(Astro.locals.locale);
 
@@ -165,6 +178,27 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
           {t.sketches}
           <span class="badge">{sketchCount}</span>
         </a>
+      )}
+      {current === "collections" ? (
+        <span class="tab" aria-current="page">
+          {t.collections}
+        </span>
+      ) : (
+        collectionCount !== null && (
+          <a
+            class="tab"
+            href={userCollectionsPath(user.login)}
+            data-collections-tab
+            {...(collectionCount === 0
+              ? { hidden: true, ...ownTabAttribute }
+              : {})}
+          >
+            {t.collections}
+            {collectionCount > 0 && (
+              <span class="badge">{collectionCount}</span>
+            )}
+          </a>
+        )
       )}
       {current === "unlisted" ? (
         <span class="tab" aria-current="page">

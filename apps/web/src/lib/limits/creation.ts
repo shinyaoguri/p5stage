@@ -1,5 +1,5 @@
 /**
- * 1 人が持てる作品・ステージ・マッピング・スタジオと、1 つのスタジオに置けるコレクションの数の上限
+ * 1 人が持てる作品・ステージ・マッピング・スタジオ・コレクションと、1 つのスタジオに置けるコレクションの数の上限
  * (#1283 / ADR 1283)。
  *
  * D1 は 1 つのデータベースに 10GB までしか入らず、全員で分け合う。普段の使い方では届かない値に
@@ -17,6 +17,8 @@ export const CREATION_LIMITS = {
   studio: 100,
   /** 1 つのスタジオのコレクション。 */
   collection: 100,
+  /** 1 人のコレクション (#1526)。 */
+  userCollection: 200,
 } as const;
 
 export type CreationKind = keyof typeof CREATION_LIMITS;
@@ -27,6 +29,7 @@ const NAMES: Readonly<Record<CreationKind, string>> = {
   mapping: "1 人が持てるマッピング",
   studio: "1 人が作れるスタジオ",
   collection: "1 つのスタジオに置けるコレクション",
+  userCollection: "1 人が持てるコレクション",
 };
 
 /** 今ある数を数える文。`?` は 1 つ (コレクションはスタジオの ID、ほかは利用者 ID)。 */
@@ -38,6 +41,7 @@ export const CREATION_COUNTS: Readonly<Record<CreationKind, string>> = {
   studio:
     "(SELECT COUNT(*) FROM studios WHERE owner_id = ? AND deleted_at IS NULL)",
   collection: "(SELECT COUNT(*) FROM studio_collections WHERE studio_id = ?)",
+  userCollection: "(SELECT COUNT(*) FROM user_collections WHERE owner_id = ?)",
 };
 
 /** 数の上限に達していて作れなかった。 */

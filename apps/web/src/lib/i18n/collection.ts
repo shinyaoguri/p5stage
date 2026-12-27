@@ -6,6 +6,7 @@ export const collectionMessages = defineMessages(
   {
     // 札と件数
     draft: "Draft",
+    unlisted: "Unlisted",
     hostsOnly: "Hosts only",
     closed: "Submissions closed",
     beforeOpen: "Not open yet",
@@ -82,6 +83,7 @@ export const collectionMessages = defineMessages(
   },
   {
     draft: "準備中",
+    unlisted: "限定公開",
     hostsOnly: "主催だけが見ています",
     closed: "受付を終えました",
     beforeOpen: "受付前",
