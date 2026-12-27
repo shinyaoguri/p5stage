@@ -177,6 +177,19 @@ test("四隅・切り出し・マスクが出力窓に出て、外側と塗っ�
   await setNumber(page, "point-y", 560);
   await expectColors(output, middle, [BLACK, BLACK, GREEN, GREEN]);
 
+  // 隠すと効かなくなり、戻すと同じ形で効く。ロックすると動かせない (#1456)。
+  const hideMask = page.getByRole("button", { name: "マスク 1を隠す" });
+  await hideMask.click();
+  await expectColors(output, middle, [YELLOW, YELLOW, GREEN, GREEN]);
+  await hideMask.click();
+  await expectColors(output, middle, [BLACK, BLACK, GREEN, GREEN]);
+  const lockMask = page.getByRole("button", { name: "マスク 1をロック" });
+  await lockMask.click();
+  await expect(tool(page, "point-y")).toBeDisabled();
+  await expect(tool(page, "remove")).toBeDisabled();
+  await expect(point(page, "頂点 1")).toBeHidden();
+  await lockMask.click();
+
   await tool(page, "remove").click();
   await expectColors(output, middle, [YELLOW, YELLOW, GREEN, GREEN]);
 });

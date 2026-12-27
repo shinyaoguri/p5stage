@@ -17,12 +17,19 @@ import {
 } from "@p5stage/shared";
 
 import { castMessages } from "../../lib/i18n/cast";
+import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
 import { pageLocale } from "../ui/page-locale";
 import type { MappingEditor, MappingSelection } from "./mapping";
 import { showNumber, watchTyping } from "./number-field";
 import { ReceiverFrame } from "./receiver-frame";
 
 const t = castMessages(pageLocale());
+
+const surfaces = castSurfaceMessages(pageLocale());
+
+const MARKS = ["hidden", "locked"] as const;
+const markOf = (row: HTMLElement, mark: string) =>
+  row.querySelector<HTMLButtonElement>(`[data-row="${mark}"]`)!;
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -111,25 +118,13 @@ export class MappingPanel {
     ];
     const selected = (item: Pick<MappingSelection, "kind" | "index">) =>
       item.kind === selection.kind && item.index === selection.index;
-    const rows = resize(this.#part("items"), items.length, () => {
-      const row = document.createElement("div");
-      row.className = "cast-row";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "cast-row-name";
-      button.addEventListener("click", () =>
-        editor.selectItem(
-          button.dataset.kind as MappingSelection["kind"],
-          Number(button.dataset.index)
-        )
-      );
-      row.appendChild(button);
-      return row;
-    });
+    const rows = resize(this.#part("items"), items.length, () =>
+      this.#createRow()
+    );
     items.forEach((item, at) => {
       const row = rows[at]!;
       row.toggleAttribute("data-selected", selected(item));
-      const button = row.querySelector("button")!;
+      const button = row.querySelector<HTMLButtonElement>(".cast-row-name")!;
       button.dataset.kind = item.kind;
       button.dataset.index = String(item.index);
       button.textContent =
@@ -139,6 +134,17 @@ export class MappingPanel {
             ? t.whole
             : t.face(item.index + 1);
       button.setAttribute("aria-pressed", String(selected(item)));
+      const marks = item.kind === "mask" ? editor.maskMarks(item.index) : null;
+      for (const mark of MARKS) {
+        const toggle = markOf(row, mark);
+        const label = (mark === "hidden" ? surfaces.hideOne : surfaces.lockOne)(
+          button.textContent
+        );
+        toggle.hidden = marks === null;
+        toggle.title = label;
+        toggle.setAttribute("aria-label", label);
+        toggle.setAttribute("aria-pressed", String(marks?.[mark] === true));
+      }
     });
 
     const disable = (name: string, disabled: boolean) => {
@@ -146,12 +152,16 @@ export class MappingPanel {
     };
     disable("add-face", output.faces.length >= MAX_CAST_FACES);
     disable("add-mask", output.masks.length >= MAX_CAST_MASKS);
-    disable("remove", face !== null && output.faces.length <= 1);
+    const locked = editor.maskLocked;
+    disable("remove", locked || (face !== null && output.faces.length <= 1));
+    disable("point-x", locked);
+    disable("point-y", locked);
+    this.#part("drag-note").textContent = locked ? surfaces.locked : t.dragNote;
     // 投影面に配る形では、計算した絵の全体の四隅を 1 組だけ動かす。
     this.#part("add-face").hidden = editor.onSurfaces;
     this.#part("remove").hidden = editor.onSurfaces && face !== null;
-    disable("add-point", points.length >= MAX_CAST_MASK_POINTS);
-    disable("remove-point", points.length <= MIN_CAST_MASK_POINTS);
+    disable("add-point", locked || points.length >= MAX_CAST_MASK_POINTS);
+    disable("remove-point", locked || points.length <= MIN_CAST_MASK_POINTS);
     this.#part("reset").hidden = face === null;
     this.#part("source").hidden = face === null || editor.onSurfaces;
     this.#part("add-point").hidden = mask === null;
@@ -191,6 +201,10 @@ export class MappingPanel {
       const polygon = polygons[index]!;
       polygon.dataset.kind = item.kind;
       polygon.toggleAttribute("data-selected", selected(item));
+      polygon.toggleAttribute(
+        "data-hidden",
+        item.kind === "mask" && editor.maskMarks(item.index).hidden === true
+      );
       polygon.setAttribute(
         "points",
         outline.map(({ x, y }) => `${x},${y}`).join(" ")
@@ -207,6 +221,7 @@ export class MappingPanel {
       handle.title = nameOf(index);
       handle.setAttribute("aria-label", nameOf(index));
       handle.setAttribute("aria-pressed", String(index === selection.point));
+      handle.disabled = locked;
     });
 
     this.#preview?.arrange(this.#layout, editor.venue?.mesh ?? null);
@@ -269,6 +284,31 @@ export class MappingPanel {
     ] as const) {
       this.#part(name).addEventListener("click", action);
     }
+  }
+
+  #createRow(): HTMLElement {
+    const editor = this.#editor;
+    const template = this.#part<HTMLTemplateElement>("row");
+    const row = document.importNode(template.content, true)
+      .firstElementChild as HTMLElement;
+    const button = row.querySelector<HTMLButtonElement>(".cast-row-name")!;
+    button.addEventListener("click", () =>
+      editor.selectItem(
+        button.dataset.kind as MappingSelection["kind"],
+        Number(button.dataset.index)
+      )
+    );
+    for (const mark of MARKS) {
+      const toggle = markOf(row, mark);
+      toggle.addEventListener("click", () =>
+        editor.markMask(
+          Number(button.dataset.index),
+          mark,
+          toggle.getAttribute("aria-pressed") !== "true"
+        )
+      );
+    }
+    return row;
   }
 
   #createHandle(index: number): HTMLButtonElement {

@@ -24,6 +24,7 @@ import {
   type CastFitMode,
   type CastMapping,
   type CastMask,
+  type CastMaskMarks,
   type CastOutput,
   type CastPlacement,
   type CastTest,
@@ -97,6 +98,14 @@ const replaced = <T>(list: readonly T[], index: number, item: T): T[] =>
 
 const without = <T>(list: readonly T[], index: number): T[] =>
   list.filter((_, at) => at !== index);
+
+/** 出力に渡す形。隠したマスクは、受け側に送らない。 */
+function withoutHiddenMasks(output: CastOutput): CastOutput {
+  const { maskMarks, ...rest } = output;
+  return maskMarks === undefined
+    ? output
+    : { ...rest, masks: rest.masks.filter((_, i) => !maskMarks[i]?.hidden) };
+}
 
 export class MappingEditor {
   readonly #onChange: () => void;
@@ -240,6 +249,28 @@ export class MappingEditor {
     return kind === "mask" ? this.output.masks[index]! : null;
   }
 
+  /** `index` 番目のマスクの、形のほかの設定。 */
+  maskMarks(index: number): CastMaskMarks {
+    return this.output.maskMarks?.[index] ?? {};
+  }
+
+  /** ロックしたマスクを選んでいるか。 */
+  get maskLocked(): boolean {
+    const { kind, index } = this.#selection;
+    return kind === "mask" && this.maskMarks(index).locked === true;
+  }
+
+  markMask(index: number, mark: keyof CastMaskMarks, on: boolean): void {
+    const next = { ...this.maskMarks(index), [mark]: on || undefined };
+    this.#change({
+      maskMarks: replaced(this.#allMaskMarks(), index, next as CastMaskMarks),
+    });
+  }
+
+  #allMaskMarks(): CastMaskMarks[] {
+    return this.output.masks.map((_, index) => this.maskMarks(index));
+  }
+
   /** 選んでいるものの、動かせる点。 */
   get points(): readonly Point[] {
     const { face } = this;
@@ -254,7 +285,7 @@ export class MappingEditor {
     const layout = {
       canvas,
       fit: this.fit,
-      output: outputs[output]!,
+      output: withoutHiddenMasks(outputs[output]!),
       ...this.#test,
     };
     if (this.#mapping.placements === undefined) return layout;
@@ -562,7 +593,10 @@ export class MappingEditor {
   addMask(): void {
     const { size, masks } = this.output;
     this.#change(
-      { masks: [...masks, rectPoints(centered(size, 0.25))] },
+      {
+        masks: [...masks, rectPoints(centered(size, 0.25))],
+        maskMarks: [...this.#allMaskMarks(), {}],
+      },
       { kind: "mask", index: masks.length, point: 0 }
     );
   }
@@ -571,11 +605,14 @@ export class MappingEditor {
   removeItem(): void {
     const { kind, index } = this.#selection;
     const { faces, masks } = this.output;
-    if (kind === "face" && this.onSurfaces) return;
+    if ((kind === "face" && this.onSurfaces) || this.maskLocked) return;
     this.#change(
       kind === "face"
         ? { faces: without(faces, index) }
-        : { masks: without(masks, index) },
+        : {
+            masks: without(masks, index),
+            maskMarks: without(this.#allMaskMarks(), index),
+          },
       FIRST_FACE
     );
   }
@@ -634,7 +671,7 @@ export class MappingEditor {
           [corner]: constrainQuadCorner(face.quad, corner, target),
         },
       });
-    } else if (mask !== null) {
+    } else if (mask !== null && !this.maskLocked) {
       this.#replaceMask(replaced(mask, point, target), point);
     }
   }
@@ -647,7 +684,7 @@ export class MappingEditor {
   /** 選んでいる頂点と次の頂点の間に、頂点を足す。 */
   addPoint(): void {
     const { mask } = this;
-    if (mask === null) return;
+    if (mask === null || this.maskLocked) return;
     const { point } = this.#selection;
     const a = mask[point]!;
     const b = mask[(point + 1) % mask.length]!;
@@ -663,7 +700,8 @@ export class MappingEditor {
 
   removePoint(): void {
     const { mask } = this;
-    if (mask === null || mask.length <= MIN_CAST_MASK_POINTS) return;
+    if (mask === null || this.maskLocked) return;
+    if (mask.length <= MIN_CAST_MASK_POINTS) return;
     const { point } = this.#selection;
     this.#replaceMask(without(mask, point), Math.max(point - 1, 0));
   }

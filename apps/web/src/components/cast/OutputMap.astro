@@ -77,6 +77,14 @@ const t = castMessages(Astro.locals.locale);
     stroke-dasharray: 4 4;
   }
 
+  .output-map-lines :global([data-hidden]) {
+    opacity: 0.5;
+  }
+
+  .output-map-box :global(.output-map-handle:disabled) {
+    display: none;
+  }
+
   .output-map-lines :global([data-selected]) {
     stroke: var(--accent);
     stroke-width: 1.5;

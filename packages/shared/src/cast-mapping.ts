@@ -71,6 +71,17 @@ export interface CastFace {
 /** マスク: 出力の上を黒で塗る多角形の頂点。面より常に前に描く。 */
 export type CastMask = readonly Point[];
 
+/**
+ * マスク 1 つの、形のほかの設定 (#1456)。形の並びはそのままに、別の並びで持つので、これを知らない前の版の
+ * 画面でも同じ設定を開ける (マスクは全部効く)。
+ */
+export interface CastMaskMarks {
+  /** 塗らずに残してある。 */
+  readonly hidden?: true;
+  /** 編集で動かさない。 */
+  readonly locked?: true;
+}
+
 /** 出力の識別子の長さの上限。 */
 const MAX_OUTPUT_CODE = 100;
 /** 投影面の識別子の長さの上限。立体の識別子に、面の名前が付く。 */
@@ -89,6 +100,8 @@ export interface CastOutput {
   /** 並びが重なり順 (後ろほど前に描く)。 */
   readonly faces: readonly CastFace[];
   readonly masks: readonly CastMask[];
+  /** `masks` と同じ並び。どのマスクにも設定が無ければ持たない。 */
+  readonly maskMarks?: readonly CastMaskMarks[];
   /** 現場のずれを直す、出力の四隅の行き先。模型から計算した絵にだけ効く。 */
   readonly correction?: Quad;
   /** この出力からは映さない投影面の識別子 (ADR 1410)。模型に無い面を指していてもよい。 */
@@ -293,6 +306,17 @@ export function parseCastPlacement(
     : null;
 }
 
+function readMaskMarks(value: unknown): CastMaskMarks | null {
+  if (!isRecord(value)) return null;
+  const { hidden, locked } = value;
+  for (const mark of [hidden, locked])
+    if (mark !== undefined && mark !== true) return null;
+  return {
+    ...(hidden === true && { hidden }),
+    ...(locked === true && { locked }),
+  };
+}
+
 function readOutput(value: unknown, canvas: Size): CastOutput | null {
   if (!isRecord(value)) return null;
   const size = readSize(value.size);
@@ -308,6 +332,15 @@ function readOutput(value: unknown, canvas: Size): CastOutput | null {
       readPoint(point, size)
     )
   );
+  const maskMarks =
+    value.maskMarks === undefined
+      ? undefined
+      : readList(
+          value.maskMarks,
+          masks?.length ?? 0,
+          masks?.length ?? 0,
+          readMaskMarks
+        );
   const { code } = value;
   if (
     code !== undefined &&
@@ -324,13 +357,20 @@ function readOutput(value: unknown, canvas: Size): CastOutput | null {
       : readList(value.off, 0, MAX_CAST_OFF, (item) =>
           isSurfaceCode(item) ? item : null
         );
-  return faces === null || masks === null || correction === null || off === null
+  return faces === null ||
+    masks === null ||
+    maskMarks === null ||
+    correction === null ||
+    off === null
     ? null
     : {
         ...(code !== undefined && { code }),
         size,
         faces,
         masks,
+        ...(maskMarks?.some((marks) => Object.keys(marks).length > 0) && {
+          maskMarks,
+        }),
         ...(correction !== undefined && { correction }),
         ...(off !== undefined && { off }),
       };

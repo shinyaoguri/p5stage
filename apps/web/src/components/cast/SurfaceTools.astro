@@ -7,6 +7,7 @@
 import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
 import { ICONS } from "../../lib/ui/icons";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
+import RowMarks from "./RowMarks.astro";
 import "../../styles/cast-panel.css";
 
 const t = castSurfaceMessages(Astro.locals.locale);
@@ -31,11 +32,6 @@ const NUMBERS = [
     open: false,
     fields: { x: "X", y: "Y", width: t.width, height: t.height },
   },
-];
-/** 一覧の行の右端の印。押している間は `on` の絵にする。 */
-const MARKS = [
-  { mark: "hidden", off: ICONS.visibility, on: PAGE_ICONS.hidden },
-  { mark: "locked", off: PAGE_ICONS.unlocked, on: ICONS.lock },
 ];
 ---
 
@@ -110,18 +106,7 @@ const MARKS = [
         <button type="button" class="cast-row-add" data-row="place" hidden>
           {t.placeShort}
         </button>
-        {MARKS.map(({ mark, off, on }) => (
-          <button
-            type="button"
-            class="toolbar-btn cast-row-toggle"
-            data-row={mark}
-            aria-pressed="false"
-            hidden
-          >
-            <span data-off set:html={off} />
-            <span data-on set:html={on} />
-          </button>
-        ))}
+        <RowMarks />
       </li>
     </template>
     <div

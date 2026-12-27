@@ -220,3 +220,56 @@ describe("作品だけの大きさの合わせ方 (#1439)", () => {
     expect(editor.layout(0).fit).toBe("stretch");
   });
 });
+
+describe("マスクを隠す・ロックする (#1456)", () => {
+  it("隠したマスクは出力へ送らず、戻すと同じ形で効く。1 回で戻せる", () => {
+    const { editor } = setUp();
+    editor.addMask();
+    editor.addMask();
+    editor.movePoint({ x: 10, y: 20 });
+    const [first, second] = editor.output.masks;
+    editor.markMask(0, "hidden", true);
+    expect(editor.layout(0).output).not.toHaveProperty("maskMarks");
+    expect(editor.layout(0).output.masks).toEqual([second]);
+    expect(editor.output.masks).toEqual([first, second]);
+    editor.undo();
+    expect(editor.layout(0).output.masks).toEqual([first, second]);
+    editor.redo();
+    editor.markMask(0, "hidden", false);
+    expect(editor.layout(0).output.masks).toEqual([first, second]);
+    // 設定が無くなれば、前の版と同じ形に戻る。
+    expect(editor.output).not.toHaveProperty("maskMarks");
+  });
+
+  it("ロックしたマスクは、どの操作でも変わらない", () => {
+    const { editor } = setUp();
+    editor.addMask();
+    editor.markMask(0, "locked", true);
+    const { mapping } = editor;
+    editor.movePoint({ x: 0, y: 0 });
+    editor.nudge({ x: 5, y: 5 });
+    editor.addPoint();
+    editor.removePoint();
+    editor.removeItem();
+    expect(editor.mapping).toBe(mapping);
+    // 面とほかのマスクは動かせる。
+    editor.addMask();
+    editor.movePoint({ x: 0, y: 0 });
+    expect(editor.mask![0]).toEqual({ x: 0, y: 0 });
+  });
+
+  it("消したマスクの設定だけが無くなり、保存した形を読み直しても残る", () => {
+    const { editor } = setUp();
+    for (let i = 0; i < 3; i += 1) editor.addMask();
+    editor.markMask(2, "locked", true);
+    editor.selectItem("mask", 0);
+    editor.removeItem();
+    expect(editor.output.maskMarks).toEqual([{}, { locked: true }]);
+    const saved: unknown = JSON.parse(JSON.stringify(editor.mapping));
+    expect(parseCastMapping(saved)).toEqual(editor.mapping);
+    const output = { ...editor.output, maskMarks: [{ locked: true }] };
+    expect(
+      parseCastMapping({ ...editor.mapping, outputs: [output] })
+    ).toBeNull();
+  });
+});
