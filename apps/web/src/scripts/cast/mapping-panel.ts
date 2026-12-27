@@ -22,6 +22,7 @@ import { pageLocale } from "../ui/page-locale";
 import type { MappingEditor, MappingSelection } from "./mapping";
 import { showNumber, watchTyping } from "./number-field";
 import { ReceiverFrame } from "./receiver-frame";
+import { ZoomView } from "./zoom";
 
 const t = castMessages(pageLocale());
 
@@ -55,10 +56,12 @@ export class MappingPanel {
   #runOrigin: string | null = null;
   #preview: ReceiverFrame | null = null;
   #outputNames: readonly string[] = [];
+  readonly #zoom: ZoomView;
 
   constructor(root: HTMLElement, editor: MappingEditor) {
     this.#root = root;
     this.#editor = editor;
+    this.#zoom = new ZoomView(this.#part("map"), this.#part("box"));
     this.#connect();
   }
 
@@ -94,6 +97,7 @@ export class MappingPanel {
     const editor = this.#editor;
     const { mapping, selection, output, face, mask, points } = editor;
     const { width, height } = output.size;
+    this.#zoom.show(String(selection.output));
     const select = (name: string) => this.#part<HTMLSelectElement>(name);
 
     // 投影面に配る形では、出力の一覧から選ぶ。

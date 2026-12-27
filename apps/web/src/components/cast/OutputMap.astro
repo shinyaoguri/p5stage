@@ -4,6 +4,7 @@
  * つまみで動かす。絵は使い捨ての実行オリジンの受け側が描き、この画面では他者のコードを動かさない。
  */
 import { castMessages } from "../../lib/i18n/cast";
+import ZoomTools from "./ZoomTools.astro";
 
 const t = castMessages(Astro.locals.locale);
 ---
@@ -19,14 +20,19 @@ const t = castMessages(Astro.locals.locale);
     ></svg>
     <div data-map="handles"></div>
   </div>
+  <ZoomTools />
 </div>
 
 <style>
   .output-map {
     display: grid;
+    position: relative;
+    grid-template: 100% / 100%;
     container-type: size;
     place-items: center;
-    overflow: hidden;
+    /* hidden だと、つまみにフォーカスを移したときにブラウザが中を流してしまう */
+    overflow: clip;
+    touch-action: none;
     background: var(--ink);
     user-select: none;
   }
@@ -38,9 +44,12 @@ const t = castMessages(Astro.locals.locale);
   /* つまみが縁に掛かるぶんと、出力の外へ出した隅のぶんの余白を取る */
   .output-map-box {
     position: relative;
-    width: min(
-      100cqi - var(--unit) * 8,
-      (100cqb - var(--unit) * 8) * var(--output-ratio, 1.7778)
+    width: calc(
+      min(
+          100cqi - var(--unit) * 8,
+          (100cqb - var(--unit) * 8) * var(--output-ratio, 1.7778)
+        ) *
+        var(--zoom, 1)
     );
     aspect-ratio: var(--output-ratio, 1.7778);
     outline: var(--stroke-rule) dashed var(--muted);

@@ -1,0 +1,62 @@
+---
+/** 絵の右下に出す、拡大・縮小・全体の表示 (#1455)。動きは `scripts/cast/zoom.ts`。 */
+import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
+
+const t = castSurfaceMessages(Astro.locals.locale);
+---
+
+<div
+  class="zoom-tools"
+  role="group"
+  aria-label={t.zoom}
+  title={t.zoomNote}
+  data-zoom-tools
+>
+  <button type="button" aria-label={t.zoomOut} data-zoom="out">
+    −
+  </button>
+  <button type="button" aria-description={t.zoomFit} data-zoom="fit">
+    100%
+  </button>
+  <button type="button" aria-label={t.zoomIn} data-zoom="in">
+    +
+  </button>
+</div>
+
+<style>
+  .zoom-tools {
+    display: flex;
+    position: absolute;
+    right: var(--unit);
+    bottom: var(--unit);
+    border: var(--stroke-rule) solid var(--rule);
+    background: var(--ink);
+  }
+
+  .zoom-tools button {
+    min-width: 28px;
+    height: 28px;
+    padding: 0 calc(var(--unit) / 2);
+    border: none;
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    font-size: var(--text-label);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .zoom-tools button[aria-disabled="true"] {
+    color: var(--muted);
+    cursor: default;
+  }
+
+  .zoom-tools button:hover:not([aria-disabled="true"]) {
+    background: var(--rule);
+  }
+
+  .zoom-tools button:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: calc(var(--focus-width) * -1);
+  }
+</style>

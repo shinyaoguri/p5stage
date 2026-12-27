@@ -6,6 +6,7 @@
  */
 import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
 import VenueMap from "./VenueMap.astro";
+import ZoomTools from "./ZoomTools.astro";
 
 const t = castSurfaceMessages(Astro.locals.locale);
 const PANES = [
@@ -44,7 +45,7 @@ const PANES = [
           {name === "venue" ? (
             <VenueMap />
           ) : (
-            <div class="surface-frame">
+            <div class="surface-frame" data-surface={`${name}-frame`}>
               <div class="surface-map" data-surface={name}>
                 <div class="surface-picture" data-surface={`${name}-picture`} />
                 <svg
@@ -53,6 +54,7 @@ const PANES = [
                 />
                 <div data-surface={`${name}-handles`} />
               </div>
+              <ZoomTools />
             </div>
           )}
           {name === "front" && (
@@ -250,7 +252,12 @@ const PANES = [
     padding: calc(var(--unit) * 2);
     background: var(--ink);
     container-type: size;
+    position: relative;
+    grid-template: 100% / 100%;
     place-items: center;
+    /* hidden だと、つまみにフォーカスを移したときにブラウザが中を流してしまう */
+    overflow: clip;
+    touch-action: none;
   }
 
   .surface-map[hidden] {
@@ -259,7 +266,7 @@ const PANES = [
 
   .surface-map {
     position: relative;
-    width: min(100cqi, 100cqb * var(--ratio, 1.7778));
+    width: calc(min(100cqi, 100cqb * var(--ratio, 1.7778)) * var(--zoom, 1));
     aspect-ratio: var(--ratio, 1.7778);
     outline: var(--stroke-rule) solid var(--rule);
     user-select: none;

@@ -45,6 +45,7 @@ import { poseOf, posed, scaled, shifted, type Pose } from "./placement";
 import { ReceiverFrame } from "./receiver-frame";
 import { SpreadView } from "./spread-view";
 import { LINES, SurfaceList, surfaceLabel } from "./surface-list";
+import { ZoomView } from "./zoom";
 
 const t = castSurfaceMessages(pageLocale());
 const cast = castMessages(pageLocale());
@@ -75,6 +76,7 @@ export class SurfacePanel {
   readonly #panes: Panes;
   readonly #list: SurfaceList;
   readonly #pictures = new Map<Picture, ReceiverFrame>();
+  readonly #zooms: Readonly<Record<"art" | "front", ZoomView>>;
   #view: EditorView | null = null;
   #runOrigin: string | null = null;
   /** ステージを開いているか。開いていなければ、投影面には配れない。 */
@@ -100,6 +102,10 @@ export class SurfacePanel {
       this.#part<HTMLTemplateElement>("row"),
       editor
     );
+    this.#zooms = {
+      art: new ZoomView(this.#part("art-frame"), this.#part("art")),
+      front: new ZoomView(this.#part("front-frame"), this.#part("front")),
+    };
     splitDetail(this.#part("split"), this.#part("detail"));
     this.#connect();
     new ResizeObserver(() => this.render()).observe(this.#part("venue"));
@@ -531,7 +537,8 @@ export class SurfacePanel {
     box: Rect,
     quads: readonly (Quad | null)[]
   ): void {
-    const { placed, placement } = this.#editor;
+    const { placed, placement, surface } = this.#editor;
+    this.#zooms[name].show(name === "front" ? (surface ?? "") : "");
     this.#part(name).style.setProperty(
       "--ratio",
       String(box.width / box.height)
