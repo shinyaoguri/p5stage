@@ -318,7 +318,7 @@ export function setUpConsole(root: HTMLElement): void {
     for (const output of outputs) output.cue(shownCue());
     setText(part("cue"), editorHidden && cue !== null ? t.editorHidden : "");
     control("try-cue").disabled = cue === null || openOutputs().length === 0;
-    control("try-cue").setAttribute("aria-pressed", String(tryingCue));
+    control("try-cue").textContent = tryingCue ? t.endCue : t.tryCue;
     setText(part("offline"), navigator.onLine ? "" : t.disconnected);
     setText(part("warning"), stalled ? t.stalled : warning);
     setText(

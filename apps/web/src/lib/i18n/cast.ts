@@ -96,6 +96,7 @@ export const castMessages = defineMessages(
     cueStars: "Stars",
     cueContours: "Contours",
     tryCue: "Try it",
+    endCue: "Stop",
     cueNote:
       "Appears on the outputs, without words, while the editor tab for this sketch is hidden.",
     editorHidden: "Interlude showing: open your editor tab to end it",
@@ -254,6 +255,7 @@ export const castMessages = defineMessages(
     cueStars: "星群",
     cueContours: "等高線",
     tryCue: "試す",
+    endCue: "やめる",
     cueNote:
       "映している作品のエディタのタブが隠れている間、出力に出ます。文字は映りません。",
     editorHidden:

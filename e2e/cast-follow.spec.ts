@@ -172,7 +172,7 @@ test("エディタのタブが隠れると選んだ幕間が出力に出て、�
   await page.getByRole("button", { name: "試す" }).click();
   await expect(cue).toHaveAttribute("data-cue", "echo");
   await expectColor(output, RED);
-  await page.getByRole("button", { name: "試す" }).click();
+  await page.getByRole("button", { name: "やめる" }).click();
   await expect(cue).toHaveCount(0);
 
   // 閉じたエディタは、隠れているとは数えない。
@@ -190,21 +190,29 @@ test("幕間の演出は、どれも動き、動きを減らす設定では止�
   await page.locator('[data-panel-toggle="output"]').click();
   const choice = page.getByLabel("幕間の演出");
   const cue = output.locator(".cast-cue:not([data-leaving])");
+  // 絵は大きいので、失敗したときに丸ごと出ないよう、短い値にして比べる。
   const frame = () =>
-    cue.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+    cue.evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas
+        .getContext("2d")!
+        .getImageData(0, 0, canvas.width, canvas.height);
+      return data.reduce((sum, value) => (sum * 31 + value) % 1_000_003, 0);
+    });
+  /** 何も描いていない間は 0。 */
+  const drawn = () => expect.poll(frame).toBeGreaterThan(0);
   await choice.selectOption("echo");
   await page.getByRole("button", { name: "試す" }).click();
   for (const name of ["echo", "orbit", "iris", "stars", "contours"]) {
     await choice.selectOption(name);
     await expect(cue).toHaveAttribute("data-cue", name);
-    await expect.poll(async () => (await frame()).length).toBeGreaterThan(3000);
+    await drawn();
     const first = await frame();
     await expect.poll(async () => (await frame()) !== first).toBe(true);
   }
   await output.emulateMedia({ reducedMotion: "reduce" });
   await choice.selectOption("stars");
   await expect(cue).toHaveAttribute("data-cue", "stars");
-  await expect.poll(async () => (await frame()).length).toBeGreaterThan(3000);
+  await drawn();
   const still = await frame();
   await output.waitForTimeout(500);
   expect(await frame()).toBe(still);
