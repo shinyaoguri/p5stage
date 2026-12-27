@@ -76,7 +76,7 @@ export const castMessages = defineMessages(
     notOpen: "Not open",
     opened: "Open",
     outputNote:
-      "Move each window to its projector, then double-click it for full screen.",
+      "Move each window to its projector or display, then double-click it for full screen.",
     waiting: "Waiting for the sketch to draw",
     blocked:
       "Can't read this sketch's picture. An external image may not allow it",
@@ -148,7 +148,7 @@ export const castMessages = defineMessages(
     mappingNotSaved: "Not saved yet",
     otherStage: "That mapping is for a different stage",
     outputsReset: (count: number) =>
-      `The stage's projectors changed, so ${outputs(count)} went back to the default. Adjust, then save`,
+      `The stage's outputs changed, so ${outputs(count)} went back to the default. Adjust, then save`,
     stageMoved: (from: number, to: number) =>
       `The stage changed from revision ${from} to ${to}. Check the corners, then save`,
     map: "Position on the output",
@@ -217,7 +217,7 @@ export const castMessages = defineMessages(
     notOpen: "開いていません",
     opened: "開いています",
     outputNote:
-      "出力窓をプロジェクタの画面へ動かし、ダブルクリックで全画面にします。",
+      "出力窓をプロジェクタかディスプレイの画面へ動かし、ダブルクリックで全画面にします。",
     waiting: "作品の描画を待っています",
     blocked:
       "この作品の映像は読み取れません (外部の画像が読み取りを許していない可能性があります)",
@@ -284,7 +284,7 @@ export const castMessages = defineMessages(
     mappingNotSaved: "まだ保存していません",
     otherStage: "指定したマッピングは、別のステージのものです",
     outputsReset: (count) =>
-      `ステージのプロジェクタが変わったため、${count} 台の出力を元の形に戻しました。合わせてから保存してください`,
+      `ステージの出力が変わったため、${count} 台の出力を元の形に戻しました。合わせてから保存してください`,
     stageMoved: (from, to) =>
       `合わせた後に、ステージが版 ${from} から ${to} に変わっています。四隅を確かめて保存してください`,
     map: "出力の上の位置",

@@ -105,6 +105,15 @@ const SHOTS = [
     file: "stage-calibrate-output.png",
     caption: "テスト図形の窓。求めた設定で模型の輪郭を映して確かめる #1122",
   },
+  {
+    file: "stage-editor-display.png",
+    caption:
+      "横置きと縦置きのディスプレイを、壁への投影と一緒に置く。背後に影ができる #1149",
+  },
+  {
+    file: "stage-detail-display.png",
+    caption: "ステージの詳細。ディスプレイも出力に数える #1149",
+  },
 ] as const;
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 function scenes() {
@@ -596,6 +605,57 @@ function scenes() {
     await app.screenshot({ path: shotPath("stage-editor-calibrate.png") });
     await panel.locator('[data-k="pattern"]').selectOption("outline");
     await output.screenshot({ path: shotPath("stage-calibrate-output.png") });
+  });
+
+  test("ディスプレイを置く @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.goto("/edit");
+    await login(page);
+    const display = {
+      kind: "display" as const,
+      params: { w: 1.22, h: 0.685 },
+      pos: [-0.75, 1.9, -0.9] as Vec3,
+      pixels: [1920, 1080] as [number, number],
+    };
+    const response = await page.request.post("/api/stages", {
+      headers: { Origin: WEB_ORIGIN },
+      data: {
+        name: "壁と画面の展示",
+        visibility: "unlisted",
+        scene: {
+          ...exhibition,
+          solids: [
+            ...exhibition.solids.filter((s) => s.room || s.code === "A"),
+            { ...display, code: "DP1", name: "横の画面" },
+            {
+              ...display,
+              code: "DP2",
+              name: "縦の画面",
+              params: { w: 0.685, h: 1.22 },
+              pos: [1.3, 1.1, -0.9],
+              rot: [0, -20, 0],
+              pixels: [1080, 1920],
+            },
+          ],
+          projectors: exhibition.projectors.slice(0, 1),
+        },
+      },
+    });
+    expect(response.status()).toBe(201);
+    const path = `/stages/${(await response.json()).id}`;
+    await page.goto(path + "/edit");
+    const app = page.locator("[data-stage-editor]");
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await app.locator('button[data-code="DP2"]').click();
+    await settle(page);
+    await app.screenshot({ path: shotPath("stage-editor-display.png") });
+    await page.goto(path);
+    await expect(page.locator("[data-stage-diagram]")).toHaveAttribute(
+      "data-ready",
+      "true"
+    );
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-detail-display.png") });
   });
 
   test("採寸点に合わせて物の位置と向きを決める @shots", async ({

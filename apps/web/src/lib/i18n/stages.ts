@@ -36,7 +36,7 @@ export const stagePageMessages = defineMessages(
     viewAll: "Whole",
     viewAudience: "Audience",
     viewTop: "Top",
-    numbers: "Numbers are projectors",
+    numbers: "Numbers are outputs",
     loadingModels: "Loading GLB models…",
     largeModels: "Large GLB models are shown as positions only.",
     failedModels:
@@ -78,7 +78,7 @@ export const stagePageMessages = defineMessages(
     viewAll: "全体",
     viewAudience: "客席から",
     viewTop: "上から",
-    numbers: "番号はプロジェクタ",
+    numbers: "番号は出力",
     loadingModels: "GLB を読み込んでいます。",
     largeModels: "大きな GLB は位置のみを示しています。",
     failedModels: "読み込めなかった GLB は位置のみを示しています。",

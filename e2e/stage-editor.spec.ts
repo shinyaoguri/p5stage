@@ -2530,3 +2530,140 @@ test.describe("会場で合わせる (#1122)", () => {
     );
   });
 });
+
+test.describe("ディスプレイ (#1149)", () => {
+  const settings = (app: Locator) => part(app, "settings");
+  const value = (app: Locator, key: string) =>
+    settings(app).locator(`[data-k="${key}"]`);
+  const displayRow = (app: Locator) =>
+    part(app, "projectors").locator("button[data-solid]");
+
+  test("ディスプレイ1台だけのステージを、保存・再編集・複製でき、どの画面でも出力を1台と数える", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, true);
+    await addItem(app, "display");
+    await expect(part(app, "projector-count")).toHaveText("2 台");
+    await expect(displayRow(app)).toContainText("ディスプレイ 2");
+    // プロジェクタと部屋を消しても、自分で映るので成り立つ。
+    await part(app, "tree").locator("button[data-projector]").click();
+    await page.keyboard.press("Delete");
+    await part(app, "tree").locator("button[data-room]").click();
+    await page.keyboard.press("Delete");
+    await expect(part(app, "projector-count")).toHaveText("1 台");
+    await expect(displayRow(app)).toContainText("ディスプレイ 1");
+    await expect(part(app, "pview-tabs").locator("button")).toHaveText([
+      "出力 1",
+    ]);
+    // 最後の出力は消せない。
+    await displayRow(app).click();
+    await settings(app).locator("[data-remove-display]").click();
+    await expect(part(app, "status")).toContainText("1台は必要です");
+    await app.locator('[data-control="name"]').fill("画面だけの展示");
+    await app.locator('[data-control="save"]').click();
+    await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+    const { id, scene } = await savedStage(page);
+    expect(scene.projectors).toEqual([]);
+    expect(scene.solids).toHaveLength(1);
+    await page.reload();
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await expect(displayRow(app)).toHaveCount(1);
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+
+    await page.goto("/stages/" + id);
+    await expect(page.locator("[data-stage-info]")).toContainText("出力 1 台");
+    await expect(page.locator("[data-stage-info]")).toContainText(
+      "1920 × 1080"
+    );
+    await page.goto("/stages/new?from=" + id);
+    await expect(app).toHaveAttribute("data-ready", "true");
+    await app.locator('[data-control="save"]').click();
+    await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+    expect((await savedStage(page)).scene).toEqual(scene);
+  });
+
+  test("縦置き・型・解像度・複製を設定し、横置きと縦置きの2台を別の出力にする", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    await addItem(app, "display");
+    await value(app, "name").fill("左の画面");
+    await value(app, "name").press("Tab");
+    await value(app, "inch").fill("40");
+    await value(app, "inch").press("Tab");
+    await expect(value(app, "w")).toHaveValue("0.886");
+    await settings(app).locator("[data-copy-display]").click();
+    await expect(displayRow(app)).toHaveCount(2);
+    await settings(app).locator("[data-turn-display]").click();
+    await expect(value(app, "h")).toHaveValue("0.886");
+    await expect(value(app, "width")).toHaveValue("1080");
+    await expect(value(app, "height")).toHaveValue("1920");
+    await expect(part(app, "pview-res")).toHaveText("1080×1920");
+    // 実寸だけを変えると、縦横比の違いを知らせる。
+    await changeValue(app, "w", "0.886");
+    await expect(settings(app)).toContainText("縦横比が違います");
+    await changeValue(app, "w", "0.498");
+    await expect(settings(app)).not.toContainText("縦横比が違います");
+    await app.locator('[data-control="save"]').click();
+    await expect(part(app, "status")).toHaveText("保存済み · 版 2");
+    const { scene } = await savedStage(page);
+    const [left, right] = scene.solids.slice(-2);
+    expect([left.code, left.name, left.pixels]).toEqual([
+      "DP1",
+      "左の画面",
+      [1920, 1080],
+    ]);
+    expect([right.code, right.pixels]).toEqual(["DP2", [1080, 1920]]);
+    // 送る映像の大きさと名前だけなら、面の形は変わらない。
+    await changeValue(app, "width", "2160");
+    await changeValue(app, "height", "3840");
+    await app.locator('[data-control="save"]').click();
+    await expect(part(app, "status")).toHaveText("保存済み · 版 3");
+    expect((await savedStage(page)).shapeVersion).toBe(2);
+    // 消した番号は使い回さない。
+    await settings(app).locator("[data-remove-display]").click();
+    await addItem(app, "display");
+    await app.locator('[data-control="save"]').click();
+    await expect(part(app, "status")).toHaveText("保存済み · 版 4");
+    expect((await savedStage(page)).scene.solids.at(-1).code).toBe("DP3");
+  });
+
+  test("プロジェクタの光を遮って背後に影を作り、画面に当たる光を知らせる", async ({
+    page,
+  }) => {
+    const scene = {
+      ...exhibition,
+      solids: exhibition.solids.filter((s) => s.code === "奥"),
+      projectors: [
+        {
+          ...exhibition.projectors[0]!,
+          pos: [0, 1.5, 3] as Vec3,
+          target: [0, 1.5, -3] as Vec3,
+          throwRatio: 2,
+        },
+      ],
+    };
+    const app = await openEditor(page, false, scene);
+    // 開いただけでは何も変わらない。
+    await expect(part(app, "status")).toHaveText("保存済み · 版 1");
+    const wall = part(app, "tree").locator('button[data-code="奥"]');
+    const share = async () => {
+      await wall.click();
+      return Number(
+        (await wall.locator(".se-chip").first().getAttribute("title"))!.match(
+          /(\d+)%/
+        )![1]
+      );
+    };
+    const before = await share();
+    await addItem(app, "display");
+    await expect(settings(app)).toContainText("光が画面に当たっています");
+    await expect(part(app, "facecount")).toHaveText("1 面");
+    expect(await share()).toBeLessThan(before);
+    // 光の外へ動かすと、影も知らせも消える。
+    await displayRow(app).click();
+    await changeValue(app, "px", "6");
+    await expect(settings(app)).not.toContainText("光が画面に当たっています");
+    expect(await share()).toBe(before);
+  });
+});

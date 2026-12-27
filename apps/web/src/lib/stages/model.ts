@@ -7,14 +7,23 @@ import {
 import { fits, ROOM_MAX, ROOM_MIN, roomSides, type RoomSide } from "./room";
 import { validOutline, type Vec2 } from "./outline";
 
-export const MAX_PROJECTORS = 16;
+/** 出力 (プロジェクタとディスプレイ) の数。 */
+export const MAX_OUTPUTS = 16;
 export const MODEL_BYTES = 20 * 1024 * 1024;
 export const MAX_SOLIDS = 128;
 export const MAX_POINTS = 128;
 export const SCENE_BYTES = 256 * 1024;
 export type Vec3 = [number, number, number];
 export type SolidKind =
-  "box" | "prism" | "ico" | "plane" | "outline" | "column" | "glb";
+  | "box"
+  | "prism"
+  | "ico"
+  | "plane"
+  | "outline"
+  | "column"
+  | "glb"
+  /** 自分で映像を出す長方形の面。1 台が出力 1 つにあたる (ADR 1149)。 */
+  | "display";
 export interface SolidDef {
   code: string;
   name: string;
@@ -31,11 +40,15 @@ export interface SolidDef {
   outline?: Vec2[];
   hash?: string;
   groups?: number[][];
+  /** ディスプレイに送る映像の幅と高さ (px)。 */
+  pixels?: [number, number];
 }
 /** 面が 1 つだけの立体。面は立体と同じ識別子で呼ぶ。 */
 export const single = (kind: SolidKind) =>
-  kind === "plane" || kind === "outline";
+  kind === "plane" || kind === "outline" || kind === "display";
 export interface ProjectorDef {
+  /** 無いのは識別子を持たない前の形。並び順から決める ({@link projectorCode})。 */
+  code?: string;
   pos: Vec3;
   target: Vec3;
   width: number;
@@ -69,6 +82,14 @@ export interface StageScene {
   /** 無いのは基準点を持たない前の形。0 個と同じに扱う。 */
   points?: PointDef[];
   seat: Vec3;
+}
+/** 映像を送る先 1 つ。 */
+export interface StageOutput {
+  /** 並びが変わっても同じ機器を指す識別子。 */
+  code: string;
+  name: string;
+  width: number;
+  height: number;
 }
 export interface StageInput {
   name: string;
@@ -143,7 +164,8 @@ function solid(value: unknown): SolidDef {
       kind === "ico" ||
       kind === "outline" ||
       kind === "column" ||
-      kind === "glb"
+      kind === "glb" ||
+      kind === "display"
   );
   const keys = {
     box: ["w", "h", "d"],
@@ -153,6 +175,7 @@ function solid(value: unknown): SolidDef {
     outline: [],
     column: ["h"],
     glb: ["scale"],
+    display: ["w", "h"],
   }[kind];
   const raw = record(s.params);
   const params = Object.fromEntries(
@@ -179,6 +202,10 @@ function solid(value: unknown): SolidDef {
       en: "The outline doesn't form one surface",
     });
   }
+  if (kind === "display") {
+    check(Array.isArray(s.pixels) && s.pixels.length === 2);
+    out.pixels = [pixels(s.pixels[0]), pixels(s.pixels[1])];
+  }
   if (kind === "glb") {
     check(typeof s.hash === "string" && isSha256Hex(s.hash), {
       ja: "GLB の識別子が不正です",
@@ -204,9 +231,13 @@ function solid(value: unknown): SolidDef {
   }
   return out;
 }
-function projector(value: unknown): ProjectorDef {
+/** 識別子を持たないステージのプロジェクタは、並び順で呼ぶ。 */
+export const projectorCode = ({ code }: ProjectorDef, index: number) =>
+  code ?? `PJ${index + 1}`;
+function projector(value: unknown, index: number): ProjectorDef {
   const p = record(value);
   return {
+    code: p.code === undefined ? `PJ${index + 1}` : label(p.code),
     pos: vec(p.pos),
     target: vec(p.target),
     rot: p.rot === undefined ? undefined : vec(p.rot),
@@ -272,6 +303,23 @@ function points(value: unknown): PointDef[] {
   });
   return out;
 }
+/** 出力の並び。プロジェクタ、ディスプレイの順で、画面の番号も Cast もこの順に数える。 */
+export function outputsOf({
+  projectors,
+  solids,
+}: Pick<StageScene, "projectors" | "solids">): StageOutput[] {
+  return [
+    ...projectors.map((p, i) => ({
+      code: projectorCode(p, i),
+      name: p.mount,
+      width: p.width,
+      height: p.height,
+    })),
+    ...solids.flatMap(({ code, name, pixels }) =>
+      pixels ? [{ code, name, width: pixels[0], height: pixels[1] }] : []
+    ),
+  ];
+}
 export function parseStage(value: unknown): StageInput {
   const s = record(value);
   check(isVisibility(s.visibility), {
@@ -287,13 +335,18 @@ export function parseStage(value: unknown): StageInput {
     ja: "立体と部屋の面は128個までです",
     en: "You can have up to 128 objects and room surfaces",
   });
-  check(
-    Array.isArray(scene.projectors) &&
-      scene.projectors.length >= 1 &&
-      scene.projectors.length <= MAX_PROJECTORS,
-    { ja: "プロジェクタを1〜16台置いてください", en: "Place 1–16 projectors" }
-  );
+  check(Array.isArray(scene.projectors));
   const solids = scene.solids.map(solid);
+  const projectors = scene.projectors.map(projector);
+  const outputs = outputsOf({ projectors, solids });
+  check(outputs.length >= 1 && outputs.length <= MAX_OUTPUTS, {
+    ja: "プロジェクタとディスプレイを、合わせて1〜16台置いてください",
+    en: "Place 1–16 projectors and displays in total",
+  });
+  check(new Set(outputs.map((o) => o.code)).size === outputs.length, {
+    ja: "出力の識別子が重複しています",
+    en: "Two outputs have the same code",
+  });
   check(new Set(solids.map((s) => s.code)).size === solids.length, {
     ja: "立体の識別子が重複しています",
     en: "Two objects have the same code",
@@ -303,7 +356,7 @@ export function parseStage(value: unknown): StageInput {
     visibility: s.visibility,
     scene: {
       solids,
-      projectors: scene.projectors.map(projector),
+      projectors,
       seat: vec(scene.seat),
       ...(scene.rooms !== undefined && { rooms: rooms(scene.rooms, solids) }),
       ...(scene.points !== undefined && { points: points(scene.points) }),
@@ -344,11 +397,15 @@ export function changes(before: StageScene, after: StageScene) {
         shiftV,
       })
     );
+  // 送る映像の大きさだけを変えても、面の形は変わらない。
+  const pixels = (scene: StageScene) =>
+    scene.solids.flatMap((s) => (s.pixels ? [s.pixels] : []));
+  const sent = (scene: StageScene) =>
+    JSON.stringify([optics(scene), pixels(scene)]);
   const shape =
     JSON.stringify(geometry(before)) !== JSON.stringify(geometry(after));
   return {
     shape,
-    projection:
-      shape || JSON.stringify(optics(before)) !== JSON.stringify(optics(after)),
+    projection: shape || sent(before) !== sent(after),
   };
 }

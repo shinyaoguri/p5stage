@@ -3,9 +3,10 @@ import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
 import {
   changes,
   MAX_POINTS,
-  MAX_PROJECTORS,
+  MAX_OUTPUTS,
   MAX_SOLIDS,
   nextPointCode,
+  projectorCode,
   type PointDef,
   type StageScene,
   type SolidDef,
@@ -99,6 +100,9 @@ interface Solid {
   /** この面を束ねる部屋。独立した立体には無い。 */
   owner?: Room;
   floorTone: boolean;
+  /** ディスプレイに送る映像の大きさ。ほかの立体には無い。 */
+  pixels?: [number, number];
+  screen?: Screen;
   params: Record<string, number>;
   group: THREE.Group;
   faces: Face[];
@@ -112,13 +116,23 @@ interface Room extends Record<RoomSize, number> {
   faces: Map<RoomSide, Solid>;
 }
 
-interface Projector {
-  target: Vec3;
-  id: string;
+/** 映像を送る先としての番号と色。プロジェクタの後にディスプレイを続けて数える。 */
+interface Output {
   n: number;
   colorVar: string;
   width: number;
   height: number;
+}
+/** ディスプレイに映すテスト図形。 */
+interface Screen extends Output {
+  picture: HTMLCanvasElement;
+  texture: THREE.Texture;
+}
+
+interface Projector extends Output {
+  code: string;
+  target: Vec3;
+  id: string;
   throwRatio: number;
   shiftV: number;
   mount: string;
@@ -149,8 +163,14 @@ type Selection =
   | { type: "seat" }
   | null;
 
-/** プロジェクタの色は、意味の色のうち重なり (`--fg`) と映らない (`--danger`) を避けて選ぶ。 */
-const PROJECTOR_COLOR_VARS = ["--accent", "--info", "--warn", "--ok"];
+/** 出力の色は、意味の色のうち重なり (`--fg`) と映らない (`--danger`) を避けて選ぶ。 */
+const OUTPUT_COLOR_VARS = ["--accent", "--info", "--warn", "--ok"];
+const outputColor = (n: number) =>
+  OUTPUT_COLOR_VARS[(n - 1) % OUTPUT_COLOR_VARS.length]!;
+/** 画面の対角 1 インチ (m)。 */
+const INCH = 0.0254;
+/** 実寸と解像度の縦横比が、この割合を超えて違えば知らせる。 */
+const ASPECT_GAP = 0.02;
 
 export function newScene(): StageScene {
   // eslint-disable-next-line p5stage/both-languages -- 保存する識別子と既定の名前。見せるときに stage-names.ts で訳す
@@ -215,7 +235,7 @@ const FRAG = /* glsl */ `
   uniform int uMode; uniform vec3 uBase; uniform vec3 uFaceColor; uniform float uSel; uniform float uTime;
   uniform float uOn[16]; uniform mat4 uPM[16]; uniform vec3 uPP[16]; uniform vec3 uPC[16];
   uniform sampler2D uDepth;uniform sampler2D uMap;uniform bool uMapped;
-  uniform sampler2D uPattern;
+  uniform sampler2D uPattern;uniform bool uScreen;uniform vec3 uScreenColor;
   uniform float uNear; uniform float uFar;
   uniform vec3 uNone; uniform vec3 uOver; uniform vec3 uSelColor;
   varying vec2 vUv; varying vec3 vW; varying vec3 vN;
@@ -243,6 +263,7 @@ const FRAG = /* glsl */ `
     vec3 base = uBase * shade;if(uMapped)base*=texture2D(uMap,vUv).rgb;
     float cnt = 0.0; vec3 sum = vec3(0.0); vec3 one = vec3(0.0);
     vec2 uv; float f; float v;
+    if(uScreen){cnt=1.0;one=uScreenColor;}
     for(int i=0;i<16;i++){
       if(uOn[i] < 0.5) break;
       v=lit(vec2(float(i%4),float(i/4)),uPM[i],uPP[i],n,uv,f);
@@ -251,7 +272,7 @@ const FRAG = /* glsl */ `
 
     vec3 col;
     if (uMode == 0) {
-      col = base * 0.42 + sum;
+      col = uScreen ? texture2D(uMap,vUv).rgb + sum * 0.5 : base * 0.42 + sum;
     } else if (uMode == 1) {
       if (cnt < 0.5) {
         float h = step(0.5, fract((vW.x + vW.y + vW.z) * 6.0));
@@ -374,15 +395,15 @@ export function mountStageEditor(
   atlas.scissorTest = true;
   const shared = {
     uMode: { value: 0 },
-    uOn: { value: new Float32Array(MAX_PROJECTORS) },
+    uOn: { value: new Float32Array(MAX_OUTPUTS) },
     uPM: {
-      value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Matrix4()),
+      value: Array.from({ length: MAX_OUTPUTS }, () => new THREE.Matrix4()),
     },
     uPP: {
-      value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Vector3()),
+      value: Array.from({ length: MAX_OUTPUTS }, () => new THREE.Vector3()),
     },
     uPC: {
-      value: Array.from({ length: MAX_PROJECTORS }, () => new THREE.Color()),
+      value: Array.from({ length: MAX_OUTPUTS }, () => new THREE.Color()),
     },
     uDepth: { value: atlas.depthTexture },
     uPattern: { value: patterns },
@@ -406,6 +427,8 @@ export function mountStageEditor(
         uBase: { value: base.clone() },
         uMap: { value: texture ?? null },
         uMapped: { value: !!texture },
+        uScreen: { value: false },
+        uScreenColor: { value: new THREE.Color() },
         uFaceColor: { value: new THREE.Color() },
         uSel: { value: 0 },
       },
@@ -486,6 +509,8 @@ export function mountStageEditor(
       f.line.geometry.dispose();
       f.panelMat.dispose();
     }
+    s.screen?.texture.dispose();
+    s.screen = undefined;
     s.faces = [];
   }
 
@@ -503,6 +528,11 @@ export function mountStageEditor(
     parts.forEach(([key, pts, surface], idx) => {
       const vertices = surface ? pts : triangles(pts);
       const geo = new THREE.BufferGeometry().setFromPoints(vertices);
+      if (s.pixels) {
+        const { w, h } = s.params as { w: number; h: number };
+        const uv = vertices.flatMap((p) => [p.x / w + 0.5, p.y / h + 0.5]);
+        geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      }
       if (surface?.uv.length)
         geo.setAttribute("uv", new THREE.Float32BufferAttribute(surface.uv, 2));
       geo.computeVertexNormals();
@@ -569,6 +599,58 @@ export function mountStageEditor(
       mesh.userData.face = face;
       s.faces.push(face);
     });
+    if (s.pixels) refreshScreens();
+  }
+
+  const displays = () => solids.filter((s) => s.pixels);
+  const outputCount = () => projectors.length + displays().length;
+  /** 番号の若い順。プロジェクタの数が変わると、ディスプレイの番号も変わる。 */
+  const outputs = (): Output[] => [
+    ...projectors,
+    ...displays().map((s) => s.screen!),
+  ];
+  /** ディスプレイの番号・色・解像度が変わっていたら、映す図形を描き直す。 */
+  function refreshScreens() {
+    displays().forEach((s, i) => {
+      const n = projectors.length + i + 1;
+      const [width, height] = s.pixels!;
+      const old = s.screen;
+      if (old?.n === n && old.width === width && old.height === height) return;
+      old?.texture.dispose();
+      const output = { n, colorVar: outputColor(n), width, height };
+      const picture = patternTexture(output);
+      const g = picture.getContext("2d");
+      if (g) {
+        // 縦置きや逆さの取り付けでも、映像の上がどちらかを見分ける。
+        const x = picture.width / 2;
+        g.beginPath();
+        g.moveTo(x, 16);
+        g.lineTo(x - 14, 40);
+        g.lineTo(x + 14, 40);
+        g.fill();
+      }
+      const texture = new THREE.CanvasTexture(picture);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      s.screen = { ...output, picture, texture };
+      for (const face of s.faces) {
+        face.shown = t.displayRow(n);
+        const { mesh } = face;
+        const { uMap, uScreen, uScreenColor } = mesh.material.uniforms;
+        uMap!.value = texture;
+        uScreen!.value = true;
+        uScreenColor!.value.copy(colorOf(output.colorVar));
+      }
+      redraw = true;
+    });
+  }
+  /** 編集を始めてから使った出力の識別子。消した機器の Cast の設定を、別の機器に引き継がない。 */
+  const issuedOutputs = new Set<string>();
+  function nextOutputCode(kind: "PJ" | "DP") {
+    for (let i = 1; ; i++) {
+      const code = kind + i;
+      if (!issuedOutputs.has(code) && !solids.some((s) => s.code === code))
+        return code;
+    }
   }
 
   function nextCode() {
@@ -609,6 +691,7 @@ export function mountStageEditor(
       outline: def.outline,
       room: !!def.room,
       floorTone: !!def.floorTone,
+      pixels: def.pixels,
       params: { ...def.params },
       group: new THREE.Group(),
       faces: [],
@@ -618,6 +701,7 @@ export function mountStageEditor(
     // 傾けたときも保存した向きと同じ順で読めるよう、回していない物にも順を付ける。
     s.group.rotation.set(deg(rx), deg(ry), deg(rz), "YXZ");
     remember(s.group, def.rot, added);
+    if (def.pixels) issuedOutputs.add(def.code);
     s.group.userData.solid = s;
     scene.add(s.group);
     solids.splice(at, 0, s);
@@ -761,9 +845,13 @@ export function mountStageEditor(
   /* ---------- projectors ---------- */
   const projectors: Projector[] = [];
 
-  function patternTexture(p: Projector) {
-    const W = 512,
-      H = Math.max(1, Math.min(W, Math.round((W * p.height) / p.width)));
+  function patternTexture(p: Output) {
+    const edge = (n: number) =>
+      Math.max(1, Math.round((512 * n) / Math.max(p.width, p.height)));
+    const W = edge(p.width),
+      H = edge(p.height),
+      // 縦長の画面でも、数字と円がはみ出さない大きさ。
+      U = Math.min(H, W * 0.75);
     const cv = document.createElement("canvas");
     cv.width = W;
     cv.height = H;
@@ -776,7 +864,7 @@ export function mountStageEditor(
       g.fillRect(0, 0, W, H);
       g.strokeStyle = css(1);
       g.lineWidth = 2;
-      const step = W / 16;
+      const step = Math.max(1, Math.max(W, H) / 16);
       for (let x = step; x < W; x += step) {
         g.beginPath();
         g.moveTo(x, 0);
@@ -794,7 +882,7 @@ export function mountStageEditor(
       g.strokeRect(5, 5, W - 10, H - 10);
       g.lineWidth = 4;
       g.beginPath();
-      g.arc(W / 2, H / 2, H * 0.28, 0, Math.PI * 2);
+      g.arc(W / 2, H / 2, U * 0.28, 0, Math.PI * 2);
       g.stroke();
       g.beginPath();
       g.moveTo(W / 2 - 40, H / 2);
@@ -803,11 +891,11 @@ export function mountStageEditor(
       g.lineTo(W / 2, H / 2 + 40);
       g.stroke();
       g.fillStyle = token("--paper");
-      g.font = `700 ${Math.round(H * 0.26)}px system-ui, sans-serif`;
+      g.font = `700 ${Math.round(U * 0.26)}px system-ui, sans-serif`;
       g.textAlign = "left";
       g.textBaseline = "top";
       g.fillText(String(p.n), 40, 30);
-      g.font = `600 ${Math.round(H * 0.06)}px system-ui, sans-serif`;
+      g.font = `600 ${Math.round(U * 0.06)}px system-ui, sans-serif`;
       g.textBaseline = "bottom";
       g.fillText(`${t.output(p.n)} · ${p.width}×${p.height}`, 40, H - 30);
     }
@@ -855,10 +943,12 @@ export function mountStageEditor(
 
   function addProjector(def: ProjectorDef, added = true) {
     const n = projectors.length + 1;
-    const colorVar =
-      PROJECTOR_COLOR_VARS[(n - 1) % PROJECTOR_COLOR_VARS.length] ?? "--accent";
+    const colorVar = outputColor(n);
+    const code = projectorCode(def, projectors.length);
+    issuedOutputs.add(code);
     const color = colorOf(colorVar);
     const p: Projector = {
+      code,
       target: def.target,
       id: `p${n}`,
       n,
@@ -1332,6 +1422,8 @@ export function mountStageEditor(
     setPicking(null);
     if (sel?.type === "projector")
       panelProjector = projectors.indexOf(sel.projector);
+    if (sel?.type === "solid" && sel.solid.pixels)
+      panelProjector = projectors.length + displays().indexOf(sel.solid);
     if (sel?.type === "face") {
       let best = -1,
         bw = 0;
@@ -1664,7 +1756,7 @@ export function mountStageEditor(
       if (sel.type === "solid") removeSolid(sel.solid);
       else if (sel.type === "room") removeRoom(sel.room);
       else if (sel.type === "point") removePoint(sel.point);
-      else if (sel.type === "projector" && projectors.length > 1)
+      else if (sel.type === "projector" && outputCount() > 1)
         removeProjector(sel.projector);
       else return;
       e.preventDefault();
@@ -1672,6 +1764,13 @@ export function mountStageEditor(
   });
 
   function removeSolid(s: Solid) {
+    if (s.pixels) {
+      if (outputCount() === 1) {
+        statusEl.textContent = t.lastOutput;
+        return;
+      }
+      panelProjector = 0;
+    }
     dropSolid(s);
     markDirty("projection");
     select(null);
@@ -1696,9 +1795,10 @@ export function mountStageEditor(
     pointChanged();
   }
 
-  /** 客席・基準点と、面に表れない部屋の寸法 */
+  /** 客席・基準点・立体の名前と、面に表れない部屋の寸法 */
   function lookChanged(next: StageScene) {
-    const look = (x: StageScene) => JSON.stringify([x.seat, x.rooms, x.points]);
+    const look = (x: StageScene) =>
+      JSON.stringify([x.seat, x.rooms, x.points, x.solids.map((s) => s.name)]);
     return look(savedScene) !== look(next);
   }
 
@@ -1800,6 +1900,7 @@ export function mountStageEditor(
         room: s.room,
         hash: s.hash,
         groups: s.groups,
+        pixels: s.pixels,
       })),
       rooms: rooms.map((r) => ({
         code: r.code,
@@ -1812,6 +1913,7 @@ export function mountStageEditor(
         ),
       })),
       projectors: projectors.map((p) => ({
+        code: p.code,
         pos: p.group.position.toArray(),
         rot: rot(p.group),
         target: p.target,
@@ -1826,8 +1928,12 @@ export function mountStageEditor(
   }
 
   /* ---------- outliner ---------- */
-  const titleOf = ({ code, name }: { code: string; name: string }) =>
-    `${names.code(code)} ${names.name(name)}`;
+  const titleOf = ({
+    code,
+    name,
+    screen,
+  }: Pick<Solid, "code" | "name" | "screen">) =>
+    `${screen ? t.displayRow(screen.n) : names.code(code)} ${names.name(name)}`;
   // 一覧には最大3台の印を並べる。各面の割合は選択欄で全台分を確認できる。
   function chips(f: Face) {
     const hits = f.hits.map((h, i) => ({ h, i })).filter(({ h }) => lit(h));
@@ -1842,6 +1948,7 @@ export function mountStageEditor(
   }
 
   function renderTree() {
+    refreshScreens();
     const scroll = treeEl.scrollTop;
     const focus = treeEl.contains(document.activeElement)
       ? (document.activeElement as HTMLElement).dataset
@@ -1873,7 +1980,7 @@ export function mountStageEditor(
       </li>`;
     });
     for (const s of solids) {
-      if (s.owner) continue;
+      if (s.owner || s.pixels) continue;
       const code = esc(s.code);
       const open = expanded.has(s.code);
       const plane = single(s.kind);
@@ -1897,16 +2004,23 @@ export function mountStageEditor(
     part("solids").innerHTML =
       objects.join("") || `<li class="se-empty">${t.noObjects}</li>`;
     part("solid-count").textContent = String(objects.length);
-    part("projector-count").textContent = t.projectorCount(projectors.length);
-    part("projectors").innerHTML = projectors
-      .map(
-        (p) =>
-          `<li><button type="button" class="se-row" data-projector="${p.id}" data-code="PJ${p.n}" aria-pressed="${sel?.type === "projector" && sel.projector === p}">
+    part("projector-count").textContent = t.outputCount(outputCount());
+    const projectorRows = projectors.map(
+      (p) =>
+        `<li><button type="button" class="se-row" data-projector="${p.id}" data-code="PJ${p.n}" aria-pressed="${sel?.type === "projector" && sel.projector === p}">
         <span class="se-swatch" style="--se-c: var(${p.colorVar})"></span>PJ ${p.n}
         <span class="se-nm se-muted">${esc(names.name(p.mount))}</span>
       </button></li>`
-      )
-      .join("");
+    );
+    const displayRows = displays().map((s) => {
+      const { colorVar, n } = s.screen!;
+      const code = esc(s.code);
+      return `<li><button type="button" class="se-row" data-solid="${s.id}" data-code="${code}" aria-pressed="${sel?.type === "solid" && sel.solid === s}">
+        <span class="se-swatch" style="--se-c: var(${colorVar})"></span>${t.displayRow(n)}
+        <span class="se-nm se-muted">${esc(names.name(s.name))}</span>
+      </button></li>`;
+    });
+    part("projectors").innerHTML = [...projectorRows, ...displayRows].join("");
     part("point-count").textContent = String(points.length);
     part("points").innerHTML =
       points
@@ -1975,14 +2089,16 @@ export function mountStageEditor(
       many = 0,
       none = 0,
       partial = 0;
-    for (const f of faces) {
+    // 自分で映るディスプレイは、光が届かなくてもよい。
+    const lightable = faces.filter((f) => !f.solid.pixels);
+    for (const f of lightable) {
       const hits = f.hits.filter(lit);
       if (!hits.length) none++;
       else if (hits.length === 1) one++;
       else many++;
       if (hits.length && Math.max(...hits.map((h) => h.frac)) < 0.97) partial++;
     }
-    part("facecount").textContent = t.faceCount(faces.length);
+    part("facecount").textContent = t.faceCount(lightable.length);
     part("summary").innerHTML =
       `<span data-kind="one"><i class="se-key se-key-one"></i>${t.fromOne} <b>${one}</b></span>` +
       `<span data-kind="many"><i class="se-key se-key-many"></i>${t.overlap} <b>${many}</b></span>` +
@@ -2077,6 +2193,10 @@ export function mountStageEditor(
       renderRoomNotes();
       return;
     }
+    if (sel.type === "solid" && sel.solid.pixels) {
+      renderDisplay(sel.solid, title);
+      return;
+    }
     if (sel.type === "solid") {
       const s = sel.solid,
         g = s.group;
@@ -2121,7 +2241,9 @@ export function mountStageEditor(
         .join("");
       let note: string;
       const first = hits[0];
-      if (!first)
+      if (f.solid.pixels)
+        note = first ? `<p class="se-callout">${t.lightOnDisplay}</p>` : "";
+      else if (!first)
         note = `<p class="se-callout se-callout-bad">${t.noLight}</p>`;
       else if (hits.length > 1)
         note = `<p class="se-callout">${t.manyLights(hits.length)}</p>`;
@@ -2179,14 +2301,53 @@ export function mountStageEditor(
     syncResolution(p);
   }
 
+  function renderDisplay(s: Solid, title: HTMLElement) {
+    const { group: g, params } = s;
+    const [width, height] = s.pixels!;
+    const w = params.w!,
+      h = params.h!;
+    const { colorVar, n } = s.screen!;
+    const gap = Math.abs((w * height) / (h * width) - 1) > ASPECT_GAP;
+    title.innerHTML = `<i class="se-swatch" style="--se-c: var(${colorVar})"></i>${t.displayRow(n)}`;
+    insEl.innerHTML = `<div class="se-ins">
+        <div class="se-grp"><span>${t.name}</span><label><input class="field field-dense se-text" type="text" data-k="name" aria-label="${t.displayName}" maxlength="${TITLE_MAX_LENGTH}" value="${esc(names.name(s.name))}" autocomplete="off"></label></div>
+        ${position(g, t.screenCenter)}
+        <div class="se-grp"><span>${t.rotation}<small>°</small></span><div class="se-r3">${num("rx", "X", angle(g.rotation.x), 5)}${num("ry", "Y", angle(g.rotation.y), 5)}${num("rz", "Z", angle(g.rotation.z), 5)}</div></div>
+        <div class="se-grp"><span>${t.screenSize}<small>m</small></span><div class="se-r3">${num("w", t.width, metres(w), 0.01)}${num("h", t.height, metres(h), 0.01)}${num("inch", t.diagonal, fmt(Math.hypot(w, h) / INCH, 1), 1)}</div></div>
+        ${gap ? `<p class="se-callout">${t.aspectGap}</p>` : ""}
+        <div class="se-grp"><span>${t.resolution}<small data-part="resolution"></small></span>
+          <select class="field field-dense" aria-label="${t.resolutionChoices}" data-k="res" autocomplete="off"></select>
+          <div class="se-r3">${num("width", t.width, String(width), 1)}${num("height", t.height, String(height), 1)}</div>
+        </div>
+        <button type="button" class="button button-dense" data-turn-display>${t.turnDisplay}</button>
+        ${s.faces.some((f) => f.hits.some(lit)) ? `<p class="se-callout">${t.lightOnDisplay}</p>` : ""}
+        <button type="button" class="button button-dense" data-copy-display>${t.copyDisplay}</button>
+        <button type="button" class="button button-dense" data-remove-display>${t.removeDisplay}</button>
+      </div>`;
+    syncResolution({ width, height });
+  }
+
+  /** 寸法か解像度を変えた後に、映す図形と欄をそろえる。 */
+  function displayChanged(s: Solid, focus = "") {
+    measure.resized(s.group);
+    align.resized(s.group);
+    buildFaces(s);
+    faces = solids.flatMap((x) => x.faces);
+    markDirty("projection", changes(savedScene, snapshot()).projection);
+    select({ type: "solid", solid: s });
+    insEl.querySelector<HTMLElement>(focus || "[data-k]")?.focus();
+    scheduleCoverage(0);
+  }
+
   // 入力欄を作り直すと、開いた設定とキー操作中のフォーカスが失われる。
-  function syncResolution(p: Projector) {
+  function syncResolution(p: Pick<Output, "width" | "height">) {
     const size = `${p.width}x${p.height}`;
     const sizes = new Set([
       "1920x1080",
       "1280x800",
       "1024x768",
       "3840x2160",
+      ...(p.height > p.width ? ["1080x1920", "2160x3840"] : []),
       size,
     ]);
     const list = insEl.querySelector('[data-k="res"]')!;
@@ -2309,6 +2470,11 @@ export function mountStageEditor(
         });
       return;
     }
+    if (sel?.type === "solid" && sel.solid.pixels) {
+      const button = (e.target as HTMLElement).closest("button");
+      if (button) clickDisplay(sel.solid, button);
+      return;
+    }
     const b = (e.target as HTMLElement).closest(
       "button[data-combine], button[data-split]"
     );
@@ -2335,6 +2501,71 @@ export function mountStageEditor(
     computeCoverage();
     select({ type: "solid", solid: s });
   });
+  function clickDisplay(s: Solid, { dataset }: HTMLButtonElement) {
+    if ("removeDisplay" in dataset) removeSolid(s);
+    else if ("turnDisplay" in dataset) {
+      const { w, h } = s.params as { w: number; h: number };
+      s.params = { w: h, h: w };
+      s.pixels = [s.pixels![1], s.pixels![0]];
+      displayChanged(s, "[data-turn-display]");
+    } else if ("copyDisplay" in dataset) {
+      if (!canAdd()) return;
+      const def = snapshot().solids[solids.indexOf(s)]!;
+      // 隣に、画面の向きに沿って並べる。
+      const pos = new THREE.Vector3(s.params.w! + 0.05, 0, 0)
+        .applyQuaternion(s.group.quaternion)
+        .add(s.group.position)
+        .toArray();
+      added(addSolid({ ...def, code: nextOutputCode("DP"), pos }));
+    }
+  }
+  /** 出力と立体の上限に届いていなければ true。届いていれば理由を出す。 */
+  function canAdd() {
+    if (outputCount() >= MAX_OUTPUTS)
+      statusEl.textContent = t.tooManyOutputs(MAX_OUTPUTS);
+    else if (solids.length >= MAX_SOLIDS) statusEl.textContent = t.tooManyFaces;
+    else return true;
+    return false;
+  }
+  function changeDisplay(s: Solid, k: string, el: HTMLInputElement) {
+    const n = parseFloat(el.value);
+    if (k === "name") {
+      const name = el.value.trim();
+      if (!name) {
+        el.value = names.name(s.name);
+        statusEl.textContent = t.badName;
+        return true;
+      }
+      el.value = s.name = name;
+      renderTree();
+      renderTools();
+      markDirty("look", lookChanged(snapshot()));
+      return true;
+    }
+    if (k === "w" || k === "h" || k === "inch") {
+      if (!(n >= 0.05)) {
+        renderInspector();
+        return true;
+      }
+      if (k === "inch") {
+        const [x, y] = s.pixels!;
+        const scale = (n * INCH) / Math.hypot(x, y);
+        s.params = { w: x * scale, h: y * scale };
+      } else s.params[k] = n;
+    } else if (k === "res") {
+      s.pixels = el.value.split("x").map(Number) as [number, number];
+    } else if (k === "width" || k === "height") {
+      if (!Number.isInteger(n) || n < 1 || n > 8192) {
+        el.value = String(s.pixels![k === "width" ? 0 : 1]);
+        statusEl.textContent = t.badResolution;
+        return true;
+      }
+      s.pixels = k === "width" ? [n, s.pixels![1]] : [s.pixels![0], n];
+    } else return false;
+    displayChanged(s, `[data-k="${k}"]`);
+    return true;
+  }
+
   function changeRoom(room: Room, el: HTMLInputElement) {
     const n = el.valueAsNumber;
     const k = el.dataset.k;
@@ -2406,6 +2637,12 @@ export function mountStageEditor(
     const el = (e.target as HTMLElement).closest<HTMLInputElement>("[data-k]");
     if (!el || !sel) return;
     const k = el.dataset.k ?? "";
+    if (
+      sel.type === "solid" &&
+      sel.solid.pixels &&
+      changeDisplay(sel.solid, k, el)
+    )
+      return;
     const val = parseFloat(el.value);
     if (k !== "res" && !Number.isFinite(val)) return;
     const from = origin();
@@ -2475,9 +2712,12 @@ export function mountStageEditor(
 
   function renderPviewButtons() {
     const tabs = part("pview-tabs");
+    const all = outputs();
+    const key = JSON.stringify([projectors.length, all.map((o) => o.colorVar)]);
     // 再計算や出力の切り替えで、キーボードフォーカスを失わないようにする。
-    if (tabs.childElementCount !== projectors.length) {
-      tabs.innerHTML = projectors
+    if (tabs.dataset.key !== key) {
+      tabs.dataset.key = key;
+      tabs.innerHTML = all
         .map(
           (p, i) =>
             `<button type="button" data-pv="${i}" style="--se-c: var(${p.colorVar})">${t.output(p.n)}</button>`
@@ -2515,7 +2755,8 @@ export function mountStageEditor(
     panel = true;
     redraw = true;
     renderPviewButtons();
-    const p = projectors[panelProjector] ?? projectors[0];
+    const all = outputs();
+    const p = all[panelProjector] ?? all[0];
     if (!p) return;
     const wPx = Math.max(1, pvStage.clientWidth || 300);
     const hPx = Math.min(
@@ -2527,15 +2768,15 @@ export function mountStageEditor(
     pvStage.style.setProperty("--se-c", `var(${p.colorVar})`);
     pvOverlay.width = wPx * 2;
     pvOverlay.height = hPx * 2;
-    const pi = projectors.indexOf(p);
+    const pi = all.indexOf(p);
     const inside = faces
       .map((f) => ({ f, h: f.hits[pi] }))
       .filter(({ h }) => lit(h))
       .sort((a, b) => (b.h?.frac ?? 0) - (a.h?.frac ?? 0));
-    part("pview-cap").textContent = t.outputFaces(
-      inside.length,
-      p.partialCount
-    );
+    const projector = projectors[pi];
+    part("pview-cap").textContent = projector
+      ? t.outputFaces(inside.length, projector.partialCount)
+      : t.displayPicture;
     part("pview-res").textContent = `${p.width}×${p.height}`;
     part("pview-list").innerHTML = inside
       .map(
@@ -2549,6 +2790,9 @@ export function mountStageEditor(
   function drawPanelLabels() {
     const p = projectors[panelProjector];
     const g = pvOverlay.getContext("2d");
+    const { screen } = displays()[panelProjector - projectors.length] ?? {};
+    if (g && screen)
+      g.drawImage(screen.picture, 0, 0, pvOverlay.width, pvOverlay.height);
     if (!p || !g) return;
     const pi = projectors.indexOf(p);
     const W = pvOverlay.width,
@@ -2865,11 +3109,12 @@ export function mountStageEditor(
     const kind = b.dataset.add;
     if (kind === "build") return setBuilding(true);
     if (kind === "projector") {
-      if (projectors.length >= MAX_PROJECTORS) {
-        statusEl.textContent = t.tooManyProjectors(MAX_PROJECTORS);
+      if (outputCount() >= MAX_OUTPUTS) {
+        statusEl.textContent = t.tooManyOutputs(MAX_OUTPUTS);
         return;
       }
       const p = addProjector({
+        code: nextOutputCode("PJ"),
         pos: [0.8, 2.85, 2.6],
         target: [0, 1.2, -3],
         width: 1920,
@@ -2882,6 +3127,21 @@ export function mountStageEditor(
       computeCoverage();
       updateBeam(p);
       select({ type: "projector", projector: p });
+      return;
+    }
+    if (kind === "display") {
+      if (!canAdd()) return;
+      const width = 55 * INCH * (16 / Math.hypot(16, 9));
+      const s = addSolid({
+        code: nextOutputCode("DP"),
+        // eslint-disable-next-line p5stage/both-languages -- 保存する識別子と既定の名前。見せるときに stage-names.ts で訳す
+        name: "ディスプレイ",
+        kind: "display",
+        params: { w: width, h: (width * 9) / 16 },
+        pixels: [1920, 1080],
+        pos: [0, 1.2, 0.6],
+      });
+      added(s);
       return;
     }
     if (kind === "point") {

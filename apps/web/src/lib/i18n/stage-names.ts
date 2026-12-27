@@ -44,6 +44,7 @@ const NAMES: Record<string, string> = {
   基準点: "Reference point",
   "天井・正面": "Ceiling, front",
   新しい置き場所: "New position",
+  ディスプレイ: "Display",
 };
 
 export function stageNames(locale: Locale) {

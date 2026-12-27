@@ -403,9 +403,9 @@ test("ステージのプロジェクタごとに出力を持ち、別々に合�
   const first = await startInNewOutput(page);
   await page.locator('[data-panel-toggle="output"]').click();
   await expect(page.locator('[data-part="output-size"]')).toHaveText([
-    "1920×1080",
-    "1920×1080",
-    "1280×800",
+    "天井・左前 · 1920×1080",
+    "天井・右前 · 1920×1080",
+    "天井・真上 (床用) · 1280×800",
   ]);
   // 作品を読み込んでいる最中に窓を開くと、Playwright が窓へつなぐ間に作品のプロセスごと止まることが
   // ある (つながない素の Chrome では起きない)。

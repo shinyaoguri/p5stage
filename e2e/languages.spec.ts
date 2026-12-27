@@ -66,6 +66,8 @@ const WRITTEN_BY_AUTHORS = [
   ".template-line a",
   ".root-title",
   ".studio-submit-title",
+  // Cast の出力に添える、ステージで付けた機器の名前
+  '[data-part="output-size"]',
 ].join(",");
 
 /** 英語の画面に残った日本語。言語の切り替えのリンクと、作者が書いた文字を除く。 */
