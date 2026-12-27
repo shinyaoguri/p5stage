@@ -5,7 +5,7 @@
  * 数えない。断る理由は応答の状態だけで伝え、本文を返さない。
  */
 
-import { STATS_SPEC_VERSION } from "@p5stage/shared";
+import { STATS_MAX_BODY_BYTES, STATS_SPEC_VERSION } from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
 
 import type { StatsBucket, StatsGeo } from "../src/classify";
@@ -103,7 +103,7 @@ describe("handleStatsRequest", () => {
       403,
     ],
     ["sandbox の iframe", post(VIEW, { origin: "null" }), 403],
-    ["上限を超える本文", post(" ".repeat(300) + VIEW), 413],
+    ["上限を超える本文", post(" ".repeat(STATS_MAX_BODY_BYTES) + VIEW), 413],
     ["JSON でない", post("view"), 400],
     [
       "余分なキー",

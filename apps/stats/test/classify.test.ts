@@ -161,3 +161,50 @@ describe("monthJst", () => {
     expect(monthJst(new Date(iso))).toBe(month);
   });
 });
+
+describe("bucketsFor (ページ表示の要約)", () => {
+  const s = {
+    entry: "linked",
+    code: "used",
+    revision: "unused",
+    moves: "none",
+    work: "30",
+    sourceCode: "5",
+    past: "none",
+    any: "30",
+    lines: "50-99",
+    files: "1",
+    renderer: "2d",
+    assets: "none",
+    history: "2-9",
+    origin: "remix",
+    live: "no",
+  } as const;
+  const buckets = bucketsFor(
+    { v: STATS_SPEC_VERSION, m: "page", s },
+    { country: "JP" },
+    "Mozilla/5.0"
+  );
+
+  it("開き方ごとに別の計測とし、国や端末とは結び付けない", () => {
+    expect(new Set(buckets.map(({ metric }) => metric))).toEqual(
+      new Set(["page.linked"])
+    );
+    expect(
+      buckets.filter(({ dimension }) =>
+        /country|region|os|device/.test(dimension)
+      )
+    ).toEqual([]);
+  });
+
+  it("掛け合わせるのは、特徴 1 つと操作 1 つまで", () => {
+    const of = (dimension: string) =>
+      buckets.find((entry) => entry.dimension === dimension)?.bucket;
+    expect(of("feature.lines.code")).toBe("50-99/used");
+    expect(of("feature.origin.revision")).toBe("remix/unused");
+    expect(of("actions")).toBe("used/unused");
+    expect(of("seconds.work")).toBe("30");
+    // 総数・組み合わせ・遷移・時間 4 つと、特徴 7 つ × 操作 2 つ。
+    expect(buckets).toHaveLength(7 + 14);
+  });
+});

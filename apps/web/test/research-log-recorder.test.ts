@@ -195,7 +195,7 @@ describe("訪問の区切り", () => {
   });
 
   it("別のページは同じ訪問を続ける", async () => {
-    for (const _page of [1, 2]) {
+    for (let page = 0; page < 2; page++) {
       const log = recorder();
       log.setVisible(see("work"));
       await settle();

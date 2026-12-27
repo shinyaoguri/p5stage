@@ -212,6 +212,57 @@ test.describe("研究用の統計の制作過程の計測", () => {
     expect(sent).toEqual([]);
   });
 
+  test("ページを離れるときに、その表示の要約を 1 件だけ送る", async ({
+    page,
+    request,
+  }) => {
+    // 離れる間の要求は Playwright から見えないので、ページの中で `fetch` に渡った本文を控える。
+    const KEY = "e2e:page-summaries";
+    await page.addInitScript((key) => {
+      const original = window.fetch;
+      window.fetch = (input, init) => {
+        if (typeof init?.body === "string" && init.body.includes('"page"')) {
+          const kept = sessionStorage.getItem(key) ?? "";
+          sessionStorage.setItem(key, `${kept}${init.body}\n`);
+        }
+        return original(input, init);
+      };
+    }, KEY);
+    const summaries = () =>
+      page.evaluate((key) => sessionStorage.getItem(key), KEY);
+
+    await page.goto(PUBLIC_PATH);
+    await running(page);
+    await page.locator("#view-code").click();
+    await page.waitForTimeout(QUIET_MS);
+    expect(await summaries()).toBeNull();
+
+    await page.goto("/");
+    const [body, ...rest] = (await summaries())?.trimEnd().split("\n") ?? [];
+    expect(rest).toEqual([]);
+    const { m, s } = JSON.parse(body ?? "{}") as {
+      m: string;
+      s: Record<string, string>;
+    };
+    expect(m).toBe("page");
+    expect(s).toMatchObject({
+      entry: "plain",
+      code: "used",
+      revision: "unused",
+      moves: "none",
+      past: "none",
+    });
+    expect(s.work).not.toBe("none");
+    expect(s.sourceCode).not.toBe("none");
+
+    // 同じ本文を、本物の受け口が受け取る。
+    const response = await request.post(`${STATS_ORIGIN}/v1/events`, {
+      headers: { "Content-Type": "text/plain", Origin: WEB_ORIGIN },
+      data: body,
+    });
+    expect(response.status()).toBe(204);
+  });
+
   test("過去の版は、つまみで選んだときだけ used を送る。「最新へ」と「戻る」は数えない", async ({
     page,
   }) => {

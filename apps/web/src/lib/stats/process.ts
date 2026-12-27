@@ -21,7 +21,7 @@ import {
 } from "@p5stage/shared";
 
 /** 制作過程の計測。 */
-export type ProcessMetric = Exclude<StatsMetric, "view">;
+export type ProcessMetric = Exclude<StatsMetric, "view" | "page">;
 
 /** 送る順に並べる (前面になったときにまとめて送る `available` の順)。 */
 const PROCESS_METRICS: readonly ProcessMetric[] = [

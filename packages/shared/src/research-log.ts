@@ -62,14 +62,15 @@ export const RESEARCH_LOG_EVENTS = {
 
 export type ResearchLogKind = keyof typeof RESEARCH_LOG_EVENTS;
 
-/** その種類に付ける値。欄はすべて必須。 */
-export type ResearchLogValues<K extends ResearchLogKind> = {
-  readonly [
-    F in keyof (typeof RESEARCH_LOG_EVENTS)[K]
-  ]: (typeof RESEARCH_LOG_EVENTS)[K][F] extends readonly (infer V)[]
-    ? V
-    : never;
+/** 欄ごとに、決めた中から 1 つずつ選んだ値。欄はすべて必須。 */
+export type Choices<F> = {
+  readonly [N in keyof F]: F[N] extends readonly (infer V)[] ? V : never;
 };
+
+/** その種類に付ける値。 */
+export type ResearchLogValues<K extends ResearchLogKind> = Choices<
+  (typeof RESEARCH_LOG_EVENTS)[K]
+>;
 
 /** 1 件の操作。 */
 export interface ResearchLogEvent {
@@ -112,13 +113,11 @@ function isWithin(value: unknown, end: number): value is number {
   return Number.isInteger(value) && Number(value) >= 0 && Number(value) < end;
 }
 
-function parseValues(
-  kind: ResearchLogKind,
-  value: unknown
-): Record<string, string> | null {
+/** 欄の過不足が無く、どの値も決めた中にあるときだけ返す。 */
+export function parseChoices<
+  F extends Readonly<Record<string, readonly string[]>>,
+>(fields: F, value: unknown): Choices<F> | null {
   if (!isRecord(value)) return null;
-  const fields: Readonly<Record<string, readonly string[]>> =
-    RESEARCH_LOG_EVENTS[kind];
   const names = Object.keys(fields);
   if (Object.keys(value).length !== names.length) return null;
   const parsed: Record<string, string> = {};
@@ -129,7 +128,7 @@ function parseValues(
     }
     parsed[name] = chosen;
   }
-  return parsed;
+  return parsed as Choices<F>;
 }
 
 function parseEvent(value: unknown): ResearchLogEvent | null {
@@ -142,7 +141,10 @@ function parseEvent(value: unknown): ResearchLogEvent | null {
   if (!isWithin(at, VISIT_MAX_MS) || at % RESEARCH_LOG_TIME_STEP_MS !== 0) {
     return null;
   }
-  const values = parseValues(kind, value.values);
+  const values = parseChoices<Readonly<Record<string, readonly string[]>>>(
+    RESEARCH_LOG_EVENTS[kind],
+    value.values
+  );
   return values && { tab, page, seq, at, kind, values };
 }
 

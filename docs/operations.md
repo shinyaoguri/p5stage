@@ -576,7 +576,7 @@ Beta は本番と同じ作品を保存するので、**作品を壊す不具合�
 
 ### ログイン中の人の操作の記録 (#1340 / ADR 0815)
 
-まだ本体からは呼んでいない (#1341・#1342)。読み書きの本体は `apps/stats/src/log-store.ts`、記録できる種類と値は
+作品ページが本体の API (`/api/research/`) へ送り、本体が研究用の Worker に渡す。読み書きの本体は `apps/stats/src/log-store.ts`、記録できる種類と値は
 `packages/shared/src/research-log.ts`。
 
 - 書くのも読むのも `p5stage-stats` だけ。外からの要求では届かず、本体が service binding で `ResearchLog` を呼ぶ

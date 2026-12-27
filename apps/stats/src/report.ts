@@ -7,7 +7,7 @@
  * - **集計元の片付け**: 月ごとの Durable Object は、月が明けて `FINALIZE_MARGIN_MS` たったら
  *   最後の書き出しをしてから自分の累計を消す (確定より前に済ませる)
  * - **保持**: 月次の件数は期限を定めず残す (ADR 0815 決定 6)
- * - **公表**: 少数の区分は統合し、総数との差から逆算できる区分を残さない (`suppressSmallCells`)
+ * - **公表**: 少数の区分は統合し、総数との差から逆算できる区分を残さない (`publishableRows`)
  *
  * 受け口の Worker と、手元で動かす書き出しのスクリプト (`scripts/stats-export.ts`) の両方が
  * 読むので、Workers の型にも他のファイルにも依らない純ロジックだけを置く。
@@ -156,6 +156,129 @@ export function suppressSmallCells(
   return published.sort(compareRows);
 }
 
+/** 操作の状態の区分 (`code` / `revision` の値) の並び。 */
+const PAGE_ACTIONS = ["code", "revision"] as const;
+
+/** 件数の表。行 (特徴の値) ごとに、操作と状態の件数を持つ。 */
+type Cells = Map<string, number>;
+
+function addTo(cells: Cells, key: string, count: number): void {
+  cells.set(key, (cells.get(key) ?? 0) + count);
+}
+
+function sum(cells: Cells): number {
+  return [...cells.values()].reduce((total, count) => total + count, 0);
+}
+
+function hasSmall(cells: Cells, min: number): boolean {
+  return [...cells.values()].some((count) => count > 0 && count < min);
+}
+
+/** 特徴の値を、どの操作のどの状態でも少数にならないまとまりにする。できなければ `null`。 */
+function mergeValues(
+  values: ReadonlyMap<string, Cells>,
+  min: number
+): Map<string, Cells> | null {
+  const kept = new Map(values);
+  const merged: Cells = new Map();
+  const absorb = (value: string): void => {
+    for (const [key, count] of kept.get(value) ?? []) addTo(merged, key, count);
+    kept.delete(value);
+  };
+  for (const [value, cells] of values) if (hasSmall(cells, min)) absorb(value);
+  while (hasSmall(merged, min)) {
+    const [next] = [...kept].sort(([, a], [, b]) => sum(a) - sum(b));
+    if (next === undefined) return null;
+    absorb(next[0]);
+  }
+  if (merged.size > 0) kept.set(MERGED_BUCKET, merged);
+  return kept;
+}
+
+/**
+ * 1 つの月・版・計測の、ページ表示の要約 (`page.*`) を公表できる形にする (#1342)。
+ *
+ * 特徴 × 操作の表は、特徴の値ごとの合計も操作の状態ごとの合計も、ほかの表と共通になる。表ごとに
+ * 少数の区分をまとめると、合計との差から元の件数が分かってしまう。そこで:
+ *
+ * - 状態ごとの合計に少数がある操作は、どの表にも出さない
+ * - 特徴の値は、残した操作の全部の状態で少数が無くなるまでまとめ、同じまとめ方をその特徴の全部の表に使う
+ * - コードと過去の版の組み合わせ (`actions`) は、少数が 1 つでもあれば出さない (それぞれの合計は出す)
+ */
+function publishPages(rows: readonly ReportRow[], min: number): ReportRow[] {
+  const [first] = rows;
+  if (first === undefined) return [];
+  const row = (dimension: string, bucket: string, count: number) => ({
+    ...first,
+    dimension,
+    bucket,
+    count,
+  });
+  const joint = rows.filter(({ dimension }) => dimension === "actions");
+  const actions = PAGE_ACTIONS.map((action, at) => {
+    const totals: Cells = new Map();
+    for (const { bucket, count } of joint) {
+      addTo(totals, bucket.split("/")[at] ?? "", count);
+    }
+    return { action, totals };
+  }).filter(({ totals }) => totals.size > 0 && !hasSmall(totals, min));
+
+  const published: ReportRow[] = [];
+  if (joint.every(({ count }) => count >= min)) published.push(...joint);
+  for (const { action, totals } of actions) {
+    for (const [state, count] of totals) {
+      published.push(row(action, state, count));
+    }
+  }
+
+  const features = new Map<string, Map<string, Cells>>();
+  for (const { dimension, bucket, count } of rows) {
+    const [, feature, action] = dimension.split(".");
+    if (feature === undefined || !dimension.startsWith("feature.")) continue;
+    if (!actions.some((kept) => kept.action === action)) continue;
+    const [value = "", state = ""] = bucket.split("/");
+    const values = features.get(feature) ?? new Map<string, Cells>();
+    features.set(feature, values);
+    const cells: Cells = values.get(value) ?? new Map<string, number>();
+    values.set(value, cells);
+    addTo(cells, `${action}/${state}`, count);
+  }
+  for (const [feature, values] of features) {
+    for (const [value, cells] of mergeValues(values, min) ?? []) {
+      for (const [key, count] of cells) {
+        const [action, state] = key.split("/");
+        published.push(
+          row(`feature.${feature}.${action}`, `${value}/${state}`, count)
+        );
+      }
+    }
+  }
+  return published;
+}
+
+/** 公表できる CSV の行。計測ごとの決まりに従って、少数の区分を残さない。 */
+export function publishableRows(
+  rows: readonly ReportRow[],
+  min: number = MIN_PUBLISHED_COUNT
+): ReportRow[] {
+  const linked = ({ metric, dimension }: ReportRow) =>
+    metric.startsWith("page.") &&
+    (dimension === "actions" || dimension.startsWith("feature."));
+  const pages = new Map<string, ReportRow[]>();
+  for (const row of rows) {
+    if (!linked(row) || row.count <= 0) continue;
+    const key = [row.month_jst, row.metric_version, row.metric].join("\u0000");
+    pages.set(key, [...(pages.get(key) ?? []), row]);
+  }
+  return [
+    ...suppressSmallCells(
+      rows.filter((row) => !linked(row)),
+      min
+    ),
+    ...[...pages.values()].flatMap((group) => publishPages(group, min)),
+  ].sort(compareRows);
+}
+
 const CSV_COLUMNS = [
   "month_jst",
   "metric_version",
@@ -186,24 +309,20 @@ export function exportSql(month: string): string {
 }
 
 /** `wrangler d1 execute --json` の出力から行を取り出す。形が違えば投げる。 */
-export function parseD1Json(output: string): ReportRow[] {
+export function d1Rows(output: string): unknown[] {
   const parsed: unknown = JSON.parse(output);
-  const results = Array.isArray(parsed) ? parsed : [parsed];
-  const rows: ReportRow[] = [];
-  for (const result of results) {
-    if (
-      typeof result !== "object" ||
-      result === null ||
-      (result as { success?: unknown }).success !== true ||
-      !Array.isArray((result as { results?: unknown }).results)
-    ) {
+  return (Array.isArray(parsed) ? parsed : [parsed]).flatMap((result) => {
+    const { success, results } = (result ?? {}) as Record<string, unknown>;
+    if (success !== true || !Array.isArray(results)) {
       throw new Error("wrangler d1 execute の出力の形が想定と違う");
     }
-    for (const row of (result as { results: unknown[] }).results) {
-      rows.push(toReportRow(row));
-    }
-  }
-  return rows;
+    return results as unknown[];
+  });
+}
+
+/** 月次の件数の行として読む。形が違えば投げる。 */
+export function parseD1Json(output: string): ReportRow[] {
+  return d1Rows(output).map(toReportRow);
 }
 
 function toReportRow(value: unknown): ReportRow {

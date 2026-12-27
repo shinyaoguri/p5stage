@@ -100,12 +100,12 @@ export class LogRecorder {
   }
 
   /** 明示操作。対象が見えていないときの操作は無い。 */
-  operate<K extends "code" | "revision" | "remix" | "editor">(
-    kind: K,
-    values: ResearchLogValues<K>
+  operate(
+    kind: "code" | "revision" | "remix" | "editor",
+    values: Readonly<Record<string, string>>
   ): void {
     if (this.#stopped || this.#visible.size === 0) return;
-    this.#add(kind, values as Raw["values"]);
+    this.#add(kind, values);
   }
 
   /** 見えている間、定期的に呼ぶ。訪問の期限を確かめ、溜まった分を送る。 */

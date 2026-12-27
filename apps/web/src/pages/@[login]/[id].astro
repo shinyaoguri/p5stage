@@ -776,7 +776,7 @@ const notice = (() => {
   } from "../../scripts/sketch/info-popover";
   import { SketchActions } from "../../scripts/sketch/sketch-actions";
   import { SketchShare } from "../../scripts/sketch/sketch-share";
-  import { startResearchLog } from "../../scripts/sketch/research-log";
+  import { startResearchPage } from "../../scripts/sketch/research-page";
   import { SketchView, collectFiles } from "../../scripts/sketch/sketch-view";
   import { mountSketchViewMode } from "../../scripts/sketch/sketch-view-mode";
   import {
@@ -801,10 +801,10 @@ const notice = (() => {
     // 研究用の統計の制作過程の計測 (#826)。コード・過去の版・エディタの「できた表示」と
     // 「最初の明示操作」。知らせるのは各部品で、復元・自動更新は知らせない。
     const process = startStatsProcess(root);
-    // ログイン中の人の操作の記録 (#1342 / ADR 0815)。件数とは、どちらか片方だけを送る。
+    // 見えていた時間と操作の記録 (#1342 / ADR 0815)。未ログインの人は離れるときの要約だけ。
     const own = Promise.withResolvers<boolean>();
     const content = Promise.withResolvers<ReturnType<typeof collectFiles>>();
-    const log = startResearchLog(root, own.promise, content.promise);
+    const log = startResearchPage(root, own.promise, content.promise);
     const revealed = () =>
       content.resolve(
         collectFiles(root.querySelectorAll<HTMLElement>("pre.sketch-file"))
