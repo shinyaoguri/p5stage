@@ -407,10 +407,11 @@ export async function duplicateStudio(
         .prepare(
           `INSERT INTO studio_entries
              (collection_id, sketch_id, added_by, added_at, added_revision, kind,
-              exposed, hide_code, position)
+              exposed, hide_code, position, play_seconds)
            SELECT ?, e.sketch_id, ?,
                   ? + ROW_NUMBER() OVER (ORDER BY e.added_at, e.sketch_id),
-                  s.current_revision, 'pick', e.exposed, e.hide_code, e.position
+                  s.current_revision, 'pick', e.exposed, e.hide_code, e.position,
+                  e.play_seconds
              FROM studio_entries e
              JOIN sketches s ON s.id = e.sketch_id
             WHERE e.collection_id = ? AND e.kind = 'pick'
