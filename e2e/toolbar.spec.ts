@@ -56,7 +56,7 @@ test.describe("操作列", () => {
     }
   });
 
-  test("中央に実行と作品名、右にアカウント、保存と共有はパネル内", async ({
+  test("左に実行、右に作品名とアカウント、保存と共有はパネル内", async ({
     page,
   }) => {
     await openEditor(page);

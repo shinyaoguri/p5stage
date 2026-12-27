@@ -119,9 +119,11 @@ test.describe("ファイルタブ", () => {
     const bar = await box(".editor-bar");
     const tabs = await box("#file-tabs");
     const editor = await box("#editor");
+    await page.locator("#inspect-close").click();
     const name = await box("#project-details");
+    await page.locator("#inspect-open").click();
 
-    // タブは帯の下 (コードの欄の上端)、エディタはその下。名前は帯の中央。
+    // タブは帯の下 (コードの欄の上端)、エディタはその下。名前は上端の右。
     expect(tabs.y).toBeGreaterThanOrEqual(bar.y + bar.height);
     expect(editor.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
     expect(name.y + name.height).toBeLessThanOrEqual(bar.y + bar.height);

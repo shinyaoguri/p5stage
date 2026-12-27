@@ -47,7 +47,8 @@
   border: none;
   border-radius: 0;
   background: transparent;
-  color: inherit;
+  /* 親から継ぐと、作品の明るさに合わせたとき (ADR 1276) に替わらない。 */
+  color: var(--muted);
   cursor: pointer;
   user-select: none;
 }

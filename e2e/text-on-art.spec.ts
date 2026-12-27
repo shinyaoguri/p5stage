@@ -83,6 +83,12 @@ test("1 行の途中でも、黒の上は明るく白の上は暗くする", asy
     "data-ink",
     "light"
   );
+  // 右端の作品名は、色そのものも暗い側になる。
+  await page.locator("#inspect-close").click();
+  await expect(page.locator("#project-details")).toHaveCSS(
+    "color",
+    "rgb(11, 11, 12)"
+  );
 });
 
 test("作品が明るくなったら、書いていなくても替わる", async ({ page }) => {
@@ -121,16 +127,27 @@ const i=new Image();i.onload=()=>drawingContext.drawImage(i,0,0,99,99);i.src="ht
     .toEqual([1]);
 });
 
-test("設定で切ると、元の配色に戻る。並べた表示でも合わせない", async ({
+test("設定で切ると、元の配色に戻る。並べた表示ではコードを合わせない", async ({
   page,
 }) => {
   await run(page, HALVES);
   const root = page.locator("html");
   await expect(root).toHaveAttribute("data-art-ink");
+  await expect(page.locator("#home-link")).toHaveAttribute("data-ink", "light");
+  await expect(page.locator("#account-menu-toggle")).toHaveAttribute(
+    "data-ink",
+    "dark"
+  );
+  // 並べると、作品に載る操作だけが作品に合う。
   await page.keyboard.press("ControlOrMeta+Shift+Backslash");
-  await expect(root).not.toHaveAttribute("data-art-ink");
+  await expect.poll(() => inks(page, "abcdefghij")).toEqual([]);
+  await expect(page.locator("#home-link")).not.toHaveAttribute("data-ink");
+  await expect(page.locator("#account-menu-toggle")).toHaveAttribute(
+    "data-ink",
+    "dark"
+  );
   await page.keyboard.press("ControlOrMeta+Shift+Backslash");
-  await expect(root).toHaveAttribute("data-art-ink");
+  await expect.poll(() => inks(page, "abcdefghij")).not.toEqual([]);
   await openSettings(page);
   await (await settingControl(page, "adaptTextColor")).uncheck();
   await expect(root).not.toHaveAttribute("data-art-ink");

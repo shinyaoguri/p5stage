@@ -11,25 +11,8 @@
   color: var(--on-live);
 }
 
-/*
- * 書いている間は帯を沈める (ADR 0077) が、画像を見せている印だけは沈めない。カメラを使う作品を
- * 動かし始めたときに、見えていることと止める場所が目に入るように (#919 の決定)。沈めるのは
- * 帯の左の組ごとなので、組を戻して、隣の要素だけを沈め直す。
- */
-html[data-bar-quiet="true"]
-  .editor-bar:not(:hover, :has(:focus-visible))
-  .editor-bar-start:has(#live-frame-toggle:not([hidden])) {
-  opacity: 1;
-}
-
-html[data-bar-quiet="true"]
-  .editor-bar:not(:hover, :has(:focus-visible))
-  .editor-bar-start:has(#live-frame-toggle:not([hidden]))
-  :is(#home-link, #warnings) {
-  opacity: 0.19;
-}
-
-/* 地の無い帯の上でも読めるよう、止めている間のアイコンには地を敷く。 */
+/* 書いている間もこの印だけは沈めない (#919 の決定。edit.astro)。作品の上でも読めるよう、止めて
+   いる間のアイコンには地を敷く。 */
 html[data-bar-quiet="true"] #live-frame-toggle:not(.is-sharing) {
   background: var(--bg);
 }

@@ -86,7 +86,7 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     return found;
   }
 
-  test("中央に実行・名前が収まり、タブは帯の下・コードの先頭行の上に並ぶ", async ({
+  test("左に実行、右に名前が並び、タブは帯の下・コードの先頭行の上に並ぶ", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -106,8 +106,9 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     await expect(bar.locator(".chrome")).toHaveCount(1);
     // ファイルのタブはコードの一部なので帯の外 (ADR 0099 決定 4)。
     await expect(bar.locator("#file-tabs")).toHaveCount(0);
-    // 書いていない間の地は墨 (`--bg`)。
-    await expect(bar).toHaveCSS("background-color", "rgb(11, 11, 12)");
+    // 地は敷かず、作品を上端まで見せる (#1274)。
+    await expect(bar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await page.locator("#inspect-close").click();
     const barBox = await box(page, ".editor-bar");
     expect(barBox.y).toBe(0);
     expect(barBox.width).toBe(1280);
@@ -127,7 +128,6 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
       tabs.y + tabs.height
     );
 
-    // 実行とプロフィールが中央のタイトルを挟む。
     const order = await Promise.all(
       ["#home-link", "#run", "#project-details", "#account-menu-toggle"].map(
         async (selector) => (await box(page, selector)).x
@@ -141,8 +141,9 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     await openEditor(page);
     const bar = await box(page, ".editor-bar");
     expect(bar.height).toBe(44);
-    expect((await box(page, "#project-details")).y).toBeLessThan(44);
     expect((await box(page, "#save")).y).toBeGreaterThanOrEqual(44);
+    await page.locator("#inspect-close").click();
+    expect((await box(page, "#project-details")).y).toBeLessThan(44);
     const tabs = await box(page, "#file-tabs");
     expect(tabs.y).toBe(bar.height);
     expect((await box(page, "#editor")).y).toBeGreaterThanOrEqual(

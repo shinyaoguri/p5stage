@@ -29,9 +29,6 @@ export class Credits {
   }
 
   #paint(): void {
-    const author = document.querySelector<HTMLElement>("#project-author")!;
-    author.textContent = this.#login ? "@" + this.#login : "";
-    author.title = author.textContent;
     const target = document.querySelector<HTMLElement>(
       "#inspector .editor-credits"
     )!;
