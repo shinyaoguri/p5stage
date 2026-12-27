@@ -56,6 +56,8 @@ export interface PerformanceStage {
    */
   update(program: Program): boolean;
   black(on: boolean): void;
+  /** 映している作品を捨てて黒にする。出力窓は開いたまま。 */
+  clear(): void;
   end(): void;
 }
 
@@ -142,6 +144,26 @@ export class Performance {
     } else if (this.#state.starting === null) {
       await this.start(playing.id, from);
     }
+  }
+
+  /**
+   * 映している作品を、まだ映してよいか確かめる (#1443)。だめだと分かったら止めて、その作品を返す。
+   * 通信できないなど、作品について分からない答えでは止めない。
+   */
+  async verify(
+    ask: (id: string, from: string | null) => Promise<Answer<unknown>>
+  ): Promise<CastWork | null> {
+    const { playing, from } = this.#state;
+    if (playing === null) return null;
+    const answer = await ask(playing.id, from);
+    if (answer.ok || answer.refusal.kind !== "work") return null;
+    // 待つ間に替わったか、いま替えるところ。替わらなければ、次の確認で止める。
+    if (this.#state.playing !== playing || this.#state.starting !== null)
+      return null;
+    this.#refreshing?.abort();
+    this.#stage.clear();
+    this.#update({ playing: null, revision: null, from: null });
+    return playing;
   }
 
   setBlack(black: boolean): void {

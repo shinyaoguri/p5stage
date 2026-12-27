@@ -42,6 +42,7 @@ function setUp() {
     show: vi.fn(),
     update: vi.fn<PerformanceStage["update"]>(() => true),
     black: vi.fn(),
+    clear: vi.fn(),
     end: vi.fn(),
   };
   const performance = new Performance(
@@ -204,6 +205,43 @@ describe("上演の順序", () => {
     await waiting[1]!.answer({ ok: true, value: program("b") });
     await waiting[0]!.answer({ ok: true, value: program("a") });
     expect(stage.show).toHaveBeenCalledTimes(1);
+    expect(performance.state.playing?.id).toBe("b");
+  });
+
+  it("映せなくなったと分かったときだけ止め、作品を返す (#1443)", async () => {
+    const { performance, stage, waiting } = setUp();
+    const ask = (answer: Answer<unknown>) => () => Promise.resolve(answer);
+    expect(await performance.verify(ask(refused))).toBeNull();
+    void performance.start("a", "studio.collection");
+    await waiting[0]!.answer({ ok: true, value: program("a") });
+    for (const kind of ["offline", "login", "closed"] as const)
+      expect(
+        await performance.verify(
+          ask({ ok: false, refusal: { kind, message: "" } })
+        )
+      ).toBeNull();
+    expect(await performance.verify(ask({ ok: true, value: null }))).toBeNull();
+    expect(stage.clear).not.toHaveBeenCalled();
+
+    expect(await performance.verify(ask(refused))).toMatchObject({ id: "a" });
+    expect(stage.clear).toHaveBeenCalledOnce();
+    expect(stage.end).not.toHaveBeenCalled();
+    expect(performance.state).toMatchObject({ playing: null, from: null });
+  });
+
+  it("確かめている間に作品が替われば、前の作品への答えでは止めない (#1443)", async () => {
+    const { performance, stage, waiting } = setUp();
+    void performance.start("a");
+    await waiting[0]!.answer({ ok: true, value: program("a") });
+    let reply: (answer: Answer<unknown>) => void = () => undefined;
+    const verified = performance.verify(
+      () => new Promise((resolve) => (reply = resolve))
+    );
+    void performance.start("b");
+    await waiting[1]!.answer({ ok: true, value: program("b") });
+    reply(refused);
+    expect(await verified).toBeNull();
+    expect(stage.clear).not.toHaveBeenCalled();
     expect(performance.state.playing?.id).toBe("b");
   });
 

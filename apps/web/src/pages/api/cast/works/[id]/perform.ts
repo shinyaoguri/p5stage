@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 
 import { assetsOrigin } from "../../../../../lib/assets/delivery-origin";
 import { COLLECTION_PARAM } from "../../../../../lib/cast/collection";
-import { openCastCollection } from "../../../../../lib/cast/collection-works";
+import { requireCollectionEntry } from "../../../../../lib/cast/collection-works";
 import {
   requirePerformableWork,
   type CastWork,
@@ -37,18 +37,14 @@ export const POST: APIRoute = async ({ params, request, url }) => {
 
   const ref = url.searchParams.get(COLLECTION_PARAM);
   if (ref !== null) {
-    const opened = await openCastCollection(request, session, ref);
-    const entry = opened?.entries.find(
-      ({ entry }) => entry.sketchId === sketch.id
-    )?.entry;
-    // 開いた後に取り下げられた。無い作品と同じ符号にして、画面が次へ進めるようにする。
-    if (entry === undefined) {
-      return jsonError(
-        404,
-        "work_unavailable",
-        "この作品は、もうコレクションにありません"
-      );
-    }
+    const listed = await requireCollectionEntry(
+      request,
+      session,
+      ref,
+      sketch.id
+    );
+    if ("response" in listed) return listed.response;
+    const { entry } = listed;
     const files =
       sketch.gistId === null
         ? null
