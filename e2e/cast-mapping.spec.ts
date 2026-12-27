@@ -1090,3 +1090,79 @@ test("視点を決めて壁と箱へまとめて配ると、視点から見て�
     [BLACK, BLACK, RED, GREEN, BLUE, YELLOW]
   );
 });
+
+test("作品・面・会場のパネルは大きさを変えて最小化でき、次に開いたときも残る (#1402)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(page, "四色", "public", quarters());
+  const stage = await createStage(page, "展示室", exhibition);
+  await relayCastApi(page);
+  const open = async () => {
+    await openConsole(page, stage);
+    await expect(page.locator("#cast-stage")).toContainText("展示室");
+    await selectWork(page, work);
+    await startInNewOutput(page);
+    await page.locator('[data-panel-toggle="mapping"]').click();
+    await tool(page, "way").selectOption({ label: "投影面に配る" });
+  };
+  await open();
+  const pane = (name: string) => page.locator(`[data-pane="${name}"]`);
+  const head = (name: string) => pane(name).locator(".pane-head");
+  const part = (name: string) => page.locator(`[data-surface="${name}"]`);
+  const width = async (name: string) =>
+    Math.round((await pane(name).boundingBox())!.width);
+  const gap = (index: number) => page.getByRole("separator").nth(index);
+
+  // 横に 3 枚、同じ大きさで並ぶ。
+  await expect(part("loading")).toBeHidden();
+  const [art, front, venue] = [
+    await width("art"),
+    await width("front"),
+    await width("venue"),
+  ];
+  expect(Math.abs(art - venue)).toBeLessThan(3);
+  // 作品と会場の境目を引くと、会場の大きさは変わらない。
+  const line = (await gap(0).boundingBox())!;
+  await page.mouse.move(line.x, line.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(line.x - 120, line.y + 200, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => width("art")).toBeLessThan(art - 100);
+  expect(await width("front")).toBeGreaterThan(front + 100);
+  expect(Math.abs((await width("venue")) - venue)).toBeLessThan(3);
+  const narrowed = await width("art");
+  await gap(0).press("ArrowRight");
+  await expect.poll(() => width("art")).toBeGreaterThan(narrowed + 10);
+
+  // 会場を最小化すると、絵も止まり、残りが広がる。
+  await expect(part("venue-picture").locator("iframe")).toHaveCount(1);
+  await head("venue").click();
+  await expect(head("venue")).toHaveAttribute("aria-expanded", "false");
+  await expect(part("venue-picture").locator("iframe")).toHaveCount(0);
+  await expect.poll(() => width("venue")).toBeLessThan(50);
+  // 会場が見えなくても、面を一覧で選んで置ける。
+  await part("surface").selectOption({ label: "奥の壁" });
+  await part("place").click();
+  await expect(part("front-picture").locator("iframe")).toHaveCount(1);
+  // 最後の 1 枚は残る。
+  await head("art").click();
+  await expect(head("front")).toBeDisabled();
+  await head("art").click();
+  const kept = await width("art");
+
+  await page.locator('[data-control="end"]').click();
+  await open();
+  await expect(head("venue")).toHaveAttribute("aria-expanded", "false");
+  expect(Math.abs((await width("art")) - kept)).toBeLessThan(3);
+  // 視点を決めるときは、会場を開く。
+  await part("spread").click();
+  await expect(head("venue")).toHaveAttribute("aria-expanded", "true");
+  await expect(part("venue-picture").locator("iframe")).toHaveCount(1);
+
+  // エディタと並べた幅では、縦に積む。
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expect(part("panes")).toHaveAttribute("data-stacked", "");
+  await expect.poll(() => width("art")).toBe(await width("venue"));
+});

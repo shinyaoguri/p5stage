@@ -39,6 +39,7 @@ import { pageLocale } from "../ui/page-locale";
 import type { MappingEditor } from "./mapping";
 import type { MappingPanel } from "./mapping-panel";
 import { showNumber, watchTyping } from "./number-field";
+import { Panes } from "./panes";
 import { poseOf, posed, scaled, shifted, type Pose } from "./placement";
 import { ReceiverFrame } from "./receiver-frame";
 import { SpreadView } from "./spread-view";
@@ -69,6 +70,7 @@ export class SurfacePanel {
   readonly #root: HTMLElement;
   readonly #editor: MappingEditor;
   readonly #outputs: MappingPanel;
+  readonly #panes: Panes;
   readonly #pictures = new Map<Picture, ReceiverFrame>();
   #open = false;
   #look: "venue" | "output" = "venue";
@@ -86,6 +88,7 @@ export class SurfacePanel {
     this.#root = root;
     this.#editor = editor;
     this.#outputs = outputs;
+    this.#panes = new Panes(this.#part("panes"), () => this.render());
     this.#connect();
     new ResizeObserver(() => this.render()).observe(this.#part("venue"));
   }
@@ -134,7 +137,7 @@ export class SurfacePanel {
     const venue = this.#open && this.#onVenue;
     this.#outputs.toggle(this.#open && !venue);
     this.#outputs.render();
-    this.#part("venue").hidden = !venue;
+    this.#part("panes").hidden = !venue;
     this.#part("tools").hidden = !this.#onVenue;
     this.#head("output-tools").hidden = this.#onVenue;
     if (!this.#open) {
@@ -257,6 +260,10 @@ export class SurfacePanel {
   #renderVenue(): void {
     const { venue, mapping, placed, surface } = this.#editor;
     if (venue === null || this.#orbit === null) return;
+    if (!this.#panes.isOpen("venue")) {
+      this.#drop("venue");
+      return;
+    }
     const size = this.#venueSize();
     const spread = this.#spread;
     spread?.fit(size);
@@ -374,13 +381,7 @@ export class SurfacePanel {
   }
 
   #renderChosen(): void {
-    const { venue, placement, placed, mapping } = this.#editor;
-    this.#part("chosen").hidden = placement === null;
-    if (placement === null || this.#spread !== null) {
-      this.#drop("art");
-      this.#drop("front");
-      return;
-    }
+    const { venue, surface, placement, mapping } = this.#editor;
     const { canvas, placements = [] } = mapping;
     this.#draw("art", canvas);
     this.#frame(
@@ -389,9 +390,11 @@ export class SurfacePanel {
       placements.map(({ source }) => rectQuad(source))
     );
 
-    const face = venue?.surfaces.get(placement.surface);
-    this.#part("front").closest("figure")!.hidden = face === undefined;
-    if (venue !== null && face !== undefined) {
+    // 何も置いていない面も、選べば形が見える。
+    const face = surface === null ? undefined : venue?.surfaces.get(surface);
+    this.#part("front").hidden = face === undefined;
+    this.#part("front-note").hidden = face !== undefined;
+    if (venue !== null && surface !== null && face !== undefined) {
       const { width, height } = face;
       // 絵の画素。細長い面でも、短いほうを潰さない。
       const scale = 1000 / Math.max(width, height);
@@ -399,17 +402,17 @@ export class SurfacePanel {
         width: Math.max(1, Math.round(width * scale)),
         height: Math.max(1, Math.round(height * scale)),
       };
-      const view = frontView(venue, placements, placement.surface, size);
+      const view = frontView(venue, placements, surface, size);
       if (view !== null) this.#draw("front", size, view);
       this.#frame(
         "front",
         { x: -width / 2, y: -height / 2, width, height },
-        placements.map(({ surface, area }) =>
-          surface === placement.surface ? area : null
-        )
+        placements.map((one) => (one.surface === surface ? one.area : null))
       );
     } else this.#drop("front");
 
+    this.#part("chosen").hidden = placement === null;
+    if (placement === null) return;
     const pose = poseOf(placement.area);
     for (const field of this.#numbers()) {
       const { number, key } = field.dataset;
@@ -426,7 +429,6 @@ export class SurfacePanel {
         )
       );
     }
-    this.#part("items").dataset.chosen = String(placed);
   }
 
   #numbers(): NodeListOf<HTMLInputElement> {
@@ -586,7 +588,9 @@ export class SurfacePanel {
 
   /** 受け側の絵を、`size` の大きさで映す。`view` が無ければ作品の全体。 */
   #draw(name: Picture, size: Size, view?: OutputView): void {
-    if (this.#runOrigin === null) return;
+    // 最小化している間は、作品の取り込みも止める。
+    if (!this.#panes.isOpen(name)) this.#drop(name);
+    if (this.#runOrigin === null || !this.#panes.isOpen(name)) return;
     const { canvas, fit } = this.#editor.mapping;
     const layout: OutputLayout = {
       canvas,
@@ -739,6 +743,7 @@ export class SurfacePanel {
     const { venue, mapping } = this.#editor;
     const eye = this.#eyeAt("seat");
     if (venue === null || eye === null) return;
+    this.#panes.open("venue");
     const from = this.#part<HTMLSelectElement>("spread-from");
     from.replaceChildren(
       new Option(t.seat, "seat"),

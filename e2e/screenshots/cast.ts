@@ -56,8 +56,7 @@ const SHOTS = [
   },
   {
     file: "cast-surfaces.png",
-    caption:
-      "Cast — 会場の絵で面を選び、作品の範囲と面の上の位置を直して配る #1398",
+    caption: "Cast — 作品・面・会場を並べて、面ごとに配る #1398 #1402",
   },
   {
     file: "cast-spread.png",
@@ -66,6 +65,10 @@ const SHOTS = [
   {
     file: "cast-spread-done.png",
     caption: "Cast — まとめて配った後。別の位置から見た会場 #1400",
+  },
+  {
+    file: "cast-panes.png",
+    caption: "Cast — 会場のパネルを最小化し、作品のパネルを広げた画面 #1402",
   },
   {
     file: "cast-surfaces-narrow.png",
@@ -256,6 +259,15 @@ function scenes(): void {
       await settle(page);
       await page.waitForTimeout(500);
       await page.screenshot({ path: shotPath("cast-surfaces.png") });
+      const venue = page.locator('[data-pane="venue"] .pane-head');
+      await venue.click();
+      const gap = page.getByRole("separator").first();
+      for (let i = 0; i < 3; i += 1) await gap.press("ArrowRight");
+      await settle(page);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: shotPath("cast-panes.png") });
+      await gap.dblclick();
+      await venue.click();
       await part("spread").click();
       await settle(page);
       await page.waitForTimeout(500);

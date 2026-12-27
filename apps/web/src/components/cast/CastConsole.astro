@@ -20,7 +20,7 @@ import { DRAWER_CLOSE_ICON } from "../../scripts/ui/drawer-head";
 import LanguageLink from "../LanguageLink.astro";
 import MappingTools from "./MappingTools.astro";
 import OutputMap from "./OutputMap.astro";
-import VenueMap from "./VenueMap.astro";
+import SurfacePanes from "./SurfacePanes.astro";
 import "../../styles/drawer.css";
 import "../../styles/toolbar-button.css";
 
@@ -234,7 +234,7 @@ const t = castMessages(Astro.locals.locale);
     </div>
     <div class="cast-map">
       <OutputMap />
-      <VenueMap />
+      <SurfacePanes />
     </div>
   </div>
 </div>

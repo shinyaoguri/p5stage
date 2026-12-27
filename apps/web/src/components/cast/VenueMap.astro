@@ -8,7 +8,7 @@ import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
 const t = castSurfaceMessages(Astro.locals.locale);
 ---
 
-<div class="venue-map" data-surface="venue" hidden>
+<div class="venue-map" data-surface="venue">
   <div class="venue-picture" data-surface="venue-picture"></div>
   <svg
     data-surface="venue-lines"
@@ -33,10 +33,6 @@ const t = castSurfaceMessages(Astro.locals.locale);
     overflow: hidden;
     background: var(--ink);
     user-select: none;
-  }
-
-  .venue-map[hidden] {
-    display: none;
   }
 
   .venue-picture,
