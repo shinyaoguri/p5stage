@@ -7,12 +7,75 @@ import {
   lastLineTop,
   settledLastLineTop,
   openInspector,
+  openSettings,
 } from "./helpers";
 
 async function show(page: Page) {
   await openInspector(page, "reference");
   await expect(page.locator("#reference-query")).toBeEnabled();
 }
+
+/** 名前で探し、先頭の結果を開く。 */
+async function lookUp(page: Page, name: string) {
+  await page.locator("#reference-query").fill(name);
+  await page.locator("#reference-query").press("Enter");
+  await expect(page.locator("#reference h2:visible")).toHaveText(name + "()");
+}
+const facts = (page: Page) => page.locator("#reference article");
+
+test("分類から 2 回で説明に着き、来た道を戻れる (#1378)", async ({ page }) => {
+  await openEditor(page);
+  await show(page);
+  const reference = page.locator("#reference");
+  const back = page.locator("#reference-back");
+  await expect(back).toBeHidden();
+  await reference.getByRole("button", { name: /^図形/ }).click();
+  await expect(reference.locator("h2:visible")).toHaveText("図形");
+  await reference.getByRole("button", { name: "circle", exact: true }).click();
+  await expect(reference.locator("h2:visible")).toHaveText("circle()");
+  await expect(facts(page)).toContainText("Draws a circle.");
+  await expect(page.locator("#reference-signatures")).toHaveText(
+    "circle(x, y, d)"
+  );
+  await expect(page.locator("#reference-parameters dl > div")).toHaveText([
+    /^xnumberx-coordinate/,
+    /^ynumbery-coordinate/,
+    /^dnumberdiameter/,
+  ]);
+  // 戻ると、押した項目に戻る。
+  await expect(back).toHaveText(/図形/);
+  await back.click();
+  await expect(
+    reference.getByRole("button", { name: "circle", exact: true })
+  ).toBeFocused();
+  await back.click();
+  await expect(reference.getByRole("button", { name: /^図形/ })).toBeFocused();
+  await expect(back).toBeHidden();
+  // キーボードだけでも進める。
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(reference.locator("h2:visible")).toHaveText("色");
+});
+
+test("コード例は字下げされ、色がエディタの配色に従う (#1378)", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await show(page);
+  await lookUp(page, "lerp");
+  const example = page.locator("#reference-description pre").first();
+  await expect(example).toContainText("function setup() {\n  createCanvas(");
+  await expect(example.locator("mark").first()).toHaveText("lerp");
+  const keyword = example.locator('[data-token="keyword"]').first();
+  await expect(keyword).toHaveText("function");
+  const color = () => keyword.evaluate((el) => getComputedStyle(el).color);
+  const before = await color();
+  await openSettings(page);
+  await page
+    .locator('[data-setting-key="editorTheme"]')
+    .selectOption("monokai");
+  await expect.poll(color).not.toBe(before);
+});
 
 test("初回に資料だけを遅延取得し、検索・固定とコードの選択を保つ", async ({
   page,
@@ -36,18 +99,18 @@ test("初回に資料だけを遅延取得し、検索・固定とコードの�
   await show(page);
   const query = page.locator("#reference-query");
   const body = page.locator("#reference-description");
-  await expect(body).toContainText("Creates a canvas");
+  await lookUp(page, "createCanvas");
+  await expect(facts(page)).toContainText("Creates a canvas");
   await expect(
     body.locator('a[href="https://p5js.org/reference/p5/setup/"]').first()
   ).toBeVisible();
   await expect(page.locator("#reference-signatures code")).toHaveCount(3);
   await query.fill("nonsensezzz");
   await expect(page.locator("#reference-status")).toContainText("該当");
-  await query.fill("isMatrixArray");
-  await expect(body).toContainText("説明がありません");
-  await query.fill("sin");
-  await expect(page.locator("#reference-signatures code")).toHaveCount(2);
-  await expect(body).toContainText("sine");
+  await lookUp(page, "isMatrixArray");
+  await expect(facts(page)).toContainText("説明がありません");
+  await lookUp(page, "sin");
+  await expect(facts(page)).toContainText("sine");
   await page.locator("#reference-pin").click();
   await page.locator("#inspect-close").click();
   await show(page);
@@ -82,8 +145,8 @@ test("検索は Worker 無しでも使え、索引の読込を再試行できる
   await openEditor(page);
   await openInspector(page, "reference");
   await page.locator("[data-tool-retry]").click();
-  await page.locator("#reference-query").fill("sin");
-  await expect(page.locator("#reference-description")).toContainText("sine");
+  await lookUp(page, "sin");
+  await expect(facts(page)).toContainText("sine");
 });
 
 test("既定版の呼び出しに追従し、同名の定義・固定・別の版では手動の資料を保つ", async ({
@@ -91,7 +154,7 @@ test("既定版の呼び出しに追従し、同名の定義・固定・別の�
 }) => {
   await openEditor(page);
   await show(page);
-  const title = page.locator("#reference h2");
+  const title = page.locator("#reference article h2");
   const pin = page.locator("#reference-pin");
   async function point(code: string) {
     await replaceEditorContent(page, code);
@@ -124,7 +187,7 @@ test("既定版の呼び出しに追従し、同名の定義・固定・別の�
   await point("circle(1,2,3)");
   await page.waitForTimeout(450);
   await expect(title).toHaveText("cos()");
-  await page.locator("#reference-query").fill("circle");
+  await lookUp(page, "circle");
   await expect(title).toHaveText("circle()");
   await expect(page.locator("#reference-status")).toContainText("手動");
 });
@@ -136,14 +199,14 @@ test("型定義が届かなくても宣言が読め、説明だけを再試行�
   await page.route(types, (route) => route.abort());
   await openEditor(page);
   await show(page);
+  await lookUp(page, "createCanvas");
   await expect(page.locator("#reference-signatures code")).toHaveCount(3);
   await expect(page.locator("#reference-retry")).toBeVisible();
   await page.unroute(types);
   await page.locator("#reference-retry").click();
-  await expect(page.locator("#reference-description")).toContainText(
-    "Creates a canvas",
-    { timeout: 4000 }
-  );
+  await expect(facts(page)).toContainText("Creates a canvas", {
+    timeout: 4000,
+  });
 });
 
 test("幅390pxで入力中にエラーが流れても、固定した資料と設定を行き来できる", async ({
@@ -160,12 +223,12 @@ test("幅390pxで入力中にエラーが流れても、固定した資料と設
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.locator(".console-summary-error")).toHaveText("boom");
   await show(page);
-  await page.locator("#reference-query").fill("sin");
+  await lookUp(page, "sin");
   await page.locator("#reference-pin").click();
   await page.locator("#account-menu-toggle").click();
   await expect(page.locator("#reference")).toBeHidden();
   await page.keyboard.press("Escape");
-  await expect(page.locator("#reference h2")).toHaveText("sin()");
+  await expect(page.locator("#reference article h2")).toHaveText("sin()");
   for (const height of [844, 440]) {
     await page.setViewportSize({ width: 390, height });
     const gaps = await page.evaluate(() => {
@@ -201,6 +264,7 @@ test("上下分割では出力と資料を開いたまま、設定・閉じる�
   await openInspector(page, "view");
   await page.locator("#view-split").click();
   await show(page);
+  await lookUp(page, "circle");
   await page.locator("#reference-pin").click();
   for (const width of [320, 390, 540, 541, 600]) {
     await page.setViewportSize({ width, height: width === 390 ? 370 : 740 });

@@ -46,6 +46,7 @@ import {
   createThemeData,
   resolveThemeName,
   siteThemeData,
+  syntaxColorsFor,
 } from "./themes";
 
 export interface CodeEditorOptions {
@@ -201,6 +202,13 @@ function configureP5Types(): void {
     });
 }
 
+/** 資料のコード例が、エディタの配色に従うための CSS 変数。 */
+function applySyntaxColors(settings: EditorSettings, ground: Ground): void {
+  const colors = syntaxColorsFor(settings.editorTheme, ground);
+  for (const [name, color] of Object.entries(colors))
+    document.documentElement.style.setProperty(`--syntax-${name}`, color);
+}
+
 /** コードの上下の余白。 */
 const CODE_PADDING_PX = 12;
 
@@ -222,6 +230,7 @@ export class CodeEditor {
   constructor(container: HTMLElement, options: CodeEditorOptions) {
     registerThemes();
     defineSiteTheme(options.ground);
+    applySyntaxColors(options.settings, options.ground);
     configureJavaScriptDiagnostics(options.settings.semanticDiagnostics);
     configureP5Types();
 
@@ -345,6 +354,7 @@ export class CodeEditor {
     const recolorBrackets =
       settings.bracketColors !== this.#settings.bracketColors;
     this.#settings = settings;
+    applySyntaxColors(settings, this.#ground);
     this.#editor.updateOptions(editorOptionsFor(settings, this.#ground.scheme));
     const modelOptions = modelOptionsFor(settings);
     for (const model of this.#models.values())
@@ -375,6 +385,7 @@ export class CodeEditor {
   setGround(ground: Ground): void {
     this.#ground = ground;
     defineSiteTheme(ground);
+    applySyntaxColors(this.#settings, ground);
     this.#editor.updateOptions({
       theme: editorOptionsFor(this.#settings, ground.scheme).theme,
     });

@@ -16,6 +16,7 @@ import type { Localized } from "@p5stage/shared";
 import type { editor } from "monaco-editor";
 
 import { readableOn, type ColorScheme, type Ground } from "../../lib/theme";
+import { mix } from "../../lib/ui/color";
 
 /** テーマ 1 つ分の構文色。`#` は付けない (Monaco のトークン色は RRGGBB 文字列)。 */
 export interface ThemePalette {
@@ -212,6 +213,45 @@ export function codeGroundFor(name: string, site: Ground): Ground {
         fg: `#${(PALETTES[name]?.foreground ?? "F8F8F2").toLowerCase()}`,
       };
 }
+
+/** コード例に付ける色 (資料のタブ)。名前は `--syntax-<名前>` として渡す。 */
+export const SYNTAX_COLORS = [
+  "comment",
+  "keyword",
+  "string",
+  "number",
+  "type",
+] as const;
+
+/**
+ * 右のパネルの中のコードの色 (#1378)。選んでいる配色の色相を保ち、パネルの地で読めるところまで
+ * 寄せる。パネルの地はサイトのテーマに従い (`--tool-ground`)、作品が透ける分だけ読みにくくなるので、
+ * いちばん不利な作品 (暗い地なら真っ白、明るい地なら真っ黒) の上で測る。
+ */
+export function syntaxColorsFor(
+  name: string,
+  site: Ground
+): Record<(typeof SYNTAX_COLORS)[number], string> {
+  const palette =
+    PALETTES[name] ?? (site.scheme === "light" ? PAPER_PALETTE : INK_PALETTE);
+  const bg = mix(
+    site.bg,
+    site.scheme === "light" ? "#000000" : "#ffffff",
+    1 - TOOL_GROUND
+  );
+  const color = (key: (typeof SYNTAX_COLORS)[number]) =>
+    readableOn(`#${palette[key]}`.toLowerCase(), { scheme: site.scheme, bg });
+  return {
+    comment: color("comment"),
+    keyword: color("keyword"),
+    string: color("string"),
+    number: color("number"),
+    type: color("type"),
+  };
+}
+
+/** `--tool-ground` (styles/editor-tools.css) の濃さ。 */
+export const TOOL_GROUND = 0.76;
 
 /** テーマ名 → パレット。設定パネル (1-5) はここを一覧の元にする。 */
 export const PALETTES: Readonly<Record<string, ThemePalette>> = {

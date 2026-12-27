@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { contrastRatio, readDesignTokens } from "../src/lib/ui/design-tokens";
+import {
+  THEME_NAMES,
+  TOOL_GROUND,
+  syntaxColorsFor,
+} from "../src/scripts/editor/themes";
 
 const read = (name: string) =>
   readFileSync(new URL(`../src/styles/${name}`, import.meta.url), "utf8");
@@ -47,5 +52,24 @@ it.each(["dark", "light"] as const)(
           `${name} / ${art}`
         ).toBeGreaterThanOrEqual(4.5);
     }
+  }
+);
+
+it.each(["dark", "light"] as const)(
+  "%s の資料のコード例は、どの配色でも真っ白・真っ黒の作品の上で 4.5:1 を保つ (#1378)",
+  (scheme) => {
+    expect(TOOL_GROUND).toBe(ratio("tool-ground"));
+    const color = (name: string) => {
+      const token = tokens.find((entry) => entry.name === name)!;
+      return scheme === "light" ? (token.light ?? token.value) : token.value;
+    };
+    const site = { scheme, bg: color("bg"), fg: color("fg") };
+    for (const name of THEME_NAMES)
+      for (const [kind, text] of Object.entries(syntaxColorsFor(name, site)))
+        for (const art of ["#ffffff", "#000000"])
+          expect(
+            contrastRatio(text, mix(site.bg, art, TOOL_GROUND)),
+            `${name} ${kind} / ${art}`
+          ).toBeGreaterThanOrEqual(4.5);
   }
 );

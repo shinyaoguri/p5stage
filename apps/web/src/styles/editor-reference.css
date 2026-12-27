@@ -1,0 +1,275 @@
+/*
+ * p5.js の資料 (components/EditorReference.astro、ADR 0123)。中身は JS が組むので、スコープ付きの
+ * CSS ではなくここに置く。項目の見た目は共通のメニューの項目 (menu.css) と同じ。
+ */
+
+#reference:not([hidden]) {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  padding: 0;
+}
+.reference-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px var(--unit);
+  padding: var(--unit) var(--inspect-pad);
+}
+#reference-pin[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+}
+.editor-tool #reference-back {
+  grid-row: 2;
+  margin: 0 calc(var(--inspect-pad) - 2px);
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+#reference-body {
+  grid-row: 3;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+  padding: 4px var(--inspect-pad) var(--unit);
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  line-height: 1.65;
+}
+#reference footer {
+  grid-row: 4;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px var(--inspect-pad);
+  font-size: var(--text-label);
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+#reference a:not(.menu-item) {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+#reference-status {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+#reference-status:empty {
+  display: none;
+}
+
+/* ---- 分類と関数の一覧 ---- */
+
+#reference-browse {
+  margin: 0 -2px;
+}
+#reference h2,
+#reference h3 {
+  margin: 0;
+}
+#reference h3 {
+  margin: 14px 0 4px;
+  color: var(--muted);
+  font-size: var(--text-label);
+  font-weight: 400;
+}
+#reference-browse h2 {
+  padding: 0 2px;
+  font-size: var(--text-body);
+}
+#reference-browse h3 {
+  margin-top: 10px;
+  padding: 0 2px;
+}
+#reference-browse .menu-item {
+  width: 100%;
+  min-height: 27px;
+}
+/* 分類の行: 名前の横に、中身が分かる関数を薄く添える。 */
+.reference-hint {
+  flex: 1;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--editor-font-family);
+  font-size: var(--text-label);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-item:is(:hover, :focus-visible) .reference-hint {
+  color: inherit;
+}
+.reference-name {
+  font-family: var(--editor-font-family);
+}
+/* 関数の一覧は名前だけなので 2 列に並べる。長い名前は 1 行を使う。 */
+.reference-names {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 4px;
+}
+.reference-names .menu-item-wide {
+  grid-column: 1/-1;
+}
+
+/* ---- 1 つの関数の説明 ---- */
+
+#reference article h2 {
+  font-family: var(--editor-font-family);
+  font-size: 1.125rem;
+  line-height: 1.4;
+}
+#reference p {
+  margin: 0 0 10px;
+}
+#reference-summary p {
+  margin: 4px 0 0;
+}
+#reference code {
+  font-family: var(--editor-font-family);
+  font-size: 0.75rem;
+}
+/* 文中の語は、地を少し起こして文と見分ける。 */
+#reference :is(p, li, dd) code {
+  padding: 1px 3px;
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+#reference-signatures code {
+  display: block;
+  padding: 2px 0 2px 1em;
+  text-indent: -1em;
+  color: var(--muted);
+}
+#reference-signatures b {
+  color: var(--fg);
+}
+#reference-signatures var {
+  color: var(--fg);
+  font-style: normal;
+}
+#reference-parameters dl {
+  margin: 0;
+}
+#reference-parameters dt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  align-items: baseline;
+}
+#reference-parameters dd {
+  margin: 0;
+}
+#reference-parameters dl > div {
+  padding-block: 4px;
+  border-top: var(--stroke-rule) solid var(--rule);
+}
+.reference-type {
+  color: var(--syntax-type, var(--muted));
+}
+.reference-optional {
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+#reference-returns p {
+  margin: 0;
+}
+#reference-returns .reference-type {
+  margin-right: 8px;
+  padding: 0;
+  background: none;
+}
+#reference-description {
+  margin-top: 16px;
+}
+#reference-description ul {
+  margin: 0 0 10px;
+  padding-left: 1.1em;
+}
+#reference-description pre {
+  margin: 0 0 14px;
+  padding: 2px 0 2px 10px;
+  border-left: var(--stroke) solid var(--rule);
+  font: 0.75rem/1.6 var(--editor-font-family);
+  white-space: pre-wrap;
+}
+/* 折り返した行は、その行の字下げよりさらに内側から続ける。 */
+#reference-description pre span[data-line] {
+  display: block;
+  padding-left: calc((var(--indent, 0) + 2) * 1ch);
+  text-indent: calc((var(--indent, 0) + 2) * -1ch);
+  min-height: 1.6em;
+}
+#reference-official {
+  display: inline-block;
+  margin-top: 4px;
+}
+#reference-retry {
+  display: block;
+  margin-bottom: 8px;
+}
+
+/* コード例の色はエディタの配色に従う (themes.ts の syntaxColorsFor)。 */
+#reference [data-token="comment"] {
+  color: var(--syntax-comment, var(--muted));
+  font-style: italic;
+}
+#reference [data-token="keyword"] {
+  color: var(--syntax-keyword, inherit);
+}
+#reference :is([data-token="string"], [data-token="regexp"]) {
+  color: var(--syntax-string, inherit);
+}
+#reference [data-token="number"] {
+  color: var(--syntax-number, inherit);
+}
+#reference [data-token="type"] {
+  color: var(--syntax-type, inherit);
+}
+/* いま読んでいる関数が、例のどこで使われているか。 */
+#reference pre mark {
+  padding: 1px 0;
+  background: color-mix(in srgb, var(--fg) 18%, transparent);
+  color: inherit;
+  font-weight: 700;
+}
+
+@media (pointer: coarse) {
+  #reference-browse .menu-item,
+  .editor-tool #reference-back {
+    min-height: 36px;
+  }
+}
+/* 高さが無いときは、戻る操作と検索を 1 段にして欄ごと流し、本文に高さを渡す。 */
+@media (width <= 540px) and (height <= 520px) {
+  #reference:not([hidden]) {
+    grid-template-rows: none;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    overflow-y: auto;
+  }
+  .editor-tool #reference-back {
+    grid-row: 1;
+    align-self: center;
+    max-width: 7rem;
+    margin-right: 0;
+    white-space: nowrap;
+  }
+  .reference-lookup {
+    grid-area: 1/2;
+    padding-block: 4px;
+  }
+  #reference-body,
+  #reference footer {
+    grid-column: 1/-1;
+  }
+  .reference-lookup:has(+ #reference-back[hidden]) {
+    grid-column: 1/-1;
+  }
+  #reference-body {
+    grid-row: 2;
+    overflow: visible;
+  }
+  #reference footer {
+    grid-row: 3;
+  }
+}
