@@ -188,7 +188,9 @@
     // 研究用の統計の受け口 (#825 / ADR 0126。Worker は apps/stats)。一般公開の作品ページだけが
     // ここへ送り、そのページの CSP の connect-src にだけ足す。空・読めない値なら送らない。
     // プライバシーポリシーの版 (lib/legal/versions.ts) が null の間も送らない。
-    "PUBLIC_STATS_ORIGIN": "https://stats.p5stage.org",
+    // 倫理審査の確認が済むまでは空にしておく (#1335)。"https://stats.p5stage.org" を入れるのは、
+    // 受け口の STATS_ACCEPTING を "true" にするのと同じ PR か、その後 (apps/stats のテストが見る)。
+    "PUBLIC_STATS_ORIGIN": "",
     // 運営用の Cloudflare Web Analytics のサイトのトークン (#828 / ADR 0126 決定 1・2)。公開値だが、
     // 運営者が Cloudflare で発行して入れるまでは空のまま (空なら読み込まない)。入れても `/` と
     // `/explore` の通常表示にしか載せず、プライバシーポリシーの版 (lib/legal/versions.ts) が

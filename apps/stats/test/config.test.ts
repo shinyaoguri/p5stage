@@ -48,6 +48,12 @@ describe("p5stage-stats の wrangler.jsonc", () => {
     expect(stats.vars.PUBLIC_WEB_ORIGIN).toBe(web.vars.PUBLIC_WEB_ORIGIN);
   });
 
+  it("数え始めるまで、本体も送らない (#1335)", () => {
+    if (stats.vars.STATS_ACCEPTING !== "true") {
+      expect(web.vars.PUBLIC_STATS_ORIGIN).toBe("");
+    }
+  });
+
   it("研究用の D1 はこの Worker だけが持つ", () => {
     const [d1] = stats.d1_databases;
     expect(d1.database_name).toBe("p5stage-stats");

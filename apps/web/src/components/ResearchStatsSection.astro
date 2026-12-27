@@ -6,16 +6,23 @@
  * - 未ログインで使える。止めても機能・表示に差をつけない (協力者への特典は無い)
  * - 状態は 4 つ (送っている・止めた・GPC / DNT・保存できない)。GPC / DNT と保存できない
  *   環境では止める操作を出さずに理由を出す。出し分けは scripts/stats/opt-out-control.ts
- * - ポリシーの本文が未確定 (版が `null`) でもこの節は出す (`started` が false)。そのときは
- *   まだ送り始めていないことを書く。送信を始める条件は変えない (作品ページは版が `null` の
- *   間は送り先を持たない — lib/stats/research.ts)
+ * - ポリシーの本文が未確定 (版が `null`) でもこの節は出す。版が無いか受け口が未設定なら、
+ *   まだ送り始めていないことを書く (`researchStatsStarted`。作品ページも同じ判定で送り先を
+ *   持たない — lib/stats/research.ts)
  * - 作品情報のパネル (SketchInfoPanel.astro) とフッターから `#research-stats` で辿る
  *
  * 書いてあることは計測の定義 (`packages/shared/src/stats.ts`)・送る側
  * (`scripts/sketch/stats-beacon.ts`)・受け口 (`apps/stats`) の事実に合わせる。計測を足すときは
  * 説明 (`legal/ResearchStats{Ja,En}.astro`) も両方の言語で直す (ADR 0126 決定 3)。
  */
+import { env } from "cloudflare:workers";
+
 import { legalMessages } from "../lib/i18n/legal";
+import { readPrivacyVersion } from "../lib/legal/config";
+import {
+  researchStatsOrigin,
+  researchStatsStarted,
+} from "../lib/stats/research";
 import ResearchStatsEn from "./legal/ResearchStatsEn.astro";
 import ResearchStatsJa from "./legal/ResearchStatsJa.astro";
 import "../styles/button.css";
@@ -23,11 +30,14 @@ import "../styles/button.css";
 interface Props {
   /** 見出しの前に付ける条の番号 (例 `"4. "`)。本文が無いときは空。 */
   readonly number: string;
-  /** 送り始めているか (ポリシーの版があるか)。 */
-  readonly started: boolean;
 }
 
-const { number, started } = Astro.props;
+const { number } = Astro.props;
+// 送り始めているか。作品ページが送り先を持つ条件と同じ判定にする。
+const started = researchStatsStarted({
+  privacyVersion: readPrivacyVersion(),
+  statsOrigin: researchStatsOrigin(env.PUBLIC_STATS_ORIGIN, Astro.url.origin),
+});
 const { locale } = Astro.locals;
 const t = legalMessages(locale);
 const Body = locale === "en" ? ResearchStatsEn : ResearchStatsJa;
