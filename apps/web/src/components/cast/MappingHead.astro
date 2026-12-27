@@ -67,6 +67,10 @@ const surface = castSurfaceMessages(Astro.locals.locale);
       {t.savedMappings}
       <select class="field field-dense" data-map="save-list"></select>
     </label>
+    <label class="mapping-field" data-map="kept-row" hidden>
+      {t.keptMappings}
+      <select class="field field-dense" data-map="kept-list"></select>
+    </label>
     <p class="mapping-note" data-map="no-stage">
       {t.needsStage}
     </p>
