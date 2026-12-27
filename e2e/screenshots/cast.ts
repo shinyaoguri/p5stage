@@ -387,8 +387,15 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("cast-collection-link.png") });
     await collectionMenu(collection(page, "第 3 回 波"), "作品の並びと長さ");
     const order = page.locator("dialog[data-entry-order]");
+    // 1 度は残してから戻す。残る前に戻すと、変わった所が無く、閉じてもページを読み直さない。
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() !== "GET" &&
+        response.url().includes("/collections/")
+    );
     await order.getByLabel("Cast で映す作品を選ぶ").check();
     await order.getByLabel("「small-harbor」を映す").uncheck();
+    await saved;
     await settle(page);
     await order.screenshot({ path: shotPath("cast-collection-program.png") });
     // 選んだものは自動で残る。後の画面に響かないよう、元に戻して閉じる。
@@ -462,7 +469,16 @@ function scenes(): void {
       await page.goto("/edit");
       await login(page);
       const work = await createWork(page, "tidal-orbit", "public", orbit(190));
-      const stage = await createStage(page, "展示室", exhibition);
+      // 模擬投影は全台の絵を毎フレーム描く。GPU の無い runner では、実機の解像度だと 1 枚撮るのに
+      // 15 秒を越えるので、同じ形のまま画素を減らす (#1462)。
+      const stage = await createStage(page, "展示室", {
+        ...exhibition,
+        projectors: exhibition.projectors.map((projector) => ({
+          ...projector,
+          width: 640,
+          height: (projector.height * 640) / projector.width,
+        })),
+      });
       await relayCastApi(page);
       await openConsole(page, stage);
       await selectWork(page, work);
