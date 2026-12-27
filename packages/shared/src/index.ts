@@ -113,6 +113,8 @@ export type {
   CaptureMedia,
   FixedCanvasSetting,
   SketchKey,
+  ConsoleErrorInfo,
+  ConsoleErrorLocation,
   ConsoleLevel,
   Envelope,
   HostMessage,

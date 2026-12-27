@@ -44,8 +44,9 @@ import { GATED_FEATURES, type GatedFeature } from "./embedding";
  * 15: 上演として動かす指示 (`run` の `projected`) と、そのために効かなくなった作品の指定の
  *     知らせ (`canvas-fixed`) を足した (#1334)。
  * 16: cast の画面が受けたキーを作品へ渡す経路を足した (`key` — #873)。
+ * 17: エラーの短い文と起きた場所を足した (`console` の `error` — #1294)。
  */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -250,6 +251,25 @@ const RUNNER_SHORTCUTS: readonly string[] = [
  */
 export const ACTIVITY_INTERVAL_MS = 500;
 
+/** 作者のファイルの中の場所。行と列は 1 から数える (列が分からなければ 0)。 */
+export interface ConsoleErrorLocation {
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+}
+
+/**
+ * 捕まえたエラーの要点 (#1294)。全文は `console` の `message` にある。
+ *
+ * 作品の側から来る値なので、本体は場所をそのまま信じず、いまあるファイルと行に合うかを確かめる。
+ */
+export interface ConsoleErrorInfo {
+  /** 原因の 1 文。 */
+  readonly summary: string;
+  /** 作者のファイルの中で起きた場所。分からなければ null。 */
+  readonly location: ConsoleErrorLocation | null;
+}
+
 /** ランナー → 本体。 */
 export type RunnerMessage =
   | { readonly type: "ready"; readonly protocolVersion: number }
@@ -259,6 +279,8 @@ export type RunnerMessage =
       readonly level: ConsoleLevel;
       readonly message: string;
       readonly timestamp: number;
+      /** 作品のエラーを捕まえたときだけ付く。 */
+      readonly error?: ConsoleErrorInfo;
     }
   /**
    * `capture` の答え。撮れなければ `image` は null で、`reason` に理由が入る。
@@ -575,6 +597,25 @@ export function parseFixedCanvasSetting(
   return FIXED_CANVAS_SETTINGS.find((setting) => setting === value) ?? null;
 }
 
+/** エラーの要点を読む。場所だけが読めなければ、場所の無いものとして通す。 */
+function parseConsoleError(value: unknown): ConsoleErrorInfo | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { summary, location } = value as Record<string, unknown>;
+  if (typeof summary !== "string" || summary === "") return null;
+  if (typeof location !== "object" || location === null)
+    return { summary, location: null };
+  const { file, line, column } = location as Record<string, unknown>;
+  if (
+    typeof file !== "string" ||
+    !isValidFileName(file) ||
+    !isNonNegativeInteger(line) ||
+    line === 0 ||
+    !isNonNegativeInteger(column)
+  )
+    return { summary, location: null };
+  return { summary, location: { file, line, column } };
+}
+
 /** 受信データをランナー → 本体のメッセージとして読み取る。妥当でなければ null。 */
 export function parseRunnerMessage(value: unknown): RunnerMessage | null {
   const message = unwrap(value);
@@ -649,11 +690,13 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
       }
       if (typeof text !== "string" || !isNonNegativeInteger(timestamp))
         return null;
+      const error = parseConsoleError(record.error);
       return {
         type: "console",
         level: level as ConsoleLevel,
         message: text,
         timestamp,
+        ...(error === null ? {} : { error }),
       };
     }
     default:

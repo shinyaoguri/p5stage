@@ -582,7 +582,11 @@ const presencePingMs = presenceTiming(
       );
     }
 
-    const consolePanel = new ConsolePanel(consoleHost);
+    const consolePanel = new ConsolePanel(consoleHost, (location) => {
+      // コードを隠していたら出す。並べ方は変えない。
+      if (!currentView().code) selectView(toggleCode(currentView()));
+      editor.revealError(location);
+    });
 
     /** 開き直した後、ランナーがつながるのを待つ期限 (#586)。 */
     let reopenedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -600,8 +604,16 @@ const presencePingMs = presenceTiming(
       // 実行環境と噛み合っていない = 直すまで動かない。次の実行で消える知らせに
       // すると、動かない理由が分からないまま書き続けることになる。
       onError: (message) => warnings.set("runtime", message),
-      onConsole: (level, message, timestamp) =>
-        consolePanel.add(level, message, timestamp),
+      // 場所は作品の側から来る。実行した中身に実在する行でなければ、文だけを出す (#1294)。
+      onConsole: (level, message, timestamp, error) =>
+        consolePanel.add(
+          level,
+          message,
+          timestamp,
+          error?.location && !editor.markError(error.location)
+            ? { ...error, location: null }
+            : error
+        ),
       onStalled: (stalled) => {
         if (stalled) stalledBanner.show();
         else stalledBanner.hide();
@@ -741,6 +753,7 @@ const presencePingMs = presenceTiming(
     const run = () => {
       consolePanel.clear();
       const files = editor.getFiles();
+      editor.noteRun(files);
       // 名前 → 配信 URL の解決は本体の役目 (ADR 0014)。壊れたマニフェストは
       // 空の表になる — その知らせは開いた時点で既に出している。
       host.run(

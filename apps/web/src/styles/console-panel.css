@@ -40,8 +40,7 @@
   pointer-events: auto;
   transition-delay: 0s;
 }
-.console-panel-clear {
-  height: 100%;
+.console-action {
   padding: 0 4px;
   border: none;
   background: none;
@@ -50,10 +49,10 @@
   text-shadow: inherit;
   cursor: pointer;
 }
-.console-panel-clear:is(:hover, :focus-visible) {
+.console-action:is(:hover, :focus-visible) {
   color: var(--fg);
 }
-.console-panel-clear:focus-visible {
+.console-action:focus-visible {
   outline: var(--stroke-rule) solid var(--accent);
 }
 
@@ -100,13 +99,44 @@
   outline: none;
 }
 .console-summary-error {
-  /* 直す手がかりなので、細かい模様の作品の上でも読めるように、ここだけ薄い地を敷く。 */
-  padding-inline: 4px;
-  margin-inline-start: -4px;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
   max-height: 64px;
   overflow: hidden auto;
   scrollbar-width: none;
+}
+
+/* 直す手がかりなので、細かい模様の作品の上でも読めるように、ここだけ薄い地を敷く。 */
+.console-error-body {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0 var(--unit);
+  padding-inline: 4px;
+  margin-inline-start: -4px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+
+/* エラーの場所と「詳細」。文と同じ行に入らなければ下の行へ送る。 */
+.console-error-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0 4px;
+  /* ボタンの内側の余白の分だけ戻し、下の行へ送ったときに文と左端をそろえる。 */
+  margin-inline-start: -4px;
+  pointer-events: auto;
+}
+.console-error-actions:empty {
+  display: none;
+}
+.console-line:has(.console-error-actions) {
+  flex-wrap: wrap;
+}
+.console-error-actions .console-action {
+  color: var(--muted);
+}
+.console-error-actions .console-error-location {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* まとめた回数。1 回だけの行では空になるので、幅も取らせない。 */

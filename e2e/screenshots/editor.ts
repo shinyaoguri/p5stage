@@ -50,6 +50,7 @@ const SHOTS = [
     file: "editor-find.png",
     caption: "パネルを開いたままの検索欄 #1295",
   },
+  { file: "editor-error.png", caption: "エラーの起きた行と場所 #1294" },
   {
     file: "editor-output-motion.webp",
     caption: "エラー後の出力、履歴を開いて消去 #992",
@@ -299,6 +300,21 @@ function scenes(): void {
     );
     await settle(page);
     await page.screenshot({ path: shotPath("editor-output.png") });
+  });
+
+  test("エラーの起きた行 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openEditor(page);
+    await replaceEditorContent(
+      page,
+      "function setup() { //\n  createCanvas(windowWidth, windowHeight);\n}\n\nfunction draw() { //\n  background(24, 40, 72);\n  circle(mouseX, mouseY, radiuss);\n}"
+    );
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(
+      page.locator(".console-pinned .console-error-location")
+    ).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("editor-error.png") });
   });
 
   test("パネルを開いたままの検索欄 @shots", async ({ page }) => {

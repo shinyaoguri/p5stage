@@ -30,6 +30,7 @@ import {
 
 import { buildSketchHtml, MissingEntryFileError } from "./build-html";
 import { captureSketch } from "./capture";
+import { locateError, parseRawError } from "./error-origin";
 import { runnerLanguage } from "./language";
 import {
   activityBridgeScript,
@@ -180,6 +181,10 @@ function main(): void {
     }
   );
 
+  /** 配り先の URL → ファイル名。エラーの起きた場所を作者のファイル名で知らせる (#1294)。 */
+  const fileNames = new Map<string, string>();
+  const servedUrlsOf = new Map<number, readonly string[]>();
+
   /**
    * 世代の配り先を片付ける。
    *
@@ -188,6 +193,8 @@ function main(): void {
    * ステージが「そのフレームは降りた」と知らせてきた時点に合わせる。
    */
   const releaseFileUrls = (generation: number): void => {
+    for (const url of servedUrlsOf.get(generation) ?? []) fileNames.delete(url);
+    servedUrlsOf.delete(generation);
     void fileServer.then((server) => server.release(generation));
   };
 
@@ -229,6 +236,8 @@ function main(): void {
       server.release(generation);
       return;
     }
+    for (const [name, url] of prepared.servedUrls) fileNames.set(url, name);
+    servedUrlsOf.set(generation, [...prepared.servedUrls.values()]);
     // 解放するのは配り方が用意した分だけ。アセットの URL は配信先を指しているので
     // 実行の終わりに手放すものが無い。
     const rewriteUrls = buildRuntimeUrls(prepared.rewriteUrls, assets);
@@ -258,7 +267,7 @@ function main(): void {
         resolveFileUrl: (name) => rewriteUrls.get(name) ?? null,
       });
     } catch (error) {
-      server.release(generation);
+      releaseFileUrls(generation);
       report(
         "error",
         error instanceof MissingEntryFileError
@@ -313,6 +322,7 @@ function main(): void {
         level?: unknown;
         message?: unknown;
         timestamp?: unknown;
+        error?: unknown;
         features?: unknown;
         setting?: unknown;
       };
@@ -353,12 +363,14 @@ function main(): void {
         }
         return;
       }
+      const error = parseRawError(data.error);
       toHost({
         type: "console",
         level: toConsoleLevel(data.level),
         message: String(data.message),
         timestamp:
           typeof data.timestamp === "number" ? data.timestamp : Date.now(),
+        ...(error === null ? {} : { error: locateError(error, fileNames) }),
       });
       return;
     }

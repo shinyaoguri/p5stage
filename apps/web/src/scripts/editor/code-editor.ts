@@ -10,7 +10,11 @@
  *   既定値も範囲も持たない (正本は scripts/settings/definitions.ts)
  */
 
-import { ASSET_MANIFEST_FILE, type SketchFiles } from "@p5stage/shared";
+import {
+  ASSET_MANIFEST_FILE,
+  type ConsoleErrorLocation,
+  type SketchFiles,
+} from "@p5stage/shared";
 
 import "../../styles/editor-overlay.css";
 import type { Ground } from "../../lib/theme";
@@ -19,6 +23,7 @@ import { editorOptionsFor, modelOptionsFor } from "../settings/editor-options";
 import { registerColorSources } from "./color-sources";
 import { colorSwatchSource } from "./color-swatch-source";
 import { registerCompletionSources } from "./completion-sources";
+import { ErrorMarks } from "./error-marks";
 import { nextActiveFile } from "./file-actions";
 import { htmlReferenceCompletionSource } from "./html-reference-completion-source";
 import { getJavaScriptWorker, javascriptDefaults, monaco } from "./monaco";
@@ -158,6 +163,7 @@ export class CodeEditor {
   readonly #models = new Map<string, monaco.editor.ITextModel>();
   /** ファイル名 → カーソル・スクロール位置。切り替えても編集位置が飛ばないようにする。 */
   readonly #viewStates = new Map<string, monaco.editor.ICodeEditorViewState>();
+  readonly #errors = new ErrorMarks(this.#models);
   readonly #disposables: monaco.IDisposable[] = [];
   readonly #onFilesChanged: CodeEditorOptions["onFilesChanged"];
   readonly #onChange: CodeEditorOptions["onChange"];
@@ -242,6 +248,10 @@ export class CodeEditor {
         event.stopPropagation();
         options.onRun();
       })
+    );
+
+    this.#disposables.push(
+      this.#editor.onDidChangeModelContent(() => this.#errors.sync())
     );
 
     if (this.#onChange !== undefined) {
@@ -537,6 +547,26 @@ export class CodeEditor {
     } catch {
       return false;
     }
+  }
+
+  /** この中身で実行した。前の実行のエラーの印を消し、これから届く行番号の基準にする (#1294)。 */
+  noteRun(files: SketchFiles): void {
+    this.#errors.start(files);
+  }
+
+  /** エラーの起きた行に印を付ける。カーソルは動かさない。実在しない場所なら false。 */
+  markError(location: ConsoleErrorLocation): boolean {
+    return this.#errors.mark(location);
+  }
+
+  /** エラーの起きた行を開き、カーソルを移す。 */
+  revealError(location: ConsoleErrorLocation): void {
+    const position = this.#errors.resolve(location);
+    if (position === null) return;
+    this.open(location.file);
+    this.#editor.setPosition(position);
+    this.#editor.revealPositionInCenterIfOutsideViewport(position);
+    this.#editor.focus();
   }
 
   focus(): void {
