@@ -415,6 +415,27 @@ describe("LiveClient", () => {
     expect(states.at(-1)).toBe("live");
   });
 
+  it("つなぐ先を指定したら、今の版は尋ねず、届くのを待つ (#1422)", async () => {
+    stubHead(LATER);
+    const applied: string[] = [];
+    new LiveClient({
+      sketchId: SKETCH_ID,
+      url: "wss://p5stage.test/follow",
+      revision: CURRENT,
+      applyRevision: (next) => {
+        applied.push(next);
+        return Promise.resolve();
+      },
+    });
+    expect(socket().url).toBe("wss://p5stage.test/follow");
+    socket().open();
+    await settle();
+    expect(fetch).not.toHaveBeenCalled();
+    socket().receive(revisionNotice(NEXT));
+    await settle();
+    expect(applied).toEqual([NEXT]);
+  });
+
   it("破棄したら繋ぎ直さない", async () => {
     vi.useFakeTimers();
     const { client, states } = start(CURRENT);

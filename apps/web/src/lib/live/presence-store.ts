@@ -342,3 +342,15 @@ export async function listLiveSketchIds(
     .all<{ id: string }>();
   return results.map((row) => row.id);
 }
+
+/** 作者に見せる今の版 (編集の途中の版も含む)。無ければ null。 */
+export async function currentRevisionOf(
+  db: D1Database,
+  sketchId: string
+): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT current_revision FROM sketches WHERE id = ?")
+    .bind(sketchId)
+    .first<{ current_revision: string | null }>();
+  return row?.current_revision ?? null;
+}

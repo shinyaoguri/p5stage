@@ -1005,3 +1005,78 @@ describe("作者が離れた後に届いた保存 (#913)", () => {
     expect(face()).toBe(FACE);
   });
 });
+
+describe("作者本人の Cast の窓 (#1422 / ADR 0119 決定 7)", () => {
+  const FOLLOW = "../cast/works/[id]/follow.ts";
+  const follow = async (as: number | null) =>
+    (await call(FOLLOW, "GET", as, { websocket: true })).status;
+  const own = async () => {
+    expect(await follow(AUTHOR)).toBe(101);
+    return lastServer;
+  };
+
+  it("限定公開でもライブを始めずに、つないだ時の版と、編集の途中の保存が届く", async () => {
+    OPEN();
+    unlist();
+    const guest = await watch(null);
+    const cast = await own();
+    expect(cast.sent).toEqual([{ type: "revision", revision: EDITING }]);
+    await channel.publish(NEXT, false);
+    expect(cast.last("revision")).toMatchObject({ revision: NEXT });
+    expect(guest.last("revision")).toBeUndefined();
+    expect(flags()).toEqual(OFF);
+  });
+
+  it("作者でない人は、公開中の作品でもつなげない", async () => {
+    OPEN();
+    expect(await follow(null)).toBe(401);
+    expect(await follow(OUTSIDER)).toBe(403);
+    unlist();
+    expect(await follow(OUTSIDER)).toBe(404);
+    expect(sockets).toHaveLength(0);
+  });
+
+  it("Beta から、まだ知らない版の本番につなぐときは、閲覧者として数えさせずに閉じる", async () => {
+    OPEN();
+    vi.spyOn(channel, "acceptsOwnWindows").mockImplementation(() => {
+      throw new TypeError(
+        'The RPC receiver does not implement the method "acceptsOwnWindows".'
+      );
+    });
+    const refused = await own();
+    expect(refused.closed).toEqual({
+      code: LIVE_BUSY_CODE,
+      reason: "unavailable",
+    });
+    expect(sockets).toHaveLength(0);
+  });
+
+  it("閲覧者に数えず、ライブ中の知らせとリアクションも届けない", async () => {
+    OPEN();
+    sql.exec("UPDATE sketches SET live_reactions = 1");
+    const cast = await own();
+    const author = await attend("public");
+    const fan = await watch(OUTSIDER);
+    expect(author.last("broadcast")).toMatchObject({ live: true, viewers: 1 });
+    await channel.webSocketMessage(asSocket(fan), reactionRequest("clap"));
+    expect(author.last("reaction")).toBeDefined();
+    const notices = author.sent.length;
+    cast.close();
+    await channel.webSocketClose(asSocket(cast));
+    expect(author.sent).toHaveLength(notices);
+    expect(cast.sent.every(({ type }) => type === "revision")).toBe(true);
+  });
+
+  it("作者の在席に数えない。エディタを離れれば編集の回が区切られる", async () => {
+    OPEN();
+    await own();
+    const author = await attend();
+    expect(alarm).not.toBeNull();
+    author.close();
+    await channel.webSocketClose(asSocket(author));
+    expect(
+      sql.prepare("SELECT published_revision AS face FROM sketches").get()?.face
+    ).toBe(EDITING);
+    expect(alarm).toBeNull();
+  });
+});

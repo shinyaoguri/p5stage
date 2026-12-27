@@ -21,6 +21,10 @@ const program = (id: string): Program => ({
   files: {},
   assets: {},
 });
+const revised = (id: string, revision: string): Answer<Program> => ({
+  ok: true,
+  value: { ...program(id), revision },
+});
 const refused: Answer<Program> = {
   ok: false,
   refusal: { kind: "work", message: "映せません" },
@@ -36,6 +40,7 @@ function setUp() {
   const stage = {
     prepare: vi.fn<PerformanceStage["prepare"]>(() => Promise.resolve(null)),
     show: vi.fn(),
+    update: vi.fn<PerformanceStage["update"]>(() => true),
     black: vi.fn(),
     end: vi.fn(),
   };
@@ -60,6 +65,60 @@ function setUp() {
   };
   return { performance, stage, waiting, start };
 }
+
+describe("保存した変更を届ける (#1422)", () => {
+  it("新しい版だけを、用意し直さずに入れ替える", async () => {
+    const { performance, stage, waiting, start } = setUp();
+    await start("a");
+    void performance.refresh();
+    await waiting[1]!.answer(revised("a", "r1"));
+    expect(stage.update).not.toHaveBeenCalled();
+    performance.setBlack(true);
+    void performance.refresh();
+    await waiting[2]!.answer(revised("a", "r2"));
+    expect(stage.update).toHaveBeenCalledTimes(1);
+    expect(stage.prepare).toHaveBeenCalledTimes(1);
+    expect(performance.state).toMatchObject({ revision: "r2", black: true });
+  });
+
+  it("取りに行っている間に別の作品へ替わった・終わったら、捨てる", async () => {
+    const { performance, stage, waiting, start } = setUp();
+    await start("a");
+    void performance.refresh();
+    await start("b");
+    await waiting[1]!.answer(revised("a", "r2"));
+    void performance.refresh();
+    performance.end();
+    await waiting[3]!.answer(revised("b", "r2"));
+    expect(stage.update).not.toHaveBeenCalled();
+    expect(performance.state.playing).toBeNull();
+  });
+
+  it("断られたら今の映像を続け、呼ぶ側に知らせる", async () => {
+    const { performance, stage, waiting, start } = setUp();
+    await start("a");
+    const failed = expect(performance.refresh()).rejects.toThrow("映せません");
+    await waiting[1]!.answer(refused);
+    await failed;
+    expect(stage.update).not.toHaveBeenCalled();
+    expect(performance.state).toMatchObject({
+      playing: { id: "a" },
+      revision: "r1",
+      refusal: { kind: "work" },
+    });
+  });
+
+  it("作品が応えなければ、始め直す", async () => {
+    const { performance, stage, waiting, start } = setUp();
+    await start("a");
+    stage.update.mockReturnValue(false);
+    void performance.refresh();
+    await waiting[1]!.answer(revised("a", "r2"));
+    await waiting[2]!.answer(revised("a", "r2"));
+    expect(stage.show).toHaveBeenCalledTimes(2);
+    expect(performance.state.revision).toBe("r2");
+  });
+});
 
 describe("上演の順序", () => {
   it("確認が通ってから映し、差し替えも同じ道を通る", async () => {

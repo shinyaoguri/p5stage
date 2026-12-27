@@ -124,6 +124,14 @@ export class MainWindow {
     next.host.run(program.files, program.assets);
   }
 
+  /**
+   * 動いている作品の中身を、同じ実行環境のまま入れ替える (#1422)。次の絵が出るまで今の絵が残る。
+   * オリジンを替えないので、前の版が置いたデータは残る (同じ作者の同じ作品に限って使う)。
+   */
+  update(program: Program): void {
+    this.#host?.run(program.files, program.assets);
+  }
+
   sendKey(phase: "down" | "up", key: SketchKey): void {
     this.#host?.sendKey(phase, key);
   }

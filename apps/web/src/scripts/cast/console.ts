@@ -13,6 +13,7 @@ import { REVISION_PATH } from "../../lib/site/revision-check";
 import { stageNames } from "../../lib/i18n/stage-names";
 import { outputsOf, type Stage } from "../../lib/stages/model";
 import { apiMessage, pageLocale } from "../ui/page-locale";
+import { LiveClient, type LiveState } from "../sketch/live-client";
 import { watchRevision } from "../ui/revision-watch";
 import { CastApi, readWorkReference, type CastWork } from "./cast-api";
 import {
@@ -87,6 +88,11 @@ export function setUpConsole(root: HTMLElement): void {
   /** 通信が切れると、映している作品が続けられないかもしれないもの (#835)。 */
   const externalHosts = new Set<string>();
   let missingAssets = 0;
+  /** 自分の作品の保存を、映像に届けるか (#1422)。 */
+  let following = true;
+  let follower: { readonly id: string; readonly client: LiveClient } | null =
+    null;
+  let followState: LiveState = "off";
 
   const main = new MainWindow(part("frame"), part("canvas"), {
     onRendered: () => {
@@ -228,6 +234,15 @@ export function setUpConsole(root: HTMLElement): void {
         main.start(program);
         showOn(nextOrigin);
       },
+      update(program) {
+        // 応えない作品には届かない。まっさらな実行環境から始め直す。
+        if (stalled) return false;
+        keys.release();
+        forgetFindings();
+        if (openOutputs().length > 0) warning = "";
+        main.update(program);
+        return true;
+      },
       black(on) {
         for (const output of outputs) output.black(on);
       },
@@ -241,8 +256,32 @@ export function setUpConsole(root: HTMLElement): void {
         main.clear();
       },
     },
-    () => render()
+    () => {
+      syncFollower();
+      render();
+    }
   );
+
+  /** 映しているのが自分の作品なら、保存の知らせにつなぐ。 */
+  function syncFollower(): void {
+    const { playing, revision } = performance.state;
+    const id = following && playing?.own ? playing.id : null;
+    if (id === (follower?.id ?? null)) return;
+    follower?.client.dispose();
+    follower = null;
+    if (id === null) return;
+    const client = new LiveClient({
+      sketchId: id,
+      url: api.followUrl(id),
+      revision,
+      applyRevision: () => performance.refresh(),
+      onState: (state) => {
+        followState = state;
+        render();
+      },
+    });
+    follower = { id, client };
+  }
 
   function stateLabel(): string {
     const { playing, starting } = performance.state;
@@ -291,6 +330,16 @@ export function setUpConsole(root: HTMLElement): void {
     part("selected-author").textContent = selected?.author ?? "";
     control("start").textContent = playing === null ? t.start : t.replace;
     control("start").disabled = starting !== null;
+
+    part("follow").hidden = !(selected?.own || playing?.own);
+    setText(
+      part("follow-state"),
+      follower === null || followState === "live"
+        ? ""
+        : followState === "connecting"
+          ? t.followConnecting
+          : t.followOff
+    );
 
     const count = `${openOutputs().length}/${outputs.length}`;
     part("output-count").textContent = count;
@@ -481,6 +530,14 @@ export function setUpConsole(root: HTMLElement): void {
     if (openOutputs().length === 0) openOutput(0);
     void performance.start(selected.id);
   });
+  find<HTMLInputElement>('[data-control="follow"]').addEventListener(
+    "change",
+    (event) => {
+      following = (event.currentTarget as HTMLInputElement).checked;
+      syncFollower();
+      render();
+    }
+  );
   part("find").addEventListener("submit", (event) => {
     event.preventDefault();
     const id = readWorkReference(

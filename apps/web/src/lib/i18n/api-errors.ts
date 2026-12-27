@@ -76,6 +76,7 @@ const API_ERRORS: Readonly<Record<string, string>> = {
   own_feedback: "You can't report your own comment",
   own_sketch: "You can't do this with your own sketch",
   own_studio: "You can't report your own studio",
+  own_work_only: "You can only follow edits to your own sketches",
   production_only: "This isn't available in Beta. Use production instead",
   quota: "You don't have enough storage",
   quota_exceeded: "You don't have enough storage",

@@ -35,7 +35,7 @@ interface FakeCanvas {
   connected?: boolean;
 }
 interface FakeDoc {
-  iframes?: { doc: FakeDoc | null }[];
+  iframes?: { doc: FakeDoc | null; shown?: boolean }[];
   canvases?: FakeCanvas[];
 }
 
@@ -55,6 +55,7 @@ const access: NativeAccess = {
   size: (canvas) => canvas as FakeCanvas,
   visible: (canvas) => (canvas as FakeCanvas).visible ?? true,
   connected: (canvas) => (canvas as FakeCanvas).connected ?? true,
+  shown: (frame) => (frame as { shown?: boolean }).shown ?? true,
 };
 
 const opener = (...views: unknown[]): WindowTree =>
@@ -75,6 +76,18 @@ describe("映す canvas の選び方", () => {
       })
     );
     expect(findSourceCanvas(tree, access)).toBe(main);
+  });
+
+  it("見せる前の実行の canvas は選ばない (#1422)", () => {
+    const shown = { width: 100, height: 100 };
+    const next = { width: 100, height: 100 };
+    const tree = opener({
+      iframes: [
+        { doc: { canvases: [next] }, shown: false },
+        { doc: { canvases: [shown] } },
+      ],
+    });
+    expect(findSourceCanvas(tree, access)).toBe(shown);
   });
 
   it("canvas が無ければ null", () => {

@@ -186,6 +186,23 @@ const t = castMessages(Astro.locals.locale);
           </button>
           <p class="cast-meta">{t.keysNote}</p>
         </div>
+        <div data-part="follow" hidden>
+          <label class="cast-follow">
+            <input
+              type="checkbox"
+              data-control="follow"
+              autocomplete="off"
+              checked
+            />
+            {t.follow}
+          </label>
+          <p
+            class="cast-meta"
+            data-part="follow-state"
+            role="status"
+            hidden
+          ></p>
+        </div>
         <h3 class="cast-cap">{t.ownWorks}</h3>
         <ul class="cast-works" data-part="works"></ul>
         <p class="cast-meta" data-part="works-note">
@@ -247,6 +264,11 @@ const t = castMessages(Astro.locals.locale);
 </script>
 
 <style>
+  .cast-follow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
   .cast-console {
     display: flex;
     flex-direction: column;
