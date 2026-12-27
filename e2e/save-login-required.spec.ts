@@ -20,7 +20,7 @@ import {
   readGistFiles,
   replaceEditorContent,
   saveAgain,
-  saveButton,
+  saveState,
   saveNewSketch,
   toasts,
 } from "./helpers";
@@ -49,9 +49,9 @@ test("初回の保存で切れていたら、ログインし直して同じ作�
   await replaceEditorContent(page, "// BEFORE_RELOGIN\n");
   await expireGitHubLogin(page);
 
-  await saveButton(page).click();
+  await page.locator("#save").click();
   await expect(confirmDialog(page)).toContainText("GitHub の認証が切れました");
-  await expect(saveButton(page)).toHaveAttribute("data-save-status", "error");
+  await expect(saveState(page)).toHaveAttribute("data-save-status", "error");
   const id = new URL(page.url()).searchParams.get("sketch");
   expect(id).not.toBeNull();
 

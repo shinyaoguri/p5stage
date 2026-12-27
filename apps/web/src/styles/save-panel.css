@@ -1,135 +1,64 @@
 /*
- * 保存の導線の見た目。
+ * エディタの保存の状態の置き方 (ADR 1461)。見た目は save-state.css が持つ。
  *
  * パネルは save-panel.ts が組み立てるので、Astro のスコープ付き CSS は届かない
- * (account-panel.css と同じ事情)。置き場所はページ側が決め、ここは中身だけを持つ。
- *
- * 中央のタイトルと並べ、クラウドの状態と Gist の版を一緒に表示する。
- *
- * 保存先の説明は押したときだけ開く。**入力を尋ねるパネルは無い** (#87 の
- * 段階 5) — 公開範囲は設定ドロワーで決まり、保存は押した通りに走る。
+ * (account-panel.css と同じ事情)。
  */
 
 .save-panel {
   display: flex;
   min-width: 0;
   align-items: center;
+  gap: 2px 8px;
+  padding-block: 4px;
+}
+
+#save-state {
+  flex: 0 1 auto;
+  font-size: var(--text-label);
+}
+
+/* ふだんはチェックだけ。言葉の場所も空け、すぐ右に保存先と版を置く。時刻は `title` が言う。 */
+#save-state[data-save-state="saved"]:not([data-fresh]) .save-state-text {
+  display: none;
 }
 
 .save-destination {
-  /* 保存先は、状態と版の残りの幅に収める。 */
+  /* 状態の残りの幅に収める。 */
+  display: flex;
   flex: 0 1 auto;
+  gap: 6px;
   min-width: 0;
+  padding: 6px 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   background: transparent;
   border: none;
-  font: inherit;
-  padding: 6px;
   color: var(--muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#save-about {
   text-decoration: underline;
   text-underline-offset: 3px;
-  cursor: pointer;
-  white-space: nowrap;
+}
+
+.save-destination[hidden] {
+  display: none;
+}
+
+.save-destination > span:first-child {
+  overflow: hidden;
+  text-decoration: underline;
+  text-overflow: ellipsis;
+  text-underline-offset: 3px;
 }
 
 .save-destination:is(:hover, :focus-visible) {
   color: var(--fg);
 }
 
-/* 未保存の変更は橙の印で示す。基準は雲の位置。 */
-.save-btn {
-  position: relative;
-}
-
-#save {
-  color: var(--muted);
-}
-
-#save:focus-visible {
-  background: color-mix(in srgb, var(--fg) 10%, transparent);
-  color: color-mix(in srgb, var(--fg) 70%, transparent);
-}
-
-#save[data-gist="present"]:focus-visible {
-  background: color-mix(in srgb, var(--ok) 10%, transparent);
-  color: color-mix(in srgb, var(--ok) 80%, transparent);
-}
-
-/* 保存できなかった。**次の保存まで消えない**ので、Gist の有無より前に出す。 */
-#save[data-save-status="error"],
-#save[data-save-status="error"][data-gist="present"] {
-  color: var(--danger);
-}
-
-#save[data-save-status="error"]:hover,
-#save[data-save-status="error"]:focus-visible {
-  background: color-mix(in srgb, var(--danger) 15%, transparent);
-  color: var(--danger);
-}
-
-/*
- * 送っている最中。
- *
- * 押せない間 (`disabled`) に何も起きていないように見えると、もう一度押そうとする。
- * 明滅は canvastage の `pulse` と同じ (モーション低減は editor-chrome.css が
- * 一括で止める)。
- */
-#save[data-save-status="saving"] {
-  animation: save-pulse 1s ease-in-out infinite;
-}
-
-@keyframes save-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-
-  50% {
-    opacity: 0.85;
-  }
-}
-
-/* 前の版から変更があるときは「未保存」の文言に加えて雲に印を付ける。 */
-#save[data-save-status="dirty"]::after {
-  content: "";
-  position: absolute;
-  /* 実行ボタンのドットと同じく、角の内側に置く (canvastage の `#share-btn.dirty`
-     は 28px のボタンに対して 4px。こちらも同じ大きさなので合わせる)。 */
-  top: 4px;
-  left: 15px;
-  width: 6px;
-  height: 6px;
-  border-radius: 0;
-  background: color-mix(in srgb, var(--warn) 80%, transparent);
-}
-
-/*
- * 支援技術にだけ渡す保存の状態。
- *
- * 色もドットも読み上げられないので、文字は DOM に残して画面からだけ外す。
- * `display: none` や `visibility: hidden` では読み上げからも消えるため、
- * 面積を潰して切り抜く昔ながらの手を使う。
- */
-.save-status-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-#save {
-  width: auto;
-  gap: 0.45rem;
-  padding-inline: 0.25rem;
-  font: var(--text-label) var(--ui-font-family);
-  white-space: nowrap;
-}
-#save[data-save-status="frozen"] {
-  color: var(--danger);
-  opacity: 1;
+#save-revision {
+  font-family: var(--editor-font-family);
 }

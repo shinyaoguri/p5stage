@@ -42,10 +42,11 @@ import {
   replaceEditorContent,
   runButton,
   saveAgain,
-  saveButton,
+  saveState,
   saveNewSketch,
   startLive,
   typeIntoEditor,
+  saveNow,
 } from "./helpers";
 import { PREVIEW_PORT, WEB_ORIGIN, WEB_PORT } from "./origins";
 
@@ -216,7 +217,7 @@ test.describe("編集中に配信が切り替わる", () => {
       await openEditor(fresh);
       await login(fresh);
       await fresh.goto(`/edit?sketch=${id}`);
-      await expect(saveButton(fresh)).toHaveAttribute(
+      await expect(saveState(fresh)).toHaveAttribute(
         "data-save-status",
         "saved"
       );
@@ -225,9 +226,9 @@ test.describe("編集中に配信が切り替わる", () => {
       await saveAgain(fresh);
 
       // 古いタブの保存は書かずに断られ、保存できたとは言わない。
-      await page.locator("#save").click();
+      await saveNow(page);
       await expect(page.locator("#save-conflict-banner")).toBeVisible();
-      await expect(saveButton(page)).toHaveAttribute(
+      await expect(saveState(page)).toHaveAttribute(
         "data-save-status",
         "error"
       );
@@ -463,8 +464,8 @@ test.describe("互換を保てない更新", () => {
           : route.fallback()
       );
 
-      await page.locator("#save").click();
-      await expect(saveButton(page)).toHaveAttribute(
+      await saveNow(page);
+      await expect(saveState(page)).toHaveAttribute(
         "data-save-status",
         "error"
       );
@@ -496,7 +497,7 @@ test.describe("互換を保てない更新", () => {
         "UNSENT_ACROSS_UPDATE"
       );
       // 押した保存は端末の列に残っていて、新しい画面が続きから送る (#1228)。押し直さなくてよい。
-      await expect(saveButton(page)).toHaveAttribute(
+      await expect(saveState(page)).toHaveAttribute(
         "data-save-status",
         "saved"
       );

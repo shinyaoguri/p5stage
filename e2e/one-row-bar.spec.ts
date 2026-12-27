@@ -210,7 +210,7 @@ test.describe("幅ごとに帯の内側に収まる (#714)", () => {
     await page.locator("#inspect-open").click();
 
     await typeIntoEditor(page, "// 書き換え");
-    await expect(page.locator("#save")).toHaveAttribute(
+    await expect(page.locator("#save-state")).toHaveAttribute(
       "data-save-status",
       "dirty"
     );

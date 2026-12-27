@@ -259,13 +259,13 @@ test("保存できないときは理由とやり直しを出し、入れた値�
   await stored(page);
   await page.route("**/api/stages/*", (route) => route.abort());
   await value(page, "base").fill("150");
-  await expect(status(page)).toContainText("つながったら自動で保存します");
+  await expect(status(page)).toContainText("オフライン");
   // 送れていない間は、ほかの画面へ進まない。
   await setup(page).locator('[data-go="editor"]:visible').click();
-  await expect(status(page)).toContainText("つながったら自動で保存します");
+  await expect(status(page)).toContainText("オフライン");
   await expect(value(page, "base")).toHaveValue("150");
   await page.unroute("**/api/stages/*");
-  await setup(page).getByRole("button", { name: "今すぐやり直す" }).click();
+  await setup(page).getByRole("button", { name: "再試行" }).click();
   await stored(page);
   const { scene } = await saved(page);
   const [s] = scene.solids;

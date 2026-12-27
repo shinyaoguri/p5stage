@@ -29,7 +29,7 @@ import {
   answerConfirm,
   openEditor,
   saveAgain,
-  saveButton,
+  saveState,
   saveNewSketch,
   typeIntoEditor,
 } from "./helpers";
@@ -292,7 +292,7 @@ test.describe("作品を出すことと締切", () => {
 
       // メンバーが作品を直して保存すると、出した版は「出した版」として辿れる。
       await member.goto(`/edit?sketch=${sketchId}`);
-      await expect(saveButton(member)).toHaveAttribute(
+      await expect(saveState(member)).toHaveAttribute(
         "data-save-status",
         "saved"
       );

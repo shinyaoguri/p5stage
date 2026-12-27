@@ -143,7 +143,7 @@ test("エディタのファイル・操作列・メニューで標線を切り�
   expect((await marks(tab)).lines).toBe(8);
   const paper = await tab.evaluate((e) => getComputedStyle(e).color);
   expect(paper).not.toBe(ink);
-  for (const selector of ["#run", "#save", "#fullscreen"]) {
+  for (const selector of ["#run", "#fullscreen"]) {
     const tool = page.locator(selector);
     await tool.hover();
     await expect(tool).toHaveCSS("background-color", ink);
@@ -151,14 +151,14 @@ test("エディタのファイル・操作列・メニューで標線を切り�
     expect((await marks(tool)).lines).toBe(8);
   }
   expect((await marks(tab)).lines).toBe(0);
-  const save = page.locator("#save");
-  await save.evaluate((e) => e.setAttribute("disabled", ""));
-  const inactive = await save.evaluate(
+  const run = page.locator("#run");
+  await run.evaluate((e) => e.setAttribute("disabled", ""));
+  const inactive = await run.evaluate(
     (e) => getComputedStyle(e).backgroundColor
   );
-  await save.hover();
-  await expect(save).toHaveCSS("background-color", inactive);
-  expect((await marks(save)).lines).toBe(0);
+  await run.hover();
+  await expect(run).toHaveCSS("background-color", inactive);
+  expect((await marks(run)).lines).toBe(0);
   await openAccountMenu(page);
   const item = page
     .locator(

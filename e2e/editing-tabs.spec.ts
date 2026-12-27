@@ -10,7 +10,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   login,
   openEditor,
-  saveButton,
+  saveState,
   saveNewSketch,
   startFreshSketch,
 } from "./helpers";
@@ -23,7 +23,7 @@ const COUNTED_MS = 1_000;
 
 async function openSketch(page: Page, id: string): Promise<void> {
   await page.goto(`/edit?sketch=${id}`);
-  await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+  await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
 }
 
 test.describe("同じ作品を別のタブでも開いている知らせ (#737)", () => {

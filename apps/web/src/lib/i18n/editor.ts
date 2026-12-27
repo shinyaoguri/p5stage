@@ -29,7 +29,7 @@ export const editorMessages = defineMessages(
       (
         ({
           run: "Run",
-          save: "Save",
+          save: "Save now",
           code: "Hide or show the code",
           split: "Split or overlay",
           find: "Find",
@@ -227,7 +227,7 @@ export const editorMessages = defineMessages(
       (
         ({
           run: "実行",
-          save: "保存",
+          save: "今すぐ保存",
           code: "コードを隠す・出す",
           split: "分ける・重ねる",
           find: "検索",

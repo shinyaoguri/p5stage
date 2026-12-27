@@ -297,7 +297,7 @@ test.describe("英語を既定にした環境", () => {
     await expectGeneration(page, 1);
     await setProjectName(page, "Moonlit sea");
     await page.locator("#save").click();
-    await expect(page.locator("#save")).toHaveAttribute(
+    await expect(page.locator("#save-state")).toHaveAttribute(
       "data-save-status",
       "saved"
     );
@@ -614,7 +614,7 @@ test.describe("英語を既定にした環境", () => {
     await expectGeneration(page, 1);
     await setProjectName(page, "月の海");
     await page.locator("#save").click();
-    await expect(page.locator("#save")).toHaveAttribute(
+    await expect(page.locator("#save-state")).toHaveAttribute(
       "data-save-status",
       "saved"
     );

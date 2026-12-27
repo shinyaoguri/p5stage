@@ -38,7 +38,7 @@ import {
   projectName,
   readStoredDraft,
   saveAgain,
-  saveButton,
+  saveState,
   saveNewSketch,
   saveStatus,
   setProjectName,
@@ -46,6 +46,7 @@ import {
   toasts,
   typeIntoEditor,
   waitForSeal,
+  saveNow,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 
@@ -233,47 +234,43 @@ test.describe("ログインの一連の流れ", () => {
 });
 
 test.describe("保存から閲覧まで", () => {
-  test("保存の状態は保存アイコン自身が持つ", async ({ page }) => {
+  test("保存の状態は、パネルの見出しに言葉で出る", async ({ page }) => {
     await signedInEditor(page);
 
-    await page.getByRole("button", { name: "ローカル · Gist" }).click();
+    await page.getByRole("button", { name: "保存先と退避方法" }).click();
     const destination = page.getByRole("dialog", { name: /保存先と退避方法/ });
     await expect(destination).toContainText("secret Gist");
     await expect(destination).toContainText("7 日");
     await expect(destination).toContainText("履歴・提出・URL");
     await destination.getByRole("button", { name: "閉じる" }).click();
-    // まだ一度も保存していない = Gist にも載っていない (灰)。
-    await expect(saveButton(page)).toHaveAttribute(
+    // まだ作品でない。下書きはこのブラウザにだけある。
+    await expect(saveStatus(page)).toHaveText("下書き");
+    await expect(saveState(page)).toHaveAttribute(
       "data-save-status",
       "unsaved"
     );
-    await expect(saveButton(page)).toHaveAttribute("data-gist", "none");
+    await expect(saveState(page)).toHaveAttribute("data-gist", "none");
 
     await saveNewSketch(page, "状態の見え方", "unlisted");
     const revision = await page.locator("#save-revision").innerText();
     expect(revision).toMatch(/^[a-f0-9]{7}$/i);
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
-    await expect(saveButton(page)).toHaveAttribute("data-gist", "present");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-gist", "present");
 
     await typeIntoEditor(page, sketchCode("E2E_DIRTY"));
 
-    // 書き換えたら未保存の変更 = 橙のドット。文字で出していた頃と違い、書いて
-    // いる間ずっと同じ場所に出続けるものではない。
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "dirty");
-    await expect(page.locator("#save-revision")).toHaveText(
-      revision + " + 未保存"
+    // 「保存」ボタンは無いので、書き換えたら次に何をすると残るかを言う (ADR 1461)。
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "dirty");
+    await expect(saveState(page)).toHaveAttribute("data-gist", "present");
+    await expect(saveStatus(page)).toHaveText("未保存");
+    await expect(page.locator("#save")).toBeHidden();
+
+    // 実行するだけで残り、保存できたことを一度言う。
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(saveState(page).getByRole("status")).toHaveText(
+      "保存しました"
     );
-    await expect(saveButton(page)).toHaveAttribute("data-gist", "present");
-    // **色もドットも読み上げられない**ので、文字は支援技術向けに残してある。
-    await expect(saveStatus(page)).toHaveText("未保存の変更があります");
-    // ただし**名前は「保存」のまま**動かさない。名前は押すと何が起きるかで、
-    // 今どうなっているかは説明として別に渡す (ホバーで状態まで読まされない)。
-    await expect(saveButton(page)).toHaveAttribute("aria-label", "保存");
-    // 状態と下書きの退避、保存した版を説明に含める。
-    await expect(saveButton(page)).toHaveAttribute(
-      "aria-describedby",
-      "save-status save-draft save-revision"
-    );
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
   });
 
   /**
@@ -293,7 +290,7 @@ test.describe("保存から閲覧まで", () => {
 
     // 尋ねるダイアログはどれも開かない (以前はここで公開範囲を選ばせていた)。
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
 
     // 尋ねない代わりに、**何として作られたか**は言う。ギャラリーに載るかどうかは
     // 知らずに済ませてよいことではないので、変え方と一緒に言う (#165)。
@@ -512,14 +509,11 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
     const { id } = await frozenSketch(page, request, "凍る作品");
 
     await typeIntoEditor(page, sketchCode("UNSAVED_MARKER"));
-    await page.locator("#save").click();
+    await saveNow(page);
 
     await expect(page.locator("#frozen-banner")).toBeVisible();
-    await expect(saveButton(page)).toHaveAttribute(
-      "data-save-status",
-      "frozen"
-    );
-    await expect(saveButton(page)).toBeDisabled();
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "frozen");
+    await expect(saveStatus(page)).toHaveText("読み取り専用");
 
     // 打っても中身は変わらない (Monaco の読み取り専用)。
     await page.locator("#editor .view-lines").click();
@@ -545,12 +539,12 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
     const { id, gistId } = await frozenSketch(page, request, "持ち出す作品");
 
     await typeIntoEditor(page, sketchCode("CARRIED_MARKER"));
-    await page.locator("#save").click();
+    await saveNow(page);
     await expect(page.locator("#frozen-banner")).toBeVisible();
 
     await page.locator("#frozen-continue").click();
 
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
     await expect(page.locator("#frozen-banner")).toBeHidden();
     const continued = new URL(page.url()).searchParams.get("sketch");
     expect(continued).not.toBeNull();
@@ -584,7 +578,7 @@ test.describe("Gist が GitHub 側で消えた作品 (ADR 0026)", () => {
     const { id } = await frozenSketch(page, request, "見せ続ける作品");
     // 凍結に気付かせる (保存の操作から)。
     await typeIntoEditor(page, sketchCode("NEVER_SAVED"));
-    await page.locator("#save").click();
+    await saveNow(page);
     await expect(page.locator("#frozen-banner")).toBeVisible();
 
     const viewer = await browser.newContext({ baseURL: WEB_ORIGIN });

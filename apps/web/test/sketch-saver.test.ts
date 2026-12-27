@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  DOC_IDLE_MS,
   SketchSaver,
   type SaveState,
   UNCONFIRMED_SAVE_MESSAGE,
@@ -220,18 +221,143 @@ describe("保存済みの作品", () => {
 
   it("保存中の打鍵だけでは送り直さない (実行も保存もしていない中身は送らない — #665)", async () => {
     const calls = stubApi();
-    const { saver } = createSaver({ sketchId: "SKETCH0000000000" });
+    let current: Record<string, string> = FILES;
+    const saver = new SketchSaver({
+      getFiles: () => current,
+      onState: () => {},
+      sketchId: "SKETCH0000000000",
+    });
     saver.adopt("SKETCH0000000000", GIST);
     saver.markDirty();
 
     const saving = saver.saveNow();
+    current = { ...FILES, "sketch.js": "// 保存中に打った" };
     saver.markDirty();
     await saving;
     await vi.runAllTimersAsync();
 
     expect(calls).toHaveLength(1);
-    // 送っていない打鍵は手元 (と下書き) に残る。
+    // 送っていない打鍵は手元 (と下書き) に残る。「保存済み」のまま見せない (ADR 1461)。
     expect(saver.hasUnsentChanges).toBe(true);
+    expect(saver.state).toMatchObject({ status: "dirty", pending: "run" });
+  });
+});
+
+describe("保存ボタンが無くても残る・分かる (ADR 1461)", () => {
+  const ID = "SKETCH0000000000";
+  type Files = Record<string, string>;
+  const README = { ...FILES, "README.md": "# 波紋" };
+
+  function open(files: Files): {
+    saver: SketchSaver;
+    edit: (name: string, text: string) => void;
+    current: () => Files;
+  } {
+    let current = files;
+    const saver = new SketchSaver({
+      getFiles: () => current,
+      onState: () => {},
+      sketchId: ID,
+    });
+    saver.adopt(ID, GIST, files);
+    return {
+      saver,
+      current: () => current,
+      edit: (name, text) => {
+        current = { ...current, [name]: text };
+        saver.markDirty(name);
+      },
+    };
+  }
+
+  it("解説は書く手が止まったら送る。実行していないほかの変更は混ぜない", async () => {
+    const calls = stubApi();
+    const { saver, edit } = open(README);
+
+    edit("sketch.js", "// まだ動かしていない");
+    edit("README.md", "# 波紋\n");
+    await vi.advanceTimersByTimeAsync(DOC_IDLE_MS - 1000);
+    edit("README.md", "# 波紋\n\n押すと広がる。");
+    await vi.advanceTimersByTimeAsync(DOC_IDLE_MS - 1000);
+    expect(calls).toHaveLength(0);
+    await vi.runAllTimersAsync();
+
+    expect(sent(calls)).toEqual([
+      { ...README, "README.md": "# 波紋\n\n押すと広がる。" },
+    ]);
+    // コードはまだ送っていない。次に実行したら送る。
+    expect(saver.state).toMatchObject({ status: "dirty", pending: "run" });
+  });
+
+  it("解説だけを書いたなら、送った後は保存済みになる", async () => {
+    const calls = stubApi();
+    const { saver, edit } = open(README);
+
+    edit("README.md", "# 波紋\n\n押すと広がる。");
+    expect(saver.state).toMatchObject({ status: "dirty", pending: "soon" });
+    await vi.runAllTimersAsync();
+
+    expect(calls).toHaveLength(1);
+    expect(saver.state.status).toBe("saved");
+  });
+
+  it("解説を書いてすぐ実行したら、版は 1 つだけ", async () => {
+    const calls = stubApi();
+    const { saver, edit, current } = open(README);
+
+    edit("README.md", "# 波紋\n\n押すと広がる。");
+    saver.scheduleSave(current());
+    await vi.runAllTimersAsync();
+
+    expect(sent(calls)).toEqual([current()]);
+  });
+
+  it("実行したら待っていれば送ると言い、その後に打ったら次の実行だと言う", () => {
+    stubApi();
+    const { saver, edit, current } = open(README);
+
+    edit("sketch.js", "// 1");
+    expect(saver.state.pending).toBe("run");
+    saver.scheduleSave(current());
+    expect(saver.state.pending).toBe("soon");
+    edit("sketch.js", "// 2");
+    expect(saver.state.pending).toBe("run");
+  });
+
+  it("元に戻して実行したら、送らずに保存済みへ戻る", async () => {
+    const calls = stubApi();
+    const { saver, edit } = open(README);
+
+    edit("sketch.js", "// 試し");
+    edit("sketch.js", README["sketch.js"] ?? "");
+    saver.scheduleSave(README);
+    await vi.runAllTimersAsync();
+
+    expect(calls).toEqual([]);
+    expect(saver.state.status).toBe("saved");
+    expect(saver.hasUnsentChanges).toBe(false);
+  });
+
+  it("下書きから戻したままの中身は、待っても実行しても送らないと言う", () => {
+    const { saver } = open(README);
+    saver.markRestored();
+    expect(saver.state).toMatchObject({ status: "dirty", pending: "manual" });
+  });
+
+  it("保存できない理由の種類を言う", async () => {
+    const answer = { status: 503 };
+    stubApi({ put: () => Response.json({}, { status: answer.status }) });
+    for (const [status, failure] of [
+      [503, "server"],
+      [401, "loggedOut"],
+      [400, "rejected"],
+    ] as const) {
+      answer.status = status;
+      const { saver, edit } = open(README);
+      edit("sketch.js", `// ${status}`);
+      await saver.saveNow();
+      expect(saver.state).toMatchObject({ status: "error", failure });
+    }
   });
 });
 
@@ -1426,7 +1552,7 @@ describe("GitHub のレート制限で断られたとき (#705)", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(calls).toHaveLength(2);
     expect(calls[1]?.body).toMatchObject({ files: RUN_B });
-    expect(saver.state.status).toBe("saved");
+    expect(saver.state.status).toBe("dirty");
     expect(saver.hasUnsentChanges).toBe(true);
 
     await vi.advanceTimersByTimeAsync(600_000);
@@ -1576,7 +1702,7 @@ describe("GitHub のレート制限で断られたとき (#705)", () => {
     edit(TYPED);
     await saver.saveNow({ title: "新作", visibility: "public" });
     expect(calls).toHaveLength(1);
-    expect(saver.state.message).toContain("もう一度保存してください");
+    expect(saver.state.message).toContain("もう一度押してください");
 
     // 初回は本人の操作でしか作らない (ADR 0010 決定 5)。
     await vi.advanceTimersByTimeAsync(90_000);

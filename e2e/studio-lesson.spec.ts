@@ -17,7 +17,7 @@ import {
   openEditor,
   openInspector,
   replaceEditorContent,
-  saveButton,
+  saveState,
   saveNewSketch,
   typeIntoEditor,
   waitForSeal,
@@ -141,7 +141,7 @@ test("教材を読みながら書き換え、保存すると派生になり、�
     // 書き換えて動かしても、作品は増えない。読み直しても残る。
     await typeIntoEditor(member, drawing(12));
     await member.keyboard.press("ControlOrMeta+Enter");
-    await expect(saveButton(member)).toHaveAttribute(
+    await expect(saveState(member)).toHaveAttribute(
       "data-save-status",
       "unsaved"
     );

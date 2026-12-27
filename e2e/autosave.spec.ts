@@ -12,11 +12,13 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   login,
   openEditor,
+  openInspector,
   readDraftFile,
   readGistFiles,
   replaceEditorContent,
   saveAgain,
-  saveButton,
+  saveState,
+  saveStatus,
   saveNewSketch,
   toasts,
 } from "./helpers";
@@ -79,8 +81,8 @@ test("構文エラーのある実行は自動保存せず、直して実行し�
 
   await replaceEditorContent(page, "// BROKEN_RUN\nfunction draw( {\n");
   await page.keyboard.press("ControlOrMeta+Enter");
-  // 外したことは保存のボタンが言う。答えは言語サービスから非同期に来る。
-  await expect(saveButton(page)).toHaveAttribute(
+  // 外したことは保存の状態が言う。答えは言語サービスから非同期に来る。
+  await expect(saveState(page)).toHaveAttribute(
     "data-skipped-run",
     "syntax-error"
   );
@@ -101,10 +103,34 @@ test("構文エラーのある実行は自動保存せず、直して実行し�
   await replaceEditorContent(page, "// FIXED_RUN\nfunction draw() {}\n");
   await page.keyboard.press("ControlOrMeta+Enter");
   expect((await autosaved).status()).toBe(200);
-  await expect(saveButton(page)).not.toHaveAttribute("data-skipped-run");
+  await expect(saveState(page)).not.toHaveAttribute("data-skipped-run");
   expect((await readGistFiles(page.request, gistId))["sketch.js"]).toContain(
     "FIXED_RUN"
   );
+});
+
+/** 解説は実行と関係が無いので、実行を待たせると「保存」ボタンの無い画面では残らない (ADR 1461)。 */
+test("解説は書いて待つだけで残り、実行していないコードは一緒に送らない (#1461)", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await login(page);
+  const id = await saveNewSketch(page, "E2E 解説の自動保存", "unlisted");
+  const gistId = await gistIdOf(page, id);
+
+  await replaceEditorContent(page, "// NOT_RUN_YET\n");
+  await openInspector(page, "readme");
+  await page.locator("#readme-start").click();
+  await replaceEditorContent(page, "# 波\n\nWRITTEN_WITHOUT_RUN\n");
+
+  await expect
+    .poll(async () => (await readGistFiles(page.request, gistId))["README.md"])
+    .toContain("WRITTEN_WITHOUT_RUN");
+  expect(
+    (await readGistFiles(page.request, gistId))["sketch.js"]
+  ).not.toContain("NOT_RUN_YET");
+  // コードはまだ残っていないので、そう言う。
+  await expect(saveStatus(page)).toHaveText("未保存");
 });
 
 /**
@@ -142,7 +168,7 @@ test.describe("別のタブで復元した下書きの自動保存 (#1057)", () 
     await expect(second.locator("#editor")).toContainText(
       "UNSENT_IN_FIRST_TAB"
     );
-    await expect(saveButton(second)).toHaveAttribute(
+    await expect(saveState(second)).toHaveAttribute(
       "data-save-status",
       "dirty"
     );
@@ -158,7 +184,7 @@ test.describe("別のタブで復元した下書きの自動保存 (#1057)", () 
     // 構文の答えを待つ期限 (5 秒) と送り始める時刻 (1.5 秒) を過ぎても送らない。
     await second.waitForTimeout(7_000);
     expect(puts).toEqual([]);
-    await expect(saveButton(second)).toHaveAttribute(
+    await expect(saveState(second)).toHaveAttribute(
       "data-save-status",
       "dirty"
     );
@@ -259,12 +285,12 @@ test.describe("届く前の版 (#1228)", () => {
       await runCode(page, code);
       await expect.poll(() => storedRuns(page)).toBe(index + 1);
     }
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "error");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "error");
     expect(accepted).toEqual([]);
 
     await page.unroute(files);
     await page.reload();
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
     await expect.poll(() => accepted).toEqual(["// ONE", "// TWO", "// THREE"]);
     await expect(page.locator("#editor")).toContainText("// THREE");
     await expect(page.locator("#save-conflict-banner")).toBeHidden();
@@ -291,9 +317,9 @@ test.describe("届く前の版 (#1228)", () => {
       return route.abort();
     });
     await runCode(page, "// RECEIVED");
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "error");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "error");
     await runCode(page, "// NEXT");
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
     await expect
       .poll(
         async () => (await readGistFiles(page.request, gistId))["sketch.js"]

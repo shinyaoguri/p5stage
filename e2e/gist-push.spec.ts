@@ -52,12 +52,13 @@ import {
   openShareMenu,
   replaceEditorContent,
   saveAgain,
-  saveButton,
+  saveState,
   saveNewSketch,
   saveStatus,
   setProjectName,
   toasts,
   waitForSeal,
+  saveNow,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "./origins";
 import {
@@ -221,7 +222,7 @@ test.describe("Gist へ後から push する保存 (#1014)", () => {
     );
     await setProjectName(page, "E2E 後から送る名前 (改)");
     await renamed;
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
 
     await expect
       .poll(
@@ -345,7 +346,7 @@ test.describe("Gist へ後から push する保存 (#1014)", () => {
 
     for (const name of ["GROUP_1", "GROUP_2", "GROUP_3"]) await run(name);
     // 溜めている間は、保存していない変更があると言う。
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "dirty");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "dirty");
     expect(sent).toEqual([]);
     await page.locator("#sketch-page-exit").click();
     await expect(page.locator(".sketch-page")).toBeVisible();
@@ -358,9 +359,9 @@ test.describe("Gist へ後から push する保存 (#1014)", () => {
     await openFile(page, "sketch.js");
     await run("GROUP_4");
     await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(2);
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
     for (const name of ["GROUP_5", "GROUP_6"]) await run(name);
-    await expect(saveButton(page)).toHaveAttribute("data-save-status", "dirty");
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "dirty");
     const probe = await page.context().newPage();
     await page.close();
 
@@ -491,7 +492,7 @@ test.describe("Gist の外部編集と競合しない変更の統合 (#1183)", (
       // 開いたままのタブには外部編集が無いので、次の保存は上書きせずに合わせるかを聞く。
       await openFile(page, "sketch.js");
       await replaceEditorContent(page, "// MINE_THREE\n");
-      await saveButton(page).click();
+      await saveNow(page);
       await expect(page.locator("#save-conflict-banner")).toBeVisible();
       await page.locator("#save-conflict-merge").click();
       await expect(page.locator("#save-conflict-banner")).toBeHidden();
@@ -516,12 +517,9 @@ const SETTLE = { timeout: 55_000 };
 /** 説明にもホバーにも、保存できたことだけが出ている。再開を促す帯も無い。 */
 async function expectQuiet(page: Page): Promise<void> {
   await expect(page.locator("#sync-stopped-banner")).toBeHidden();
-  await expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
-  await expect(saveStatus(page)).toHaveText(/^保存しました \([^)]*\)$/);
-  await expect(saveButton(page)).toHaveAttribute(
-    "title",
-    /^保存 — 保存しました \([^)]*\)$/
-  );
+  await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
+  await expect(saveStatus(page)).toHaveText(/^(保存しました|.+ に保存)$/);
+  await expect(saveState(page)).toHaveAttribute("title", /^[^。]+ に保存$/);
 }
 
 /** GitHub の画面で sketch.js を直接直したのと同じ。Gist の先端が p5stage の外で進む。 */
@@ -582,8 +580,9 @@ test.describe("保存のボタンの説明は、作者の操作が要るとき�
     await editOnGitHub(page.request, gist.id, "// EDITED_ON_GITHUB\n");
 
     await saveSketchJs(page, "// AFTER_GITHUB_EDIT\n");
-    await expect(saveStatus(page)).toContainText(
-      "Gist が p5stage の外で変更されたため、Gist への同期を止めています。保存した版は p5stage に残っています。「確かめて再開する」を押すと続けられます",
+    await expect(saveState(page)).toHaveAttribute(
+      "title",
+      /Gist が p5stage の外で変更されたため、Gist への同期を止めています。保存した版は p5stage に残っています。「確かめて再開する」を押すと続けられます/,
       SETTLE
     );
     // Gist は上書きしていない。
@@ -819,7 +818,7 @@ test("Gist が消えて凍結した作品でも、届いていない版を帯か
   // 開いたままのエディタは、次の保存を断られて凍結を知る。その場の帯からも取り出せる。
   await replaceEditorContent(page, "// REFUSED\n");
   await openInspector(page);
-  await page.locator("#save").click();
+  await saveNow(page);
   await expect(page.locator("#frozen-banner")).toBeVisible();
   await expect(page.locator("#frozen-export")).toBeVisible();
 
@@ -989,10 +988,10 @@ test.describe("送り手が待っている間も止められた後も、作者�
     await controlPush(page.request, gist.id, "deny");
     try {
       await saveSketchJs(page, "// SAVED_WHILE_DENIED\n");
-      await expect(saveStatus(page)).toContainText(
-        "GitHub との連携が切れたため、Gist へ送れていません。ログインし直すと続きから送ります",
-        SETTLE
-      );
+      await expect(saveStatus(page)).toHaveText("Gist に未送信", SETTLE);
+      await expect(
+        saveState(page).getByRole("button", { name: "ログインし直す" })
+      ).toBeVisible();
       // 待っても送り手は勝手に送り直さない (ログインし直す合図を待つ)。
       expect(await gitHistory(page.request, gist.id)).toHaveLength(1);
     } finally {
@@ -1002,7 +1001,7 @@ test.describe("送り手が待っている間も止められた後も、作者�
     // ログインし直すと案内は消え、送り手が続きから送る。
     await logout(page);
     await login(page);
-    await expect(saveStatus(page)).not.toContainText("ログインし直す");
+    await expect(saveState(page)).not.toContainText("ログインし直す");
     const latest = await openedContent(page, id);
     await expect
       .poll(async () => (await gitHistory(page.request, gist.id))[0]?.sha, {

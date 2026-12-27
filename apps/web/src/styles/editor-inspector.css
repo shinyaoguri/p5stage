@@ -90,39 +90,7 @@ html[data-layout="split"] #editor-root {
   font-size: 0.75rem;
 }
 #save-controls {
-  margin-right: auto;
-}
-#save-revision {
-  font-family: var(--editor-font-family);
-}
-#save:is(
-    [data-save-status="unsaved"],
-    [data-save-status="dirty"],
-    [data-save-status="error"]
-  )
-  #save-revision::after {
-  content: var(--save-label, "保存");
-  background: var(--accent);
-  color: var(--on-accent);
-  padding: 4px 8px;
-  margin-left: 8px;
-}
-#save-revision:lang(en)::after {
-  --save-label: "Save";
-}
-#save[data-save-status="saved"] #save-revision::before {
-  content: var(--saved-label, "保存済み ");
-  color: var(--fg);
-}
-/* 反転している間は、地と同じ色にしない。 */
-#save:is(:hover, :focus-visible) #save-revision::before {
-  color: inherit;
-}
-#save-revision:lang(en)::before {
-  --saved-label: "Saved ";
-}
-#save:is([data-save-status="unsaved"], [data-save-status="dirty"]) {
-  color: var(--fg);
+  flex: 1 1 auto;
 }
 /* 見た目はファイルのタブ (file-tabs.css) と同じ。書体だけパネルに合わせる。 */
 .inspector-tabs {
@@ -391,6 +359,12 @@ html[data-layout="split"] #editor-root {
 #sketch-info-unsaved p {
   margin: 0 0 8px;
 }
+.sketch-info-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
 #sketch-info .sketch-facts {
   grid-template-columns: 56px minmax(0, 1fr);
   gap: 2px 8px;
@@ -542,6 +516,10 @@ html[data-layout="split"] #editor-root {
   width: auto;
   gap: 6px;
   font: var(--text-label) var(--ui-font-family);
+}
+/* 言葉が付いたときだけ、左の端に余白を取る。 */
+#inspect-status {
+  padding-left: 8px;
 }
 #inspect-status:empty {
   display: none;

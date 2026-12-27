@@ -1,5 +1,5 @@
 /**
- * ⌘/Ctrl + S での保存 (#1296)。「保存」を押したときと同じ結果になることと、どこに
+ * ⌘/Ctrl + S での保存 (#1296)。実行を待たずに今すぐ送ることと、どこに
  * フォーカスがあっても効くことを見る。作品にフォーカスがある間はランナーが中継するので、
  * 2 段の iframe を跨ぐ経路は単体テストでは確かめられない。
  */
@@ -13,7 +13,7 @@ import {
   openInspector,
   previewFrame,
   projectName,
-  saveButton,
+  saveState,
   setProjectName,
   typeIntoEditor,
 } from "./helpers";
@@ -32,7 +32,7 @@ function countSaves(page: Page): () => number {
 }
 
 const expectSaved = (page: Page) =>
-  expect(saveButton(page)).toHaveAttribute("data-save-status", "saved");
+  expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
 
 test("コード・入力欄・作品のどこからでも保存でき、変更が無ければ送らない", async ({
   page,
@@ -80,17 +80,15 @@ test("コード・入力欄・作品のどこからでも保存でき、変更�
 
   // 作品を操作しているとき。フォーカスは別オリジンの iframe の中にある。
   await typeIntoEditor(page, "// three");
-  await expect(saveButton(page)).toHaveAttribute("data-save-status", "dirty");
+  await expect(saveState(page)).toHaveAttribute("data-save-status", "dirty");
   await openInspector(page, "view");
   await page.locator("#view-art").click();
   await expect(previewFrame(page)).toBeFocused();
   await expect(async () => {
     await page.keyboard.press(SAVE);
-    await expect(saveButton(page)).toHaveAttribute(
-      "data-save-status",
-      "saved",
-      { timeout: 1_000 }
-    );
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved", {
+      timeout: 1_000,
+    });
   }).toPass();
   expect(saves()).toBe(3);
 
@@ -101,7 +99,9 @@ test("コード・入力欄・作品のどこからでも保存でき、変更�
   expect(keys.every(Boolean)).toBe(true);
 });
 
-test("ログインしていなければ、「保存」と同じ案内を出す", async ({ page }) => {
+test("ログインしていなければ、「作品にする」と同じ案内を出す", async ({
+  page,
+}) => {
   await openEditor(page);
   await typeIntoEditor(page, "// signed out");
   await page.keyboard.press(SAVE);
@@ -115,7 +115,7 @@ test("ログインしていなければ、「保存」と同じ案内を出す",
   await expect(dialog).toHaveCount(0);
 
   await openInspector(page);
-  await saveButton(page).click();
+  await page.locator("#save").click();
   await expect(dialog).toBeVisible();
   expect(await dialog.innerText()).toBe(byKey);
 });

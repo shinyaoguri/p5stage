@@ -28,7 +28,7 @@ import {
   openAssets,
   openEditor,
   openInfoPanel,
-  saveButton,
+  saveState,
   saveNewSketch,
   toasts,
   typeIntoEditor,
@@ -88,7 +88,7 @@ test("保存済みの最新版のコードと素材が ZIP 一つで落ち、未
 
   // 保存した後の、まだ送っていない変更。ZIP には入らない。
   await typeIntoEditor(page, "// 未保存の変更\n");
-  await expect(saveButton(page)).not.toHaveAttribute(
+  await expect(saveState(page)).not.toHaveAttribute(
     "data-save-status",
     "saving"
   );

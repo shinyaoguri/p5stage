@@ -17,7 +17,7 @@ import {
   openEditor,
   openShareMenu,
   saveAgain,
-  saveButton,
+  saveState,
   setProjectName,
   toasts,
   typeIntoEditor,
@@ -83,7 +83,7 @@ test.describe("エディタからスタジオへ出す", () => {
       await openSubmitDialog(editor);
       const dialog = editor.locator("#studio-submit-dialog");
       await expect(dialog.locator("#studio-submit-save-note")).toContainText(
-        "まだ保存していません"
+        "まだ作品になっていません"
       );
       await expect(dialog.locator("#studio-submit-visibility")).toHaveValue(
         "unlisted"
@@ -99,7 +99,7 @@ test.describe("エディタからスタジオへ出す", () => {
       await expect(
         toasts(editor, "success").filter({ hasText: "「課題」に出しました" })
       ).toContainText("提出済み");
-      await expect(saveButton(editor)).toHaveAttribute(
+      await expect(saveState(editor)).toHaveAttribute(
         "data-save-status",
         "saved"
       );
@@ -169,7 +169,7 @@ test.describe("エディタからスタジオへ出す", () => {
       await option(editor, id, "課題").locator("input").check();
       await dialog.locator("#studio-submit-confirm").click();
       await expect(dialog).toBeHidden();
-      await expect(saveButton(editor)).toHaveAttribute(
+      await expect(saveState(editor)).toHaveAttribute(
         "data-save-status",
         "saved"
       );

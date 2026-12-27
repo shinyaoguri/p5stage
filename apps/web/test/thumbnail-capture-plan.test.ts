@@ -26,7 +26,7 @@ describe("captureBlockedReason", () => {
 
   it("保存前・凍結中は入れない", () => {
     expect(captureBlockedReason({ ...READY, saved: false })).toContain(
-      "保存した作品"
+      "作品にすると"
     );
     expect(captureBlockedReason({ ...READY, frozen: true })).toContain(
       "Gist が削除"
@@ -35,7 +35,7 @@ describe("captureBlockedReason", () => {
 
   it("保存していない変更があれば入れない (サムネイルは保存した版に付く)", () => {
     expect(captureBlockedReason({ ...READY, unsaved: true })).toContain(
-      "保存していない変更"
+      "未保存の変更"
     );
   });
 
@@ -54,7 +54,7 @@ describe("captureBlockedReason", () => {
   it("保存していない変更は、実行の食い違いより先に言う (保存すれば実行も揃う)", () => {
     expect(
       captureBlockedReason({ ...READY, unsaved: true, showingSaved: false })
-    ).toContain("保存していない変更");
+    ).toContain("未保存の変更");
   });
 });
 

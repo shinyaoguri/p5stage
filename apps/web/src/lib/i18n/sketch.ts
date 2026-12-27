@@ -100,9 +100,8 @@ export const sketchMessages = defineMessages(
     parentAuthor: (login: string) => ` by ${login}`,
     parentUnlisted: "An unlisted sketch",
     parentDeleted: "A deleted sketch",
-    unsavedInfo:
-      "Save to set visibility, copy the URL, and add a description and tags.",
-    save: "Save",
+    unsavedInfo: "Once you create it, every run is saved to your Gist.",
+    createSketch: "Create sketch",
     discardDraft: "Discard this draft",
     history: "History",
     related: "Related sketches",
@@ -168,7 +167,7 @@ export const sketchMessages = defineMessages(
     liveFrozen: "This sketch can't go live because its Gist is gone",
     liveUnlisted:
       "Unlisted sketches can't go live. Make it public or submit it to a studio",
-    liveUnsaved: "Save to a Gist before going live",
+    liveUnsaved: "Create the sketch before going live",
     liveStudioClosed:
       "Showing live to studio members isn't available here. You can still edit and save",
     liveClosed: "Going live isn't available here. You can still edit and save",
@@ -189,13 +188,13 @@ export const sketchMessages = defineMessages(
     holdTemplate: "it's unchanged from the template",
     holdFork: "it's unchanged from the original",
     holdNote: (reason: string) =>
-      `Not listed yet: ${reason}. Edit and save to list it`,
+      `Not listed yet: ${reason}. Edit and run to list it`,
     moderationHold:
       "Removed from listings while we review it. If this seems wrong, contact us via the Terms page",
     publishTitle: "Make this sketch public?",
     publishListed: "It appears in Sketches and search",
     publishHeld: (reason: string) =>
-      `It won't appear in Sketches or search yet: ${reason}. Edit and save to list it`,
+      `It won't appear in Sketches or search yet: ${reason}. Edit and run to list it`,
     publishHistory: "Everyone can also see its past revisions",
     publishUndo: "You can make it unlisted again anytime",
     publish: "Make public",
@@ -342,9 +341,8 @@ export const sketchMessages = defineMessages(
     parentAuthor: (login) => ` (${login}) から派生`,
     parentUnlisted: "限定公開の作品から派生",
     parentDeleted: "派生元の作品は削除されました",
-    unsavedInfo:
-      "まだ保存していません。保存すると、公開範囲・URL・説明・タグが使えます。",
-    save: "保存する",
+    unsavedInfo: "作品にすると、動かすたびに自分の Gist に残ります。",
+    createSketch: "作品にする",
     discardDraft: "この下書きを捨てる",
     history: "履歴",
     related: "関連作品",
@@ -386,7 +384,7 @@ export const sketchMessages = defineMessages(
     forkFailed: "派生を作れませんでした。時間をおいてもう一度試してください",
     share: "共有",
     shareClose: "共有のメニューを閉じる",
-    shareUnsaved: "共有 (まだ保存していません)",
+    shareUnsaved: "共有 (作品にすると使えます)",
     shareLive: "共有 (ライブ中)",
     shareAs: (visibility) => `共有 (${visibility})`,
     copyUrl: "URL をコピー",
@@ -407,7 +405,7 @@ export const sketchMessages = defineMessages(
     liveFrozen: "Gist が消えて凍結した作品なので、ライブにできません",
     liveUnlisted:
       "限定公開なのでライブにできません。公開にするか、スタジオに出すと始められます",
-    liveUnsaved: "まだ Gist に保存していないので、ライブにできません",
+    liveUnsaved: "作品にすると、ライブを始められます",
     liveStudioClosed:
       "いまこの環境では、スタジオの所属者にライブを見せられません。編集と保存は続けられます",
     liveClosed:
@@ -429,13 +427,13 @@ export const sketchMessages = defineMessages(
     holdTemplate: "雛形から変えていません",
     holdFork: "派生元から変えていません",
     holdNote: (reason) =>
-      `このままでは一覧に載りません (${reason})。書き換えて保存すると載ります`,
+      `このままでは一覧に載りません (${reason})。書き換えて実行すると載ります`,
     moderationHold:
       "運営の確認のため、一覧から外しています。心当たりが無いときは、利用規約の窓口からお知らせください",
     publishTitle: "この作品を公開にしますか",
     publishListed: "ギャラリーと検索に載ります",
     publishHeld: (reason) =>
-      `今の中身のままでは、ギャラリーと検索に載りません (${reason})。書き換えて保存すると載ります`,
+      `今の中身のままでは、ギャラリーと検索に載りません (${reason})。書き換えて実行すると載ります`,
     publishHistory: "それまでの制作の履歴も、誰でも見られます",
     publishUndo: "いつでも限定公開に戻せます",
     publish: "公開にする",

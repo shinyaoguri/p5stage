@@ -697,7 +697,7 @@ test.describe("ライブの印 (エディタ・一覧のカード・作品ペー
     // 導線は最初から閉じているので、保存して気付かせる段は要らない。
     await editor.goto(`/edit?sketch=${id}`);
     await expect(editor.locator("#frozen-banner")).toBeVisible();
-    await expect(editor.locator("#save")).toHaveAttribute(
+    await expect(editor.locator("#save-state")).toHaveAttribute(
       "data-save-status",
       "frozen"
     );

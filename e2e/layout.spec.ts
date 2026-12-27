@@ -141,7 +141,7 @@ test.describe("上端の墨の帯 (ADR 0069 決定 4)", () => {
     await openEditor(page);
     const bar = await box(page, ".editor-bar");
     expect(bar.height).toBe(44);
-    expect((await box(page, "#save")).y).toBeGreaterThanOrEqual(44);
+    expect((await box(page, "#save-state")).y).toBeGreaterThanOrEqual(44);
     await page.locator("#inspect-close").click();
     expect((await box(page, "#project-details")).y).toBeLessThan(44);
     const tabs = await box(page, "#file-tabs");
@@ -291,7 +291,7 @@ test.describe("狭い幅の帯 (#671 → ADR 0110 決定 5)", () => {
         return rect.width > 0 && rect.height > 0;
       };
       const exit = document.querySelector("#sketch-page-exit");
-      const save = document.querySelector("#save");
+      const save = document.querySelector("#save-state");
       if (exit === null || save === null) throw new Error("部品がありません");
       const controls = [
         ...document.querySelectorAll(".inspector-foot button"),
@@ -313,7 +313,7 @@ test.describe("狭い幅の帯 (#671 → ADR 0110 決定 5)", () => {
         ),
         viewport: window.innerWidth,
         exitHit: hit(exitRect)?.closest("#sketch-page-exit") !== null,
-        saveHit: hit(saveRect)?.closest("#save") !== null,
+        saveHit: hit(saveRect)?.closest("#save-state") !== null,
       };
     });
   }

@@ -35,22 +35,25 @@
 /* 打鍵中は、パネルをほとんど見えないところまで薄める。資料は書きながら読むので、地と本文を残して
    操作だけを薄める。保存の失敗は開閉にかかわらず読めるようにし、ライブの印は薄めない。 */
 [data-bar-quiet="true"]
-  .editor-tool:not([data-reading], :has(#save[data-save-status="error"])) {
+  .editor-tool:not(
+    [data-reading],
+    :has(#save-state[data-save-status="error"])
+  ) {
   background: color-mix(in srgb, var(--bg) 12%, transparent);
   backdrop-filter: none;
 }
 [data-bar-quiet="true"]
-  .editor-tool:not([data-reading], :has(#save[data-save-status="error"]))
+  .editor-tool:not([data-reading], :has(#save-state[data-save-status="error"]))
   > :not(.inspector-foot),
 [data-bar-quiet="true"]
-  .editor-tool[data-reading]:not(:has(#save[data-save-status="error"]))
+  .editor-tool[data-reading]:not(:has(#save-state[data-save-status="error"]))
   [data-tool-actions],
 [data-bar-quiet="true"]
-  .editor-tool:not(:has(#save[data-save-status="error"]))
+  .editor-tool:not(:has(#save-state[data-save-status="error"]))
   .inspector-foot
   > :not(#share-controls),
 html[data-bar-quiet="true"]
-  #editor-root:not(:has(#save[data-save-status="error"]))
+  #editor-root:not(:has(#save-state[data-save-status="error"]))
   #editor-tools {
   opacity: 0.19;
 }

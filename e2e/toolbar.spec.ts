@@ -24,10 +24,10 @@ import {
   warningIndicator,
 } from "./helpers";
 
-/** 帯の右 (共通の操作) に出ているアイコンボタンと、左の保存。 */
+/** 帯とパネルに出ているアイコンボタン。 */
 function toolbarButtons(page: Page) {
   return page.locator(
-    ".editor-bar .toolbar-btn:visible, #save, #inspect-close, #fullscreen"
+    ".editor-bar .toolbar-btn:visible, #inspect-close, #fullscreen"
   );
 }
 
@@ -36,18 +36,12 @@ test.describe("操作列", () => {
     await openEditor(page);
 
     const buttons = toolbarButtons(page);
-    await expect(buttons).toHaveCount(5);
+    await expect(buttons).toHaveCount(4);
     for (const button of await buttons.all()) {
       const label = await button.getAttribute("aria-label");
       expect(label ?? "").not.toBe("");
-      // ホバーで読める説明も要る (マウスだけの人はここしか手掛かりが無い)。保存だけは
-      // 名前の後に状態と下書きの退避を続ける (ADR 0099 決定 6)。
-      const title = (await button.getAttribute("title")) ?? "";
-      if ((await button.getAttribute("id")) === "save") {
-        expect(title.startsWith(`${label} — `)).toBe(true);
-      } else {
-        expect(title).toBe(label);
-      }
+      // ホバーで読める説明も要る (マウスだけの人はここしか手掛かりが無い)。
+      expect(await button.getAttribute("title")).toBe(label);
       // 絵そのものは読み上げから外す (名前は aria-label が持つ)。
       await expect(button.locator(":scope > svg")).toHaveAttribute(
         "aria-hidden",
@@ -61,7 +55,7 @@ test.describe("操作列", () => {
   }) => {
     await openEditor(page);
     await expect(page.locator("#project-bar > button")).toHaveCount(1);
-    await expect(page.locator("#inspector #save")).toHaveCount(1);
+    await expect(page.locator("#inspector #save-state")).toHaveCount(1);
     await expect(
       page.locator(".editor-bar-start #warning-controls")
     ).toHaveCount(1);

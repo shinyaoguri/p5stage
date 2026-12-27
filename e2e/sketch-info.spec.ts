@@ -32,7 +32,7 @@ test.describe("作品の説明", () => {
 
     const panel = await openInfoPanel(page);
     await expect(panel.locator("#sketch-info-unsaved")).toContainText(
-      "まだ保存していません"
+      "作品にすると、動かすたびに"
     );
     // 書き先がまだ無いので、編集・履歴・Gist・削除は出さない。
     for (const selector of [
@@ -199,11 +199,11 @@ test.describe("右のパネルの作品情報 (ADR 0123)", () => {
     const api = `**/api/sketches/${id}`;
     await page.route(api, (route) => route.abort());
     await page.locator("#description-input").pressSequentially("ゆれる線");
-    await expect(state).toContainText("つながったら自動で保存します");
+    await expect(state).toContainText("オフライン");
     // 送れない間も書き続けられ、続きまで残る。
     await page.locator("#description-input").pressSequentially("の習作");
     await page.unroute(api);
-    await state.getByRole("button", { name: "今すぐやり直す" }).click();
+    await state.getByRole("button", { name: "再試行" }).click();
     await infoSaved(page);
 
     await page.reload();
