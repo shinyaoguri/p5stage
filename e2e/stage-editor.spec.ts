@@ -546,6 +546,114 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(back).toBeVisible();
   });
 
+  /** 履歴の操作と、1 つの操作が 1 回で戻るかの確かめ。 */
+  async function historyOf(app: Locator) {
+    const status = part(app, "status");
+    const [undo, redo] = ["元に戻す", "やり直す"].map((name) =>
+      app.getByRole("button", { name, exact: true })
+    ) as [Locator, Locator];
+    const rows = part(app, "tree").locator(".se-row:not([data-face])");
+    const codes = () =>
+      rows.evaluateAll((all) =>
+        all.map((row) => (row as HTMLElement).dataset.code)
+      );
+    const pick = (code: string) =>
+      part(app, "tree").locator(`.se-row[data-code="${code}"]`).first();
+    await expect(undo).toBeDisabled();
+    await expect(redo).toBeDisabled();
+    const first = await codes();
+
+    /** 1 つの操作が 1 回で戻り、やり直せて、戻すと保存した形と同じになる。 */
+    const roundTrip = async (act: () => Promise<unknown>) => {
+      await act();
+      await expect(status).not.toHaveText("保存済み · 版 1");
+      await expect(undo).toBeEnabled();
+      const changed = await codes();
+      await undo.click();
+      await expect(status).toHaveText("保存済み · 版 1");
+      await expect(undo).toBeDisabled();
+      expect(await codes()).toEqual(first);
+      await redo.click();
+      await expect(redo).toBeDisabled();
+      expect(await codes()).toEqual(changed);
+      await undo.click();
+      await expect(status).toHaveText("保存済み · 版 1");
+    };
+    return { status, undo, redo, codes, first, pick, roundTrip };
+  }
+
+  test("足した物と消した物を 1 回で戻せてやり直せ、戻しきると版は進まない (#1503)", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, false, measuredHall);
+    const { pick, roundTrip } = await historyOf(app);
+    await roundTrip(() => addItem(app, "box"));
+    await roundTrip(() => addItem(app, "room"));
+    await roundTrip(() => addItem(app, "display"));
+    await roundTrip(() => addItem(app, "projector"));
+    await roundTrip(() => addItem(app, "point"));
+    for (const code of ["PJ1", "A", "点2", "部屋"]) {
+      await roundTrip(async () => {
+        await pick(code).click();
+        await pick(code).press("Delete");
+      });
+    }
+  });
+
+  test("動かした物と寸法を 1 回で戻せてやり直せ、選んだ物はそのまま (#1503)", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, false, measuredHall);
+    const { status, undo, redo, codes, first, pick, roundTrip } =
+      await historyOf(app);
+    const field = (key: string) =>
+      part(app, "inspector").locator(`[data-k="${key}"]`);
+    // 選んでいる物は、戻しても選んだままで、欄の値も戻る。
+    await pick("PJ1").click();
+    const [x, yaw] = [
+      await field("px").inputValue(),
+      await field("yaw").inputValue(),
+    ];
+    await roundTrip(() => changeValue(app, "yaw", "10"));
+    await changeValue(app, "px", "1");
+    await changeValue(app, "yaw", "10");
+    await pick("PJ1").press("Control+z");
+    await expect(field("yaw")).toHaveValue(yaw);
+    await expect(field("px")).toHaveValue("1.00");
+    await pick("PJ1").press("Control+z");
+    await expect(field("px")).toHaveValue(x);
+    await expect(status).toHaveText("保存済み · 版 1");
+    await pick("PJ1").press("Control+Shift+z");
+    await expect(field("px")).toHaveValue("1.00");
+    await undo.click();
+
+    await pick("部屋").click();
+    await roundTrip(() => changeValue(app, "w", "9"));
+    await pick("A").click();
+    await roundTrip(() => changeValue(app, "ry", "15"));
+    await pick("客").click();
+    await roundTrip(() => changeValue(app, "px", "1"));
+
+    // 戻してから変えると、やり直せる分は無くなる。残した形は、開き直しても同じ。
+    await addItem(app, "box");
+    await undo.click();
+    await pick("点1").click();
+    await changeValue(app, "px", "0.5");
+    await expect(redo).toBeDisabled();
+    // 動かしただけのプロジェクタの向きは、開き直しても変わらない。
+    await pick("PJ1").click();
+    await changeValue(app, "px", "1");
+    await app.locator('[data-control="save"]').click();
+    await expect(status).toHaveText("保存済み · 版 2");
+    await page.reload();
+    await expect(app).toHaveAttribute("data-ready", "true");
+    expect(await codes()).toEqual(first);
+    await expect(undo).toBeDisabled();
+    await pick("PJ1").click();
+    await expect(field("px")).toHaveValue("1.00");
+    await expect(field("yaw")).toHaveValue(yaw);
+  });
+
   test("表示方法を当たり方に切り替えたときだけ凡例が出る", async ({ page }) => {
     const app = await openEditor(page);
     const modes = part(app, "modes");

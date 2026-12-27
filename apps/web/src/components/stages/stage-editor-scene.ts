@@ -39,6 +39,7 @@ import { mountAlign } from "./align";
 import { mountBuild } from "./build-form";
 import { mountCalibrate, type Target } from "./calibrate-form";
 import { mountGuide, type Step } from "./guide";
+import { History } from "./history";
 import {
   INCH,
   roughProjector,
@@ -48,6 +49,7 @@ import { stageGuideMessages } from "../../lib/i18n/stage-guide";
 import { mountMeasure, spotsOf, type Subject } from "./measure";
 import { stageEditorMessages } from "../../lib/i18n/stage-editor";
 import { stageNames } from "../../lib/i18n/stage-names";
+import { mappingHistory } from "../../scripts/cast/shortcut";
 import { pageLocale } from "../../scripts/ui/page-locale";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -679,23 +681,39 @@ export function mountStageEditor(
       if (!used.has(code)) return code;
     }
   }
-  // 度とラジアンの丸めや、注視点からの角度への変換だけで版を進めない。
   const placements = new WeakMap<
     THREE.Group,
-    {
-      position: THREE.Vector3;
-      rotation: THREE.Euler;
-      original?: Vec3;
-      added: boolean;
-    }
+    { position: THREE.Vector3; rotation: THREE.Euler; added: boolean }
   >();
-  function remember(group: THREE.Group, original?: Vec3, added = false) {
+  /** 「配置を戻す」で戻る所にする。 */
+  function remember(group: THREE.Group, added = false) {
     placements.set(group, {
       position: group.position.clone(),
       rotation: group.rotation.clone(),
-      original,
       added,
     });
+  }
+  /**
+   * 開いた設定に書かれていた向き。度とラジアンの丸めや、注視点からの角度への変換だけで版を
+   * 進めないよう、回していない間は書かれていたまま返す。
+   */
+  const written = new WeakMap<
+    THREE.Group,
+    { position: THREE.Vector3; rotation: THREE.Euler; rot?: Vec3 }
+  >();
+  const keepWritten = (group: THREE.Group, rot?: Vec3) =>
+    written.set(group, {
+      position: group.position.clone(),
+      rotation: group.rotation.clone(),
+      rot,
+    });
+
+  function placeSolid(group: THREE.Group, { pos, rot }: SolidDef) {
+    group.position.set(...pos);
+    const [rx, ry, rz] = rot ?? [0, 0, 0];
+    // 傾けたときも保存した向きと同じ順で読めるよう、回していない物にも順を付ける。
+    group.rotation.set(deg(rx), deg(ry), deg(rz), "YXZ");
+    keepWritten(group, rot);
   }
   function addSolid(def: SolidDef, added = true, at = solids.length) {
     const s: Solid = {
@@ -713,11 +731,8 @@ export function mountStageEditor(
       group: new THREE.Group(),
       faces: [],
     };
-    s.group.position.set(...def.pos);
-    const [rx, ry, rz] = def.rot ?? [0, 0, 0];
-    // 傾けたときも保存した向きと同じ順で読めるよう、回していない物にも順を付ける。
-    s.group.rotation.set(deg(rx), deg(ry), deg(rz), "YXZ");
-    remember(s.group, def.rot, added);
+    placeSolid(s.group, def);
+    remember(s.group, added);
     if (def.pixels) issuedOutputs.add(def.code);
     s.group.userData.solid = s;
     scene.add(s.group);
@@ -736,6 +751,16 @@ export function mountStageEditor(
   });
   const roomKey = (r: Room) => "room:" + r.code;
 
+  function joinFaces(room: Room, faces: RoomDef["faces"]) {
+    room.faces.clear();
+    for (const side of roomSides) {
+      const s = solids.find((x) => x.code === faces[side]);
+      if (!s) continue;
+      s.owner = room;
+      room.faces.set(side, s);
+    }
+  }
+
   function addRoom(def: RoomDef, added = true) {
     const { code, w, d, h } = def;
     const corner = new THREE.Group();
@@ -743,13 +768,8 @@ export function mountStageEditor(
     corner.position.set(...def.pos);
     corner.userData.room = room;
     scene.add(corner);
-    remember(corner, undefined, added);
-    for (const side of roomSides) {
-      const s = solids.find((x) => x.code === def.faces[side]);
-      if (!s) continue;
-      s.owner = room;
-      room.faces.set(side, s);
-    }
+    remember(corner, added);
+    joinFaces(room, def.faces);
     rooms.push(room);
     expanded.add(roomKey(room));
     return room;
@@ -847,7 +867,7 @@ export function mountStageEditor(
     p.group.position.set(...def.pos);
     p.group.userData.point = p;
     drawPoint(p, false);
-    remember(p.group, undefined, added);
+    remember(p.group, added);
     scene.add(p.group);
     issued.add(p.code);
     points.push(p);
@@ -958,6 +978,24 @@ export function mountStageEditor(
     patterns.needsUpdate = true;
   }
 
+  function aimProjector(
+    group: THREE.Group,
+    { pos, target, rot }: ProjectorDef
+  ) {
+    group.position.set(...pos);
+    if (rot) group.rotation.set(deg(rot[0]), deg(rot[1]), deg(rot[2]), "YXZ");
+    else {
+      const dir = new THREE.Vector3(...target).sub(group.position);
+      group.rotation.set(
+        Math.atan2(dir.y, Math.hypot(dir.x, dir.z)),
+        Math.atan2(-dir.x, -dir.z),
+        0,
+        "YXZ"
+      );
+    }
+    keepWritten(group, rot);
+  }
+
   function addProjector(def: ProjectorDef, added = true) {
     const n = projectors.length + 1;
     const colorVar = outputColor(n);
@@ -992,22 +1030,8 @@ export function mountStageEditor(
       partialCount: 0,
     };
     p.cam.layers.set(1);
-    p.group.position.set(...def.pos);
-    const dir = new THREE.Vector3(...def.target).sub(p.group.position);
-    p.group.rotation.set(
-      Math.atan2(dir.y, Math.hypot(dir.x, dir.z)),
-      Math.atan2(-dir.x, -dir.z),
-      0,
-      "YXZ"
-    );
-    if (def.rot)
-      p.group.rotation.set(
-        deg(def.rot[0]),
-        deg(def.rot[1]),
-        deg(def.rot[2]),
-        "YXZ"
-      );
-    remember(p.group, def.rot, added);
+    aimProjector(p.group, def);
+    remember(p.group, added);
     const bodyGeo = new THREE.BoxGeometry(0.34, 0.12, 0.28);
     const body = new THREE.Mesh(
       bodyGeo,
@@ -1205,7 +1229,9 @@ export function mountStageEditor(
     gizmo.setSize(0.8);
     gizmo.addEventListener("dragging-changed", (e) => {
       if (orbit) orbit.enabled = !e.value;
-      if (!e.value) scheduleCoverage(0);
+      if (e.value) return;
+      scheduleCoverage(0);
+      noteLater();
     });
     gizmo.addEventListener("objectChange", () => {
       const t = gizmo.object;
@@ -1752,6 +1778,12 @@ export function mountStageEditor(
 
   on(root, "keydown", (e) => {
     if (!viewport.clientWidth) return;
+    const way = mappingHistory(e);
+    if (way) {
+      e.preventDefault();
+      travel(way);
+      return;
+    }
     const t = e.target as HTMLElement;
     if (
       e.ctrlKey ||
@@ -1842,11 +1874,13 @@ export function mountStageEditor(
     scheduleCoverage(0);
   }
 
+  function discardProjector({ group, beam, frame }: Projector) {
+    scene.remove(group, beam, frame);
+    for (const o of [group, beam, frame]) disposeObject(o);
+  }
+
   function removeProjector(p: Projector) {
-    scene.remove(p.group, p.beam, p.frame);
-    disposeObject(p.group);
-    disposeObject(p.beam);
-    disposeObject(p.frame);
+    discardProjector(p);
     const removed = projectors.indexOf(p);
     projectors.splice(removed, 1);
     // 一覧は再計算を待たずに描き直す。割合も消した出力の分だけ詰める。
@@ -1875,6 +1909,174 @@ export function mountStageEditor(
     scheduleCoverage(0);
   }
 
+  /* ---------- undo and redo ---------- */
+  const history = new History(snapshot());
+  const undoButton = part<HTMLButtonElement>("undo");
+  const redoButton = part<HTMLButtonElement>("redo");
+  let noting = 0;
+  /** 1 つの操作の中の変更がすべて済んでから、まとめて 1 回と数える。 */
+  function noteLater() {
+    window.clearTimeout(noting);
+    noting = window.setTimeout(note);
+  }
+  function note() {
+    window.clearTimeout(noting);
+    // 引いている間は覚えず、離したときに 1 回で覚える。
+    if (gizmo?.dragging) return;
+    if (history.note(snapshot())) renderHistory();
+  }
+  function renderHistory() {
+    undoButton.disabled = !history.canUndo;
+    redoButton.disabled = !history.canRedo;
+  }
+  function travel(way: "undo" | "redo") {
+    if (gizmo?.dragging) return;
+    note();
+    const next = history[way]();
+    if (next) restore(next);
+    renderHistory();
+  }
+  on(undoButton, "click", () => travel("undo"));
+  on(redoButton, "click", () => travel("redo"));
+
+  /** 識別子で引けるようにして、並びを空にする。 */
+  function takeAll<T extends { code: string }>(list: T[]) {
+    return new Map(list.splice(0).map((x) => [x.code, x]));
+  }
+
+  /**
+   * 模型を `next` の形にする。残る物は作り直さず、測っている途中の値と見る向きを保つ。
+   */
+  function restore(next: StageScene) {
+    const chosen = sel;
+    const code = codeOf(chosen);
+    gizmo?.detach();
+
+    const form = (def: SolidDef) =>
+      JSON.stringify({ ...def, pos: null, rot: null });
+    const forms = new Map(snapshot().solids.map((d) => [d.code, form(d)]));
+    for (const s of [...solids]) {
+      const def = next.solids.find((x) => x.code === s.code);
+      if (!def || form(def) !== forms.get(s.code)) dropSolid(s);
+    }
+    const keptSolids = takeAll(solids);
+    for (const def of next.solids) {
+      const s = keptSolids.get(def.code);
+      if (!s) {
+        addSolid(def, false);
+        continue;
+      }
+      s.owner = undefined;
+      placeSolid(s.group, def);
+      solids.push(s);
+    }
+    faces = solids.flatMap((x) => x.faces);
+
+    const keptRooms = takeAll(rooms);
+    for (const def of next.rooms ?? []) {
+      const room = keptRooms.get(def.code);
+      if (!room) {
+        addRoom(def, false);
+        continue;
+      }
+      keptRooms.delete(def.code);
+      const { w, d, h } = def;
+      Object.assign(room, { w, d, h });
+      room.corner.position.set(...def.pos);
+      joinFaces(room, def.faces);
+      rooms.push(room);
+    }
+    for (const room of keptRooms.values()) {
+      scene.remove(room.corner);
+      expanded.delete(roomKey(room));
+    }
+
+    // 番号と色は並び順で決まるので、台数や順が変わるときは作り直す。
+    const same =
+      projectors.length === next.projectors.length &&
+      projectors.every((p, i) => p.code === next.projectors[i]!.code);
+    if (!same) {
+      projectors.splice(0).forEach(discardProjector);
+      for (const def of next.projectors) addProjector(def, false);
+    } else
+      next.projectors.forEach((def, i) => {
+        const p = projectors[i]!;
+        const { target, width, height, throwRatio, mount } = def;
+        const resized = p.width !== width || p.height !== height;
+        Object.assign(p, { target, width, height, throwRatio, mount });
+        p.shiftV = def.shiftV ?? 0;
+        p.rough = !!def.rough;
+        aimProjector(p.group, def);
+        if (resized) makeTargets(p);
+      });
+
+    const keptPoints = takeAll(points);
+    for (const def of next.points ?? []) {
+      const p = keptPoints.get(def.code);
+      if (!p) {
+        addPoint(def, false);
+        continue;
+      }
+      keptPoints.delete(def.code);
+      p.name = def.name;
+      p.group.position.set(...def.pos);
+      points.push(p);
+    }
+    for (const p of keptPoints.values()) {
+      disposeTag(p.tag);
+      scene.remove(p.group);
+    }
+    if (base && !points.includes(base)) base = null;
+    seat.position.set(...next.seat);
+
+    panelProjector = Math.min(panelProjector, Math.max(outputCount() - 1, 0));
+    computeCoverage();
+    projectors.forEach(updateBeam);
+    if (viewName.startsWith("p") && !projectors[Number(viewName.slice(1))])
+      setView("all");
+    select(chosen && find(chosen.type, code));
+    const now = snapshot();
+    dirty.look = lookChanged(now);
+    markDirty("projection", changes(savedScene, now).projection);
+  }
+
+  const codeOf = (x: Selection) =>
+    !x || x.type === "seat"
+      ? ""
+      : x.type === "solid"
+        ? x.solid.code
+        : x.type === "room"
+          ? x.room.code
+          : x.type === "face"
+            ? x.face.code
+            : x.type === "projector"
+              ? x.projector.code
+              : x.point.code;
+
+  function find(type: NonNullable<Selection>["type"], code: string): Selection {
+    const by = <T extends { code: string }>(list: T[]) =>
+      list.find((x) => x.code === code);
+    if (type === "seat") return { type };
+    if (type === "solid") {
+      const solid = by(solids);
+      return solid ? { type, solid } : null;
+    }
+    if (type === "room") {
+      const room = by(rooms);
+      return room ? { type, room } : null;
+    }
+    if (type === "face") {
+      const face = by(faces);
+      return face ? { type, face } : null;
+    }
+    if (type === "projector") {
+      const projector = by(projectors);
+      return projector ? { type, projector } : null;
+    }
+    const point = by(points);
+    return point ? { type, point } : null;
+  }
+
   /* ---------- status and save ---------- */
   function markDirty(kind: "projection" | "look", changed = true) {
     redraw = true;
@@ -1883,6 +2085,7 @@ export function mountStageEditor(
       panel = true;
     }
     dirty[kind] = changed;
+    noteLater();
     updatePlacementButton();
     measure.refresh();
     align.refresh();
@@ -1910,8 +2113,13 @@ export function mountStageEditor(
   }
   function snapshot(): StageScene {
     const rot = (g: THREE.Group): Vec3 | undefined => {
-      const saved = placements.get(g);
-      if (saved?.rotation.equals(g.rotation)) return saved.original;
+      const kept = written.get(g);
+      // 注視点だけで向きを決めたプロジェクタは、動かすと同じ注視点から同じ向きにならない。
+      const aimed =
+        g.userData.projector &&
+        !kept?.rot &&
+        !kept?.position.equals(g.position);
+      if (kept?.rotation.equals(g.rotation) && !aimed) return kept.rot;
       return [toDeg(g.rotation.x), toDeg(g.rotation.y), toDeg(g.rotation.z)];
     };
     return {
@@ -3399,6 +3607,7 @@ export function mountStageEditor(
 
   /* ---------- boot ---------- */
   renderTools();
+  renderHistory();
   setMode(0);
   setView("all");
   computeCoverage();
@@ -3420,10 +3629,14 @@ export function mountStageEditor(
     saved(next: number) {
       version = next;
       savedScene = snapshot();
-      solids.forEach((s, i) => remember(s.group, savedScene.solids[i]!.rot));
-      projectors.forEach((p, i) =>
-        remember(p.group, savedScene.projectors[i]!.rot)
-      );
+      solids.forEach((s, i) => {
+        remember(s.group);
+        keepWritten(s.group, savedScene.solids[i]!.rot);
+      });
+      projectors.forEach((p, i) => {
+        remember(p.group);
+        keepWritten(p.group, savedScene.projectors[i]!.rot);
+      });
       for (const r of rooms) remember(r.corner);
       for (const p of points) remember(p.group);
       remember(seat);
@@ -3447,6 +3660,7 @@ export function mountStageEditor(
     destroy() {
       cancelAnimationFrame(raf);
       window.clearTimeout(covTimer);
+      window.clearTimeout(noting);
       ro.disconnect();
       disposers.forEach((d) => d());
       gizmo?.detach();
