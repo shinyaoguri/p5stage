@@ -266,6 +266,80 @@ describe("ディスプレイの見え方", () => {
   });
 });
 
+describe("重なりの受け持ち (#1410)", () => {
+  const lens = scene([]).projectors[0]!;
+  const venue = buildVenue(
+    scene(
+      [
+        wall(),
+        wall({
+          code: "S",
+          pixels: [1920, 1080],
+          params: { w: 1.6, h: 0.9 },
+          pos: [0, 1, 1],
+        }),
+      ],
+      { projectors: [lens, { ...lens, pos: [-2, 1.5, 4] }] }
+    ),
+    new Map()
+  );
+  const wallPart = venue.surfaces.get("W")!.part;
+  const placements = [placedWhole("W", venue.surfaces.get("W")!, WHOLE)];
+  const shared = (change: Partial<CastMapping> = {}) => ({
+    ...put(venue, placements),
+    blend: { width: 0.5 },
+    ...change,
+  });
+
+  it("プロジェクタには自分の番号と全部の機器を渡し、ディスプレイと分け方の無い設定には渡さない", () => {
+    const view = outputView(venue, shared(), 1)!;
+    expect(view.share).toMatchObject({ self: 1, width: 0.5 });
+    expect(view.share!.throws.map(({ from }) => from)).toEqual([
+      lens.pos,
+      [-2, 1.5, 4],
+      null,
+    ]);
+    // 機器の行列は、出力の全体を 0〜1 とする。狙った点は中央。
+    close(at(view.share!.throws[0]!.matrix, [0, 1, 0]), [0.5, 0.5]);
+    expect(received(view)).toEqual(view);
+    expect(outputView(venue, shared(), 2)!.share).toBeUndefined();
+    expect(outputView(venue, put(venue, placements), 0)!.share).toBeUndefined();
+  });
+
+  it("映さない面は、その機器の絵から消え、ほかの機器に伝わる", () => {
+    const base = shared();
+    const mapping = shared({
+      outputs: base.outputs.map((output, index) =>
+        index === 0 ? { ...output, off: ["W", "無い"] } : output
+      ),
+    });
+    expect(outputView(venue, mapping, 0)!.draws).toEqual([]);
+    const other = outputView(venue, mapping, 1)!;
+    expect(other.draws).toHaveLength(1);
+    expect(other.share!.off).toEqual([[wallPart], [], []]);
+  });
+
+  it("投影面に配り始めるとぼかし、前の設定は開いてもそのまま重ねる", () => {
+    const editor = new MappingEditor(HD, [HD, HD], () => undefined);
+    editor.useSurfaces(true);
+    expect(editor.mapping.blend).toEqual({ width: 1 });
+    editor.selectSurface("W");
+    editor.toggleOutput(1);
+    expect(editor.mapping.outputs.map(({ off }) => off)).toEqual([
+      undefined,
+      ["W"],
+    ]);
+    // プロジェクタの解像度が変わっても、映さない面は変わらない。
+    editor.setOutputs([HD, { width: 1280, height: 720 }]);
+    expect(editor.mapping.outputs[1]!.off).toEqual(["W"]);
+    editor.toggleOutput(1);
+    editor.open(put(venue, placements));
+    expect(editor.mapping.blend).toBeUndefined();
+    editor.useSurfaces(false);
+    expect(editor.mapping.version).toBe(2);
+  });
+});
+
 describe("編集中の設定", () => {
   it("配置が無ければ、手で置いた面のまま渡す", () => {
     const editor = new MappingEditor(HD, [HD], () => undefined);

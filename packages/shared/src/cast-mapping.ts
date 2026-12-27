@@ -25,7 +25,9 @@ import {
   type Size,
 } from "./cast-geometry";
 import {
+  MAX_CAST_OUTPUTS,
   MAX_CAST_PLACEMENTS,
+  isRatio,
   parseCastThrow,
   parseOutputView,
   type CastThrow,
@@ -44,8 +46,6 @@ export const CAST_PLACED_VERSION = 3;
 
 /** 仮想キャンバスと出力の一辺の上限。WebGL のテクスチャの大きさの、ほぼどこでも通る上限。 */
 export const MAX_CAST_CANVAS_EDGE = 8192;
-/** 出力の数の上限。 */
-export const MAX_CAST_OUTPUTS = 16;
 /** 1 つの出力の面の数の上限。 */
 export const MAX_CAST_FACES = 16;
 /** 1 つの出力のマスクの数の上限。 */
@@ -75,6 +75,8 @@ export type CastMask = readonly Point[];
 const MAX_OUTPUT_CODE = 100;
 /** 投影面の識別子の長さの上限。立体の識別子に、面の名前が付く。 */
 const MAX_SURFACE_CODE = 120;
+/** 出力 1 つに、映さないと決められる投影面の数の上限。 */
+export const MAX_CAST_OFF = 512;
 
 /** 出力 1 つぶんの合わせ込み。 */
 export interface CastOutput {
@@ -89,6 +91,8 @@ export interface CastOutput {
   readonly masks: readonly CastMask[];
   /** 現場のずれを直す、出力の四隅の行き先。模型から計算した絵にだけ効く。 */
   readonly correction?: Quad;
+  /** この出力からは映さない投影面の識別子 (ADR 1410)。模型に無い面を指していてもよい。 */
+  readonly off?: readonly string[];
 }
 
 /**
@@ -113,6 +117,13 @@ export interface CastMapping {
   readonly outputs: readonly CastOutput[];
   /** あれば、出力の絵は模型から計算し、出力の `faces` は使わない。並びが重なり順。 */
   readonly placements?: readonly CastPlacement[];
+  /** プロジェクタの光が重なる所の分け方 (ADR 1410)。無ければ、どの機器もそのまま映す。 */
+  readonly blend?: CastBlend;
+}
+
+export interface CastBlend {
+  /** ぼかして入れ替わる幅。1 で重なりの全体、0 なら境目で分ける。 */
+  readonly width: number;
 }
 
 /** 受け側 1 つに渡す分。 */
@@ -226,6 +237,9 @@ const MAX_AREA = 10_000;
 /** 面の上の四隅で認める、最も小さい曲がり (m²)。1 mm 四方。 */
 const MIN_AREA_TURN = 1e-6;
 
+const isSurfaceCode = (value: unknown): value is string =>
+  typeof value === "string" && value !== "" && value.length <= MAX_SURFACE_CODE;
+
 /** 面への配置 1 つを読む。保存できない形なら null。 */
 export function parseCastPlacement(
   value: unknown,
@@ -234,13 +248,7 @@ export function parseCastPlacement(
   if (!isRecord(value) || !isRecord(value.area)) return null;
   const { surface } = value;
   const source = readSource(value.source, canvas);
-  if (
-    source === null ||
-    typeof surface !== "string" ||
-    surface === "" ||
-    surface.length > MAX_SURFACE_CODE
-  )
-    return null;
+  if (source === null || !isSurfaceCode(surface)) return null;
   const area: Partial<Record<(typeof QUAD_CORNERS)[number], Point>> = {};
   for (const corner of QUAD_CORNERS) {
     const point = value.area[corner];
@@ -282,7 +290,13 @@ function readOutput(value: unknown, canvas: Size): CastOutput | null {
     value.correction === undefined
       ? undefined
       : readQuad(value.correction, size);
-  return faces === null || masks === null || correction === null
+  const off =
+    value.off === undefined
+      ? undefined
+      : readList(value.off, 0, MAX_CAST_OFF, (item) =>
+          isSurfaceCode(item) ? item : null
+        );
+  return faces === null || masks === null || correction === null || off === null
     ? null
     : {
         ...(code !== undefined && { code }),
@@ -290,6 +304,7 @@ function readOutput(value: unknown, canvas: Size): CastOutput | null {
         faces,
         masks,
         ...(correction !== undefined && { correction }),
+        ...(off !== undefined && { off }),
       };
 }
 
@@ -316,9 +331,19 @@ export function parseCastMapping(value: unknown): CastMapping | null {
     MAX_CAST_PLACEMENTS,
     (item) => parseCastPlacement(item, canvas)
   );
+  const { blend } = value;
+  if (blend !== undefined && (!isRecord(blend) || !isRatio(blend.width)))
+    return null;
   return placements === null
     ? null
-    : { version: CAST_PLACED_VERSION, canvas, fit, outputs, placements };
+    : {
+        version: CAST_PLACED_VERSION,
+        canvas,
+        fit,
+        outputs,
+        placements,
+        ...(blend !== undefined && { blend: { width: blend.width as number } }),
+      };
 }
 
 /** 受け側に渡った分を検証して読む。基準は {@link parseCastMapping} と同じ。 */

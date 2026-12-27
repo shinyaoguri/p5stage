@@ -72,7 +72,8 @@ const SHOTS = [
   },
   {
     file: "cast-simulate.png",
-    caption: "Cast — 模擬投影。届かない所と影には映らない #1404",
+    caption:
+      "Cast — 模擬投影。届かない所と影には映らず、重なる所は分け合う #1404 #1410",
   },
   {
     file: "cast-surfaces-narrow.png",
@@ -206,10 +207,7 @@ function scenes(): void {
       await page.goto("/edit");
       await login(page);
       const work = await createWork(page, "tidal-orbit", "public", orbit(190));
-      const stage = await createStage(page, "展示室", {
-        ...exhibition,
-        projectors: [exhibition.projectors[0]!],
-      });
+      const stage = await createStage(page, "展示室", exhibition);
       await relayCastApi(page);
       await openConsole(page, stage);
       await selectWork(page, work);
@@ -285,7 +283,7 @@ function scenes(): void {
       const second = page.getByRole("separator").nth(1);
       for (let i = 0; i < 8; i += 1) await second.press("ArrowLeft");
       await settle(page);
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(2500);
       await page.screenshot({ path: shotPath("cast-simulate.png") });
       await page.setViewportSize({ width: 640, height: 800 });
       await settle(page);

@@ -71,6 +71,12 @@ const expectColors = (
     .poll(() => shownColors(window, spots), { timeout: 15_000 })
     .toEqual(colors);
 
+/** 見ない絵のパネルを畳み、描く数を減らす。 */
+async function onlyVenue(page: Page): Promise<void> {
+  for (const name of ["art", "front"])
+    await page.locator(`[data-pane="${name}"] .pane-head`).click();
+}
+
 const tool = (page: Page, name: string) => page.locator(`[data-map="${name}"]`);
 const point = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -839,6 +845,8 @@ test("面に配った作品は、斜めから映しても面の上で歪まず�
 test("会場の絵で壁を選んで作品を配り、切り出し・移動・元に戻すが出力窓に出て、保存できる (#1398)", async ({
   page,
 }) => {
+  // GPU の無い runner では、描画に追われて操作 1 つに 0.5 秒かかる。
+  test.setTimeout(60_000);
   await page.goto("/edit");
   await login(page);
   const work = await createWork(page, "四色", "public", quarters());
@@ -921,7 +929,6 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
       [RED, YELLOW]
     );
   }
-  await page.screenshot({});
   const number = (kind: string, key: string) =>
     page.locator(`[data-number="${kind}"][data-key="${key}"]`);
   const set = async (kind: string, key: string, value: string) => {
@@ -1175,6 +1182,8 @@ test("作品・面・会場のパネルは大きさを変えて最小化でき�
 test("模擬投影では、光の届く所にだけ、補正とマスクを掛けた出力の絵が映る (#1404)", async ({
   page,
 }) => {
+  // GPU の無い runner では、描画に追われて操作 1 つに 0.5 秒かかる。
+  test.setTimeout(60_000);
   await page.goto("/edit");
   await login(page);
   const work = await createWork(page, "四色", "public", quarters());
@@ -1221,6 +1230,7 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
   await part("surface").selectOption({ label: "壁" });
   await part("place").click();
   await part("fill").click();
+  await onlyVenue(page);
 
   /** 壁の上の点 (中央から右と下へ m) が、操作画面で何色に見えるか。 */
   const onWall = async (points: readonly [number, number][]) => {
@@ -1276,7 +1286,6 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
   await expect
     .poll(() => onWall([...lit, ...outside, ...shadow]))
     .toEqual(["赤", "緑", "青", "黄", "なし", "なし", "なし", "なし"]);
-  await page.screenshot({});
 
   // 出力の左上を覆うマスクは、出力にも模擬投影にも同じ所に出る。
   await tool(page, "look").selectOption({ label: "出力の補正" });
@@ -1296,10 +1305,222 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
   const venue = (await part("venue").boundingBox())!;
   await page.mouse.move(venue.x + 60, venue.y + 120);
   await page.mouse.down();
-  await page.mouse.move(venue.x + 100, venue.y + 140, { steps: 4 });
+  await page.mouse.move(venue.x + 100, venue.y + 140);
   await page.mouse.up();
   await expect
     .poll(() => onWall([...lit, ...outside]))
     .toEqual(["なし", "緑", "青", "黄", "なし", "なし", "なし"]);
   await expectColors(output, CORNERS, [BLACK, GREEN, BLUE, YELLOW]);
+});
+
+test("2 台が重なる所は光を分け合い、影と外した面はもう 1 台が受け持つ (#1410)", async ({
+  page,
+}) => {
+  // GPU の無い runner では、描画に追われて操作 1 つに 0.5 秒かかる。
+  test.setTimeout(90_000);
+  await page.goto("/edit");
+  await login(page);
+  const GRAY = 128;
+  const work = await createWork(
+    page,
+    "灰色",
+    "public",
+    paint(`rgb(${GRAY},${GRAY},${GRAY})`)
+  );
+  const plane = {
+    code: "W",
+    name: "壁",
+    kind: "plane" as const,
+    params: { w: 6, h: 2.25 },
+    pos: [0, 1.2, 0] as [number, number, number],
+  };
+  // 1 台が 4 m × 2.25 m を照らす。中央の 2 m が重なる。
+  const lens = (x: number, code: string) => ({
+    pos: [x, 1.2, 4] as [number, number, number],
+    target: [x, 1.2, 0] as [number, number, number],
+    width: 1920,
+    height: 1080,
+    throwRatio: 1,
+    mount: code === "P1" ? "左" : "右",
+    code,
+  });
+  const stage = await createStage(page, "重なる壁", {
+    seat: [0, 0, 4],
+    solids: [
+      plane,
+      {
+        code: "B",
+        name: "箱",
+        kind: "box",
+        params: { w: 0.3, h: 0.3, d: 0.3 },
+        pos: [0.5, 0.5, 1],
+      },
+    ],
+    projectors: [lens(-1, "P1"), lens(1, "P2")],
+  });
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await selectWork(page, work);
+  const first = await startInNewOutput(page);
+  await page.locator('[data-panel-toggle="output"]').click();
+  await expect(page.locator('[data-part="output-state"]').first()).toHaveText(
+    "映しています"
+  );
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "出力 2を開く" }).click();
+  const second = await popup;
+
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await tool(page, "way").selectOption({ label: "投影面に配る" });
+  const part = (name: string) => page.locator(`[data-surface="${name}"]`);
+  await expect(part("loading")).toBeHidden();
+  await part("surface").selectOption({ label: "壁" });
+  await part("place").click();
+  await part("fill").click();
+  await onlyVenue(page);
+  await expect(part("overlap")).toHaveValue("blend");
+
+  /** 壁の上の点 (中央から右と下へ m) に、2 台がそれぞれ当てる光の量。作品の色を 1 とする。 */
+  const lightOn = async (points: readonly [number, number][]) => {
+    const seen: number[][] = [];
+    for (const [output, center] of [
+      [first, -1],
+      [second, 1],
+    ] as const) {
+      // 隠れた窓は描かない。
+      await output.bringToFront();
+      const spots = points.map(([x, y]): Spot => [
+        (x - center) / 4 + 0.5,
+        y / 2.25 + 0.5,
+      ]);
+      seen.push(
+        (await shownColors(output, spots)).map(
+          (color) => (Number(color.split(",")[0]) / GRAY) ** 2.2
+        )
+      );
+    }
+    return points.map((_, i) => [seen[0]![i]!, seen[1]![i]!]);
+  };
+  const expectLight = (
+    points: readonly [number, number][],
+    wanted: readonly (readonly [number, number])[]
+  ) =>
+    expect(async () => {
+      const seen = await lightOn(points);
+      seen.forEach((pair, i) =>
+        pair.forEach((light, k) =>
+          expect(
+            Math.abs(light - wanted[i]![k]!),
+            `${points[i]!.join()} → ${pair.join()}`
+          ).toBeLessThan(0.03)
+        )
+      );
+    }).toPass({ timeout: 30_000 });
+
+  // 絵の端からの近さで入れ替わる。どの点でも合計は 1。
+  const middle: [number, number][] = [
+    [-0.8, 0],
+    [-0.5, 0],
+    [0, 0],
+    [0.5, 0],
+    [0.8, 0],
+  ];
+  // 箱の影。左の台からは x = 1.0、右の台からは x = 0.33 の下のほうに落ちる。
+  const shadows: [number, number][] = [
+    [0.33, 0.93],
+    [0.95, 0.93],
+  ];
+  const blended = [
+    [0.9, 0.1],
+    [0.75, 0.25],
+    [0.5, 0.5],
+    [0.25, 0.75],
+    [0.1, 0.9],
+  ] as const;
+  const filled = [
+    [1, 0],
+    [0, 1],
+  ] as const;
+  await expectLight([...middle, ...shadows], [...blended, ...filled]);
+
+  await page.bringToFront();
+  await part("overlap").selectOption({ label: "境目で分ける" });
+  await expectLight(
+    [[-0.8, 0], [-0.1, 0], [0.1, 0], [0.8, 0], ...shadows],
+    [[1, 0], [1, 0], [0, 1], [0, 1], ...filled]
+  );
+
+  // 模擬投影では、分け合えば 1 台の所と同じ明るさ、そのまま重ねると明るい。
+  await page.bringToFront();
+  await part("simulate").click();
+  const brightness = async () => {
+    const box = (await part("venue-lines").boundingBox())!;
+    const { width, height } = page.viewportSize()!;
+    const outline = await part("venue-lines")
+      .locator('[data-kind="surface"]')
+      .getAttribute("points");
+    const [topLeft, topRight, bottomRight, bottomLeft] = outline!
+      .split(" ")
+      .map((pair) => pair.split(",").map(Number))
+      .map(([x, y]) => ({ x: x!, y: y! }));
+    const place = quadHomography({
+      topLeft: topLeft!,
+      topRight: topRight!,
+      bottomRight: bottomRight!,
+      bottomLeft: bottomLeft!,
+    })!;
+    const colors = await shownColors(
+      page,
+      [-2, -0.5, 0, 0.5].map((x) => {
+        const at = transformPoint(place, { x: x / 6 + 0.5, y: 0.5 })!;
+        return [(box.x + at.x) / width, (box.y + at.y) / height] as const;
+      })
+    );
+    const [alone, ...both] = colors.map((color) => Number(color.split(",")[0]));
+    return both.map((light) => light - alone!);
+  };
+  await expect(async () => {
+    for (const gap of await brightness()) expect(Math.abs(gap)).toBeLessThan(5);
+  }).toPass();
+  await part("overlap").selectOption({ label: "ぼかして入れ替わる" });
+  await expect(part("overlap-width")).toHaveValue("100");
+  await expect(async () => {
+    for (const gap of await brightness()) expect(Math.abs(gap)).toBeLessThan(5);
+  }).toPass();
+  await part("overlap").selectOption({ label: "そのまま重ねる" });
+  await expect(async () => {
+    for (const gap of await brightness()) expect(gap).toBeGreaterThan(25);
+  }).toPass();
+  await expectLight([[0, 0]], [[1, 1]]);
+
+  // 壁に映さない機器を外すと、残りが全量で受け持つ。保存して開き直しても同じ。
+  await page.bringToFront();
+  await part("overlap").selectOption({ label: "ぼかして入れ替わる" });
+  const lit = part("lit-by").getByRole("button");
+  await expect(lit).toHaveText([/左/, /右/]);
+  await lit.first().click();
+  await expect(lit.first()).toHaveAttribute("aria-pressed", "false");
+  await expectLight(
+    [
+      [-0.9, 0],
+      [-0.5, 0],
+      [0.5, 0],
+    ],
+    [
+      [0, 1],
+      [0, 1],
+      [0, 1],
+    ]
+  );
+
+  await page.bringToFront();
+  await tool(page, "save").click();
+  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await lit.first().click();
+  await part("overlap").selectOption({ label: "そのまま重ねる" });
+  await tool(page, "revert").click();
+  await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await expect(part("overlap")).toHaveValue("blend");
+  await part("surface").selectOption({ label: "壁" });
+  await expect(lit.first()).toHaveAttribute("aria-pressed", "false");
 });

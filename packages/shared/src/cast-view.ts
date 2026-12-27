@@ -34,6 +34,33 @@ export interface ViewDraw {
   readonly source: Rect;
 }
 
+/**
+ * 出力の絵を模型に当てる機器。模擬投影 (#1404) と、重なりの受け持ち (#1410) に使う。
+ *
+ * `OutputView` の行列と違い、現場の補正を含まない (補正は絵のほうに入っていて、機器の光の向きは
+ * 変わらない)。
+ */
+export interface CastThrow {
+  /** ステージの点から、出力の全体を 0〜1 とした位置 (同次座標、左上が原点) への行列。 */
+  readonly matrix: Matrix34;
+  /** ステージの点の、レンズからの奥行き (m) を出す 4 つの係数。 */
+  readonly depth: readonly number[];
+  /** レンズの位置。ディスプレイは null で、`part` の画面に絵がそのまま出る。 */
+  readonly from: readonly number[] | null;
+  readonly part: number | null;
+}
+
+/** 複数の機器の光が重なる所の、受け持ちの決め方 (#1410 / ADR 1410)。 */
+export interface ViewShare {
+  /** `throws` の中の、この出力の番号。 */
+  readonly self: number;
+  /** ぼかす幅。1 で重なりの全体、0 なら境目で分ける。 */
+  readonly width: number;
+  readonly throws: readonly CastThrow[];
+  /** `throws` と同じ並びで、その機器が映さない投影面の番号。 */
+  readonly off: readonly (readonly number[])[];
+}
+
 /** 出力 1 つの見え方。 */
 export interface OutputView {
   /** ステージの点から、出力の画素 (同次座標) への行列。現場の補正を含む。 */
@@ -46,22 +73,12 @@ export interface OutputView {
   readonly draws: readonly ViewDraw[];
   /** 何も置いていない面にも、形が分かる明るさを付ける。編集の絵だけに使い、出力窓では使わない。 */
   readonly shade?: true;
+  /** 無ければ、重なる所にもそのまま映す。 */
+  readonly share?: ViewShare;
 }
 
-/**
- * 模擬投影で、出力の絵を模型に当てる機器 (#1404)。`OutputView` の行列と違い、現場の補正を含まない
- * (補正は絵のほうに入っていて、機器の光の向きは変わらない)。
- */
-export interface CastThrow {
-  /** ステージの点から、出力の画素 (同次座標) への行列。 */
-  readonly matrix: Matrix34;
-  /** ステージの点の、レンズからの奥行き (m) を出す 4 つの係数。 */
-  readonly depth: readonly number[];
-  /** レンズの位置。ディスプレイは null で、`part` の画面に絵がそのまま出る。 */
-  readonly from: readonly number[] | null;
-  readonly part: number | null;
-}
-
+/** 出力の数の上限。 */
+export const MAX_CAST_OUTPUTS = 16;
 /** 頂点の数の上限。GLB の大きさの上限 (ADR 0118) から出うる数より大きく取る。 */
 export const MAX_VENUE_POINTS = 6_000_000;
 export const MAX_VENUE_PARTS = 100_000;
@@ -75,6 +92,10 @@ const isIndex = (value: unknown, below: number): value is number =>
   Number.isInteger(value) &&
   (value as number) >= 0 &&
   (value as number) < below;
+
+/** 0〜1 の数か。 */
+export const isRatio = (value: unknown): value is number =>
+  typeof value === "number" && value >= 0 && value <= 1;
 
 function readNumbers(value: unknown, length: number): number[] | null {
   return Array.isArray(value) &&
@@ -125,6 +146,31 @@ export function parseCastThrow(value: unknown): CastThrow | null {
   return { matrix, depth, from, part };
 }
 
+function parseViewShare(value: unknown): ViewShare | null {
+  if (!isRecord(value)) return null;
+  const { self, width, throws, off } = value;
+  if (
+    !Array.isArray(throws) ||
+    !Array.isArray(off) ||
+    throws.length > MAX_CAST_OUTPUTS ||
+    off.length !== throws.length ||
+    !isIndex(self, throws.length) ||
+    !isRatio(width)
+  )
+    return null;
+  const read: CastThrow[] = [];
+  for (const item of throws as unknown[]) {
+    const thrown = parseCastThrow(item);
+    if (thrown === null) return null;
+    read.push(thrown);
+  }
+  const isParts = (parts: unknown): parts is number[] =>
+    Array.isArray(parts) &&
+    parts.length <= MAX_VENUE_PARTS &&
+    parts.every((part) => isIndex(part, MAX_VENUE_PARTS));
+  return off.every(isParts) ? { self, width, throws: read, off } : null;
+}
+
 export function parseOutputView(value: unknown): OutputView | null {
   if (!isRecord(value) || !Array.isArray(value.draws)) return null;
   const matrix = readNumbers(value.matrix, 12);
@@ -160,11 +206,15 @@ export function parseOutputView(value: unknown): OutputView | null {
       },
     });
   }
+  const share =
+    value.share === undefined ? undefined : parseViewShare(value.share);
+  if (share === null) return null;
   return {
     matrix,
     depth,
     alone,
     draws,
     ...(value.shade === true && { shade: true }),
+    ...(share && { share }),
   };
 }
