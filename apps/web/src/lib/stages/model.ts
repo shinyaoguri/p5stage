@@ -5,6 +5,7 @@ import {
   type Visibility,
 } from "../sketches/sketch";
 import { fits, ROOM_MAX, ROOM_MIN, roomSides, type RoomSide } from "./room";
+import { validOutline, type Vec2 } from "./outline";
 
 export const MAX_PROJECTORS = 16;
 export const MODEL_BYTES = 20 * 1024 * 1024;
@@ -12,7 +13,8 @@ export const MAX_SOLIDS = 128;
 export const MAX_POINTS = 128;
 export const SCENE_BYTES = 256 * 1024;
 export type Vec3 = [number, number, number];
-export type SolidKind = "box" | "prism" | "ico" | "plane" | "glb";
+export type SolidKind =
+  "box" | "prism" | "ico" | "plane" | "outline" | "column" | "glb";
 export interface SolidDef {
   code: string;
   name: string;
@@ -22,9 +24,17 @@ export interface SolidDef {
   rot?: Vec3;
   room?: boolean;
   floorTone?: boolean;
+  /**
+   * 面の輪郭 (ADR 1364)。outline は表から見た右と上、column は真上から見た右と奥への位置を、
+   * 左回りに並べる。
+   */
+  outline?: Vec2[];
   hash?: string;
   groups?: number[][];
 }
+/** 面が 1 つだけの立体。面は立体と同じ識別子で呼ぶ。 */
+export const single = (kind: SolidKind) =>
+  kind === "plane" || kind === "outline";
 export interface ProjectorDef {
   pos: Vec3;
   target: Vec3;
@@ -131,6 +141,8 @@ function solid(value: unknown): SolidDef {
       kind === "prism" ||
       kind === "plane" ||
       kind === "ico" ||
+      kind === "outline" ||
+      kind === "column" ||
       kind === "glb"
   );
   const keys = {
@@ -138,6 +150,8 @@ function solid(value: unknown): SolidDef {
     prism: ["w", "h", "d"],
     plane: ["w", "h"],
     ico: ["r"],
+    outline: [],
+    column: ["h"],
     glb: ["scale"],
   }[kind];
   const raw = record(s.params);
@@ -154,6 +168,17 @@ function solid(value: unknown): SolidDef {
     room: s.room === true,
     floorTone: s.floorTone === true,
   };
+  if (kind === "outline" || kind === "column") {
+    check(Array.isArray(s.outline));
+    out.outline = s.outline.map((p: unknown): Vec2 => {
+      check(Array.isArray(p) && p.length === 2);
+      return [finite(p[0]), finite(p[1])];
+    });
+    check(validOutline(out.outline), {
+      ja: "面の輪郭が1つの面になりません",
+      en: "The outline doesn't form one surface",
+    });
+  }
   if (kind === "glb") {
     check(typeof s.hash === "string" && isSha256Hex(s.hash), {
       ja: "GLB の識別子が不正です",
@@ -295,15 +320,18 @@ export function nextPointCode(used: ReadonlySet<string>) {
 // ADR 0151 決定7。表示名、床の色、客席、部屋のまとまりと基準点は投影に影響しない。
 export function changes(before: StageScene, after: StageScene) {
   const geometry = (scene: StageScene) =>
-    scene.solids.map(({ code, kind, pos, rot, params, hash, groups }) => ({
-      code,
-      kind,
-      pos,
-      rot,
-      params,
-      hash,
-      groups,
-    }));
+    scene.solids.map(
+      ({ code, kind, pos, rot, params, outline, hash, groups }) => ({
+        code,
+        kind,
+        pos,
+        rot,
+        params,
+        outline,
+        hash,
+        groups,
+      })
+    );
   const optics = (scene: StageScene) =>
     scene.projectors.map(
       ({ pos, rot, target, width, height, throwRatio, shiftV }) => ({

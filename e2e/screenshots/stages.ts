@@ -90,6 +90,10 @@ const SHOTS = [
     caption:
       "測った4点から続きの壁を作る。作る前に、輪郭・辺の長さ・映す側を見る #1364",
   },
+  {
+    file: "stage-editor-platform.png",
+    caption: "6点の輪郭から作った L 字の台。上面は1つの投影面になる #1142",
+  },
 ] as const;
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
 function scenes() {
@@ -479,24 +483,49 @@ function scenes() {
     await app.locator('[data-add="build"]').click();
     const panel = app.locator('[data-part="build"]');
     await panel.locator('[data-length="height"]').fill("1.4");
-    const corners = [
-      ["-3", "0", "1"],
-      ["-1", "0", "-1.5"],
-      ["1", "0", "-1"],
-      ["2", "0", "1"],
-    ];
-    for (const [i, at] of corners.entries()) {
-      if (i > 1) await panel.locator("[data-corner-add]").click();
-      await panel.locator(`[data-corner="${i}"]`).click();
-      for (const [axis, value] of at.entries())
-        await panel
-          .locator(`[data-k="mark-place"][data-axis="${axis}"]`)
-          .fill(value);
-    }
+    const enter = async (corners: string[][], need: number) => {
+      for (const [i, at] of corners.entries()) {
+        if (i >= need) await panel.locator("[data-corner-add]").click();
+        await panel.locator(`[data-corner="${i}"]`).click();
+        for (const [axis, value] of at.entries())
+          await panel
+            .locator(`[data-k="mark-place"][data-axis="${axis}"]`)
+            .fill(value);
+      }
+    };
+    await enter(
+      [
+        ["-3", "0", "1"],
+        ["-1", "0", "-1.5"],
+        ["1", "0", "-1"],
+        ["2", "0", "1"],
+      ],
+      2
+    );
     await expect(panel.locator("[data-build-create]")).toBeEnabled();
     await panel.locator("[data-build-create]").scrollIntoViewIfNeeded();
     await settle(page);
     await app.screenshot({ path: shotPath("stage-editor-build.png") });
+
+    await panel.locator("[data-build-cancel]").click();
+    await app.getByRole("button", { name: "追加", exact: true }).click();
+    await app.locator('[data-add="build"]').click();
+    await panel.locator('[data-k="build-form"]').selectOption("column");
+    await panel.locator('[data-length="height"]').fill("0.8");
+    await enter(
+      [
+        ["-1.5", "0", "-0.5"],
+        ["1.5", "0", "-0.5"],
+        ["1.5", "0", "-1.1"],
+        ["-0.7", "0", "-1.1"],
+        ["-0.7", "0", "-2.4"],
+        ["-1.5", "0", "-2.4"],
+      ],
+      3
+    );
+    await panel.locator("[data-build-create]").click();
+    await settle(page);
+    await app.screenshot({ path: shotPath("stage-editor-platform.png") });
   });
 
   test("採寸点に合わせて物の位置と向きを決める @shots", async ({

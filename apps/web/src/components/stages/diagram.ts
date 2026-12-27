@@ -4,7 +4,7 @@ import { stageCardMessages, stagePageMessages } from "../../lib/i18n/stages";
 import type { StageScene, Vec3 } from "../../lib/stages/model";
 import { THEME_CHANGE_EVENT } from "../../lib/theme";
 import { pageLocale } from "../../scripts/ui/page-locale";
-import { polygons } from "./shapes";
+import { normalOf, polygons } from "./shapes";
 import type { Surface } from "./mesh";
 
 const card = stageCardMessages(pageLocale());
@@ -125,10 +125,7 @@ export async function diagram(root: HTMLElement) {
     ctx.clearRect(0, 0, width, height);
     ctx.lineJoin = "round";
     for (const { points, room, floor } of patches) {
-      const a = points[0]!,
-        b = points[1]!,
-        c = points[2]!;
-      const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+      const n = normalOf(points);
       if (Math.abs(n.z) < 0.00001) continue;
       // 手前の壁や天井を裏から見るときは、室内を隠さないよう輪郭だけにする。
       const behind = room && n.z > 0;

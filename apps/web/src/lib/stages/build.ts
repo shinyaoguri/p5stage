@@ -1,21 +1,34 @@
-// 測った角を順につないで、壁・箱・傾いた板の寸法と置き方を求める (ADR 1364)。長さは m。
+// 測った角を順につないで、壁・箱・板・多角形の面・台の寸法と置き方を求める (ADR 1364)。長さは m。
 import { anglesOf } from "./align";
-import { along, cross, dot, FLAT, gap, SAME, scale, sub } from "./locate";
+import {
+  along,
+  cross,
+  dot,
+  FLAT,
+  gap,
+  SAME,
+  scale,
+  sub,
+  widest,
+} from "./locate";
 import type { SolidDef, Vec3 } from "./model";
+import { areaOf, crossing, loop, MAX_OUTLINE, type Vec2 } from "./outline";
 
-/** 垂直な壁 (角を増やすと続きの壁になる)・床に置いた箱・傾いた長方形の板。 */
-export type Form = "wall" | "box" | "plate";
+/** 垂直な壁 (角を増やすと続きの壁になる)・床に置いた箱・傾いた長方形の板・多角形の面・輪郭から立てた台。 */
+export type Form = "wall" | "box" | "plate" | "outline" | "column";
 /** 作れる最も少ない角の数と、使う最も多い角の数。 */
 export const CORNERS: Record<Form, [need: number, most: number]> = {
   wall: [2, 32],
   box: [2, 3],
   plate: [3, 3],
+  outline: [3, MAX_OUTLINE],
+  column: [3, MAX_OUTLINE],
 };
 
 export interface Sizes {
   /** 壁の下端の高さ。 */
   bottom?: number;
-  /** 壁と箱の高さ。 */
+  /** 壁・箱・台の高さ。 */
   height?: number;
   /** 箱の奥行き。隣の角も測ったら、そちらから求める。 */
   depth?: number;
@@ -24,11 +37,11 @@ export interface Sizes {
   after?: number;
   /** 最後の角と最初の角の間にも壁を作る。 */
   closed?: boolean;
-  /** 壁と板では表の向き、箱では張り出す側を逆にする。 */
+  /** 壁・板・面では表の向き、箱では張り出す側を逆にする。 */
   flip?: boolean;
 }
-export type BuiltSolid = Pick<SolidDef, "params" | "pos"> & {
-  kind: "plane" | "box";
+export type BuiltSolid = Pick<SolidDef, "params" | "pos" | "outline"> & {
+  kind: "plane" | "box" | "outline" | "column";
   rot: Vec3;
 };
 export type Built =
@@ -46,7 +59,7 @@ export type Built =
   | { ok: false; reason: "size"; missing: "height" | "depth" }
   /** 続く 2 つの角が (立てた形では真上から見て) 重なる。番号は corners の並び。 */
   | { ok: false; reason: "same"; ends: [number, number] }
-  /** 3 つの角が一直線に並ぶ。 */
+  /** 面にする角が一直線に並ぶ。 */
   | { ok: false; reason: "line" }
   /** 辺どうしが交わるか、折り返して重なる。番号はそれぞれの辺が始まる角。 */
   | { ok: false; reason: "cross"; edges: [number, number] };
@@ -83,29 +96,7 @@ function put(
 }
 
 type Edge = [Vec3, Vec3];
-/** 真上から見て、点がどちら側にどれだけ離れているか。 */
-const side = ([a, b]: Edge, p: Vec3) => {
-  const u = unit(sub(b, a));
-  const v = sub(p, a);
-  return u[0] * v[2] - u[2] * v[0];
-};
-const inside = ([a, b]: Edge, p: Vec3) => {
-  const t = dot(sub(p, a), unit(sub(b, a)));
-  return t > SAME && t < gap(a, b) - SAME;
-};
-/** 真上から見て、2 本の辺が交わるか重なる。1 cm 未満の触れ合いは、測ったずれとみなす。 */
-function crosses(p: Edge, q: Edge) {
-  const [a, b] = q.map((end) => side(p, end)) as [number, number];
-  const [c, d] = p.map((end) => side(q, end)) as [number, number];
-  const near = (n: number) => Math.abs(n) < SAME;
-  if (near(a) && near(b))
-    return (
-      q.some((end) => inside(p, end)) ||
-      p.some((end) => inside(q, end)) ||
-      gap(middle(...p), middle(...q)) < SAME
-    );
-  return a * b < 0 && c * d < 0 && ![a, b, c, d].some(near);
-}
+const plan2 = ([x, , z]: Vec3): Vec2 => [x, z];
 
 function walls(corners: Vec3[], sizes: Sizes): Built {
   const { bottom = 0, height, before = 0, after = 0, flip = false } = sizes;
@@ -126,10 +117,8 @@ function walls(corners: Vec3[], sizes: Sizes): Built {
     const last = path[count - 1]!;
     last[1] = along(last[1], unit(sub(last[1], last[0])), after);
   }
-  for (let i = 0; i < count; i++)
-    for (let k = 0; k < i; k++)
-      if (crosses(path[k]!, path[i]!))
-        return { ok: false, reason: "cross", edges: [k, i] };
+  const met = crossing(path.map(([a, b]) => [plan2(a), plan2(b)]));
+  if (met) return { ok: false, reason: "cross", edges: met };
   if (height === undefined)
     return { ok: false, reason: "size", missing: "height" };
   const solids: BuiltSolid[] = [];
@@ -227,11 +216,105 @@ function plate([p, q, r]: Vec3[], { flip = false }: Sizes): Built {
   };
 }
 
+/** 角の並びの平均の向き。右ねじの向きに回る側が表になる。 */
+function normalOf(corners: Vec3[]) {
+  const [first] = corners;
+  return corners.reduce(
+    (sum, p, i) =>
+      along(
+        sum,
+        cross(sub(p, first!), sub(corners[(i + 1) % corners.length]!, first!)),
+        1
+      ),
+    [0, 0, 0] as Vec3
+  );
+}
+
+/** 角を平らな面にそろえて、1 つの面か、上へ立てた台にする。 */
+function polygon(corners: Vec3[], sizes: Sizes, column: boolean): Built {
+  const list = column ? corners.map(flat) : corners;
+  for (const [i, p] of list.entries()) {
+    const next = (i + 1) % list.length;
+    if (gap(p, list[next]!) < SAME)
+      return { ok: false, reason: "same", ends: [i, next] };
+  }
+  const { length, off } = widest(list.map((pos) => ({ pos })));
+  if (off < Math.max(SAME, length * FLAT)) return { ok: false, reason: "line" };
+  const up: Vec3 = [0, 1, 0];
+  const center = scale(
+    corners.reduce((sum, p) => along(sum, p, 1), [0, 0, 0] as Vec3),
+    1 / corners.length
+  );
+  const turn = normalOf(list);
+  const size = Math.hypot(...turn);
+  // 8 の字は表と裏が打ち消し合い、向きが決まらない。点の散らばりだけで見分ける。
+  const facing = size < length * SAME ? spreadNormal(list) : unit(turn);
+  const z = column ? up : scale(facing, sizes.flip ? -1 : 1);
+  // 作品の上下が分かるよう、面の上をなるべく高いほうへ向ける。寝かせた面は、奥を上にする。
+  const lying = Math.abs(z[1]) > 0.999;
+  let y = lying ? ([0, 0, -1] as Vec3) : up;
+  y = unit(along(y, z, -dot(y, z)));
+  const ends = corners.map((p) => along(p, z, -dot(sub(p, center), z)));
+  let ring = ends;
+  if (column) {
+    // 台は最初の辺を手前か奥の向きにそろえる。輪郭は、真上から見て左回りに並べる。
+    if (turn[1] < 0) ring = [...ends].reverse();
+    y = cross(up, unit(sub(ring[1]!, ring[0]!)));
+  } else if (sizes.flip) ring = [...ends].reverse();
+  const x = cross(y, z);
+  const drawn = ring.map((p): Vec2 => {
+    const v = sub(p, center);
+    return [dot(v, x), dot(v, y)];
+  });
+  const shape = ends.map((p): Vec2 => {
+    const v = sub(p, center);
+    return [dot(v, x), dot(v, y)];
+  });
+  const met = crossing(loop(shape));
+  if (met) return { ok: false, reason: "cross", edges: met };
+  if (areaOf(drawn) < SAME * length) return { ok: false, reason: "line" };
+  if (column && sizes.height === undefined)
+    return { ok: false, reason: "size", missing: "height" };
+  const middleOf = (axis: 0 | 1) => {
+    const all = drawn.map((p) => p[axis]);
+    return (Math.min(...all) + Math.max(...all)) / 2;
+  };
+  const [cx, cy] = [middleOf(0), middleOf(1)];
+  const outline = drawn.map(([a, b]): Vec2 => [tidy(a - cx), tidy(b - cy)]);
+  const height = sizes.height ?? 0;
+  const pos = along(
+    along(along(center, x, cx), y, cy),
+    up,
+    column ? height / 2 : 0
+  );
+  return {
+    ok: true,
+    solids: [
+      {
+        ...(column
+          ? put("column", { h: height }, pos, x, up, scale(y, -1))
+          : put("outline", {}, pos, x, y, z)),
+        outline,
+      },
+    ],
+    misses: corners.map((p, i) => gap(p, ends[i]!)),
+    edges: ends.map((p, i) => [p, ends[(i + 1) % ends.length]!]),
+    fronts: column ? [] : [[pos, z]],
+  };
+}
+/** 向きが決まらない並びでも、点の乗る面を求める。 */
+function spreadNormal(list: Vec3[]) {
+  const { a, c, x } = widest(list.map((pos) => ({ pos })));
+  return unit(cross(x, sub(c.pos, a.pos)));
+}
+
 /** 測った角から形を作る。角の数が足りないか、形にならなければ理由を返す。 */
 export function build(form: Form, corners: Vec3[], sizes: Sizes): Built {
   const [need, most] = CORNERS[form];
   if (corners.length < need)
     return { ok: false, reason: "few", need: need - corners.length };
   const used = corners.slice(0, most);
+  if (form === "outline" || form === "column")
+    return polygon(used, sizes, form === "column");
   return { wall: walls, box, plate }[form](used, sizes);
 }

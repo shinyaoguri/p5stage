@@ -1,3 +1,4 @@
+import { Triangle, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { placed } from "../src/lib/stages/align";
 import {
@@ -8,7 +9,8 @@ import {
   type Sizes,
 } from "../src/lib/stages/build";
 import { gap } from "../src/lib/stages/locate";
-import type { Vec3 } from "../src/lib/stages/model";
+import { changes, parseStage, type Vec3 } from "../src/lib/stages/model";
+import { normalOf, polygons, triangles } from "../src/components/stages/shapes";
 
 type Done = Extract<Built, { ok: true }>;
 function made(form: Form, corners: Vec3[], sizes: Sizes = {}): Done {
@@ -326,5 +328,160 @@ describe("傾いた長方形の板 (#1364)", () => {
       ends: [1, 2],
     });
     expect(build("plate", [P, [1, 0, 0]], {})).toMatchObject({ need: 1 });
+  });
+});
+
+describe("輪郭から作る面と台 (#1142)", () => {
+  /** へこんだ角のある L 字。真上から見て左回り。 */
+  const L: Vec3[] = [
+    [0, 0, 0],
+    [2, 0, 0],
+    [2, 0, -0.5],
+    [0.5, 0, -0.5],
+    [0.5, 0, -1.5],
+    [0, 0, -1.5],
+  ];
+  const lift = (points: Vec3[], y: number) =>
+    points.map(([x, , z]): Vec3 => [x, y, z]);
+  const area = (points: Vector3[]) => {
+    const list = triangles(points);
+    let sum = 0;
+    for (let i = 0; i < list.length; i += 3)
+      sum += new Triangle(list[i]!, list[i + 1]!, list[i + 2]!).getArea();
+    return sum;
+  };
+
+  it("L 字の底から、へこみを埋めない上面と 6 枚の側面を作る", () => {
+    // 回る向きを逆に測っても、同じ所に立つ。
+    for (const corners of [L, [...L].reverse()]) {
+      const { solids, misses } = made("column", lift(corners, 0.1), {
+        height: 0.8,
+      });
+      expect(Math.max(...misses)).toBeCloseTo(0, 9);
+      const s = solids[0]!;
+      const faces = polygons(s);
+      expect(faces.map(([key]) => key)).toEqual("上123456".split(""));
+      const [, top] = faces[0]!;
+      const placedTop = top.map((p) => at(s, p.toArray()));
+      for (const p of lift(L, 0.9))
+        expect(Math.min(...placedTop.map((q) => gap(q, p)))).toBeLessThan(1e-5);
+      expect(area(top)).toBeCloseTo(1.5, 5);
+      // どの面も外を向く。閉じた立体なら、面積で重み付けした向きの和は底の分だけ残る。
+      const total = new Vector3();
+      for (const [, points] of faces)
+        total.addScaledVector(normalOf(points), area(points));
+      expect(total.distanceTo(new Vector3(0, 1.5, 0))).toBeLessThan(1e-5);
+    }
+  });
+
+  it("床・天井・壁に、表を選べる多角形の面を作る", () => {
+    const floor = made("outline", lift(L, 0.2)).solids[0]!;
+    near(front(floor), [0, 1, 0]);
+    const ceiling = made("outline", lift(L, 0.2), { flip: true }).solids[0]!;
+    near(front(ceiling), [0, -1, 0]);
+    for (const s of [floor, ceiling]) {
+      const [, points] = polygons(s)[0]!;
+      expect(area(points)).toBeCloseTo(1.5, 5);
+      expect(normalOf(points).z).toBeCloseTo(1, 9);
+      for (const p of lift(L, 0.2))
+        expect(
+          Math.min(...points.map((q) => gap(at(s, q.toArray()), p)))
+        ).toBeLessThan(1e-5);
+    }
+    // 斜めの三角形では、作品の上が高いほうを向く。
+    const wall = made("outline", [
+      [0, 0, 0],
+      [1, 0, 1],
+      [0.5, 2, 1],
+    ]).solids[0]!;
+    expect(at(wall, [0, 1, 0])[1]).toBeGreaterThan(wall.pos[1]);
+  });
+
+  it("同じ平面から外れた点は、平らに整えた差を示す", () => {
+    const { misses } = made("outline", [
+      [0, 0, 0],
+      [1, 0.02, 0],
+      [1, 0, -1],
+      [0, 0.02, -1],
+    ]);
+    for (const m of misses) expect(m).toBeCloseTo(0.01, 4);
+  });
+
+  it("交わる輪郭・一直線の点・重なる点を、番号とともに断る", () => {
+    const bow: Vec3[] = [
+      [0, 0, 0],
+      [1, 0, 1],
+      [1, 0, 0],
+      [0, 0, 1],
+    ];
+    for (const form of ["outline", "column"] as const) {
+      expect(build(form, bow, { height: 1 })).toEqual({
+        ok: false,
+        reason: "cross",
+        edges: [0, 2],
+      });
+      expect(
+        build(
+          form,
+          [
+            [0, 0, 0],
+            [1, 0, 0],
+            [3, 0, 0.004],
+          ],
+          { height: 1 }
+        )
+      ).toEqual({ ok: false, reason: "line" });
+      expect(build(form, [...L, [0, 0, 0.003]], { height: 1 })).toMatchObject({
+        reason: "same",
+        ends: [6, 0],
+      });
+    }
+    expect(build("column", L, {})).toMatchObject({ missing: "height" });
+  });
+
+  it("保存した輪郭を読み戻せて、形が変われば版が進む。壊れた輪郭は受け付けない", () => {
+    const [solid] = made("column", L, { height: 0.8 }).solids;
+    const stage = (outline: unknown) => ({
+      name: "展示室",
+      visibility: "public",
+      scene: {
+        seat: [0, 0, 0],
+        solids: [{ ...solid, code: "A", name: "台", outline }],
+        rooms: [],
+        projectors: [
+          {
+            pos: [0, 3, 3],
+            target: [0, 0, 0],
+            width: 1920,
+            height: 1080,
+            throwRatio: 1,
+            mount: "天井",
+          },
+        ],
+      },
+    });
+    const { scene } = parseStage(stage(solid!.outline));
+    expect(scene.solids[0]!.outline).toEqual(solid!.outline);
+    const moved = structuredClone(scene);
+    moved.solids[0]!.outline![0]![0] -= 0.1;
+    expect(changes(scene, moved)).toEqual({ shape: true, projection: true });
+    for (const bad of [
+      undefined,
+      [],
+      solid!.outline!.slice(0, 2),
+      [...solid!.outline!].reverse(),
+      [
+        [0, 0],
+        [1, 1],
+        [1, 0],
+        [0, 1],
+      ],
+      [
+        [0, 0],
+        [1, 0],
+        ["1", 1],
+      ],
+    ])
+      expect(() => parseStage(stage(bad))).toThrow();
   });
 });

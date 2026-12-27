@@ -19,6 +19,8 @@ export const stageSurveyMessages = defineMessages(
       ].join(" ");
       return name.charAt(0).toUpperCase() + name.slice(1);
     },
+    vertex: (n: number, end: number) =>
+      end === 0 ? `Corner ${n}` : `${end < 0 ? "Bottom" : "Top"} corner ${n}`,
     picked: "Picked on the model",
     // 距離から
     fromDistances: "Position from distances",
@@ -151,6 +153,12 @@ export const stageSurveyMessages = defineMessages(
     formWall: "Upright wall",
     formBox: "Box on the floor",
     formPlate: "Tilted panel",
+    formOutline: "Flat surface from an outline",
+    formColumn: "Platform or pillar from an outline",
+    outlineNote:
+      "Go around the edge of one flat surface in order. Floors, ceilings, and L shapes work too.",
+    columnNote:
+      "Go around the bottom in order. It gets sides and a top. For walls without a top, choose “Upright wall”.",
     formNeeds: (name: string, corners: number) =>
       `${name} (${corners}+ points)`,
     wallNote:
@@ -189,9 +197,13 @@ export const stageSurveyMessages = defineMessages(
     sameAbove: (a: number, b: number) =>
       `Points ${a} and ${b} are right above each other. Measure farther to the side.`,
     cornersInLine:
-      "The three points are in a line, so there's no surface. Measure point 3 again.",
+      "The points are in a line, so there's no surface. Measure one farther off the line.",
     crossing: (a: number, b: number) =>
       `The wall from point ${a} crosses the wall from point ${b}. Check the order of the points and the extensions.`,
+    outlineCrossing: (a: number, b: number) =>
+      `The edge from point ${a} crosses the edge from point ${b}. Check the order of the points.`,
+    flattened: (distance: string) =>
+      `Made flat: points move up to ${distance}.`,
     tooMany: (max: number) =>
       `A stage can have up to ${max} objects and room surfaces.`,
     squared: (n: number, distance: string) =>
@@ -209,6 +221,7 @@ export const stageSurveyMessages = defineMessages(
       (left ? "左" : "右") +
       (bottom ? "下" : "上") +
       "の角",
+    vertex: (n, end) => (end === 0 ? "" : end < 0 ? "底の" : "上の") + `角${n}`,
     picked: "模型で選んだ所",
     fromDistances: "距離から位置を求める",
     needPoints:
@@ -321,6 +334,12 @@ export const stageSurveyMessages = defineMessages(
     formWall: "垂直な壁",
     formBox: "床に置いた箱",
     formPlate: "傾いた板",
+    formOutline: "輪郭で囲んだ平らな面",
+    formColumn: "輪郭から立てた台・柱",
+    outlineNote:
+      "1つの平らな面の縁を、順に一周測ります。床や天井、L字型の面にも使えます。",
+    columnNote:
+      "底の縁を順に一周測ると、側面と上面ができます。上面のない囲いは「垂直な壁」で作ります。",
     formNeeds: (name, corners) => `${name}（${corners}点から）`,
     wallNote:
       "壁の途中でもよいので、離れた2点を測ります。曲がり角を順に足すと、続きの壁になります。",
@@ -357,9 +376,12 @@ export const stageSurveyMessages = defineMessages(
     sameAbove: (a, b) =>
       `点${a}と点${b}が真上から見て重なっています。水平に離れた所を測ってください。`,
     cornersInLine:
-      "3つの点が一直線に並んでいるので、面になりません。点3を測り直してください。",
+      "点が一直線に並んでいるので、面になりません。線から離れた点を測り直してください。",
     crossing: (a, b) =>
       `点${a}から始まる壁と点${b}から始まる壁が交わっています。点の順番と、延ばす長さを確かめてください。`,
+    outlineCrossing: (a, b) =>
+      `点${a}から始まる辺と点${b}から始まる辺が交わっています。点の順番を確かめてください。`,
+    flattened: (distance) => `平らに整えると、点が最大 ${distance} ずれます。`,
     tooMany: (max) => `立体と部屋の面は、合わせて${max}個までです。`,
     squared: (n, distance) => `直角に整えると、点${n}が ${distance} ずれます。`,
     levelled: (distance) =>

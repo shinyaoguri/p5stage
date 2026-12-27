@@ -40,11 +40,23 @@ interface Draft {
 const PICKED = "picked";
 
 /** 測りやすい下の角から並べる。左右と手前・奥は、物の正面から見た向き。 */
-export function spotsOf(s: Pick<SolidDef, "kind" | "params">): Spot[] {
+export function spotsOf(
+  s: Pick<SolidDef, "kind" | "params" | "outline">
+): Spot[] {
   if (s.kind === "glb")
     return [{ key: "origin", name: t.modelOrigin, pos: [0, 0, 0] }];
   const middle: Spot = { key: "origin", name: t.center, pos: [0, 0, 0] };
   if (s.kind === "ico") return [middle];
+  if (s.outline) {
+    // 輪郭の角は、左右と上下では言い分けられないので番号で呼ぶ。
+    const at = (end: number): Spot[] =>
+      s.outline!.map(([x, y], i) => ({
+        key: `${end}:${i}`,
+        name: t.vertex(i + 1, end),
+        pos: s.kind === "column" ? [x, (end * s.params.h!) / 2, -y] : [x, y, 0],
+      }));
+    return [...(s.kind === "column" ? [...at(-1), ...at(1)] : at(0)), middle];
+  }
   const found = new Map<string, Spot>();
   for (const [, points] of polygons(s))
     for (const p of points) {

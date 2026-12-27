@@ -4,7 +4,7 @@ import type { SolidDef } from "../../lib/stages/model";
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 export function polygons(
-  s: Pick<SolidDef, "kind" | "params">
+  s: Pick<SolidDef, "kind" | "params" | "outline">
 ): [string, THREE.Vector3[]][] {
   const p = s.params;
   const P = (k: string) => p[k] ?? 0;
@@ -60,7 +60,53 @@ export function polygons(
     g.dispose();
     return out;
   }
+  if (s.kind === "outline")
+    return [["", s.outline!.map(([x, y]) => v(x, y, 0))]];
+  if (s.kind === "column") {
+    const h = P("h") / 2;
+    const ring = s.outline!;
+    return [
+      ["上", ring.map(([x, y]) => v(x, h, -y))],
+      ...ring.map(([x, y], i): [string, THREE.Vector3[]] => {
+        const [a, b] = ring[(i + 1) % ring.length]!;
+        return [
+          String(i + 1),
+          [v(x, -h, -y), v(a, -h, -b), v(a, h, -b), v(x, h, -y)],
+        ];
+      }),
+    ];
+  }
   const hw = P("w") / 2,
     hh = P("h") / 2;
   return [["", [v(-hw, -hh, 0), v(hw, -hh, 0), v(hw, hh, 0), v(-hw, hh, 0)]]];
+}
+
+/** 面の向き。へこんだ角や、一直線に続く角から始まる輪郭でも決まる。 */
+export function normalOf(points: THREE.Vector3[]) {
+  const n = new THREE.Vector3();
+  const [first] = points;
+  points.forEach((p, i) => {
+    const next = points[(i + 1) % points.length]!;
+    n.add(p.clone().sub(first!).cross(next.clone().sub(first!)));
+  });
+  return n.normalize();
+}
+/** 面を三角形に分ける。へこんだ輪郭の外へは広げない。 */
+export function triangles(points: THREE.Vector3[]) {
+  const n = normalOf(points);
+  const convex = points.every((p, i) => {
+    const next = points[(i + 1) % points.length]!;
+    const after = points[(i + 2) % points.length]!;
+    return next.clone().sub(p).cross(after.clone().sub(next)).dot(n) > 0;
+  });
+  if (points.length <= 4 && convex)
+    return points
+      .slice(1, -1)
+      .flatMap((p, i) => [points[0]!, p, points[i + 2]!]);
+  const x = points[1]!.clone().sub(points[0]!).normalize();
+  const y = n.clone().cross(x);
+  const flat = points.map((p) => new THREE.Vector2(p.dot(x), p.dot(y)));
+  return THREE.ShapeUtils.triangulateShape(flat, []).flatMap((tri) =>
+    tri.map((i) => points[i]!)
+  );
 }
