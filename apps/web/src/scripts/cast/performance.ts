@@ -9,13 +9,31 @@
  * - 終了や次の開始の後に届いた応答では、何も始めない
  */
 
-import type { Answer, CastWork, Program, Refusal } from "./cast-api";
+import type {
+  Answer,
+  CastWork,
+  Program,
+  Refusal,
+  RefusalKind,
+} from "./cast-api";
+
+/** 映せたか、断られた種類。`dropped` は、待つ間に別の操作に替わった。 */
+export type StartResult = "shown" | "dropped" | RefusalKind;
+
+/** 直前の確認。`from` は、出された版を映すコレクション (#1437)。 */
+type Request = (
+  id: string,
+  signal: AbortSignal,
+  from: string | null
+) => Promise<Answer<Program>>;
 
 export interface PerformanceState {
   /** 映している作品。 */
   readonly playing: CastWork | null;
   /** 映している版。 */
   readonly revision: string | null;
+  /** 映している作品の出どころのコレクション。1 つだけ選んで映したなら null。 */
+  readonly from: string | null;
   /** 開始の直前の確認をしている作品の ID。 */
   readonly starting: string | null;
   readonly black: boolean;
@@ -38,15 +56,13 @@ export interface PerformanceStage {
 }
 
 export class Performance {
-  readonly #request: (
-    id: string,
-    signal: AbortSignal
-  ) => Promise<Answer<Program>>;
+  readonly #request: Request;
   readonly #stage: PerformanceStage;
   readonly #onChange: (state: PerformanceState) => void;
   #state: PerformanceState = {
     playing: null,
     revision: null,
+    from: null,
     starting: null,
     black: false,
     refusal: null,
@@ -56,7 +72,7 @@ export class Performance {
   #pending: AbortController | null = null;
 
   constructor(
-    request: (id: string, signal: AbortSignal) => Promise<Answer<Program>>,
+    request: Request,
     stage: PerformanceStage,
     onChange: (state: PerformanceState) => void
   ) {
@@ -70,31 +86,32 @@ export class Performance {
   }
 
   /** 上演を始める。上演中なら差し替える。黒にしている間に差し替えても、黒のまま。 */
-  async start(id: string): Promise<void> {
+  async start(id: string, from: string | null = null): Promise<StartResult> {
     this.#pending?.abort();
     const pending = new AbortController();
     this.#pending = pending;
     this.#update({ starting: id, refusal: null });
 
-    const answer = await this.#request(id, pending.signal);
+    const answer = await this.#request(id, pending.signal, from);
     // 待っている間に終わったか、次の作品が選ばれた。
-    if (pending.signal.aborted) return;
+    if (pending.signal.aborted) return "dropped";
     const refusal = answer.ok
       ? await this.#stage.prepare(answer.value, pending.signal)
       : answer.refusal;
-    if (pending.signal.aborted) return;
+    if (pending.signal.aborted) return "dropped";
     this.#pending = null;
-    if (!answer.ok || refusal !== null) {
-      this.#update({ starting: null, refusal });
-      return;
-    }
+    if (refusal !== null) this.#update({ starting: null, refusal });
+    if (!answer.ok) return answer.refusal.kind;
+    if (refusal !== null) return refusal.kind;
     this.#refreshing?.abort();
     this.#stage.show(answer.value);
     this.#update({
       starting: null,
       playing: answer.value.work,
       revision: answer.value.revision,
+      from,
     });
+    return "shown";
   }
 
   /**
@@ -102,13 +119,13 @@ export class Performance {
    * 間も入れ替える。断られたら今の映像を続け、投げる (呼ぶ側が次の機会にやり直す)。
    */
   async refresh(): Promise<void> {
-    const { playing } = this.#state;
+    const { playing, from } = this.#state;
     if (playing === null) return;
     this.#refreshing?.abort();
     const refreshing = new AbortController();
     this.#refreshing = refreshing;
 
-    const answer = await this.#request(playing.id, refreshing.signal);
+    const answer = await this.#request(playing.id, refreshing.signal, from);
     if (refreshing.signal.aborted) return;
     if (!answer.ok) {
       this.#update({ refusal: answer.refusal });
@@ -119,7 +136,7 @@ export class Performance {
     if (this.#stage.update(answer.value)) {
       this.#update({ playing: work, revision, refusal: null });
     } else if (this.#state.starting === null) {
-      await this.start(playing.id);
+      await this.start(playing.id, from);
     }
   }
 
@@ -137,6 +154,7 @@ export class Performance {
     this.#update({
       playing: null,
       revision: null,
+      from: null,
       starting: null,
       black: false,
       refusal: null,

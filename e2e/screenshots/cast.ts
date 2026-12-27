@@ -11,6 +11,7 @@ import {
   selectWork,
   startInNewOutput,
 } from "../cast-stage";
+import { addCollection, callApi, createStudioAsHost } from "../studio-helpers";
 import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import { exhibition } from "../stage-example";
@@ -38,6 +39,18 @@ const SHOTS = [
     file: "cast-cues.png",
     caption:
       "Cast — 出力窓に出る幕間の演出 5 種類 (残像・光の軌跡・幕間・星群・等高線) #873",
+  },
+  {
+    file: "cast-collection-link.png",
+    caption: "コレクションから Cast を開く #1437",
+  },
+  {
+    file: "cast-collection.png",
+    caption: "Cast — コレクションの作品を順に映す #1437",
+  },
+  {
+    file: "cast-collection-narrow.png",
+    caption: "Cast — 順に映す操作 (狭い幅) #1437",
   },
   {
     file: "cast-refused.png",
@@ -309,6 +322,44 @@ function scenes(): void {
     }
     await page.locator('[data-control="try-cue"]').click();
     await stack(cues, shotPath("cast-cues.png"));
+  });
+
+  test("Cast で順に映すコレクション @shots", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize(MOTION_VIEWPORT);
+    await createStudioAsHost(page, { title: "空間表現の授業" });
+    const stage = await createStage(page, "展示室", exhibition);
+    await addCollection(page, {
+      title: "第 3 回 波",
+      playSeconds: 40,
+      stage: `${WEB_ORIGIN}/stages/${stage}`,
+    });
+    const path = new URL(page.url()).pathname.replace(/^\/ja/, "");
+    for (const [title, hue] of [
+      ["tidal-orbit", 190],
+      ["small-harbor", 40],
+      ["night-swell", 260],
+    ] as const) {
+      const sketch = await createWork(page, title, "public", orbit(hue));
+      await callApi(page, "POST", `/api${path}/entries`, { sketch });
+    }
+    await page.reload();
+    await settle(page);
+    await page.screenshot({ path: shotPath("cast-collection-link.png") });
+    await relayCastApi(page);
+    await page.getByRole("link", { name: "Cast で開く" }).click();
+    const popup = page.waitForEvent("popup");
+    await page.getByRole("button", { name: "順に映す" }).click();
+    await popup;
+    await expect(page.locator('[data-part="state"]')).toHaveText(
+      "映しています"
+    );
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: shotPath("cast-collection.png") });
+    await page.setViewportSize({ width: 640, height: 800 });
+    await page.locator('[data-control="close-surface"]').click();
+    await settle(page);
+    await page.screenshot({ path: shotPath("cast-collection-narrow.png") });
   });
 
   test("Cast の面ごとの配置 @shots", async ({ browser }) => {

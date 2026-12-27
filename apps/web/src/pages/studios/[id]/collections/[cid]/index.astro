@@ -36,6 +36,11 @@ import {
   configuredAssetsOrigin,
 } from "../../../../../lib/assets/delivery-origin";
 import {
+  castCollectionRef,
+  COLLECTION_PARAM,
+} from "../../../../../lib/cast/collection";
+import { castEntryOrigin } from "../../../../../lib/cast/release";
+import {
   runOriginFor,
   sketchOriginTemplate,
 } from "../../../../../lib/preview/run-origin";
@@ -137,6 +142,7 @@ const cid = Astro.params.cid ?? "";
 if (!isStudioId(id) || !isStudioId(cid)) return notFound();
 
 const t = collectionPageMessages(Astro.locals.locale);
+const cast = castEntryOrigin(Astro.request);
 const now = Date.now();
 const { session, browse, host: hosting } = await studioAccess(Astro.request);
 if (!browse) return notFound();
@@ -641,6 +647,19 @@ const awarded = entry.entries.some((item) => item.award !== null);
               <span class="template-label">{t.stage}</span>
               <a href={`/stages/${stage.id}`}>{stage.name}</a>
               <span class="template-owner">@{stage.owner}</span>
+              {cast !== null && (
+                <a
+                  class="button button-dense"
+                  href={`${cast}${localePath(Astro.locals.localeBase, "/")}?${new URLSearchParams(
+                    {
+                      stage: stage.id,
+                      [COLLECTION_PARAM]: castCollectionRef(id, cid),
+                    }
+                  )}`}
+                >
+                  {t.openCast}
+                </a>
+              )}
             </Fragment>
           )}
         </p>

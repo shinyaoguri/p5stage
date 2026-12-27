@@ -62,6 +62,26 @@ export async function createWork(
   return id;
 }
 
+/** エディタの保存と同じ要求。編集の途中の版になり、作者以外には見せない。 */
+export async function saveWork(
+  page: Page,
+  id: string,
+  code: string
+): Promise<void> {
+  const url = `${WEB_ORIGIN}/api/sketches/${id}/files`;
+  const { gist } = (await (await page.request.get(url)).json()) as {
+    gist: { revision: string };
+  };
+  const saved = await page.request.put(url, {
+    headers: { Origin: WEB_ORIGIN },
+    data: {
+      baseRevision: gist.revision,
+      files: { "index.html": INDEX_HTML, "sketch.js": code },
+    },
+  });
+  expect(saved.status()).toBe(200);
+}
+
 /** ログイン中の人の限定公開のステージを API で作る。返り値はステージの ID。 */
 export async function createStage(
   page: Page,

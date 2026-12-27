@@ -2,7 +2,8 @@
 
 import type { Point } from "@p5stage/shared";
 
-export type CastShortcut = "blackout" | "close-surface";
+export type CastShortcut =
+  "blackout" | "close-surface" | "previous" | "play" | "next";
 
 type KeyInput = Pick<
   KeyboardEvent,
@@ -13,6 +14,9 @@ type KeyInput = Pick<
 const FIELDS = "input, select, textarea";
 /** 文字を打てる欄。数値と選択の欄では B を打てないので、合わせている途中でもすぐ黒にできる。 */
 const TEXT_FIELDS = 'input:not([type="number"]), textarea';
+
+/** 押すと動く部品。Enter と Space は部品の操作に使う。 */
+const PRESSABLE = "button, a, summary";
 
 /** 出力窓の要素は別の realm なので `instanceof` で見分けない。 */
 function isWithin(target: unknown, selector: string): boolean {
@@ -55,16 +59,13 @@ export function mappingHistory(event: KeyInput): "undo" | "redo" | null {
   return key === "y" && ctrlKey && !shiftKey ? "redo" : null;
 }
 
-/** Cast が使うか、これから使うキー (#873)。押し方によらず、作品には渡さない。 */
+/** Cast が使うキー (#873)。押し方によらず、作品には渡さない。 */
 const CAST_KEYS: ReadonlySet<string> = new Set([
   ...Object.keys(NUDGES),
   " ",
   "b",
   "Escape",
 ]);
-/** 押すと動く部品。Enter は部品の操作に使う。 */
-const PRESSABLE = "button, a, summary";
-
 /** 作品へ渡すキーか。Cast の操作・画面の移動・文字の入力・ブラウザのショートカットには使わせない。 */
 export function isSketchKey(event: KeyInput): boolean {
   const { key, target } = event;
@@ -87,5 +88,11 @@ export function castShortcut(event: KeyInput): CastShortcut | null {
   if (event.key.toLowerCase() === "b" && !isWithin(event.target, TEXT_FIELDS)) {
     return "blackout";
   }
-  return null;
+  if (isWithin(event.target, FIELDS)) return null;
+  if (event.key === "ArrowLeft") return "previous";
+  if (event.key === "ArrowRight") return "next";
+  // ボタンの上の Space は、そのボタンを押す操作。
+  return event.key === " " && !isWithin(event.target, PRESSABLE)
+    ? "play"
+    : null;
 }

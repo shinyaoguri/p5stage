@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 
 import { jsonError, requireSession } from "../http/api";
 import { canUseOperation } from "../release/access";
+import type { ActiveSession } from "../session/store";
 import { isSketchId } from "../sketches/id";
 import type { Sketch, SketchWithOwner } from "../sketches/sketch";
 import { getSketchWithOwner } from "../sketches/store";
@@ -29,6 +30,23 @@ export interface CastWork {
   readonly own: boolean;
 }
 
+/** ログインしていて、この環境で Cast を使える人のセッション。だめなら断る応答を返す。 */
+export async function requireCastSession(
+  request: Request
+): Promise<{ session: ActiveSession } | { response: Response }> {
+  const auth = await requireSession(request, Date.now());
+  if ("response" in auth) return auth;
+  return canUseOperation(request, auth.session, { kind: "cast.perform" })
+    ? { session: auth.session }
+    : {
+        response: jsonError(
+          403,
+          "cast_unavailable",
+          "この環境では Cast を使えません"
+        ),
+      };
+}
+
 /**
  * 上演してよい作品を引く。だめなら断る応答を返す。
  *
@@ -38,19 +56,11 @@ export async function requirePerformableWork(
   request: Request,
   id: string
 ): Promise<
-  { sketch: SketchWithOwner; work: CastWork } | { response: Response }
+  | { session: ActiveSession; sketch: SketchWithOwner; work: CastWork }
+  | { response: Response }
 > {
-  const auth = await requireSession(request, Date.now());
+  const auth = await requireCastSession(request);
   if ("response" in auth) return auth;
-  if (!canUseOperation(request, auth.session, { kind: "cast.perform" })) {
-    return {
-      response: jsonError(
-        403,
-        "cast_unavailable",
-        "この環境では Cast を使えません"
-      ),
-    };
-  }
 
   const viewerId = auth.session.user.id;
   const sketch = isSketchId(id) ? await getSketchWithOwner(env.DB, id) : null;
@@ -64,6 +74,7 @@ export async function requirePerformableWork(
     };
   }
   return {
+    session: auth.session,
     sketch,
     work: {
       id: sketch.id,

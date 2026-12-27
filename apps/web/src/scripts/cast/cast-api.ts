@@ -7,6 +7,10 @@ import type {
   MappingSummary,
   StoredMapping,
 } from "../../lib/cast/mappings";
+import {
+  COLLECTION_PARAM,
+  type CastCollection,
+} from "../../lib/cast/collection";
 import type { CastWork } from "../../lib/cast/work-access";
 import { castMessages } from "../../lib/i18n/cast";
 import { splitLocale } from "../../lib/i18n/locale";
@@ -112,9 +116,21 @@ export class CastApi {
     return answer.ok ? { ok: true, value: answer.value.work } : answer;
   }
 
-  /** 映し始める直前に確かめ、中身を受け取る。 */
-  perform(id: string, signal: AbortSignal): Promise<Answer<Program>> {
-    return this.#call(`/api/cast/works/${encodeURIComponent(id)}/perform`, {
+  /** 順に映すコレクションの作品 (#1437)。 */
+  collection(ref: string): Promise<Answer<CastCollection>> {
+    return this.#call(`/api/cast/collections/${encodeURIComponent(ref)}`);
+  }
+
+  /** 映し始める直前に確かめ、中身を受け取る。`from` があれば、そこに出された版。 */
+  perform(
+    id: string,
+    signal: AbortSignal,
+    from: string | null
+  ): Promise<Answer<Program>> {
+    const query =
+      from === null ? "" : `?${COLLECTION_PARAM}=${encodeURIComponent(from)}`;
+    const path = `/api/cast/works/${encodeURIComponent(id)}/perform${query}`;
+    return this.#call(path, {
       method: "POST",
       // 種類の無い要求は、Astro の CSRF の検査 (`checkOrigin`) が別オリジンのフォームとみなして断る。
       headers: { "Content-Type": "application/json" },
