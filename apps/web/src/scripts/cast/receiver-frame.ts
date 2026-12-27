@@ -15,6 +15,8 @@ import {
   type ReceiverMetrics,
   type ReceiverPlace,
   type ReceiverState,
+  type VenueMesh,
+  type VenueMessage,
 } from "@p5stage/shared";
 
 import { castMessages } from "../../lib/i18n/cast";
@@ -27,6 +29,8 @@ export interface ReceiverOptions {
   readonly place: ReceiverPlace;
   readonly runOrigin: string;
   readonly layout: OutputLayout;
+  /** 並びが模型を使うなら、その三角形。 */
+  readonly mesh: VenueMesh | null;
   onState?(state: ReceiverState): void;
   onMetrics?(metrics: ReceiverMetrics): void;
 }
@@ -36,12 +40,16 @@ export class ReceiverFrame {
   readonly #runOrigin: string;
   readonly #listening = new AbortController();
   #layout: OutputLayout;
+  #mesh: VenueMesh | null;
+  /** 受け側へ送り済みの模型。 */
+  #sent: VenueMesh | null = null;
   #loaded = false;
 
   constructor(options: ReceiverOptions) {
-    const { view, container, place, runOrigin, layout } = options;
+    const { view, container, place, runOrigin, layout, mesh } = options;
     this.#runOrigin = runOrigin;
     this.#layout = layout;
+    this.#mesh = mesh;
 
     const iframe = view.document.createElement("iframe");
     iframe.className = "cast-receiver";
@@ -51,6 +59,7 @@ export class ReceiverFrame {
     iframe.src = receiverUrl(runOrigin, place);
     iframe.addEventListener("load", () => {
       this.#loaded = true;
+      this.#sent = null;
       this.#post();
     });
     view.addEventListener(
@@ -72,8 +81,9 @@ export class ReceiverFrame {
   }
 
   /** 映す並びを替える。読み込みの途中なら、済んでから送る。 */
-  arrange(layout: OutputLayout): void {
+  arrange(layout: OutputLayout, mesh: VenueMesh | null): void {
     this.#layout = layout;
+    this.#mesh = mesh;
     if (this.#loaded) this.#post();
   }
 
@@ -83,9 +93,16 @@ export class ReceiverFrame {
   }
 
   #post(): void {
-    this.#iframe.contentWindow?.postMessage(
-      envelope<LayoutMessage>({ type: "layout", layout: this.#layout }),
-      this.#runOrigin
-    );
+    const send = (message: LayoutMessage | VenueMessage) =>
+      this.#iframe.contentWindow?.postMessage(
+        envelope(message),
+        this.#runOrigin
+      );
+    // 並びは模型の番号を指すので、模型を先に送る。
+    if (this.#mesh !== null && this.#mesh !== this.#sent) {
+      send({ type: "venue", mesh: this.#mesh });
+      this.#sent = this.#mesh;
+    }
+    send({ type: "layout", layout: this.#layout });
   }
 }

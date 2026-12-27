@@ -24,9 +24,21 @@ import {
   type Rect,
   type Size,
 } from "./cast-geometry";
+import {
+  MAX_CAST_PLACEMENTS,
+  parseOutputView,
+  type OutputView,
+} from "./cast-view";
 
-/** 設定の形の版。形を変えたら上げる。版 1 は保存した例が無く、読まない (ADR 0151 決定 5)。 */
+/**
+ * 設定の形の版。版 1 は保存した例が無く、読まない (ADR 0151 決定 5)。
+ *
+ * - 2: 出力の上に、面の四隅を手で置く
+ * - 3: 版 2 に、投影面ごとの配置 (`placements`) を足した形 (ADR 1393)。配置が無ければ版 2 のままにし、
+ *   前の版の画面でも開けるようにする
+ */
 export const CAST_MAPPING_VERSION = 2;
+export const CAST_PLACED_VERSION = 3;
 
 /** 仮想キャンバスと出力の一辺の上限。WebGL のテクスチャの大きさの、ほぼどこでも通る上限。 */
 export const MAX_CAST_CANVAS_EDGE = 8192;
@@ -59,6 +71,8 @@ export type CastMask = readonly Point[];
 
 /** 出力の識別子の長さの上限。 */
 const MAX_OUTPUT_CODE = 100;
+/** 投影面の識別子の長さの上限。立体の識別子に、面の名前が付く。 */
+const MAX_SURFACE_CODE = 120;
 
 /** 出力 1 つぶんの合わせ込み。 */
 export interface CastOutput {
@@ -71,16 +85,32 @@ export interface CastOutput {
   /** 並びが重なり順 (後ろほど前に描く)。 */
   readonly faces: readonly CastFace[];
   readonly masks: readonly CastMask[];
+  /** 現場のずれを直す、出力の四隅の行き先。模型から計算した絵にだけ効く。 */
+  readonly correction?: Quad;
+}
+
+/**
+ * 投影面 1 つへの配置 (ADR 1393)。作品の範囲と、面の上の置き場所を別々に持つ。
+ */
+export interface CastPlacement {
+  /** ステージの投影面の識別子。模型に無い面を指していてもよい (映さない)。 */
+  readonly surface: string;
+  /** 仮想キャンバス上の切り出し範囲。 */
+  readonly source: Rect;
+  /** 面の上の四隅。面の中央が原点で、右と下へ数える。長さは m。 */
+  readonly area: Quad;
 }
 
 /** マッピングの設定。 */
 export interface CastMapping {
-  readonly version: typeof CAST_MAPPING_VERSION;
+  readonly version: typeof CAST_MAPPING_VERSION | typeof CAST_PLACED_VERSION;
   readonly canvas: Size;
   /** 作品のキャンバスが仮想キャンバスと違う大きさのときの合わせ方 (ADR 0119 決定 4)。 */
   readonly fit: CastFitMode;
   /** ステージの出力と同じ並び。 */
   readonly outputs: readonly CastOutput[];
+  /** あれば、出力の絵は模型から計算し、出力の `faces` は使わない。並びが重なり順。 */
+  readonly placements?: readonly CastPlacement[];
 }
 
 /** 受け側 1 つに渡す分。 */
@@ -88,6 +118,8 @@ export interface OutputLayout {
   readonly canvas: Size;
   readonly fit: CastFitMode;
   readonly output: CastOutput;
+  /** 模型から計算した見え方。あれば `faces` の代わりに描く。 */
+  readonly view?: OutputView;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -178,6 +210,38 @@ function readSource(value: unknown, canvas: Size): Rect | null {
     : null;
 }
 
+/** 面の上の座標の上限 (m)。 */
+const MAX_AREA = 10_000;
+/** 面の上の四隅で認める、最も小さい曲がり (m²)。1 mm 四方。 */
+const MIN_AREA_TURN = 1e-6;
+
+function readPlacement(value: unknown, canvas: Size): CastPlacement | null {
+  if (!isRecord(value) || !isRecord(value.area)) return null;
+  const { surface } = value;
+  const source = readSource(value.source, canvas);
+  if (
+    source === null ||
+    typeof surface !== "string" ||
+    surface === "" ||
+    surface.length > MAX_SURFACE_CODE
+  )
+    return null;
+  const area: Partial<Record<(typeof QUAD_CORNERS)[number], Point>> = {};
+  for (const corner of QUAD_CORNERS) {
+    const point = value.area[corner];
+    if (!isRecord(point)) return null;
+    const { x, y } = point;
+    if (!isFiniteNumber(x) || !isFiniteNumber(y)) return null;
+    if (Math.max(Math.abs(x), Math.abs(y)) > MAX_AREA) return null;
+    area[corner] = { x, y };
+  }
+  const quad = area as Quad;
+  return isConvexQuad(quad) &&
+    quadTurns(quad).every((turn) => Math.abs(turn) >= MIN_AREA_TURN)
+    ? { surface, source, area: quad }
+    : null;
+}
+
 function readOutput(value: unknown, canvas: Size): CastOutput | null {
   if (!isRecord(value)) return null;
   const size = readSize(value.size);
@@ -199,23 +263,47 @@ function readOutput(value: unknown, canvas: Size): CastOutput | null {
     (typeof code !== "string" || code === "" || code.length > MAX_OUTPUT_CODE)
   )
     return null;
-  return faces === null || masks === null
+  const correction =
+    value.correction === undefined
+      ? undefined
+      : readQuad(value.correction, size);
+  return faces === null || masks === null || correction === null
     ? null
-    : { ...(code !== undefined && { code }), size, faces, masks };
+    : {
+        ...(code !== undefined && { code }),
+        size,
+        faces,
+        masks,
+        ...(correction !== undefined && { correction }),
+      };
 }
 
 /** 設定を検証して読む。知らない版・範囲の外・映せない四隅があれば null。 */
 export function parseCastMapping(value: unknown): CastMapping | null {
-  if (!isRecord(value) || value.version !== CAST_MAPPING_VERSION) return null;
+  if (!isRecord(value)) return null;
+  const { version } = value;
+  if (version !== CAST_MAPPING_VERSION && version !== CAST_PLACED_VERSION)
+    return null;
   const canvas = readSize(value.canvas);
   const fit = readFit(value.fit);
   if (canvas === null || fit === null) return null;
   const outputs = readList(value.outputs, 1, MAX_CAST_OUTPUTS, (item) =>
     readOutput(item, canvas)
   );
-  return outputs === null
+  if (outputs === null) return null;
+  if (value.placements === undefined)
+    return version === CAST_MAPPING_VERSION
+      ? { version, canvas, fit, outputs }
+      : null;
+  const placements = readList(
+    value.placements,
+    0,
+    MAX_CAST_PLACEMENTS,
+    (item) => readPlacement(item, canvas)
+  );
+  return placements === null
     ? null
-    : { version: CAST_MAPPING_VERSION, canvas, fit, outputs };
+    : { version: CAST_PLACED_VERSION, canvas, fit, outputs, placements };
 }
 
 /** 受け側に渡った分を検証して読む。基準は {@link parseCastMapping} と同じ。 */
@@ -225,7 +313,10 @@ export function parseOutputLayout(value: unknown): OutputLayout | null {
   const fit = readFit(value.fit);
   if (canvas === null || fit === null) return null;
   const output = readOutput(value.output, canvas);
-  return output === null ? null : { canvas, fit, output };
+  if (output === null) return null;
+  if (value.view === undefined) return { canvas, fit, output };
+  const view = parseOutputView(value.view);
+  return view === null ? null : { canvas, fit, output, view };
 }
 
 /** 合わせ込む前の出力。仮想キャンバスの全体を、縦横比を保って 1 面に収める。 */

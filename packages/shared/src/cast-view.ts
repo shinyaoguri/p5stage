@@ -1,0 +1,135 @@
+/**
+ * 模型から計算した出力の絵 (#1393 / ADR 0151 決定 5・ADR 1393)。
+ *
+ * 計算は cast の画面、描画は受け側 (preview) が受け持つので、渡す形と検証をここに置く。
+ * 受け側はステージもプロジェクタも知らず、三角形と行列だけを受け取る。
+ */
+
+import type { Rect } from "./cast-geometry";
+
+/** ステージの座標 (x, y, z, 1) に掛ける 3 行 4 列の行列。行の順に並べる。 */
+export type Matrix34 = readonly number[];
+
+/** 続きの三角形のまとまり。投影面 1 つか、ディスプレイの画面 1 つ。 */
+export interface VenuePart {
+  /** 最初の頂点の番号と、頂点の数。 */
+  readonly start: number;
+  readonly count: number;
+  /** 裏からの光を通すか。GLB だけが通す (ADR 0151 の追記 #1201)。 */
+  readonly oneSided: boolean;
+}
+
+/** 模型の三角形。ステージの座標 (m) で、3 頂点ずつ並べる。 */
+export interface VenueMesh {
+  readonly points: Float32Array;
+  readonly parts: readonly VenuePart[];
+}
+
+/** 投影面 1 つに置いた映像。 */
+export interface ViewDraw {
+  readonly part: number;
+  /** ステージの点から、仮想キャンバスの点 (同次座標) への行列。 */
+  readonly place: Matrix34;
+  /** 仮想キャンバスの切り出し範囲。外は描かない。 */
+  readonly source: Rect;
+}
+
+/** 出力 1 つの見え方。 */
+export interface OutputView {
+  /** ステージの点から、出力の画素 (同次座標) への行列。現場の補正を含む。 */
+  readonly matrix: Matrix34;
+  /** ステージの点の、レンズからの奥行き (m) を出す 4 つの係数。 */
+  readonly depth: readonly number[];
+  /** ディスプレイなら、その画面の番号。ほかの物に遮られず、画面の中だけを出す。 */
+  readonly alone: number | null;
+  /** 並びが重なり順。 */
+  readonly draws: readonly ViewDraw[];
+}
+
+/** 頂点の数の上限。GLB の大きさの上限 (ADR 0118) から出うる数より大きく取る。 */
+export const MAX_VENUE_POINTS = 6_000_000;
+export const MAX_VENUE_PARTS = 100_000;
+/** 投影面に置ける映像の数の上限。 */
+export const MAX_CAST_PLACEMENTS = 128;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isIndex = (value: unknown, below: number): value is number =>
+  Number.isInteger(value) &&
+  (value as number) >= 0 &&
+  (value as number) < below;
+
+function readNumbers(value: unknown, length: number): number[] | null {
+  return Array.isArray(value) &&
+    value.length === length &&
+    value.every(Number.isFinite)
+    ? (value as number[])
+    : null;
+}
+
+export function parseVenueMesh(value: unknown): VenueMesh | null {
+  if (!isRecord(value)) return null;
+  const { points, parts } = value;
+  if (
+    !(points instanceof Float32Array) ||
+    points.length % 9 !== 0 ||
+    points.length > MAX_VENUE_POINTS * 3 ||
+    !points.every(Number.isFinite) ||
+    !Array.isArray(parts) ||
+    parts.length > MAX_VENUE_PARTS
+  )
+    return null;
+  const total = points.length / 3;
+  const read: VenuePart[] = [];
+  for (const part of parts as unknown[]) {
+    if (!isRecord(part)) return null;
+    const { start, count, oneSided } = part;
+    if (
+      !isIndex(start, total) ||
+      !isIndex(count, total - start + 1) ||
+      typeof oneSided !== "boolean"
+    )
+      return null;
+    read.push({ start, count, oneSided });
+  }
+  return { points, parts: read };
+}
+
+export function parseOutputView(value: unknown): OutputView | null {
+  if (!isRecord(value) || !Array.isArray(value.draws)) return null;
+  const matrix = readNumbers(value.matrix, 12);
+  const depth = readNumbers(value.depth, 4);
+  const { alone } = value;
+  if (
+    matrix === null ||
+    depth === null ||
+    (alone !== null && !isIndex(alone, MAX_VENUE_PARTS)) ||
+    value.draws.length > MAX_CAST_PLACEMENTS
+  )
+    return null;
+  const draws: ViewDraw[] = [];
+  for (const draw of value.draws as unknown[]) {
+    if (!isRecord(draw) || !isRecord(draw.source)) return null;
+    const place = readNumbers(draw.place, 12);
+    const { x, y, width, height } = draw.source;
+    const source = readNumbers([x, y, width, height], 4);
+    if (
+      place === null ||
+      source === null ||
+      !isIndex(draw.part, MAX_VENUE_PARTS)
+    )
+      return null;
+    draws.push({
+      part: draw.part,
+      place,
+      source: {
+        x: source[0]!,
+        y: source[1]!,
+        width: source[2]!,
+        height: source[3]!,
+      },
+    });
+  }
+  return { matrix, depth, alone, draws };
+}

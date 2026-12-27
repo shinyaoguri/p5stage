@@ -11,6 +11,7 @@ import type {
   OutputLayout,
   ReceiverMetrics,
   ReceiverState,
+  VenueMesh,
 } from "@p5stage/shared";
 
 import type { OutputView } from "./environment-check";
@@ -48,6 +49,7 @@ export class OutputWindow {
   #view: OutputView | null = null;
   #runOrigin: string | null = null;
   #layout: OutputLayout;
+  #mesh: VenueMesh | null = null;
   #black = false;
   #mark: number | null = null;
 
@@ -109,9 +111,10 @@ export class OutputWindow {
   }
 
   /** 映す並びを替える。窓を閉じても覚えておき、組み直すたびに使う。 */
-  arrange(layout: OutputLayout): void {
+  arrange(layout: OutputLayout, mesh: VenueMesh | null): void {
     this.#layout = layout;
-    this.#receiver?.arrange(layout);
+    this.#mesh = mesh;
+    this.#receiver?.arrange(layout, mesh);
     if (this.#window !== null && this.#ready) this.#drawMark(this.#window);
   }
 
@@ -154,6 +157,7 @@ export class OutputWindow {
         place: "output",
         runOrigin: this.#runOrigin,
         layout: this.#layout,
+        mesh: this.#mesh,
         onState: (state) => {
           this.#receiverState = state;
           this.#events.onChange();

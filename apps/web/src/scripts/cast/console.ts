@@ -116,6 +116,7 @@ export function setUpConsole(root: HTMLElement): void {
   const keys = new KeyRelay((phase, key) => main.sendKey(phase, key));
   // ステージを開かなければ、仮想キャンバスと同じ大きさの出力が 1 つ。
   const editor = new MappingEditor(VIRTUAL_CANVAS, [VIRTUAL_CANVAS], () => {
+    void loadVenue();
     syncOutputs();
     mapping.render();
     saves.render();
@@ -126,6 +127,8 @@ export function setUpConsole(root: HTMLElement): void {
   const outputs: OutputWindow[] = [];
   /** ステージで付けた機器の名前。ステージを開いていなければ空。 */
   let outputNames: string[] = [];
+  /** 開いたステージのうち、模型をまだ読み始めていないもの。 */
+  let unread: Stage | null = null;
   const openOutputs = () => outputs.filter((output) => output.isOpen);
 
   /** 出力窓の数と映す並びを、設定に合わせる。 */
@@ -135,8 +138,35 @@ export function setUpConsole(root: HTMLElement): void {
     for (let index = 0; index < length; index += 1) {
       const layout = editor.layout(index);
       const output = outputs[index];
-      if (output !== undefined) output.arrange(layout);
+      const mesh = editor.venue?.mesh ?? null;
+      if (output !== undefined) output.arrange(layout, mesh);
       else outputs.push(createOutput(layout));
+    }
+  }
+
+  /** 面ごとの配置があれば、出力の絵の計算に使う模型を読む。読めなければ、出力は黒のまま。 */
+  async function loadVenue(): Promise<void> {
+    if (unread === null || editor.mapping.placements === undefined) return;
+    const stage = unread;
+    const { id, scene } = stage;
+    unread = null;
+    try {
+      const venue = await import("../../components/stages/venue-mesh");
+      editor.setVenue(
+        await venue.loadVenue(scene, async (hash) => {
+          const response = await fetch(
+            new URL(`/api/stages/${encodeURIComponent(id)}/${hash}`, web),
+            { credentials: "include", redirect: "error" }
+          );
+          if (!response.ok) throw new Error(String(response.status));
+          return new Uint8Array(await response.arrayBuffer());
+        })
+      );
+    } catch {
+      // 次に設定を変えたときに、もう一度読む。
+      unread = stage;
+      warning = t.venueUnread;
+      render();
     }
   }
 
@@ -553,6 +583,7 @@ export function setUpConsole(root: HTMLElement): void {
       if (!response.ok) throw new Error(String(response.status));
       const stage = (await response.json()) as Stage;
       const targets = outputsOf(stage.scene);
+      unread = stage;
       editor.setOutputs(
         targets.map(({ width, height, code }) => ({ width, height, code }))
       );

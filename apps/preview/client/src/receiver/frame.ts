@@ -4,11 +4,14 @@ import {
   QUAD_CORNERS,
   fitRect,
   rectQuad,
+  type Matrix34,
   type OutputLayout,
   type Point,
   type Quad,
+  type Rect,
   type ReceiverState,
   type Size,
+  type VenueMesh,
 } from "@p5stage/shared";
 
 import type { CanvasSource } from "./canvas-source";
@@ -30,6 +33,9 @@ export function wholePicture(content: Size, window: Size): Picture {
   };
 }
 
+const rows = (m: Matrix34) =>
+  [m.slice(0, 4), m.slice(4, 8), m.slice(8, 12)] as const;
+
 /**
  * 合わせた並び (#1225) を、窓の画素と、映像を 0〜1 とした切り出し範囲に直す。
  *
@@ -37,9 +43,10 @@ export function wholePicture(content: Size, window: Size): Picture {
  * - 出力 → 窓: 縦横比を保って中央に収める。窓がプロジェクタの解像度と同じ形なら、ぴったり重なる
  */
 export function mappedPicture(
-  { canvas, fit, output }: OutputLayout,
+  { canvas, fit, output, view }: OutputLayout,
   content: Size,
-  window: Size
+  window: Size,
+  mesh: VenueMesh | null = null
 ): Picture {
   const placed = fitRect(content, canvas, fit);
   const shown = fitRect(output.size, window, "contain");
@@ -48,19 +55,54 @@ export function mappedPicture(
     x: shown.x + x * scale,
     y: shown.y + y * scale,
   });
+  const toContent = (source: Rect): Rect => ({
+    x: (source.x - placed.x) / placed.width,
+    y: (source.y - placed.y) / placed.height,
+    width: source.width / placed.width,
+    height: source.height / placed.height,
+  });
+  const masks = output.masks.map((points) => points.map(toWindow));
+  if (view !== undefined) {
+    // 模型が届く前に、合わせる前の絵を会場に出さない。
+    if (mesh === null) return NOTHING;
+    const [mx, my, mw] = rows(view.matrix);
+    return {
+      faces: [],
+      masks,
+      venue: {
+        mesh,
+        // 窓の余りへはみ出させない。
+        clip: shown,
+        matrix: [
+          ...mx.map((n, i) => n * scale + mw[i]! * shown.x),
+          ...my.map((n, i) => n * scale + mw[i]! * shown.y),
+          ...mw,
+        ],
+        depth: view.depth,
+        alone: view.alone,
+        draws: view.draws.map(({ part, place, source }) => {
+          const [px, py, pw] = rows(place);
+          return {
+            part,
+            place: [
+              ...px.map((n, i) => (n - pw[i]! * placed.x) / placed.width),
+              ...py.map((n, i) => (n - pw[i]! * placed.y) / placed.height),
+              ...pw,
+            ],
+            source: toContent(source),
+          };
+        }),
+      },
+    };
+  }
   return {
     faces: output.faces.map(({ source, quad }) => ({
-      source: {
-        x: (source.x - placed.x) / placed.width,
-        y: (source.y - placed.y) / placed.height,
-        width: source.width / placed.width,
-        height: source.height / placed.height,
-      },
+      source: toContent(source),
       quad: Object.fromEntries(
         QUAD_CORNERS.map((corner) => [corner, toWindow(quad[corner])])
       ) as unknown as Quad,
     })),
-    masks: output.masks.map((points) => points.map(toWindow)),
+    masks,
   };
 }
 

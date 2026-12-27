@@ -81,7 +81,7 @@ function main(): void {
         // 並びが届くまでは黒。合わせる前の絵を会場に出さない。
         return inbox.latest === null
           ? NOTHING
-          : mappedPicture(inbox.latest, content, canvas);
+          : mappedPicture(inbox.latest, content, canvas, inbox.venue);
       })
     );
     const fps = meter.tick(now);

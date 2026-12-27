@@ -149,11 +149,19 @@ export class MappingSaves {
     const resized = this.#editor.open(stored.mapping);
     this.#name.value = stored.name;
     this.#remember(stored);
-    // 面はまだ出力の上の位置で持つので、プロジェクタが動いただけでも合わなくなる (ADR 0151 の追記)。
+    // 出力の上の位置で持つ面・マスク・補正は、プロジェクタが動いただけでも合わなくなる。投影面への配置は、
+    // 投影面の形が変わったときだけ確かめればよい (ADR 0151 決定 7・ADR 1393)。
+    const { placements, outputs } = stored.mapping;
+    const onSurfaces =
+      placements !== undefined &&
+      outputs.every(({ masks, correction }) => !masks.length && !correction);
+    const moved = onSurfaces
+      ? stored.stageShapeVersion !== stage.shapeVersion
+      : stored.stageVersion !== stage.version;
     this.#notice =
       resized > 0
         ? t.outputsReset(resized)
-        : stored.stageVersion !== stage.version
+        : moved
           ? t.stageMoved(stored.stageVersion, stage.version)
           : "";
   }

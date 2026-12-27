@@ -12,6 +12,7 @@
 
 import type { Size } from "./cast-geometry";
 import { parseOutputLayout, type OutputLayout } from "./cast-mapping";
+import { parseVenueMesh, type VenueMesh } from "./cast-view";
 import { unwrap } from "./protocol";
 
 /**
@@ -119,4 +120,15 @@ export interface LayoutMessage {
 export function parseLayoutMessage(value: unknown): OutputLayout | null {
   const message = unwrap(value) as { type?: unknown; layout?: unknown } | null;
   return message?.type === "layout" ? parseOutputLayout(message.layout) : null;
+}
+
+/** cast → 受け側: 模型の三角形。重いので、並びとは別に、変わったときだけ送る。 */
+export interface VenueMessage {
+  readonly type: "venue";
+  readonly mesh: VenueMesh;
+}
+
+export function parseVenueMessage(value: unknown): VenueMesh | null {
+  const message = unwrap(value) as { type?: unknown; mesh?: unknown } | null;
+  return message?.type === "venue" ? parseVenueMesh(message.mesh) : null;
 }

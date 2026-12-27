@@ -234,6 +234,7 @@ export type {
 
 export {
   CAST_MAPPING_VERSION,
+  CAST_PLACED_VERSION,
   CAST_OUTPUT_OVERSHOOT,
   MAX_CAST_CANVAS_EDGE,
   MAX_CAST_FACES,
@@ -251,8 +252,18 @@ export type {
   CastMapping,
   CastMask,
   CastOutput,
+  CastPlacement,
   OutputLayout,
 } from "./cast-mapping";
+
+export { MAX_CAST_PLACEMENTS } from "./cast-view";
+export type {
+  Matrix34,
+  OutputView,
+  VenueMesh,
+  VenuePart,
+  ViewDraw,
+} from "./cast-view";
 
 export {
   environmentOrigins,
@@ -265,6 +276,7 @@ export {
   RECEIVER_STATES,
   parseLayoutMessage,
   parseReceiverMessage,
+  parseVenueMessage,
   readReceiverPlace,
   receiverUrl,
 } from "./cast-receiver";
@@ -273,6 +285,7 @@ export type {
   ReceiverMessage,
   ReceiverMetrics,
   ReceiverPlace,
+  VenueMessage,
   ReceiverState,
 } from "./cast-receiver";
 
