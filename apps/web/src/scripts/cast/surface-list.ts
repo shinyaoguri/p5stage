@@ -9,7 +9,7 @@ import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
 import { stageNames } from "../../lib/i18n/stage-names";
 import type { Venue, VenueSurface } from "../../lib/stages/venue-view";
 import { pageLocale } from "../ui/page-locale";
-import type { MappingEditor } from "./mapping";
+import type { MappingEditor, Solo } from "./mapping";
 
 const t = castSurfaceMessages(pageLocale());
 const names = stageNames(pageLocale());
@@ -54,6 +54,18 @@ export function surfaceLabel(venue: Venue | null, code: string): string {
   const label = plain(face);
   const same = [...surfaces.values()].filter((one) => plain(one) === label);
   return same.length > 1 ? `${label} (${names.code(face.solid.code)})` : label;
+}
+
+/** 選んだものだけを映しているときの、その名前。 */
+export function soloLabel(
+  venue: Venue | null,
+  code: string,
+  solo: Solo
+): string {
+  const solid = venue?.surfaces.get(code)?.solid;
+  return solo === "solid" && solid
+    ? names.name(solid.name)
+    : surfaceLabel(venue, code);
 }
 
 /** 一覧に出す並び。模型の立体の順で、模型に無い面に置いたものは最後。 */

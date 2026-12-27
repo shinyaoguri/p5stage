@@ -277,3 +277,34 @@ describe("表示切替とロック (#1427)", () => {
     expect(editor.placement?.locked).toBeUndefined();
   });
 });
+
+describe("選んだものだけを映す (#1457)", () => {
+  const drawn = (editor: MappingEditor) => editor.layout(0).view!.draws.length;
+
+  it("面を選び直すと映る面も替わり、やめると元に戻る。設定は変わらない", () => {
+    const { editor } = setUp();
+    for (const code of ["A前", "A右", "C前"]) {
+      editor.selectSurface(code);
+      editor.place();
+    }
+    const { mapping } = editor;
+    const part = (code: string) => editor.venue!.surfaces.get(code)!.part;
+    const parts = () => editor.layout(0).view!.draws.map((draw) => draw.part);
+    expect(drawn(editor)).toBe(3);
+
+    editor.setSolo("surface");
+    expect(parts()).toEqual([part("C前")]);
+    editor.selectSurface("A右");
+    expect(parts()).toEqual([part("A右")]);
+    editor.setSolo("solid");
+    expect(parts()).toEqual([part("A前"), part("A右")]);
+    // 模擬投影も、出力窓と同じ絵を当てる。
+    expect(editor.beams()[0]!.layout).toEqual(editor.layout(0));
+    editor.selectSurface(null);
+    expect(drawn(editor)).toBe(3);
+
+    editor.setSolo(null);
+    expect(drawn(editor)).toBe(3);
+    expect(editor.mapping).toBe(mapping);
+  });
+});
