@@ -7,7 +7,7 @@
  *   出された作品とページはそのまま読める。開け直すと元に戻る
  * - 受付の欄は主催にだけ出る。メンバーが API に直に送っても 404
  * - 複製すると、コレクションの形 (準備中・締切も) と設定をコピーした新しいスタジオができ、
- *   作品とメンバーは持ち越さない。複製した人が主催になり、受付は開いた状態で始まる
+ *   主催のピック (#1430) も写す。メンバーの作品とメンバーは持ち越さない。複製した人が主催になり、受付は開いた状態で始まる
  */
 
 import { expect, test } from "@playwright/test";
@@ -30,7 +30,7 @@ import {
   openSettings,
   saveMemberSketch,
 } from "./studio-helpers";
-import { answerConfirm } from "./helpers";
+import { answerConfirm, openEditor, saveNewSketch } from "./helpers";
 
 test.describe("受付の終了", () => {
   test("閉じると出す・取り下げるができず、開け直すと戻る", async ({
@@ -122,7 +122,7 @@ test.describe("受付の終了", () => {
 });
 
 test.describe("次の回のための複製", () => {
-  test("コレクションと設定をコピーし、作品とメンバーは持ち越さない", async ({
+  test("コレクションと設定・主催のピックをコピーし、メンバーとその作品は持ち越さない", async ({
     page,
     browser,
   }) => {
@@ -132,12 +132,27 @@ test.describe("次の回のための複製", () => {
       title: sourceTitle,
       description: "前期",
     });
+    await openEditor(page);
+    const lesson = await saveNewSketch(page, "教材", "unlisted");
+    await gotoStudio(page, id);
     await addCollection(page, {
       title: "第 1 回",
       description: "circle() を使う",
       deadline: "2099-04-17T23:59",
     });
     await addCollection(page, { title: "第 2 回 (準備中)", draft: true });
+    await gotoCollection(page, "第 1 回");
+    const cid = await collection(page, "第 1 回").getAttribute(
+      "data-collection-id"
+    );
+    expect(
+      await callApi(
+        page,
+        "POST",
+        `/api/studios/${id}/collections/${cid ?? ""}/entries`,
+        { sketch: lesson, hideCode: true }
+      )
+    ).toBe(200);
     await gotoCollection(page, "第 1 回");
     const sourceDeadline = await collection(page, "第 1 回")
       .locator("[data-deadline-line] time")
@@ -189,10 +204,10 @@ test.describe("次の回のための複製", () => {
     );
     await expect(page.locator("#studio-members .count")).toHaveText("0");
 
-    // コレクションの形は写り、作品は持ち越さない。準備中は準備中のまま。
+    // コレクションの形とピックは写り、メンバーの作品は持ち越さない。準備中は準備中のまま。
     await expect(
       folder(page, "第 1 回").locator("[data-folder-count]")
-    ).toHaveText("0 作品");
+    ).toHaveText("1 作品");
     await expect(
       folder(page, "第 2 回 (準備中)").locator("[data-draft-mark]")
     ).toBeVisible();
@@ -204,5 +219,8 @@ test.describe("次の回のための複製", () => {
       sourceDeadline ?? ""
     );
     await expect(entry(page, "第 1 回", "元の回の作品")).toHaveCount(0);
+    await expect(entry(page, "第 1 回", "教材")).toContainText(
+      "コードは伏せてあります"
+    );
   });
 });

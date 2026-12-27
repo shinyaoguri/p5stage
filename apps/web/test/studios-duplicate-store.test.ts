@@ -1,8 +1,8 @@
 /**
  * 次の回のための複製の書き込み (#272)。
  *
- * 写すのは設定 (見える範囲・参加の仕方・既定のライセンス) とコレクションだけで、
- * 作品・メンバー・招待の鍵・受付の終了は持ち越さない。主催でなければ何も作らない。
+ * 写すのは設定 (見える範囲・参加の仕方・既定のライセンス) とコレクション、主催のピック
+ * (#1430) だけで、メンバーの作品・メンバー・招待の鍵・受付の終了は持ち越さない。主催でなければ何も作らない。
  * どれも SQL の中にある性質なので、Node 同梱の SQLite (`node:sqlite`) に実際の
  * マイグレーションを全部当てて確かめる。D1 の `batch()` は 1 つのトランザクションで
  * 当てる (どれかが落ちれば全部巻き戻る) ので、ここでもそう真似る。
@@ -207,7 +207,7 @@ describe("duplicateStudio", () => {
     ]);
   });
 
-  it("作品・メンバー・招待の鍵は持ち越さない。複製した人だけが主催になる", async () => {
+  it("メンバーの作品・メンバー・招待の鍵は持ち越さない。複製した人だけが主催になる", async () => {
     const created = await duplicateStudio(db, SOURCE, CO_HOST, INPUT, NOW);
     const id = created?.studio.id ?? "";
 
@@ -229,6 +229,96 @@ describe("duplicateStudio", () => {
       ?.invite_token;
     expect(token).not.toBe("old-token");
     expect(created?.inviteToken).toBe(token);
+  });
+
+  describe("主催が並べた教材 (#1430 / ADR 1430)", () => {
+    const picks = (id: string) =>
+      rows(
+        `SELECT c.title, e.sketch_id AS sketch, e.kind, e.added_by AS by,
+                e.added_revision AS revision, e.exposed, e.hide_code AS hidden,
+                e.award, e.gist_clone AS clone, e.position
+           FROM studio_entries e JOIN studio_collections c ON c.id = e.collection_id
+          WHERE c.studio_id = ?
+          ORDER BY c.position, e.position IS NULL, e.position,
+                   e.kind = 'pick' DESC, e.added_at, e.sketch_id`,
+        id
+      );
+    /** 主催のピックを置く。`Pick…` の番号の大きいものほど先に置いた並びにする。 */
+    const pick = (
+      sketch: string,
+      at: number,
+      values: {
+        collection?: string;
+        hidden?: number;
+        exposed?: number;
+        position?: number | null;
+        owner?: number;
+      } = {}
+    ) =>
+      sqlite.exec(
+        `INSERT INTO sketches (id, owner_id, gist_id, title, visibility, current_revision, created_at, updated_at)
+           VALUES ('${sketch}', ${values.owner ?? HOST}, 'g-${sketch}', 'p', 'unlisted', 'now-${sketch}', 0, 0);
+         INSERT INTO studio_entries
+             (collection_id, sketch_id, added_by, added_at, added_revision, kind, hide_code, exposed, position)
+           VALUES ('${values.collection ?? "col-a"}', '${sketch}', ${HOST}, ${at}, 'old', 'pick',
+                   ${values.hidden ?? 0}, ${values.exposed ?? 1}, ${values.position ?? "NULL"})`
+      );
+
+    it("回ごとに、並び順とコードを隠す設定を付けて写す。提出は写さない", async () => {
+      pick("Pick000000000009", CREATED);
+      pick("Pick000000000005", CREATED + 1, { hidden: 1 });
+      pick("Pick000000000001", CREATED + 2, { owner: MEMBER });
+      pick("Pick000000000003", CREATED, { collection: "col-b" });
+      const created = await duplicateStudio(db, SOURCE, CO_HOST, INPUT, NOW);
+
+      const copied = {
+        kind: "pick",
+        by: CO_HOST,
+        exposed: 1,
+        hidden: 0,
+        award: null,
+        clone: 0,
+        position: null,
+      };
+      expect(picks(created?.studio.id ?? "")).toEqual(
+        (
+          [
+            ["第 1 回", "Pick000000000009", 0],
+            ["第 1 回", "Pick000000000005", 1],
+            ["第 1 回", "Pick000000000001", 0],
+            ["第 2 回", "Pick000000000003", 0],
+          ] as const
+        ).map(([title, sketch, hidden]) => ({
+          ...copied,
+          title,
+          sketch,
+          hidden,
+          // 置き直したときと同じく、今の版を指す。
+          revision: `now-${sketch}`,
+        }))
+      );
+    });
+
+    it("主催が並べ替えた順も写す", async () => {
+      pick("Pick000000000001", CREATED, { position: 2 });
+      pick("Pick000000000002", CREATED + 1, { position: 0 });
+      const created = await duplicateStudio(db, SOURCE, HOST, INPUT, NOW);
+      expect(
+        picks(created?.studio.id ?? "").map(({ sketch }) => sketch)
+      ).toEqual(["Pick000000000002", "Pick000000000001"]);
+    });
+
+    it("削除した作品は写さず、外に出していなかった限定公開の作品は出さないまま写す", async () => {
+      pick("Pick000000000001", CREATED);
+      pick("Pick000000000002", CREATED + 1, { exposed: 0 });
+      sqlite.exec(
+        "UPDATE sketches SET deleted_at = 1 WHERE id = 'Pick000000000001'"
+      );
+      const created = await duplicateStudio(db, SOURCE, HOST, INPUT, NOW);
+      expect(picks(created?.studio.id ?? "")).toMatchObject([
+        { sketch: "Pick000000000002", exposed: 0 },
+      ]);
+    });
   });
 
   it("元のスタジオには触らない", async () => {

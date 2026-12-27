@@ -3,8 +3,8 @@
  *
  * 毎学期の授業や定期開催のワークショップ・勉強会で、前の回のスタジオの**形**だけを
  * コピーして新しいスタジオを作る。コピーするのはコレクション (タイトル・説明・並び・
- * 準備中・主催だけ・締切) と設定で、作品とメンバーは持ち越さない (ストアの
- * `duplicateStudio`)。
+ * 準備中・主催だけ・締切) と設定、主催が並べた教材 (ピック — #1430) で、メンバーと
+ * メンバーの作品は持ち越さない (ストアの `duplicateStudio`)。
  *
  * 締切は、元のスタジオを作ってから今までの経過を**週単位に丸めた**幅だけ後ろへずらす。
  * 週の回数で開く集まりで、曜日と時刻がそのまま揃うように。ずれが合わなければ、
@@ -35,8 +35,10 @@ export function shiftDeadline(
   return Math.min(deadlineAt + offset, DEADLINE_MAX);
 }
 
-/** 複製するコレクション 1 つぶんの値。ID・作品・時刻は持たない。 */
+/** 複製するコレクション 1 つぶんの値。自分の ID・作品・時刻は持たない。 */
 export interface DuplicatedCollection {
+  /** 元のコレクション。主催のピックをここから写す (#1430)。 */
+  readonly sourceId: string;
   readonly title: string;
   readonly description: string;
   readonly position: number;
@@ -68,6 +70,7 @@ export function duplicateCollections(
   return [...collections]
     .sort((a, b) => a.position - b.position)
     .map((collection, position) => ({
+      sourceId: collection.id,
       title: collection.title,
       description: collection.description,
       position,
