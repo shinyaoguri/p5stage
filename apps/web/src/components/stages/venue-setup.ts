@@ -1,12 +1,12 @@
 /** 出力の数と種類を決め、ディスプレイの大きさと間隔から空間を作る画面 (#1449 / ADR 1449)。 */
 import { stageVenueMessages } from "../../lib/i18n/stage-venue";
 import {
+  freeCode,
   inchesOf,
   lapMax,
   nextPanel,
   placesOf,
-  projected,
-  roughProjectors,
+  roughProjector,
   SIDES,
   sized,
   stacked,
@@ -14,7 +14,14 @@ import {
   type Panel,
   type Side,
 } from "../../lib/stages/display-row";
-import type { Stage, StageScene } from "../../lib/stages/model";
+import {
+  lampNumber,
+  outputsOf,
+  projected,
+  type ProjectorDef,
+  type Stage,
+  type StageScene,
+} from "../../lib/stages/model";
 import {
   canListScreens,
   connectedScreens,
@@ -52,7 +59,15 @@ export function startVenueSetup(root: HTMLElement) {
   const venue: VenueDraft = {
     projectors: [...(stage?.scene.projectors ?? [])],
     ...(stage ? readVenue(stage.scene) : { panels: [], things: [] }),
-    panelName: (at) => (projected(panels[at]!) ? t.projected : t.panel)(at + 1),
+    // 番号は、どの手順でも Cast の出力の番号にそろえる (#1514)。
+    numberOf: (code) =>
+      outputsOf({ projectors: venue.projectors, solids: panels }).findIndex(
+        (output) => output.code === code
+      ) + 1,
+    panelName: (at) => {
+      const p = panels[at]!;
+      return (projected(p) ? t.projected : t.panel)(venue.numberOf(p.code));
+    },
   };
   const { panels } = venue;
   let screens: ConnectedScreen[] = [];
@@ -123,16 +138,19 @@ export function startVenueSetup(root: HTMLElement) {
   /**
    * プロジェクタごとの答え (#1477)。平らな面なら `panels` に画面を、立体なら `projectors` に
    * プロジェクタを置き、その識別子を持つ。まだ答えていなければ、どちらにも無い。
+   * 番号は答えを変えても同じで、識別子に入れるので、開き直しても並びが変わらない。
    */
-  const lamps: { target: "flat" | "solid" | null; code: string }[] = [
-    ...venue.projectors.map((p) => ({
-      target: "solid" as const,
-      code: p.code!,
-    })),
-    ...panels
-      .filter(projected)
-      .map((p) => ({ target: "flat" as const, code: p.code })),
-  ];
+  const lamps: {
+    target: "flat" | "solid" | null;
+    code: string;
+    n: number;
+  }[] = outputsOf({ projectors: venue.projectors, solids: panels })
+    .filter(({ code }) => !panels.some((p) => p.code === code && !projected(p)))
+    .map(({ code }, i) => ({
+      target: projected({ code }) ? "flat" : "solid",
+      code,
+      n: Number.isFinite(lampNumber(code)) ? lampNumber(code) : i + 1,
+    }));
   const drop = (at: number) =>
     panels.splice(0, Infinity, ...without(panels, at));
   function aim(lamp: (typeof lamps)[number], target: "flat" | "solid" | null) {
@@ -142,16 +160,18 @@ export function startVenueSetup(root: HTMLElement) {
       venue.projectors = venue.projectors.filter((p) => p.code !== lamp.code);
     lamp.target = target;
     if (target === "flat") {
-      const panel = nextPanel(panels, true);
+      const panel = nextPanel(panels, true, lamp.n);
       lamp.code = panel.code;
       panels.push(panel);
     } else if (target) {
-      const free = roughProjectors(max).find(
-        ({ code }) => !venue.projectors.some((p) => p.code === code)
-      )!;
-      lamp.code = free.code!;
-      venue.projectors = [...venue.projectors, free];
+      lamp.code = freeCode("PJ", venue.projectors, lamp.n);
+      const order = (p: ProjectorDef) =>
+        lamps.findIndex(({ code }) => code === p.code);
+      venue.projectors = [...venue.projectors, roughProjector(lamp.code)].sort(
+        (a, b) => order(a) - order(b)
+      );
     }
+    if (target) lamp.n = lampNumber(lamp.code);
   }
   const targets = find("[data-targets]");
   /** 台数が変わった分だけを足し引きする。 */
@@ -221,7 +241,8 @@ export function startVenueSetup(root: HTMLElement) {
     } else if (more) {
       // 続けて足す分は、同じ使い方のことが多い。
       const same = lamps.at(-1)?.target ?? null;
-      lamps.push({ target: null, code: "" });
+      const n = Math.max(0, ...lamps.map((lamp) => lamp.n)) + 1;
+      lamps.push({ target: null, code: "", n });
       aim(lamps.at(-1)!, same);
     } else {
       aim(lamps.at(-1)!, null);
@@ -383,7 +404,8 @@ export function startVenueSetup(root: HTMLElement) {
       panels,
       selected,
       { width: Math.round(width), height: Math.round(height) },
-      t.person
+      t.person,
+      venue.numberOf
     );
   }
   const items = () =>

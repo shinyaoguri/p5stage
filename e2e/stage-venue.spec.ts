@@ -257,14 +257,73 @@ test("平らな面に映すプロジェクタは、映った絵の大きさと�
   await next(page).click();
   await expect(setup(page).locator("[data-open]")).toHaveCount(2);
   await setup(page).locator("[data-forward]:visible").click();
-  await expect(setup(page).locator("[data-outputs] li")).toHaveCount(1);
+  // 番号は、どの手順でも、Cast や模型の出力の番号とも同じ (#1514)。
+  const row = setup(page).locator("[data-outputs] li");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("プロジェクタ 2");
+  await expect(row.locator(".vs-monitor text")).toHaveText("2");
+  await stored(page);
+  await page.reload();
+  await expect(setup(page)).toHaveAttribute("data-ready", "true");
+  await setup(page).locator("[data-back]:visible").click();
+  await expect(target(page, 0, "flat")).toBeChecked();
+  await expect(target(page, 1, "solid")).toBeChecked();
+  // 答えを入れ替えても、番号は入れ替わらない。
+  await target(page, 0, "solid").check();
+  await target(page, 1, "flat").check();
+  await next(page).click();
+  await expect(panel(page, 1)).toContainText("ディスプレイ 3");
+  await expect(panel(page, 2)).toContainText("プロジェクタの画面 2");
+  await expect(setup(page).locator('[data-pick="0"] + .number')).toHaveText(
+    "3"
+  );
+  await setup(page).locator("[data-forward]:visible").click();
+  await expect(row).toContainText("プロジェクタ 1");
   await stored(page);
   const mixed = (await saved(page)).scene;
-  expect(mixed.projectors).toHaveLength(1);
-  expect(mixed.solids.map((s: { code: string }) => s.code)).toEqual([
-    "PS1",
-    "DP1",
+  expect(mixed.projectors.map((p: { code: string }) => p.code)).toEqual([
+    "PJ1",
   ]);
+  expect(mixed.solids.map((s: { code: string }) => s.code)).toEqual([
+    "DP1",
+    "PS2",
+  ]);
+});
+
+test.describe("英語の表示", () => {
+  test.use({
+    extraHTTPHeaders: {
+      "X-Test-Environment": "production",
+      "X-Test-English": "production",
+    },
+  });
+  for (const width of [1024, 1280])
+    test(`幅 ${width} px で、右の欄が画面に収まる (#1515)`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 720 });
+      await page.goto("/edit");
+      await login(page);
+      await page.goto("/stages/new?start=venue");
+      await expect(setup(page)).toHaveAttribute("data-ready", "true");
+      await more(page, "display").click();
+      await more(page, "display").click();
+      const fits = async () => {
+        const side = setup(page).locator(".vs-side:visible");
+        const [right, over] = await side.evaluate((node) => [
+          node.getBoundingClientRect().right,
+          node.scrollWidth - node.clientWidth,
+        ]);
+        expect(right).toBeLessThanOrEqual(width);
+        expect(over).toBeLessThanOrEqual(0);
+      };
+      await fits();
+      await next(page).click();
+      await expect(
+        setup(page).getByText("Use this size and resolution for every display")
+      ).toBeVisible();
+      await fits();
+    });
 });
 
 test("平らな面のプロジェクタどうしは、重なりの幅を入れて並べられる (#1493)", async ({
@@ -424,7 +483,8 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
     await expect(picture(page).locator(".mark")).toHaveCount(0);
     await page.keyboard.press("b");
     await forward(page);
-    await expect(picture(page).locator(".edge")).toHaveCount(16);
+    // 壁の 4 本と、箱の見える 9 本。箱の裏側の 3 本は映さない (#1517)。
+    await expect(picture(page).locator(".edge")).toHaveCount(13);
 
     // 開き直すと、同じ所から続けられる。合わせた印は残らない。
     const closed = output.waitForEvent("close");
@@ -645,7 +705,7 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
     await forward(page);
     // ディスプレイの角も、位置をそろえる相手に選べる。
     await expect(setup(page).locator("[data-thing]")).toHaveText([
-      /ディスプレイ 1/,
+      /ディスプレイ 3/,
     ]);
     await add(page, "wall");
     await size(page, "width").fill("200");
