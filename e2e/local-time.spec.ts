@@ -42,8 +42,12 @@ function updatedTime(page: Page) {
 }
 
 /** `datetime` を指定したタイムゾーンで描いた文字 (サーバと同じ書式)。 */
-function expectedText(datetime: string, timeZone: string): string {
-  return formatDateTime(Date.parse(datetime), timeZone, "ja");
+function expectedText(
+  datetime: string,
+  timeZone: string,
+  dateOnly = false
+): string {
+  return formatDateTime(Date.parse(datetime), timeZone, "ja", dateOnly);
 }
 
 /**
@@ -58,10 +62,13 @@ async function mismatchedTimes(page: Page, timeZone: string) {
       elements.map((element) => ({
         datetime: element.getAttribute("datetime") ?? "",
         text: element.textContent ?? "",
+        // 系譜の派生した日は、日付だけを出す。
+        dateOnly: element.getAttribute("data-local-time") === "date",
       }))
     );
   return times.filter(
-    ({ datetime, text }) => text !== expectedText(datetime, timeZone)
+    ({ datetime, text, dateOnly }) =>
+      text !== expectedText(datetime, timeZone, dateOnly)
   );
 }
 

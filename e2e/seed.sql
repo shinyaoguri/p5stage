@@ -534,6 +534,14 @@ INSERT INTO sketches
    revision_checked_at, gist_deleted_at,
    forked_from_sketch_id, forked_from_revision)
 WITH people(n) AS (VALUES (1), (2), (3), (4)),
+-- 派生の派生 (系譜の木 — #1372)。上の 2 つは、1 番 → 2 の派生 → 3 の派生 → 1 の派生と 4 世代に
+-- 続く。下の 2 つは限定公開の派生の先で、1 番の木には出さず、自分の木は自分から始まる。
+nexts(id, owner, gist, title, days, origin) AS (VALUES
+  ('E2ERelayNext0123', 3, 123, 'E2E 連なりの三代目', 2, 'E2ERelayDerive12'),
+  ('E2ERelayNext1231', 1, 1231, 'E2E 連なりの四代目', 1, 'E2ERelayNext0123'),
+  ('E2ERelayNext0114', 4, 114, 'E2E 連なりの見えない先', 2, 'E2ERelayDerive11'),
+  ('E2ERelayNext1142', 2, 1142, 'E2E 連なりの見えない先の続き', 1, 'E2ERelayNext0114')
+),
 relay(id, owner, gist, title, visibility, days, origin) AS (
   SELECT 'E2ERelayOrigin0' || n, n, n, 'E2E 連なり ' || n, 'public', 10 + n, NULL
     FROM people WHERE n <= 3
@@ -543,6 +551,8 @@ relay(id, owner, gist, title, visibility, days, origin) AS (
          CASE WHEN o.n = d.n THEN 'unlisted' ELSE 'public' END,
          3 + o.n, 'E2ERelayOrigin0' || o.n
     FROM people o JOIN people d ON o.n = 1 OR (o.n <= 3 AND d.n <= 3 AND d.n <> o.n)
+  UNION ALL
+  SELECT id, owner, gist, title, 'public', days, origin FROM nexts
 )
 SELECT id, 464640 + owner, 'e2ed' || printf('%028d', gist), title, '', visibility,
        (unixepoch() - days * 86400 - owner) * 1000,

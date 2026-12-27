@@ -1,0 +1,94 @@
+---
+/**
+ * 作品の系譜を広げて見るページ (#1372 / ADR 0146)。元の作品から、枝分かれした派生を 1 本の木で
+ * 見せる。作品ページの「関連作品」から来る。
+ *
+ * **公開の作品にだけある。** 限定公開・削除・未保存などは、作品が無いときと同じ 404 にする。
+ * 限定公開の作品の系譜は、その作品のページのドロワーで見られる。
+ */
+import { env } from "cloudflare:workers";
+
+import LineageTree from "../../../components/LineageTree.astro";
+import SiteLayout from "../../../layouts/SiteLayout.astro";
+import { assetsOrigin } from "../../../lib/assets/delivery-origin";
+import { cachedData } from "../../../lib/http/read-cache";
+import { sketchMessages } from "../../../lib/i18n/sketch";
+import {
+  isCanonicalLogin,
+  sketchLineagePath,
+  sketchPath,
+} from "../../../lib/sketches/content";
+import { isSketchId } from "../../../lib/sketches/id";
+import { loadSketchLineage } from "../../../lib/sketches/lineage";
+import { getOpenPublicSketch } from "../../../lib/sketches/store";
+
+export const prerender = false;
+
+const t = sketchMessages(Astro.locals.locale);
+const login = Astro.params.login ?? "";
+const id = Astro.params.id ?? "";
+
+const notFound = () =>
+  new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+
+const sketch = isSketchId(id) ? await getOpenPublicSketch(env.DB, id) : null;
+if (sketch === null) return notFound();
+if (!isCanonicalLogin(login, sketch.ownerLogin)) {
+  return Astro.redirect(sketchLineagePath(sketch.ownerLogin, sketch.id), 302);
+}
+
+const showLive = !Astro.locals.hideLive;
+const origin = assetsOrigin();
+const lineage = (
+  await cachedData(
+    `lineage/${sketch.id}/${encodeURIComponent(origin ?? "")}/${showLive ? "live" : "plain"}`,
+    async () => [await loadSketchLineage(env.DB, sketch.id, origin, showLive)]
+  )
+)[0];
+const back = sketchPath(sketch.ownerLogin, sketch.id);
+// 派生の無い作品に、作品 1 枚だけの系譜のページは作らない。
+if (lineage === null || lineage === undefined) return Astro.redirect(back, 302);
+
+Astro.response.headers.set(
+  "Cache-Control",
+  "public, max-age=0, must-revalidate"
+);
+---
+
+{/* 同じ系譜が作品の数だけの URL で開くので、検索には作品ページだけを載せる。 */}
+<SiteLayout title={t.lineageTitle(sketch.title)} noindex={true}>
+  <main class="lineage-page">
+    <a class="lineage-back" href={back}>
+      {t.lineageBack}
+    </a>
+    <h1>{t.lineageTitle(sketch.title)}</h1>
+    <LineageTree
+      root={lineage.root}
+      currentId={sketch.id}
+      fromHidden={lineage.fromHidden}
+      truncated={lineage.truncated}
+    />
+  </main>
+</SiteLayout>
+
+<style>
+  .lineage-page {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: calc(var(--unit) * 3) var(--page-gutter) calc(var(--unit) * 6);
+  }
+
+  .lineage-back {
+    color: var(--accent);
+    font-size: var(--text-meta);
+  }
+
+  h1 {
+    margin: var(--unit) 0 calc(var(--unit) * 3);
+    font-size: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+</style>

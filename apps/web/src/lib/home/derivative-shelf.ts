@@ -2,7 +2,7 @@
  * トップページの「派生が続いている作品」の棚 (#454 / ADR 0146)。
  *
  * 直近 `DERIVATIVE_WINDOW_MS` に 2 人以上から派生された作品を、派生した作者の多い順に並べ、
- * 1 行に「元の作品 + 新しい派生の数件」を出す。数える派生と並べ方は
+ * 1 件を「元の作品 → 新しい派生 → その先の派生」の木で出す (#1372)。数える派生と並べ方は
  * `lib/sketches/derivatives.ts` の問い合わせが決める。
  *
  * **そういう作品が `MIN_DERIVATIVE_ROWS` つに満たなければ棚ごと出さない** (null)。少ない棚で
@@ -34,11 +34,20 @@ export const DERIVATIVE_ROW_COUNT = 4;
 /** 1 行に並べる派生の数。元の作品と合わせて 4 枚で、広い画面の棚の半分の幅になる。 */
 export const DERIVATIVES_PER_ROW = 3;
 
+/** 棚に並べる派生。 */
+export interface ShelfDerivative<T> {
+  readonly work: T;
+  /** 派生した時刻。 */
+  readonly derivedAt: number;
+  /** この派生から、ほかの人が続けた最新の 1 件。 */
+  readonly next: { readonly work: T; readonly derivedAt: number } | null;
+}
+
 /** 棚の 1 行。 */
 export interface DerivativeRow<T> {
   readonly original: T;
   /** 新しく作られた順。作者は互いに違い、元の作品の作者とも違う。 */
-  readonly derivatives: readonly T[];
+  readonly derivatives: readonly ShelfDerivative<T>[];
 }
 
 /**
@@ -49,14 +58,27 @@ export interface DerivativeRow<T> {
  */
 export function pickDerivativeShelf(
   originals: readonly SketchWithOwner[],
-  derivatives: readonly SketchWithOwner[]
+  derivatives: readonly SketchWithOwner[],
+  followers: readonly SketchWithOwner[] = []
 ): readonly DerivativeRow<SketchWithOwner>[] | null {
   const rows = originals
     .map((original) => ({
       original,
-      derivatives: derivatives.filter(
-        (sketch) => sketch.forkedFromSketchId === original.id
-      ),
+      derivatives: derivatives
+        .filter((sketch) => sketch.forkedFromSketchId === original.id)
+        .map((work) => {
+          const next = followers.find(
+            (sketch) => sketch.forkedFromSketchId === work.id
+          );
+          return {
+            work,
+            derivedAt: work.createdAt,
+            next:
+              next === undefined
+                ? null
+                : { work: next, derivedAt: next.createdAt },
+          };
+        }),
     }))
     .filter((row) => row.derivatives.length >= MIN_DERIVATIVE_AUTHORS);
   return rows.length >= MIN_DERIVATIVE_ROWS ? rows : null;
@@ -91,15 +113,24 @@ export async function loadDerivativeShelf(
       since,
       DERIVATIVES_PER_ROW
     );
-    const picked = pickDerivativeShelf(originals, derivatives) ?? [];
-    return picked.flatMap((row) => {
-      const [original, ...rest] = toSketchCards(
-        [row.original, ...row.derivatives],
-        thumbnailOrigin,
-        showLive
-      );
-      return original === undefined ? [] : [{ original, derivatives: rest }];
-    });
+    const followers = await listNewestDerivatives(
+      db,
+      derivatives.map((derivative) => derivative.id),
+      since,
+      1
+    );
+    const card = (sketch: SketchWithOwner) =>
+      toSketchCards([sketch], thumbnailOrigin, showLive)[0]!;
+    return (pickDerivativeShelf(originals, derivatives, followers) ?? []).map(
+      (row) => ({
+        original: card(row.original),
+        derivatives: row.derivatives.map(({ work, derivedAt, next }) => ({
+          work: card(work),
+          derivedAt,
+          next: next === null ? null : { ...next, work: card(next.work) },
+        })),
+      })
+    );
   });
   return rows.length === 0 ? null : rows;
 }

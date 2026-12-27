@@ -33,6 +33,11 @@ const SHOTS = [
     caption: "トップ (390 — ヘッダーのナビは帯の下の 2 段目 ADR 0155)",
   },
   {
+    file: "lineage.png",
+    caption: "作品の系譜を広げて見るページ (1280) #1372",
+  },
+  { file: "lineage-narrow.png", caption: "作品の系譜 (390・ライト) #1372" },
+  {
     file: "home-derivatives.png",
     caption:
       "トップ — 「派生が続いている作品」の棚 (1440 — 元の作品と、その新しい派生を 1 行に並べる #454)",
@@ -191,6 +196,19 @@ function scenes(): void {
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
     await shelf.screenshot({ path: shotPath("home-derivatives-narrow.png") });
+  });
+
+  test("作品の系譜 @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/@e2e-relay-1/E2ERelayNext1231/lineage");
+    await expect(page.locator(".lineage-current")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("lineage.png") });
+
+    await setTheme(page, "light");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await page.screenshot({ path: shotPath("lineage-narrow.png") });
   });
 
   test("フィード @shots", async ({ page }) => {

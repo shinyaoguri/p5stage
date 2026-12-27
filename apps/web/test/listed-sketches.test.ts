@@ -34,7 +34,6 @@ import {
   listLiveSketches,
   listOtherPublicSketchesByOwner,
   listPopularTags,
-  listPublicDerivatives,
   listPublicSketches,
   listPublicSketchesByOwner,
   listPublicSketchesByTag,
@@ -42,6 +41,7 @@ import {
   listUnlistedSketchesByOwner,
   searchPublicSketches,
 } from "../src/lib/sketches/store";
+import { loadSketchLineage } from "../src/lib/sketches/lineage";
 import {
   countPublicSketchesByOwner,
   countUnlistedSketchesByOwner,
@@ -244,7 +244,6 @@ const LISTS: readonly [
   ],
   ["検索", async (d) => (await searchPublicSketches(d, MATCH, 50)).items],
   ["ライブ", (d) => listLiveSketches(d, 50)],
-  ["派生", (d) => listPublicDerivatives(d, ORIGIN, 50)],
   [
     "同じ作者のほかの作品",
     (d) => listOtherPublicSketchesByOwner(d, AUTHOR, ANCHOR, 50),
@@ -267,6 +266,15 @@ function seedIds(items: readonly { readonly id: string }[]): string[] {
 }
 
 describe("一覧に並べる作品の条件", () => {
+  // 系譜は「開ける作品」の条件で辿ってから選ぶので、断片を外す検査には入れない
+  // (見えない作品の扱いは `sketch-lineage.test.ts`)。
+  it("派生の系譜: 出るのは一覧に並べる作品だけ", async () => {
+    const lineage = await loadSketchLineage(db, ORIGIN, null, true);
+    expect(
+      seedIds(lineage?.root.children.map(({ work }) => work.card) ?? [])
+    ).toEqual([LISTED]);
+  });
+
   it.each(LISTS)(
     "%s: 出るのは公開・保存済み・凍結していない・雛形のままでない作品だけ",
     async (_, list) => {

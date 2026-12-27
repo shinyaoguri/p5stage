@@ -13,16 +13,23 @@ import { formatDateTime, SERVER_TIME_ZONE } from "../lib/time/date-time";
 interface Props {
   /** エポックミリ秒。 */
   value: number;
+  /** 日付だけを出すか。 */
+  dateOnly?: boolean;
 }
 
-const { value } = Astro.props;
+const { value, dateOnly = false } = Astro.props;
 ---
 
 {/* 中身は set:text で入れる。子に書くと整形が前後に空白を足す */}
 <time
   datetime={new Date(value).toISOString()}
-  data-local-time
-  set:text={formatDateTime(value, SERVER_TIME_ZONE, Astro.locals.locale)}
+  data-local-time={dateOnly ? "date" : ""}
+  set:text={formatDateTime(
+    value,
+    SERVER_TIME_ZONE,
+    Astro.locals.locale,
+    dateOnly
+  )}
 />
 
 <script>
