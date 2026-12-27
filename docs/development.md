@@ -298,6 +298,8 @@ CDN に届かない環境でも同じ結果になるよう、既定のスケッ�
 証明書は起動のたびに `openssl` で作る自己署名で、ブラウザに受け入れさせる。CDN の URL と配信そのものは
 project `p5-cdn` の `e2e/p5-cdn.spec.ts` だけが外へ出て確かめるので、CDN が壊れたときや手元がオフラインのときに
 落ちるのはこの 2 件だけになる。
+spec で起動の引数を足すときは `launchOptions` を直に書かず、`e2e/browser.ts` の `offlineLaunch([...])` を使う。
+Playwright は設定の値と足し合わせずに置き換えるので、直に書くとこの振り向けが消える (#1475)。
 
 外形監視 (p5stage-status) の今の設定と食い違っていないかは `e2e/monitoring.spec.ts` が見る (#1302)。CI は監視の
 リポジトリを checkout して渡す。手元では、取得した場所を `P5STAGE_STATUS_DIR` に渡したときだけ走る。落ちたら
