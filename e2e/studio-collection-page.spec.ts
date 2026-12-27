@@ -151,7 +151,7 @@ test.describe("フォルダの一覧とコレクションのページ", () => {
 
     const dialog = page.locator("dialog[data-entry-order]");
     const rows = dialog.locator("[data-order-item]");
-    await collectionMenu(collection(page, "教材"), "作品を並べ替える");
+    await collectionMenu(collection(page, "教材"), "作品の並びと長さ");
     await expect(dialog).toBeVisible();
     // 並べ替えていないうちは、戻す並びが無い。
     await expect(
@@ -163,7 +163,7 @@ test.describe("フォルダの一覧とコレクションのページ", () => {
     await up.click();
     await expect(rows).toHaveText([/格子/, /はじめに/, /波/]);
     await dialog.getByRole("button", { name: "やめる" }).click();
-    await collectionMenu(collection(page, "教材"), "作品を並べ替える");
+    await collectionMenu(collection(page, "教材"), "作品の並びと長さ");
     await expect(rows).toHaveText([/格子/, /波/, /はじめに/]);
 
     // キーボードだけで先頭まで動かして保存する (フォーカスは押したボタンに残る)。
@@ -173,11 +173,11 @@ test.describe("フォルダの一覧とコレクションのページ", () => {
     await page.keyboard.press("Enter");
     await expect(rows).toHaveText([/はじめに/, /格子/, /波/]);
     const saved = page.waitForEvent("load");
-    await dialog.getByRole("button", { name: "並びを保存" }).click();
+    await dialog.getByRole("button", { name: "保存" }).click();
     await saved;
     expect(await shown()).toEqual([ids[2], ids[0], ids[1]]);
 
-    await collectionMenu(collection(page, "教材"), "作品を並べ替える");
+    await collectionMenu(collection(page, "教材"), "作品の並びと長さ");
     const reset = page.waitForEvent("load");
     await dialog.getByRole("button", { name: "元の並びに戻す" }).click();
     await reset;

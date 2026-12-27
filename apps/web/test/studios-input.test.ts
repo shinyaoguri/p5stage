@@ -127,6 +127,7 @@ describe("parseCollectionInput", () => {
       opensAt: null,
       closeAtDeadline: false,
       entryLimit: null,
+      playSeconds: null,
       publicOnly: false,
       shareWork: false,
     });
@@ -143,6 +144,7 @@ describe("parseCollectionInput", () => {
       opensAt: null,
       closeAtDeadline: false,
       entryLimit: null,
+      playSeconds: null,
       publicOnly: false,
       shareWork: false,
     });

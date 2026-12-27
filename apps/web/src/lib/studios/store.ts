@@ -68,6 +68,7 @@ import type {
   JoinPolicy,
   RemovedMember,
 } from "./studio";
+import type { EntryArrangement } from "./input";
 
 interface StudioRow {
   readonly id: string;
@@ -100,6 +101,7 @@ interface CollectionRow {
   readonly public_only: number;
   readonly share_work: number;
   readonly stage_id: string | null;
+  readonly play_seconds: number | null;
   readonly results_published_at: number | null;
   readonly created_at: number;
   readonly updated_at: number;
@@ -125,6 +127,7 @@ interface EntryRow extends SketchWithOwnerRow {
   readonly entry_award: string | null;
   readonly entry_award_rank: number | null;
   readonly entry_position: number | null;
+  readonly entry_play_seconds: number | null;
 }
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
@@ -132,7 +135,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.name_hint, st.gist_clone, st.moderation_hold, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work, stage_id, results_published_at, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work, stage_id, play_seconds, results_published_at, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -211,6 +214,7 @@ function toCollection(row: CollectionRow): StudioCollection {
     publicOnly: row.public_only === 1,
     shareWork: row.share_work === 1,
     stageId: row.stage_id,
+    playSeconds: row.play_seconds,
     resultsPublishedAt: row.results_published_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -374,8 +378,8 @@ export async function duplicateStudio(
           `INSERT INTO studio_collections
              (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
               template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only,
-              share_work, stage_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              share_work, stage_id, play_seconds, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           copy.id,
@@ -393,6 +397,7 @@ export async function duplicateStudio(
           copy.publicOnly ? 1 : 0,
           copy.shareWork ? 1 : 0,
           copy.stageId,
+          copy.playSeconds,
           now,
           now
         )
@@ -1128,8 +1133,8 @@ export async function createCollection(
       `INSERT INTO studio_collections
          (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
           template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work,
-          stage_id, created_at, updated_at)
-       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          stage_id, play_seconds, created_at, updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
         WHERE ${IS_HOST} AND ${CREATION_COUNTS.collection} < ?
@@ -1150,6 +1155,7 @@ export async function createCollection(
       input.publicOnly ? 1 : 0,
       input.shareWork ? 1 : 0,
       input.stageId ?? null,
+      input.playSeconds ?? null,
       now,
       now,
       studioId,
@@ -1188,7 +1194,8 @@ export async function updateCollection(
           SET title = ?, description = ?, deadline_at = ?, draft = ?, hosts_only = ?,
               template_sketch_id = ?, opens_at = ?, close_at_deadline = ?, entry_limit = ?,
               public_only = ?, share_work = ?,
-              stage_id = CASE WHEN ? THEN stage_id ELSE ? END, updated_at = ?
+              stage_id = CASE WHEN ? THEN stage_id ELSE ? END,
+              play_seconds = ?, updated_at = ?
         WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
     .bind(
@@ -1206,6 +1213,7 @@ export async function updateCollection(
       // 送られていなければ、今の指定を保つ (#1432)。
       input.stageId === undefined ? 1 : 0,
       input.stageId ?? null,
+      input.playSeconds ?? null,
       now,
       collectionId,
       studioId,
@@ -1357,31 +1365,48 @@ export async function reorderCollections(
 }
 
 /**
- * コレクションの中の作品を並べ替える (#1417)。`orderedIds` の順に position を 0 から振り、
- * 含まれない行の position は外す (後ろへ、今までの並びで付く)。空の配列なら元の並びに戻る。
+ * コレクションの中の作品の並び (#1417) と長さ (#1435) を変える。`order` の順に position を
+ * 0 から振り、含まれない行の position は外す (後ろへ、今までの並びで付く)。空の配列なら元の並びに
+ * 戻り、null なら並びに触らない。長さは `seconds` にある作品だけを変える。
  * 主催でなければ・そのスタジオのコレクションでなければ・行が 1 つも無ければ false。
  *
  * 出した時刻・版・種類には触らない。1 つの文で書くので、半端な並びは残らない。
  */
-export async function reorderEntries(
+export async function arrangeEntries(
   db: D1Database,
   studioId: string,
   collectionId: string,
   hostId: number,
-  orderedIds: readonly string[]
+  { order, seconds }: EntryArrangement
 ): Promise<boolean> {
+  const orderJson = order === null ? null : JSON.stringify(order);
+  const secondsJson = JSON.stringify(seconds);
   const result = await db
     .prepare(
       `UPDATE studio_entries
-          SET position = (SELECT j.key FROM json_each(?) j
-                           WHERE j.value = studio_entries.sketch_id)
+          SET position = CASE WHEN ? IS NULL THEN position
+                              ELSE (SELECT j.key FROM json_each(?) j
+                                     WHERE j.value = studio_entries.sketch_id) END,
+              play_seconds = CASE WHEN sketch_id IN (SELECT key FROM json_each(?))
+                                  THEN (SELECT j.value FROM json_each(?) j
+                                         WHERE j.key = studio_entries.sketch_id)
+                                  ELSE play_seconds END
         WHERE collection_id = ?
           AND EXISTS (SELECT 1 FROM studio_collections c
                        WHERE c.id = studio_entries.collection_id
                          AND c.studio_id = ?)
           AND ${IS_HOST}`
     )
-    .bind(JSON.stringify(orderedIds), collectionId, studioId, studioId, hostId)
+    .bind(
+      orderJson,
+      orderJson,
+      secondsJson,
+      secondsJson,
+      collectionId,
+      studioId,
+      studioId,
+      hostId
+    )
     .run();
   return result.meta.changes > 0;
 }
@@ -1669,6 +1694,8 @@ export interface StudioPageEntry {
   readonly feedbackCount: number | null;
   /** 主催が並べ替えた行か (#1417)。並べ替えの後に出された行は false で、その後ろに付く。 */
   readonly placed: boolean;
+  /** 順に見せるときの、この作品だけの長さ (秒。#1435)。null はコレクションの間隔に従う。 */
+  readonly playSeconds: number | null;
 }
 
 /** スタジオのページに出す雛形 (#276 / ADR 0060)。 */
@@ -1859,7 +1886,8 @@ export async function loadStudioPage(
                 e.hide_code AS entry_hide_code,
                 e.award AS entry_award,
                 e.award_rank AS entry_award_rank,
-                e.position AS entry_position
+                e.position AS entry_position,
+                e.play_seconds AS entry_play_seconds
            FROM studio_entries e
            JOIN studio_collections c ON c.id = e.collection_id
            JOIN sketches s ON s.id = e.sketch_id
@@ -1959,6 +1987,7 @@ export async function loadStudioPage(
               feedbackCountKey(row.entry_collection_id, row.id)
             ) ?? 0),
       placed: row.entry_position !== null,
+      playSeconds: row.entry_play_seconds,
     });
   }
   // 印の順に先頭へ。印を見せない人のリストは印がどれも null なので、並びは変わらない。

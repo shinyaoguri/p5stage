@@ -579,7 +579,8 @@ export function startCollectionFocus(
     dialog,
     tiles: () => tiles,
     assetsOrigin,
-    onShow: (_item, _position, length) => rotation?.shown(length),
+    onShow: (item, _position, length) =>
+      rotation?.shown(length, item.playSeconds),
     onClose: () => rotation?.closed(),
   });
   rotation = startCollectionRotation(dialog, view);

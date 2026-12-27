@@ -196,6 +196,7 @@ export const DEADLINE_MAX = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
  * - 1 人が出せる作品の数 `entryLimit` は 1〜99 の整数か null (無制限。#531)
  * - 公開作品だけを受け付けるか `publicOnly` は真偽値 (省略は false。#532)
  * - 作業中を見せ合うか `shareWork` は真偽値 (省略は false。#859)
+ * - 順に見せるときの間隔 `playSeconds` は 5〜3600 の整数か null (決めない。#1435)
  * - 映すステージ `stage` は URL か ID。空は指定なし、省略は今の指定を保つ (#1432)
  */
 export function parseCollectionInput(
@@ -262,6 +263,7 @@ export function parseCollectionInput(
     opensAt,
     closeAtDeadline: rawClose === true,
     entryLimit: parseEntryLimit(record.entryLimit),
+    playSeconds: parsePlaySeconds(record.playSeconds),
     publicOnly: flag(
       record.publicOnly,
       "公開作品だけを受け付けるかは true か false で指定してください"
@@ -330,6 +332,69 @@ function parseEntryLimit(raw: unknown): number | null {
     );
   }
   return raw;
+}
+
+/** 順に見せるときの長さの範囲 (秒。#1435)。表の CHECK と同じ。 */
+export const PLAY_SECONDS_MIN = 5;
+export const PLAY_SECONDS_MAX = 3600;
+
+/** 順に見せるときの長さ (秒)。整数か、決めない null (省略も null)。 */
+function parsePlaySeconds(raw: unknown): number | null {
+  if (raw === undefined || raw === null) return null;
+  if (
+    typeof raw !== "number" ||
+    !Number.isInteger(raw) ||
+    raw < PLAY_SECONDS_MIN ||
+    raw > PLAY_SECONDS_MAX
+  ) {
+    throw new StudioInputError(
+      `作品を替える間隔は ${PLAY_SECONDS_MIN} から ${PLAY_SECONDS_MAX} 秒までの整数で指定してください`
+    );
+  }
+  return raw;
+}
+
+/** コレクションの中の作品の並びと長さの変更 (#1417・#1435)。 */
+export interface EntryArrangement {
+  /** 並べる作品の ID。空なら元の並びに戻す。null は並びを変えない。 */
+  readonly order: readonly string[] | null;
+  /** 長さを変える作品だけの、作品の ID と秒数 (null は外す)。 */
+  readonly seconds: Readonly<Record<string, number | null>>;
+}
+
+/** 1 つのコレクションの作品の数として十分に大きい上限。並べ替えの本文の足切り。 */
+const MAX_ENTRIES = 2000;
+
+export function parseEntryArrangement(body: unknown): EntryArrangement {
+  const { order, seconds } = asObject(body);
+  if (order === undefined && seconds === undefined) {
+    throw new StudioInputError("並びか長さを指定してください");
+  }
+  if (
+    order !== undefined &&
+    (!Array.isArray(order) ||
+      order.length > MAX_ENTRIES ||
+      !order.every((item) => typeof item === "string" && isSketchId(item)) ||
+      new Set(order).size !== order.length)
+  ) {
+    throw new StudioInputError(
+      "並び順は作品の ID の重ならない配列で指定してください"
+    );
+  }
+  const lengths =
+    seconds === undefined ? [] : Object.entries(asObject(seconds));
+  if (
+    lengths.length > MAX_ENTRIES ||
+    !lengths.every(([id]) => isSketchId(id))
+  ) {
+    throw new StudioInputError("長さは作品の ID ごとに指定してください");
+  }
+  return {
+    order: order === undefined ? null : (order as string[]),
+    seconds: Object.fromEntries(
+      lengths.map(([id, value]) => [id, parsePlaySeconds(value)])
+    ),
+  };
 }
 
 /**

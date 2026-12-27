@@ -60,6 +60,8 @@ export interface DuplicatedCollection {
   readonly shareWork: boolean;
   /** 指定したステージ (#1432)。設定の一部として写す。 */
   readonly stageId: string | null;
+  /** 順に見せるときの既定の間隔 (#1435)。設定の一部として写す。 */
+  readonly playSeconds: number | null;
 }
 
 /**
@@ -88,5 +90,6 @@ export function duplicateCollections(
       publicOnly: collection.publicOnly,
       shareWork: collection.shareWork,
       stageId: collection.stageId,
+      playSeconds: collection.playSeconds,
     }));
 }

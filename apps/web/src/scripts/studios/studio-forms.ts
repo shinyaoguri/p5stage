@@ -620,6 +620,9 @@ export function startCollectionForm(
       publicOnly: data.get("publicOnly") !== null,
       // 作業中を見せ合うか (#859)。
       shareWork: data.get("shareWork") !== null,
+      // 順に見せるときの間隔 (#1435)。空なら決めない。範囲はサーバが確かめる。
+      playSeconds:
+        text("playSeconds").trim() === "" ? null : Number(text("playSeconds")),
       // 1 人が出せる作品の数 (#531)。空なら無制限。範囲はサーバが確かめる。
       entryLimit:
         text("entryLimit").trim() === "" ? null : Number(text("entryLimit")),
@@ -791,6 +794,12 @@ export function startOrderList(root: HTMLElement, url: string): void {
     });
   const rows = items();
   const initial = order().join(" ");
+  // 作品ごとの長さ (#1435)。コレクションの中の作品の一覧にだけある。
+  const lengths = [
+    ...list.querySelectorAll<HTMLInputElement>("input[data-play-seconds]"),
+  ];
+  const changedLengths = (): HTMLInputElement[] =>
+    lengths.filter((field) => field.value !== field.defaultValue);
 
   /** 端の行のボタンを止め、並びが変わったときだけ保存を押せるようにする。 */
   const refresh = (): void => {
@@ -800,8 +809,13 @@ export function startOrderList(root: HTMLElement, url: string): void {
       if (up !== null) up.disabled = index === 0;
       if (down !== null) down.disabled = index === all.length - 1;
     });
-    save.disabled = order().join(" ") === initial;
+    save.disabled =
+      order().join(" ") === initial &&
+      // 読めない字は値が空になるので、変わったものとして保存を押せるようにし、押したら知らせる。
+      !lengths.some((field) => field.validity.badInput) &&
+      changedLengths().length === 0;
   };
+  list.addEventListener("input", refresh);
 
   list.addEventListener("click", (event) => {
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>(
@@ -828,9 +842,9 @@ export function startOrderList(root: HTMLElement, url: string): void {
     setStatus(root, "", "info");
   });
 
-  const send = (button: HTMLButtonElement, next: readonly string[]): void => {
+  const send = (button: HTMLButtonElement, payload: object): void => {
     void whileBusy(button, async () => {
-      const result = await sendJson(url, "PUT", { order: next });
+      const result = await sendJson(url, "PUT", payload);
       if (!result.ok) {
         setStatus(root, result.message, "error");
         return;
@@ -838,13 +852,25 @@ export function startOrderList(root: HTMLElement, url: string): void {
       location.reload();
     });
   };
-  save.addEventListener("click", () => send(save, order()));
+  save.addEventListener("click", () => {
+    if (!lengths.every((field) => field.reportValidity())) return;
+    const seconds = changedLengths().map((field) => [
+      field.dataset.playSeconds,
+      field.value === "" ? null : Number(field.value),
+    ]);
+    // 変えたものだけを送る。長さだけを変えて、並べ替えたことにしない。
+    send(save, {
+      ...(order().join(" ") === initial ? {} : { order: order() }),
+      ...(seconds.length === 0 ? {} : { seconds: Object.fromEntries(seconds) }),
+    });
+  });
   const reset = root.querySelector<HTMLButtonElement>("[data-order-reset]");
-  reset?.addEventListener("click", () => send(reset, []));
+  reset?.addEventListener("click", () => send(reset, { order: [] }));
 
   // ダイアログの中なら、保存せずに閉じたら動かす前の並びへ戻す。
   root.addEventListener("close", () => {
     for (const row of rows) list.appendChild(row);
+    for (const field of lengths) field.value = field.defaultValue;
     setStatus(root, "", "info");
     refresh();
   });

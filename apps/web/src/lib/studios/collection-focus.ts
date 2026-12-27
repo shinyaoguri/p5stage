@@ -40,6 +40,8 @@ export interface FocusItem {
   readonly working: boolean;
   /** コードを伏せたピックか (`isCodeHidden`)。伏せていれば動きだけを見せ、コードは出さない。 */
   readonly codeHidden: boolean;
+  /** 順に見せるときの、この作品だけの長さ (秒。#1435)。null は既定の間隔。 */
+  readonly playSeconds: number | null;
 }
 
 /**
@@ -87,7 +89,8 @@ function isFocusItem(value: unknown): value is FocusItem {
     typeof item.runOrigin === "string" &&
     item.runOrigin !== "" &&
     typeof item.working === "boolean" &&
-    typeof item.codeHidden === "boolean"
+    typeof item.codeHidden === "boolean" &&
+    (item.playSeconds === null || typeof item.playSeconds === "number")
   );
 }
 

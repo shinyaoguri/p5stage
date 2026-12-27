@@ -158,6 +158,8 @@ export interface StudioCollection {
    * ステージが消えても残る。画面に出してよいかは `loadCollectionStage` が決める。
    */
   readonly stageId: string | null;
+  /** 順に見せるときの既定の間隔 (秒。#1435)。null は決めていない。 */
+  readonly playSeconds: number | null;
   /**
    * 結果を発表した時刻 (#533 / ADR 0093)。null は未発表で、出された作品の印は主催にしか
    * 見えない。発表は受付の終わりや「メンバーに見せる」と別の操作。複製では写さない。
@@ -193,6 +195,8 @@ export interface CollectionInput {
    * いない環境のフォームは送らない)。あるかは呼び出し側が `stageAssignable` で見る。
    */
   readonly stageId?: string | null;
+  /** 順に見せるときの既定の間隔 (秒。#1435)。5〜3600。null と省略は決めない。 */
+  readonly playSeconds?: number | null;
 }
 
 /**

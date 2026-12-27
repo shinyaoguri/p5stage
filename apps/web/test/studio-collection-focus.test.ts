@@ -134,6 +134,7 @@ describe("parseFocusItems", () => {
     runOrigin: "https://s-abc.preview.example",
     working: true,
     codeHidden: false,
+    playSeconds: null,
   };
 
   it("ページが描いた値を読む (リンク・版が無いものも読む)", () => {

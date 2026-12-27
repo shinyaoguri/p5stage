@@ -73,6 +73,10 @@ import { SHARE_WORK_COLLECTION_LINE } from "../../../../../lib/studios/share-wor
 import { isStudioId } from "../../../../../lib/studios/id";
 import { lessonPath } from "../../../../../lib/studios/lesson";
 import {
+  PLAY_SECONDS_MAX,
+  PLAY_SECONDS_MIN,
+} from "../../../../../lib/studios/input";
+import {
   STUDIOS_PATH,
   studioLineagePath,
   studioPath,
@@ -360,6 +364,7 @@ try {
               ),
         working: tile.working !== null,
         codeHidden: tile.entry !== null && codeHidden(tile.entry),
+        playSeconds: tile.entry?.playSeconds ?? null,
       };
     })
   );
@@ -825,6 +830,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
             <CollectionFocusView
               items={focusItems}
               assetsOrigin={runAssetsOrigin}
+              rotationIntervalSeconds={collection.playSeconds}
             />
           )}
         </div>
@@ -871,13 +877,27 @@ const awarded = entry.entries.some((item) => item.award !== null);
           <h2 id="entry-order-title">{t.reorder}</h2>
           <p class="note">{t.orderNote}</p>
           <ol class="order-list" data-order-list>
-            {entry.entries.map(({ sketch }) => (
+            {entry.entries.map(({ sketch, playSeconds }) => (
               <li class="order-item" data-order-item data-order-id={sketch.id}>
                 <span class="order-title">
                   {sketch.title}
                   <span class="order-owner">@{sketch.ownerLogin}</span>
                 </span>
                 <span class="order-buttons">
+                  <label class="order-seconds">
+                    <input
+                      class="field field-dense"
+                      type="number"
+                      inputmode="numeric"
+                      min={PLAY_SECONDS_MIN}
+                      max={PLAY_SECONDS_MAX}
+                      step="1"
+                      aria-label={t.secondsOf(sketch.title)}
+                      value={playSeconds ?? ""}
+                      data-play-seconds={sketch.id}
+                    />
+                    <span aria-hidden="true">{t.seconds}</span>
+                  </label>
                   <button
                     class="button button-dense"
                     type="button"
@@ -1081,6 +1101,18 @@ const awarded = entry.entries.some((item) => item.award !== null);
     max-width: var(--page-max-width);
     margin: 0 auto;
     padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  .order-seconds {
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .order-seconds input {
+    width: 4.5rem;
   }
 
   .order-owner {
