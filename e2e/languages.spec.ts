@@ -369,10 +369,6 @@ test.describe("英語を既定にした環境", () => {
     await page
       .locator("#studio-access input[name='visibility'][value='public']")
       .check();
-    await page
-      .locator("#studio-access")
-      .getByRole("button", { name: "Save" })
-      .click();
     await expect(confirmDialog(page)).toBeVisible();
     expect(await untranslated(page)).toEqual([]);
 

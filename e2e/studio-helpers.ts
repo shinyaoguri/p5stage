@@ -403,9 +403,17 @@ export async function saveMemberSketch(
   return sketchId;
 }
 
+/** 設定の欄の変更が、自動で保存されるまで待つ (#1463)。 */
+export async function autoSaved(panel: Locator): Promise<void> {
+  await expect(panel.locator("[data-save-state]")).toHaveAttribute(
+    "data-save-state",
+    "saved"
+  );
+}
+
 /**
  * 主催が設定 (#397) で見える範囲と参加の仕方を変える。広げる操作なら確認に答え、
- * その文言を返す。保存した後はスタジオページへ戻る。
+ * その文言を返す。保存できたらスタジオページへ戻る。
  */
 export async function setAccess(
   page: Page,
@@ -420,12 +428,7 @@ export async function setAccess(
   await panel
     .locator(`input[name='visibility'][value='${visibility}']`)
     .check();
-  await panel
-    .locator(`input[name='joinPolicy'][value='${joinPolicy}']`)
-    .check();
-
-  await panel.getByRole("button", { name: "保存" }).click();
-  // 広げるときだけ確かめの問いが出る。出たら答える。
+  // 選ぶとすぐ保存する。広げるときだけ確かめの問いが出るので、出たら答える。
   const settled = page.locator(
     `#studio-access-form[data-current-visibility='${visibility}']`
   );
@@ -434,11 +437,11 @@ export async function setAccess(
   if (await confirmDialog(page).isVisible()) {
     confirmed = await answerConfirm(page, "広げる");
   }
-  // 保存すると設定のページが描き直される。
-  await expect(page.locator("#studio-access-form")).toHaveAttribute(
-    "data-current-visibility",
-    visibility
-  );
+  await expect(settled).toBeVisible();
+  await panel
+    .locator(`input[name='joinPolicy'][value='${joinPolicy}']`)
+    .check();
+  await autoSaved(panel);
   await page.goto(studioUrl);
   await expect(page.locator("#studio-visibility")).toHaveAttribute(
     "data-visibility",

@@ -13,7 +13,7 @@
 
 import { expect, test } from "@playwright/test";
 
-import { login, openEditor } from "./helpers";
+import { answerConfirm, login, openEditor } from "./helpers";
 import {
   addCollection,
   createStudioAsHost,
@@ -42,13 +42,16 @@ test.describe("スタジオの一覧", () => {
     const id = await createStudioAsHost(page, { title });
     await addCollection(page, { title: "冬の回", deadline: soon(1) });
 
-    // 設定には 3 つ目の範囲「公開」がある。公開でも「誰でも参加」を選べる。
+    // 設定には 3 つ目の範囲「公開」がある。広げる確かめをやめたら、選択は元へ戻る。
     await openSettings(page, id);
     const panel = page.locator("#studio-access");
     const open = panel.locator("input[name='joinPolicy'][value='open']");
     await panel.locator("input[name='visibility'][value='public']").check();
-    await expect(open).toBeEnabled();
-    await page.reload();
+    await answerConfirm(page, "やめる");
+    await expect(
+      panel.locator("input[name='visibility'][value='members']")
+    ).toBeChecked();
+    await expect(open).toBeDisabled();
 
     // 所属者だけから一度に広げる確かめは、外に開くことと一覧に載ることの両方を言う。
     const message = await setAccess(page, "public", "open");

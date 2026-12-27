@@ -19,12 +19,7 @@ import {
   studioJoinPath,
   studioPath,
 } from "../../lib/studios/paths";
-import {
-  JOIN_POLICIES,
-  STUDIO_VISIBILITIES,
-  type JoinPolicy,
-  type StudioVisibility,
-} from "../../lib/studios/studio";
+import { type StudioVisibility } from "../../lib/studios/studio";
 import { askConfirm, type ConfirmOptions } from "../ui/confirm-dialog";
 import { askIrreversible } from "../ui/irreversible-confirm";
 import { readApiFailure } from "../legal/terms-required";
@@ -163,36 +158,6 @@ export function startCreateStudioForm(form: HTMLFormElement): void {
       const next = result.body.next;
       if (typeof next === "string")
         location.assign(pagePath(next) + (form.dataset.nextQuery ?? ""));
-    });
-  });
-}
-
-/**
- * スタジオの情報を書き換え、描き直す (`/studios/[id]` の主催向け)。
- */
-export function startEditStudioForm(
-  form: HTMLFormElement,
-  studioId: string
-): void {
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    // 名前の入力例 (#538)。設定ページの編集の欄にだけある。
-    const hint = form.querySelector("input[name='nameHint']");
-    const nameHint = hint instanceof HTMLInputElement ? hint.value : null;
-    void whileBusy(submitButton(form), async () => {
-      const result = await sendJson(
-        `/api/studios/${encodeURIComponent(studioId)}`,
-        "PATCH",
-        {
-          ...readStudioFields(form),
-          ...(nameHint === null ? {} : { nameHint }),
-        }
-      );
-      if (!result.ok) {
-        setStatus(form, result.message, "error");
-        return;
-      }
-      location.reload();
     });
   });
 }
@@ -350,62 +315,18 @@ export function wideningConfirm(
   return null;
 }
 
-function readChoice<T extends string>(
-  form: HTMLFormElement,
-  name: string,
-  values: readonly T[]
-): T | null {
-  const value = new FormData(form).get(name);
-  return values.includes(value as T) ? (value as T) : null;
-}
-
 /**
- * 見える範囲と参加の仕方 (`/studios/[id]` の主催向け — ADR 0043 の決定 6・7)。
- *
- * 「誰でも参加できる」は「URL を知る人」か「公開」のときだけ選べる (所属者だけのページは誰も
- * 「参加する」を押せない)。範囲を「所属者だけ」に戻したら、参加の仕方も招待 URL に戻す。
- * 広げる操作では、送る前に確かめる (`wideningConfirm`)。
+ * 主催の操作を提供していない環境で、見える範囲を「所属者だけ」に戻すボタン (#1172)。
+ * 選んで変える欄は `settings-autosave.ts`。
  */
-export function startAccessForm(
-  form: HTMLFormElement,
-  studioId: string,
-  current: StudioVisibility
-): void {
-  const openChoice = form.querySelector<HTMLInputElement>(
-    "input[name='joinPolicy'][value='open']"
-  );
-  const inviteChoice = form.querySelector<HTMLInputElement>(
-    "input[name='joinPolicy'][value='invite']"
-  );
-  const sync = (): void => {
-    const visibility = readChoice(form, "visibility", STUDIO_VISIBILITIES);
-    const canOpen = visibility !== null && visibility !== "members";
-    if (openChoice !== null) {
-      openChoice.disabled = !canOpen;
-      if (!canOpen && openChoice.checked && inviteChoice !== null) {
-        inviteChoice.checked = true;
-      }
-    }
-  };
-  form.addEventListener("change", sync);
-  sync();
-
+export function startNarrowForm(form: HTMLFormElement, studioId: string): void {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    void send();
-  });
-  const send = async (): Promise<void> => {
-    const visibility = readChoice(form, "visibility", STUDIO_VISIBILITIES);
-    const joinPolicy: JoinPolicy =
-      readChoice(form, "joinPolicy", JOIN_POLICIES) ?? "invite";
-    if (visibility === null) return;
-    const confirm = wideningConfirm(current, visibility);
-    if (confirm !== null && !(await askConfirm(confirm))) return;
-    await whileBusy(submitButton(form), async () => {
+    void whileBusy(submitButton(form), async () => {
       const result = await sendJson(
         `/api/studios/${encodeURIComponent(studioId)}`,
         "PATCH",
-        { visibility, joinPolicy }
+        { visibility: "members", joinPolicy: "invite" }
       );
       if (!result.ok) {
         setStatus(form, result.message, "error");
@@ -413,7 +334,7 @@ export function startAccessForm(
       }
       location.reload();
     });
-  };
+  });
 }
 
 /** 招待 URL を作り直す前の確認。何が起きて、何が起きないかを両方言う。 */
@@ -776,9 +697,59 @@ export async function deleteCollection(
   location.assign(pagePath(studioPath(studioId)));
 }
 
+/** 並べ替えの一覧の行。上から順。 */
+export function orderRows(list: HTMLElement): HTMLElement[] {
+  return [...list.querySelectorAll<HTMLElement>("[data-order-item]")];
+}
+
+/** 並べ替えの一覧の、いまの並び。 */
+export function readOrder(list: HTMLElement): string[] {
+  return orderRows(list).flatMap(({ dataset }) =>
+    dataset.orderId === undefined ? [] : [dataset.orderId]
+  );
+}
+
+/** 端の行の「上へ / 下へ」を止める。 */
+export function refreshMoveButtons(list: HTMLElement): void {
+  orderRows(list).forEach((item, index, all) => {
+    const up = item.querySelector<HTMLButtonElement>("[data-move='up']");
+    const down = item.querySelector<HTMLButtonElement>("[data-move='down']");
+    if (up !== null) up.disabled = index === 0;
+    if (down !== null) down.disabled = index === all.length - 1;
+  });
+}
+
+/** 「上へ / 下へ」で行を入れ替える。入れ替えたら `moved` を呼ぶ。 */
+export function startRowMoves(list: HTMLElement, moved: () => void): void {
+  list.addEventListener("click", (event) => {
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>(
+      "button[data-move]"
+    );
+    const item = button?.closest<HTMLElement>("[data-order-item]");
+    if (!button || !item) return;
+    if (button.dataset.move === "up") {
+      const previous = item.previousElementSibling;
+      if (previous !== null) list.insertBefore(item, previous);
+    } else {
+      const next = item.nextElementSibling;
+      if (next !== null) list.insertBefore(next, item);
+    }
+    refreshMoveButtons(list);
+    // 押したボタンが端で止まったら、行の中のもう一方へフォーカスを移す (行き場を失わない)。
+    if (button.disabled) {
+      item
+        .querySelector<HTMLButtonElement>("button[data-move]:not(:disabled)")
+        ?.focus();
+    } else {
+      button.focus();
+    }
+    moved();
+  });
+}
+
 /**
- * 並べ替えの一覧。設定ページの「コレクションの並び」(#397 / ADR 0086) と、コレクションの中の
- * 作品の並び (#1417) が使う。
+ * コレクションの中の作品の並べ替え (#1417)。設定ページの「コレクションの並び」は、動かすたびに
+ * 送る (`settings-autosave.ts`)。
  *
  * 「上へ / 下へ」は画面の中で並びを入れ替えるだけで、送るのは「並びを保存」を押したとき
  * 1 回 (`url` へ `PUT { order }`)。押すたびに読み直していた頃の、回が多いと何度も
@@ -790,15 +761,8 @@ export function startOrderList(root: HTMLElement, url: string): void {
   const save = root.querySelector<HTMLButtonElement>("[data-order-save]");
   if (list === null || save === null) return;
 
-  const items = (): HTMLElement[] => [
-    ...list.querySelectorAll<HTMLElement>("[data-order-item]"),
-  ];
-  const order = (): string[] =>
-    items().flatMap((item) => {
-      const id = item.dataset.orderId;
-      return id === undefined ? [] : [id];
-    });
-  const rows = items();
+  const order = (): string[] => readOrder(list);
+  const rows = orderRows(list);
   const initial = order().join(" ");
   // 作品ごとの長さ (#1435)。コレクションの中の作品の一覧にだけある。
   const lengths = [
@@ -811,12 +775,7 @@ export function startOrderList(root: HTMLElement, url: string): void {
 
   /** 端の行のボタンを止め、並びが変わったときだけ保存を押せるようにする。 */
   const refresh = (): void => {
-    items().forEach((item, index, all) => {
-      const up = item.querySelector<HTMLButtonElement>("[data-move='up']");
-      const down = item.querySelector<HTMLButtonElement>("[data-move='down']");
-      if (up !== null) up.disabled = index === 0;
-      if (down !== null) down.disabled = index === all.length - 1;
-    });
+    refreshMoveButtons(list);
     save.disabled =
       order().join(" ") === initial &&
       // 読めない字は値が空になるので、変わったものとして保存を押せるようにし、押したら知らせる。
@@ -831,28 +790,8 @@ export function startOrderList(root: HTMLElement, url: string): void {
     refresh();
   });
 
-  list.addEventListener("click", (event) => {
-    const button = (event.target as Element | null)?.closest<HTMLButtonElement>(
-      "button[data-move]"
-    );
-    const item = button?.closest<HTMLElement>("[data-order-item]");
-    if (!button || !item) return;
-    if (button.dataset.move === "up") {
-      const previous = item.previousElementSibling;
-      if (previous !== null) list.insertBefore(item, previous);
-    } else {
-      const next = item.nextElementSibling;
-      if (next !== null) list.insertBefore(next, item);
-    }
+  startRowMoves(list, () => {
     refresh();
-    // 押したボタンが端で止まったら、行の中のもう一方へフォーカスを移す (行き場を失わない)。
-    if (button.disabled) {
-      item
-        .querySelector<HTMLButtonElement>("button[data-move]:not(:disabled)")
-        ?.focus();
-    } else {
-      button.focus();
-    }
     setStatus(root, "", "info");
   });
 
@@ -1107,14 +1046,14 @@ export function deleteStudioConfirm(
 export function startDeleteStudio(
   root: HTMLElement,
   studioId: string,
-  title: string,
   afterPath: string
 ): void {
   const button = root.querySelector("button[data-studio-delete]");
   if (!(button instanceof HTMLButtonElement)) return;
   button.addEventListener("click", () => {
     void askIrreversible({
-      ...deleteStudioConfirm(title),
+      // 名前は設定の中で変わる (`settings-autosave.ts`) ので、押したときに読む。
+      ...deleteStudioConfirm(root.dataset.studioTitle ?? ""),
       run: async () => {
         const result = await sendJson(
           `/api/studios/${encodeURIComponent(studioId)}`,

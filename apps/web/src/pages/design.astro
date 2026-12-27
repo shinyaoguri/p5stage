@@ -570,6 +570,15 @@ const SECTIONS = [
         枚と残りの件数。狭い幅では縮小画を題の下に回す。行を押すとコレクションのページへ移る。
       </p>
 
+      <h3 id="save-state-h">
+        保存の状態 (<code>scripts/autosave/save-state.ts</code>)
+      </h3>
+      <div class="design-specimen" id="save-state-specimen"></div>
+      <p class="design-note">
+        自動保存する欄の見出しの隣に置く (ADR
+        1461)。ふだんは控えめなチェックだけで、乗せると時刻が出る。保存できない間は、理由と次の操作を直るまで残す。見本のボタンは何もしない。
+      </p>
+
       <h3 id="stage-export-h">ステージの閲覧と退避</h3>
       <div class="design-specimen" id="stage-export-specimen">
         <StageExport restricted />
@@ -604,6 +613,9 @@ const SECTIONS = [
 </SiteLayout>
 
 <script>
+  import type { SaveState } from "../scripts/autosave/auto-saver";
+  import type { SaveFailure } from "../scripts/autosave/save-request";
+  import { mountSaveState } from "../scripts/autosave/save-state";
   import { drawFrame } from "../scripts/ui/frame";
   import {
     DropdownMenu,
@@ -614,6 +626,35 @@ const SECTIONS = [
   import { bindMenuPopover } from "../scripts/ui/popover-menu";
   import { createThemePicker } from "../scripts/ui/theme-picker";
   import { makeToolbarButton } from "../scripts/ui/toolbar-button";
+
+  // 保存の状態を、起きる順に並べる。
+  const states = document.querySelector<HTMLElement>("#save-state-specimen");
+  const now = Date.now();
+  const failed = (failure: SaveFailure): SaveState => ({
+    status: "failed",
+    failure,
+  });
+  const SAVE_STATES: readonly SaveState[] = [
+    { status: "saved", at: null },
+    { status: "dirty", invalid: false },
+    { status: "saving", slow: false },
+    { status: "saving", slow: true },
+    { status: "dirty", invalid: true },
+    failed({ kind: "offline" }),
+    failed({ kind: "server" }),
+    failed({ kind: "limited", until: now + 10 * 60_000 }),
+    failed({ kind: "loggedOut" }),
+    failed({
+      kind: "rejected",
+      message: "スタジオが見つかりません",
+      fixable: false,
+    }),
+  ];
+  for (const state of SAVE_STATES) {
+    const root = document.createElement("span");
+    mountSaveState(root, () => {})(state);
+    states?.appendChild(root);
+  }
 
   const host = document.querySelector<HTMLElement>("#design-frame");
   if (host !== null) drawFrame(host, "specimen");

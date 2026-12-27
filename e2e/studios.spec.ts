@@ -19,6 +19,7 @@ import { expect, test } from "@playwright/test";
 import { FAKE_SECOND_VIEWER, FAKE_VIEWER } from "./fake-github/viewer";
 import { answerConfirm, completeLogin, login, openEditor } from "./helpers";
 import {
+  autoSaved,
   STUDIOS_PATH,
   createStudioAsHost,
   formsReady,
@@ -109,8 +110,8 @@ test.describe("スタジオを作る", () => {
     await expect(form.locator("[name='term']")).toHaveCount(0);
     await form.getByLabel("タイトル").fill(renamed);
     await form.getByLabel("説明 (任意)").fill("12/14 開催");
-    await form.getByRole("button", { name: "保存" }).click();
-    // 設定のページが描き直され、パンくずにも新しい名前が出る。
+    await autoSaved(page.locator("#studio-edit"));
+    // 押さなくても保存され、パンくずにも新しい名前が出る。
     await expect(page.locator("#studio-back")).toHaveText(renamed);
 
     await page.locator("#studio-back").click();

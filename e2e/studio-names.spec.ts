@@ -20,6 +20,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import { FAKE_SECOND_VIEWER, FAKE_VIEWER } from "./fake-github/viewer";
 import { login, openEditor, saveNewSketch, typeIntoEditor } from "./helpers";
 import {
+  autoSaved,
   addCollection,
   addOwn,
   callApi,
@@ -49,9 +50,8 @@ test("メンバーは参加するときに名乗れ、名前は所属者にだ�
   await openSettings(page, id);
   const edit = page.locator("#studio-edit");
   await edit.getByLabel("名前の入力例 (任意)").fill("学籍番号 氏名");
-  const saved = page.waitForEvent("load");
-  await edit.getByRole("button", { name: "保存" }).click();
-  await saved;
+  await autoSaved(edit);
+  await page.reload();
   await expect(edit.getByLabel("名前の入力例 (任意)")).toHaveValue(
     "学籍番号 氏名"
   );

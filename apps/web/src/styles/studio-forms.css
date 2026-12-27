@@ -20,6 +20,11 @@
   font-weight: 600;
 }
 
+/* 受け取れない値の理由。欄のすぐ下に出す。 */
+.studio-form label .field-error {
+  color: var(--danger);
+}
+
 .studio-actions {
   display: flex;
   flex-wrap: wrap;
