@@ -5,7 +5,12 @@ import {
   roughProjector,
   type Panel,
 } from "../src/lib/stages/display-row";
-import { parseStage, type StageScene } from "../src/lib/stages/model";
+import { placed } from "../src/lib/stages/align";
+import {
+  parseStage,
+  type StageScene,
+  type Vec3,
+} from "../src/lib/stages/model";
 import {
   cornersOf,
   fitVenue,
@@ -68,6 +73,11 @@ const solve = (panels: Panel[], things: Thing[], marks: Marks) => {
   );
   if (!result.ok) throw new Error(result.reason);
   return placedIn(result.fit, all);
+};
+
+const standingAt = (home: Spot, at: Vec3): Spot => {
+  const [x, , z] = standing(home, at);
+  return { x, z, yaw: home.yaw };
 };
 
 describe("会場の物とステージの行き来 (#1449)", () => {
@@ -189,5 +199,71 @@ describe("会場の物とステージの行き来 (#1449)", () => {
       seat: [0, 0, 3],
     });
     expect(back.map((t) => t.spot)).toEqual([null, null]);
+  });
+
+  it("直角の 2 面は、左・右・乗っている面の 3 枚になり、読み戻すと 1 つに戻る (#1480)", () => {
+    const corner: Thing = {
+      code: "CN1",
+      name: "直角の面 1",
+      piece: {
+        kind: "corner",
+        width: 0.8,
+        depth: 0.6,
+        height: 0.45,
+        base: 0.7,
+        open: 0.03,
+      },
+      spot: { x: 0.2, z: -0.1, yaw: -0.6 },
+    };
+    const on: Thing = {
+      code: "BX1",
+      name: "箱",
+      piece: { kind: "box", width: 0.2, depth: 0.2, height: 0.2, base: 0.7 },
+      spot: standingAt(corner.spot!, [0.9, 0, 0.3]),
+    };
+    const solids = solidsWith([], [corner, on]);
+    expect(solids.map((s) => s.code)).toEqual(["CN1L", "CN1R", "CN1T", "BX1"]);
+    const at = (code: string, x: number, y: number) => {
+      const s = solids.find((o) => o.code === code)!;
+      return placed(
+        { pos: s.pos, rot: s.rot!.map((n) => (n * Math.PI) / 180) as Vec3 },
+        [(x * s.params.w!) / 2, (y * s.params.h!) / 2, 0]
+      );
+    };
+    const near = (a: Vec3, b: Vec3) =>
+      a.forEach((n, i) => expect(n).toBeCloseTo(b[i]!, 9));
+    const corners = cornersOf(corner.piece).map((c) =>
+      standing(corner.spot!, c)
+    );
+    // 左右の面の上の角が、合わせ目でつながる。
+    near(at("CN1L", -1, 1), corners[0]!);
+    near(at("CN1L", 1, 1), corners[1]!);
+    near(at("CN1R", -1, 1), corners[1]!);
+    near(at("CN1R", 1, -1), corners[3]!);
+    // 乗っている面は、合わせ目の下から始まり、上を向き、箱の下まで届く。
+    near(at("CN1T", -1, 1), corners[4]!);
+    const top = solids[2]!;
+    expect(top.params.w).toBeCloseTo(1, 9);
+    expect(top.params.h).toBeCloseTo(0.6, 9);
+
+    const scene: StageScene = {
+      solids,
+      projectors: [solvedProjector(roughProjector("PJ1"), real)],
+      rooms: [],
+      seat: [0, 0, 3],
+    };
+    expect(venueShaped(scene)).toBe(true);
+    const [back] = readVenue(scene).things;
+    expect(readVenue(scene).things).toHaveLength(2);
+    near(
+      cornersOf(back!.piece).map((c) => standing(back!.spot!, c))[5]!,
+      corners[5]!
+    );
+    expect(back).toMatchObject({ code: "CN1", name: "直角の面 1" });
+    // エディタで片方だけを動かしたら、この画面では開かない。
+    const [left, ...rest] = solids;
+    const apart = { ...left!, pos: [9, 1, 0] as Vec3 };
+    expect(venueShaped({ ...scene, solids: [apart, ...rest] })).toBe(false);
+    expect(venueShaped({ ...scene, solids: rest })).toBe(false);
   });
 });

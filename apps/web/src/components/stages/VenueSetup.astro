@@ -6,6 +6,8 @@ import { stageVenueMessages } from "../../lib/i18n/stage-venue";
 import { venueLightMessages } from "../../lib/i18n/stage-venue-light";
 import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
 import { MAX_OUTPUTS, type Stage } from "../../lib/stages/model";
+import type { Piece } from "../../lib/stages/venue-fit";
+import { edgesOf, hidden, layoutOf } from "../../lib/stages/venue-things";
 import { ICONS } from "../../lib/ui/icons";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
 interface Props {
@@ -14,6 +16,30 @@ interface Props {
 const { stage } = Astro.props;
 const t = stageVenueMessages(Astro.locals.locale);
 const l = venueLightMessages(Astro.locals.locale);
+/** 足すボタンに添える、物の形の絵。 */
+const shapeOf = (piece: Piece) => {
+  const at = layoutOf(piece).map(([x, y]) => [2 + x * 20, 2 + y * 20] as const);
+  return edgesOf(piece)
+    .filter(([a, b]) => !hidden(piece, a) && !hidden(piece, b))
+    .map(
+      ([a, b]) =>
+        `M${at[a]!.map((n) => n.toFixed(1)).join(" ")}L${at[b]!.map((n) => n.toFixed(1)).join(" ")}`
+    )
+    .join("");
+};
+const size = { width: 1, height: 1, base: 0 };
+const shapes = [
+  ["corner", l.addCornerButton, shapeOf({ kind: "corner", ...size, depth: 1 })],
+  ["wall", l.addWall, shapeOf({ kind: "wall", ...size })],
+  ["box", l.addBox, shapeOf({ kind: "box", ...size, depth: 1 })],
+] as const;
+const keys = [
+  [l.drag, l.dragMove],
+  ["← ↑ ↓ →", "1 px"],
+  ["Shift", "10 px"],
+  ["Enter", l.keyNext],
+  ["B", l.keyDark],
+];
 const steps = [
   ["outputs", t.stepOutputs],
   ["place", t.stepPlace],
@@ -228,9 +254,42 @@ const kinds = [
         </button>
       </div>
       <div class="vs-picture" data-picture></div>
-      <p class="vs-note" data-only="align">
-        {l.pictureNote} {l.keys}
-      </p>
+      <div class="vs-tools" data-only="align">
+        <button
+          type="button"
+          class="button button-dense"
+          data-undo
+          aria-label={l.undo}
+          title={l.undo}
+          disabled
+        >
+          <Fragment set:html={PAGE_ICONS.undo} />
+        </button>
+        <button
+          type="button"
+          class="button button-dense"
+          data-redo
+          aria-label={l.redo}
+          title={l.redo}
+          disabled
+        >
+          <Fragment set:html={PAGE_ICONS.redo} />
+        </button>
+        <dl class="vs-note">
+          {keys.map(([key, does]) => (
+            <div>
+              <dt>
+                <kbd>{key}</kbd>
+              </dt>
+              <dd>{does}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div class="vs-found" data-only="align">
+        <div class="vs-result" data-result role="status"></div>
+        <div class="vs-doubts" data-doubts role="status" hidden></div>
+      </div>
       <div class="vs-model" data-model-box>
         <h3>{l.model}</h3>
         <div data-model></div>
@@ -241,14 +300,19 @@ const kinds = [
       <p>{l.alignNote}</p>
       <ol class="vs-panels" data-things aria-label={l.things}></ol>
       <div class="vs-add" data-add>
-        <button type="button" class="button button-dense" data-add-kind="wall">
-          {l.addWall}
-        </button>
-        <button type="button" class="button button-dense" data-add-kind="box">
-          {l.addBox}
-        </button>
+        {shapes.map(([kind, words, path]) => (
+          <button
+            type="button"
+            class="button button-dense"
+            data-add-kind={kind}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d={path} />
+            </svg>
+            {words}
+          </button>
+        ))}
       </div>
-      <div class="vs-result" data-result role="status"></div>
       <details>
         <summary>{l.lens}</summary>
         <label>
@@ -687,6 +751,7 @@ const kinds = [
   }
 
   .vs-light {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--unit);
@@ -721,7 +786,9 @@ const kinds = [
   }
 
   .vs-picture {
+    /* 絵より高くしない。操作の並びが、絵のすぐ下に来る。 */
     flex: 3 1 0;
+    max-height: calc(100cqw * var(--tall, 0.5625));
     min-height: 12rem;
     touch-action: none;
     user-select: none;
@@ -765,6 +832,65 @@ const kinds = [
 
   .vs-app :global(.vs-picture .now :is(line, circle)) {
     stroke-width: 3px;
+  }
+
+  .vs-app :global(.vs-picture .doubt :is(line, circle)) {
+    stroke: var(--danger);
+    stroke-width: 2px;
+  }
+
+  .vs-app :global(.vs-picture .doubt text) {
+    fill: var(--danger);
+  }
+
+  .vs-app :global(.vs-picture .other) {
+    stroke: color-mix(in srgb, var(--paper) 25%, var(--ink));
+  }
+
+  .vs-tools,
+  .vs-tools dl,
+  .vs-doubts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--unit);
+  }
+
+  .vs-tools button :global(svg) {
+    display: block;
+    width: 1.2em;
+    height: 1.2em;
+  }
+
+  .vs-tools dl {
+    gap: calc(var(--unit) / 2) calc(var(--unit) * 1.5);
+    margin: 0 0 0 var(--unit);
+  }
+
+  .vs-tools dl div {
+    display: flex;
+    gap: 0.4em;
+  }
+
+  .vs-tools dd {
+    margin: 0;
+  }
+
+  .vs-tools kbd {
+    color: var(--fg);
+    font-family: var(--code-font-family);
+  }
+
+  .vs-doubts {
+    color: var(--danger);
+  }
+
+  .vs-add svg {
+    width: 1.5em;
+    height: 1.5em;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
   }
 
   .vs-model {
@@ -820,7 +946,16 @@ const kinds = [
     font-weight: 700;
   }
 
-  .vs-result:empty {
+  /* 知らせが増えても、合わせている絵が動かないよう、高さを決めておく。 */
+  .vs-found {
+    flex: none;
+    height: 4.8em;
+    overflow: auto;
+  }
+
+  /* どの角かが分かれば、そろわないという知らせは要らない。 */
+  .vs-result:empty,
+  .vs-found:has(.vs-doubts:not([hidden])) .vs-result[data-state="bad"] {
     display: none;
   }
 
@@ -847,7 +982,7 @@ const kinds = [
 
   .vs-panels :global(.sketch) {
     position: relative;
-    width: 11rem;
+    width: 14rem;
     max-width: 100%;
     aspect-ratio: 1;
     margin: auto;
@@ -886,6 +1021,53 @@ const kinds = [
     border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);
+  }
+
+  /* 今の角を、図の上で光らせる。 */
+  .vs-panels :global(.sketch button[aria-pressed="true"]::after) {
+    position: absolute;
+    inset: -6px;
+    border: 2px solid var(--accent);
+    content: "";
+    animation: vs-here 1.4s ease-out infinite;
+    pointer-events: none;
+  }
+
+  @keyframes vs-here {
+    from {
+      opacity: 1;
+      transform: scale(0.8);
+    }
+
+    to {
+      opacity: 0;
+      transform: scale(1.4);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .vs-panels :global(.sketch button[aria-pressed="true"]::after) {
+      animation: none;
+    }
+  }
+
+  .vs-panels :global(.sketch button[data-doubt]) {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--bg);
+  }
+
+  /* 選んだ欄の長さを、図の辺で示す。 */
+  .vs-panels
+    :global(.form:has([data-k="width"]:focus) .sketch line[data-size="width"]),
+  .vs-panels
+    :global(
+      .form:has([data-k="height"]:focus) .sketch line[data-size="height"]
+    ),
+  .vs-panels
+    :global(.form:has([data-k="depth"]:focus) .sketch line[data-size="depth"]) {
+    stroke: var(--accent);
+    stroke-width: 4px;
   }
 
   .vs-panels :global(.sketch button:focus-visible) {

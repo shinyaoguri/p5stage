@@ -154,4 +154,92 @@ describe("大きさと光から位置を求める (#1449)", () => {
     const wrong: Piece = { ...box, width: 2.4 } as Piece;
     expect(reason([wall, wrong], [unknown], both)).toBe("mismatch");
   });
+
+  describe("直角の 2 面 (#1480)", () => {
+    const desk: Optics = {
+      pos: [0.35, 1.9, 2.3],
+      rot: [-0.42, 0.14, 0.02],
+      throwRatio: 1.35,
+      shiftV: 0.1,
+      ...size,
+    };
+    const corner: Piece = {
+      kind: "corner",
+      width: 0.7,
+      depth: 0.6,
+      height: 0.45,
+      base: 0.7,
+    };
+    const bent = { ...corner, open: 0.035 };
+    const at: Spot = { x: 0, z: 0, yaw: -Math.PI / 4 };
+    const real: Piece = {
+      kind: "box",
+      width: 0.26,
+      depth: 0.16,
+      height: 0.18,
+      base: 0.7,
+    };
+    const guess: Piece = {
+      ...real,
+      width: 1,
+      depth: 1,
+      height: 1,
+      free: ["width", "height", "depth"],
+    };
+    const there: Spot = { x: 0.02, z: 0.5, yaw: 0.3 };
+    const six = marksOf(0, desk, 0, bent, at, [0, 1, 2, 3, 4, 5]);
+    const seven = marksOf(0, desk, 1, real, there, [0, 1, 2, 3, 4, 5, 6]);
+
+    it("2 面の寸法と光だけから、プロジェクタ・開き・測っていない箱の大きさが求まる", () => {
+      const fit = solved([corner, guess], [unknown], [...six, ...seven]);
+      expect(fit.vague).toEqual([false]);
+      expect(fit.lamps[0]!.throwRatio).toBeCloseTo(1.35, 1);
+      fit.lamps[0]!.pos.forEach((n, i) =>
+        expect(n).toBeCloseTo(desk.pos[i]!, 1)
+      );
+      expect((fit.pieces[0] as { open: number }).open).toBeCloseTo(0.035, 2);
+      const { width, depth, height } = fit.pieces[1] as typeof guess & {
+        depth: number;
+      };
+      expect(width).toBeCloseTo(0.26, 2);
+      expect(depth).toBeCloseTo(0.16, 2);
+      expect(height).toBeCloseTo(0.18, 2);
+      expect(off(fit.spots[1], there)).toBeLessThan(0.01);
+    });
+
+    it.each(Array.from({ length: 8 }, (_, i) => i + 1))(
+      "合わせる誤差があっても、箱の寸法は 2 cm に収まる (%i 通り目)",
+      (seed) => {
+        const g = noise(seed);
+        const fit = solved(
+          [corner, guess],
+          [unknown],
+          [...six, ...seven].map((m) => ({
+            ...m,
+            px: [m.px[0] + 2 * g(), m.px[1] + 2 * g()],
+          }))
+        );
+        expect(Math.abs(fit.pieces[1]!.width - 0.26)).toBeLessThan(0.02);
+        expect(Math.abs(fit.pieces[1]!.height - 0.18)).toBeLessThan(0.02);
+        expect(off(fit.spots[1], there)).toBeLessThan(0.04);
+      }
+    );
+
+    it("箱の角が 1 つの面だけなら、奥行きを当て推量せず、2 面だけを決める", () => {
+      const fit = solved(
+        [corner, guess],
+        [unknown],
+        [...six, ...seven.slice(0, 4)]
+      );
+      expect(fit.spots[0]).not.toBeNull();
+      expect(fit.spots[1]).toBeNull();
+      expect(fit.misses).toHaveLength(6);
+    });
+
+    it("測っていない箱だけでは決まらない", () => {
+      expect(
+        reason([guess], [unknown], [...seven.map((m) => ({ ...m, piece: 0 }))])
+      ).toBe("few");
+    });
+  });
 });

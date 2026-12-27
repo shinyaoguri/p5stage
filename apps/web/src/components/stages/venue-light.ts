@@ -8,7 +8,13 @@ import {
   connectedScreens,
   type ConnectedScreen,
 } from "../../lib/stages/screens";
-import { fitVenue, type Piece } from "../../lib/stages/venue-fit";
+import { doubtful } from "../../lib/stages/venue-check";
+import {
+  cornersOf,
+  fitVenue,
+  type Mark,
+  type Piece,
+} from "../../lib/stages/venue-fit";
 import {
   aimedAt,
   displayThings,
@@ -28,6 +34,7 @@ import { opticsOf } from "../../lib/stages/venue-view";
 import { pageLocale } from "../../scripts/ui/page-locale";
 import { TestOutput, type Picture } from "./test-output";
 import { button, el, group, numberField, numberOf, row } from "./venue-dom";
+import { VenueHistory } from "./venue-history";
 import { thingsPicture } from "./venue-picture";
 
 const t = venueLightMessages(pageLocale());
@@ -35,6 +42,28 @@ const t = venueLightMessages(pageLocale());
 const QUIET = 200;
 const SIZES = ["width", "height", "depth", "base"] as const;
 type SizeKey = (typeof SIZES)[number];
+
+/** 足すときの始めの形。 */
+const KINDS = {
+  corner: {
+    mark: "CN",
+    label: t.cornerName,
+    piece: { kind: "corner", width: 0.8, depth: 0.8, height: 0.6, base: 0 },
+  },
+  wall: {
+    mark: "WL",
+    label: t.wall,
+    piece: { kind: "wall", width: 1.6, height: 1, base: 0 },
+  },
+  box: {
+    mark: "BX",
+    label: t.box,
+    piece: { kind: "box", width: 1, depth: 1, height: 1, base: 0 },
+  },
+} satisfies Record<
+  string,
+  { mark: string; label: (n: number) => string; piece: Piece }
+>;
 
 /** 画面と共有する、作りかけの会場。 */
 export interface VenueDraft {
@@ -51,6 +80,18 @@ interface Corner {
   set: boolean;
   /** 手で動かしたか。求め直しても、見当の場所へ戻さない。 */
   held?: boolean;
+}
+/** 元に戻すときの、1 つ分の形。 */
+interface Snapshot {
+  things: Thing[];
+  projectors: ProjectorDef[];
+  drafts: Map<string, Map<string, Corner[]>>;
+  measured: Map<string, Set<SizeKey>>;
+  solved: Set<string>;
+  ratios: Map<string, number>;
+  lamp: number;
+  selected: string;
+  current: number;
 }
 
 export function startVenueLight(
@@ -75,12 +116,19 @@ export function startVenueLight(
   const outputs = new Map<string, TestOutput>();
   const chosen = new Map<string, number>();
   const blocked = new Set<string>();
-  const ratios = new Map<string, number>();
+  let ratios = new Map<string, number>();
   /** 大きさを入れ終えた物。保存した物は、入れ終えている。 */
-  const measured = new Map<string, Set<SizeKey>>(
+  let measured = new Map<string, Set<SizeKey>>(
     venue.things.map(({ code }) => [code, new Set(SIZES)])
   );
-  const drafts = new Map<string, Map<string, Corner[]>>();
+  /** 測っていない大きさが、光から求まった箱。 */
+  let solved = new Set<string>();
+  let drafts = new Map<string, Map<string, Corner[]>>();
+  /** 取り違えていそうな角。 */
+  let doubts: Mark[] = [];
+  /** 求め直すたびに増える。古い見直しを捨てる目印。 */
+  let turn = 0;
+  const past = new VenueHistory<Snapshot>();
   let lamp = 0;
   let selected = "";
   let current = 0;
@@ -90,10 +138,31 @@ export function startVenueLight(
   /* ---------- 作りかけの読み取り ---------- */
   const all = () => [...displayThings(venue.panels), ...venue.things];
   const isDisplay = (code: string) => venue.panels.some((p) => p.code === code);
-  const keysOf = (piece: Piece) =>
-    SIZES.filter((k) => k !== "depth" || piece.kind === "box");
+  const keysOf = ({ kind }: Piece): readonly SizeKey[] =>
+    kind === "corner"
+      ? ["depth", "width", "height", "base"]
+      : SIZES.filter((k) => k !== "depth" || kind !== "wall");
   const sized = ({ code, piece }: Thing) =>
     isDisplay(code) || keysOf(piece).every((k) => measured.get(code)?.has(k));
+  /** 位置の決まる直角の 2 面があれば、箱の大きさは光から求められる。 */
+  const canSolve = ({ piece }: Thing) =>
+    piece.kind === "box" &&
+    venue.things.some((x) => x.piece.kind === "corner" && sized(x));
+  const usable = (thing: Thing) =>
+    sized(thing) ||
+    (canSolve(thing) && !!measured.get(thing.code)?.has("base"));
+  /** 保存できる形になった物。 */
+  const complete = (thing: Thing) => sized(thing) || solved.has(thing.code);
+  /** 求めるときの形。測っていない大きさは、一緒に求める。 */
+  const pieceOf = (thing: Thing): Piece =>
+    thing.piece.kind === "box" && !sized(thing) && usable(thing)
+      ? {
+          ...thing.piece,
+          free: (["width", "height", "depth"] as const).filter(
+            (k) => !measured.get(thing.code)?.has(k)
+          ),
+        }
+      : thing.piece;
   const nameOf = (thing: Thing) => {
     const at = venue.panels.findIndex((p) => p.code === thing.code);
     return at < 0 ? thing.name : venue.panelName(at);
@@ -137,7 +206,7 @@ export function startVenueLight(
       0
     );
   function marks(): Marks {
-    const ready = new Set(all().flatMap((x) => (sized(x) ? [x.code] : [])));
+    const ready = new Set(all().flatMap((x) => (usable(x) ? [x.code] : [])));
     return new Map(
       [...drafts].map(([p, things]) => [
         p,
@@ -152,6 +221,32 @@ export function startVenueLight(
       ])
     );
   }
+
+  /* ---------- 元に戻す ---------- */
+  const snapshot = (): Snapshot =>
+    structuredClone({
+      things: venue.things,
+      projectors: venue.projectors,
+      drafts,
+      measured,
+      solved,
+      ratios,
+      lamp,
+      selected,
+      current,
+    });
+  function restore(back: Snapshot | undefined) {
+    if (!back) return;
+    ({ drafts, measured, solved, ratios, lamp, selected, current } = back);
+    venue.things = back.things;
+    venue.projectors = back.projectors;
+    doubts = [];
+    changed();
+    settle();
+    render();
+  }
+  const undo = () => restore(past.undo(snapshot()));
+  const redo = () => restore(past.redo(snapshot()));
 
   /* ---------- 映す ---------- */
   function outputOf(p: ProjectorDef): TestOutput {
@@ -182,10 +277,21 @@ export function startVenueLight(
   function resize(at: number, [width, height]: Pixel) {
     const p = venue.projectors[at];
     if (!p || (p.width === width && p.height === height)) return;
-    for (const corners of drafts.get(p.code!)?.values() ?? [])
-      for (const c of corners)
-        c.px = [(c.px[0] / p.width) * width, (c.px[1] / p.height) * height];
-    venue.projectors[at] = { ...p, width, height };
+    for (const shape of [
+      { projectors: venue.projectors, drafts },
+      ...past.all,
+    ]) {
+      const i = shape.projectors.findIndex((x) => x.code === p.code);
+      const old = shape.projectors[i];
+      if (!old) continue;
+      for (const corners of shape.drafts.get(p.code!)?.values() ?? [])
+        for (const c of corners)
+          c.px = [
+            (c.px[0] / old.width) * width,
+            (c.px[1] / old.height) * height,
+          ];
+      shape.projectors[i] = { ...old, width, height };
+    }
     changed();
     later();
   }
@@ -222,39 +328,54 @@ export function startVenueLight(
       lines: [],
     };
     if (black || step === "connect") return base;
-    if (step === "check") {
-      const optics = opticsOf(p);
+    const optics = opticsOf(p);
+    const litOf = (thing: Thing) =>
+      outlineOf(thing).flatMap(([a, b]) => {
+        const line = litLine(optics, a, b);
+        return line ? [line] : [];
+      });
+    if (step === "check")
       return {
         ...base,
         pattern: "outline",
-        lines: p.rough
-          ? []
-          : all().flatMap((thing) =>
-              outlineOf(thing).flatMap(([a, b]) => {
-                const line = litLine(optics, a, b);
-                return line ? [line] : [];
-              })
-            ),
+        lines: p.rough ? [] : all().flatMap(litOf),
       };
-    }
     const thing = now();
     if (!thing || n !== lamp) return { ...base, pattern: "number" };
     const corners = cornersFor(p, thing);
     const shown = (i: number) =>
       corners[i]!.set || i === current || !hidden(thing.piece, i);
+    // 合わせ終えたら、合わせた点を結ぶ線から、求めた形の輪郭に替える。ずれがその場で見える。
+    const settled =
+      !p.rough &&
+      thing.spot &&
+      usable(thing) &&
+      corners.every((c, i) => c.set || hidden(thing.piece, i));
     return {
       ...base,
       pattern: "cross",
       cross: corners[current]!.px,
       label: String(current + 1),
-      lines: edgesOf(thing.piece).flatMap(([a, b]) =>
-        shown(a) && shown(b)
-          ? [[corners[a]!.px, corners[b]!.px] as [Pixel, Pixel]]
-          : []
-      ),
-      marks: corners.flatMap(({ px, set }, i) =>
-        set && i !== current ? [{ px, label: String(i + 1) }] : []
-      ),
+      lines: settled
+        ? litOf(thing)
+        : edgesOf(thing.piece).flatMap(([a, b]) =>
+            shown(a) && shown(b)
+              ? [[corners[a]!.px, corners[b]!.px] as [Pixel, Pixel]]
+              : []
+          ),
+      others: p.rough
+        ? []
+        : all().flatMap((x) =>
+            x.spot && x !== thing && x.code !== selected && complete(x)
+              ? litOf(x)
+              : []
+          ),
+      marks: corners.flatMap(({ px, set }, i) => {
+        const doubt = isDoubt(n, thing.code, i);
+        return set && i !== current
+          ? [{ px, label: String(i + 1) + (doubt ? "?" : ""), doubt }]
+          : [];
+      }),
     };
   }
   /** 編集画面の図。中心が数字に隠れないよう、番号は脇に置く。 */
@@ -284,9 +405,12 @@ export function startVenueLight(
     const inside =
       view.pattern === "number"
         ? `<text class="big" style="font-size:${240 * u}px" x="${width / 2}" y="${height / 2 + 85 * u}">${view.label}</text>`
-        : view.lines.map((x) => line(x, "edge")).join("") +
+        : (view.others ?? []).map((x) => line(x, "other")).join("") +
+          view.lines.map((x) => line(x, "edge")).join("") +
           (view.marks ?? [])
-            .map((m) => cross(m.px, m.label, "mark", 14 * u))
+            .map((m) =>
+              cross(m.px, m.label, m.doubt ? "mark doubt" : "mark", 14 * u)
+            )
             .join("") +
           (view.cross ? cross(view.cross, view.label, "mark now", 34 * u) : "");
     return `<svg viewBox="0 0 ${width} ${height}" aria-hidden="true"><rect width="${width}" height="${height}"/>${view.pattern === "black" ? "" : inside}</svg>`;
@@ -300,27 +424,46 @@ export function startVenueLight(
   function move([x, y]: Pixel) {
     const [p, m] = [projector(), mark()];
     if (!p || !m || black) return;
+    past.remember(snapshot, `move ${p.code} ${selected} ${current}`);
     m.px = [
       Math.min(Math.max(x, 0), p.width),
       Math.min(Math.max(y, 0), p.height),
     ];
     m.held = true;
     if (m.set) later();
+    drawHistory();
     draw();
   }
   function confirm() {
     const [p, thing, m] = [projector(), now(), mark()];
     if (!p || !thing || !m) return;
+    past.remember(snapshot);
     m.set = true;
     reguess(p, thing);
     const corners = cornersFor(p, thing);
     const order = corners.map((_, i) => (current + 1 + i) % corners.length);
-    current =
-      order.find((i) => !corners[i]!.set && !hidden(thing.piece, i)) ?? current;
+    const next = order.find((i) => !corners[i]!.set && !hidden(thing.piece, i));
+    if (next !== undefined) current = next;
+    else if (usable(thing)) {
+      // 1 つ済んだら、まだ照らしていない物へ続ける。
+      const other = venue.things.find(
+        (x) => x !== thing && !cornersFor(p, x).some((c) => c.set)
+      );
+      if (other) {
+        selected = other.code;
+        current = firstOpen(p, other);
+      }
+    }
     later();
     render();
   }
   function keydown(e: KeyboardEvent) {
+    const again = e.shiftKey ? redo : undo;
+    if (step === "align" && (e.metaKey || e.ctrlKey) && !e.altKey) {
+      if (e.code !== "KeyZ" && (e.code !== "KeyY" || e.metaKey)) return;
+      e.preventDefault();
+      return e.code === "KeyY" ? redo() : again();
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code === "KeyB") {
       if (!e.repeat) black = !black;
@@ -382,6 +525,7 @@ export function startVenueLight(
       .filter(({ i, far }) => far < reach && !hidden(thing.piece, i))
       .sort((a, b) => a.far - b.far)[0];
     picture.setPointerCapture(e.pointerId);
+    past.cut();
     if (near && near.i !== current) {
       current = near.i;
       return render();
@@ -401,32 +545,82 @@ export function startVenueLight(
       ...lines.map((words) => el("p", { textContent: words }))
     );
   }
+  /** 合わない角を探す。1 か所ずつ間を空けて、その間も動かせるようにする。 */
+  async function review(
+    pieces: Piece[],
+    lamps: Parameters<typeof fitVenue>[1],
+    found: Mark[],
+    mine: number
+  ) {
+    const pause = async () => {
+      await new Promise((done) => setTimeout(done));
+      return mine === turn;
+    };
+    const next = await doubtful(pieces, lamps, found, pause);
+    if (mine !== turn) return;
+    const before = doubts.length;
+    doubts = next;
+    if (before || next.length) render();
+  }
+  const isDoubt = (at: number, code: string, corner: number) =>
+    doubts.some(
+      (m) =>
+        m.lamp === at && all()[m.piece]?.code === code && m.corner === corner
+    );
+  function drawDoubts() {
+    const box = find("[data-doubts]");
+    box.hidden = !doubts.length;
+    box.replaceChildren(
+      t.doubt,
+      ...doubts.map((m) => {
+        const thing = all()[m.piece]!;
+        const go = button(`${nameOf(thing)} · ${m.corner + 1}`, "doubt");
+        go.addEventListener("click", () => {
+          lamp = m.lamp;
+          selected = thing.code;
+          current = m.corner;
+          render();
+          list
+            .querySelector<HTMLElement>("[data-corner][aria-pressed=true]")
+            ?.focus();
+        });
+        return go;
+      })
+    );
+  }
   function settle() {
     clearTimeout(timer);
+    const mine = ++turn;
     const things = all();
-    const waiting = things.find((x) => setCount(x.code) && !sized(x));
+    const waiting = things.find((x) => setCount(x.code) && !usable(x));
     const found = marksFor(marks(), venue.projectors, things);
-    if (!things.length) return say("", t.addFirst);
+    if (!things.length) return say("", t.addFirst, t.addCorner);
     if (waiting) return say("", t.needSize(nameOf(waiting)));
     if (!found.length) {
-      const blank = things.find((x) => !sized(x));
+      doubts = [];
+      drawDoubts();
+      const blank = things.find((x) => !usable(x));
       return say(
         "",
         t.matchFirst,
         ...(blank ? [t.needSize(nameOf(blank))] : [])
       );
     }
-    const fitted = fitVenue(
-      things.map((x) => x.piece),
-      venue.projectors.map((p) => ({
-        width: p.width,
-        height: p.height,
-        throwRatio: ratios.get(p.code!) ?? p.throwRatio,
-        shiftV: p.shiftV ?? 0,
-        known: ratios.has(p.code!),
-      })),
-      found
-    );
+    const pieces = things.map(pieceOf);
+    const lens = venue.projectors.map((p) => ({
+      width: p.width,
+      height: p.height,
+      throwRatio: ratios.get(p.code!) ?? p.throwRatio,
+      shiftV: p.shiftV ?? 0,
+      known: ratios.has(p.code!),
+    }));
+    const fitted = fitVenue(pieces, lens, found);
+    if (fitted.ok || fitted.reason === "mismatch")
+      void review(pieces, lens, found, mine);
+    else if (doubts.length) {
+      doubts = [];
+      drawDoubts();
+    }
     if (!fitted.ok) {
       if (fitted.reason === "few") return say("", t.few(fitted.need));
       if (fitted.reason === "apart") return say("", t.apart(fitted.lamp + 1));
@@ -436,8 +630,17 @@ export function startVenueLight(
     const { lamps, spots } = placedIn(fitted.fit, things);
     const first = venue.panels.length;
     spots.slice(first).forEach((spot, i) => {
-      if (spot) venue.things[i]!.spot = spot;
+      if (!spot) return;
+      const thing = venue.things[i]!;
+      thing.spot = spot;
+      const shape = { ...fitted.fit.pieces[first + i]! };
+      if (shape.kind === "box" && shape.free) {
+        solved.add(thing.code);
+        delete shape.free;
+      }
+      thing.piece = shape;
     });
+    drawSizes();
     lamps.forEach((optics, i) => {
       if (optics)
         venue.projectors[i] = solvedProjector(venue.projectors[i]!, optics);
@@ -447,12 +650,25 @@ export function startVenueLight(
       for (const thing of all())
         if (drafts.get(p.code!)?.has(thing.code)) reguess(p, thing);
     const left = things.filter((x) => !isDisplay(x.code) && !x.spot);
+    const shallow = things.filter(
+      (x, i) => setCount(x.code) && canSolve(x) && !spots[i]
+    );
     const mean = misses.reduce((sum, n) => sum + n, 0) / misses.length;
     say(
       "ok",
       t.solved(mean.toFixed(1)),
       ...vague.flatMap((v, i) => (v ? [t.vague(i + 1)] : [])),
-      ...(left.length ? [t.waiting(left.map(nameOf).join(", "))] : [])
+      ...shallow.map((x) => t.shallow(nameOf(x))),
+      ...(left.some((x) => !shallow.includes(x))
+        ? [
+            t.waiting(
+              left
+                .filter((x) => !shallow.includes(x))
+                .map(nameOf)
+                .join(", ")
+            ),
+          ]
+        : [])
     );
     changed();
     draw();
@@ -545,6 +761,7 @@ export function startVenueLight(
     });
     const p = projector();
     if (step === "connect" || !p) return;
+    picture.style.setProperty("--tall", String(p.height / p.width));
     picture.innerHTML = preview(p, pictureOf(p, lamp));
     const [state, words] = stateOf(p);
     pictureState.textContent = words;
@@ -552,7 +769,7 @@ export function startVenueLight(
     find("[data-project]").textContent =
       state === "dark" || state === "blocked" ? t.project : t.stop;
     const placed = all().filter(
-      (x) => x.spot && (sized(x) || step === "check")
+      (x) => x.spot && (complete(x) || step === "check")
     );
     const { width, height } = model.getBoundingClientRect();
     find("[data-model-box]").hidden = !placed.length;
@@ -574,13 +791,23 @@ export function startVenueLight(
     const corners = cornersFor(p, thing);
     const at = layoutOf(thing.piece);
     const show = (n: number) => (8 + n * 84).toFixed(1);
+    // 欄を選ぶと、その長さの辺が光る。どこを測るかを、言葉でなく図で伝える。
+    const places = cornersOf(
+      thing.piece.kind === "corner" ? { ...thing.piece, open: 0 } : thing.piece
+    );
+    const lengthOf = (a: number, b: number) =>
+      (["width", "height", "depth"] as const)[
+        [0, 1, 2].find(
+          (k) => Math.abs(places[a]![k]! - places[b]![k]!) > 1e-9
+        ) ?? 0
+      ];
     const sketch = el("div", { className: "sketch" });
     sketch.innerHTML =
       `<svg viewBox="0 0 100 100" aria-hidden="true">` +
       edgesOf(thing.piece)
         .map(
           ([a, b]) =>
-            `<line${hidden(thing.piece, a) || hidden(thing.piece, b) ? ' class="back"' : ""} x1="${show(at[a]![0])}" y1="${show(at[a]![1])}" x2="${show(at[b]![0])}" y2="${show(at[b]![1])}"/>`
+            `<line${hidden(thing.piece, a) || hidden(thing.piece, b) ? ' class="back"' : ""} data-size="${lengthOf(a, b)}" x1="${show(at[a]![0])}" y1="${show(at[a]![1])}" x2="${show(at[b]![0])}" y2="${show(at[b]![1])}"/>`
         )
         .join("") +
       "</svg>";
@@ -591,6 +818,7 @@ export function startVenueLight(
         ariaPressed: String(i === current),
         ariaLabel: set ? t.cornerSet(i + 1) : t.corner(i + 1),
       });
+      if (isDoubt(lamp, thing.code, i)) dot.dataset.doubt = "";
       dot.dataset.corner = String(i);
       if (set) dot.dataset.set = "";
       dot.style.left = `${show(at[i]![0])}%`;
@@ -598,7 +826,8 @@ export function startVenueLight(
       sketch.appendChild(dot);
     });
     const fits = button(t.fits, "fits");
-    fits.classList.add("button-primary");
+    if (corners.some((c, i) => !c.set && !hidden(thing.piece, i)))
+      fits.classList.add("button-primary");
     const parts: Node[] = [
       group(
         t.corners(lamp + 1),
@@ -613,16 +842,22 @@ export function startVenueLight(
     ];
     if (isDisplay(thing.code))
       return el("div", { className: "form" }, ...parts);
+    const label = (k: SizeKey) =>
+      thing.piece.kind === "corner" && (k === "width" || k === "depth")
+        ? t[k === "width" ? "rightWidth" : "leftWidth"]
+        : t[k];
     const sizes = keysOf(thing.piece).map((k) =>
       numberField(
         k,
-        t[k],
+        label(k),
         measured.get(thing.code)?.has(k)
           ? (thing.piece as unknown as Record<SizeKey, number>)[k] * 100
           : null,
         { min: k === "base" ? 0 : 1, max: 10000, step: 0.1 }
       )
     );
+    for (const input of sizes.map((x) => x.querySelector("input")!))
+      hint(thing, input);
     const name = el<HTMLInputElement>("input", {
       className: "field field-dense",
       value: thing.name,
@@ -636,6 +871,32 @@ export function startVenueLight(
       button(t.remove, "remove")
     );
     return el("div", { className: "form" }, ...parts);
+  }
+  /** 測っていなくてよい欄には、光から求めた大きさを薄く出す。 */
+  function hint(thing: Thing, input: HTMLInputElement) {
+    const key = input.dataset.k as SizeKey;
+    const n = (thing.piece as unknown as Record<SizeKey, number>)[key];
+    input.placeholder =
+      key === "base" || !canSolve(thing)
+        ? ""
+        : solved.has(thing.code)
+          ? `${t.auto} ${Math.round(n * 1000) / 10}`
+          : t.auto;
+  }
+  function drawSizes() {
+    const thing = venue.things.find((x) => x.code === selected);
+    if (!thing) return;
+    for (const input of list.querySelectorAll<HTMLInputElement>(
+      '[data-k]:not([data-k="name"])'
+    ))
+      hint(thing, input);
+  }
+  function drawHistory() {
+    const [back, forth] = ["[data-undo]", "[data-redo]"].map((x) =>
+      find<HTMLButtonElement>(x)
+    );
+    back!.disabled = !past.canUndo;
+    forth!.disabled = !past.canRedo;
   }
   function drawList() {
     const active = document.activeElement as HTMLElement | null;
@@ -674,6 +935,8 @@ export function startVenueLight(
   function render() {
     drawTabs();
     drawList();
+    drawHistory();
+    drawDoubts();
     const p = projector();
     const ratio = p && ratios.get(p.code!);
     if (lens !== document.activeElement)
@@ -731,20 +994,20 @@ export function startVenueLight(
   find("[data-add]").addEventListener("click", (e) => {
     const add = (e.target as Element).closest<HTMLElement>("[data-add-kind]");
     if (!add) return;
-    const box = add.dataset.addKind === "box";
-    const label = box ? t.box : t.wall;
+    past.remember(snapshot);
+    const { mark, label, piece } =
+      KINDS[add.dataset.addKind as keyof typeof KINDS];
     const used = new Set(all().map((x) => x.code));
     const names = new Set(all().map(nameOf));
-    const mark = box ? "BX" : "WL";
     let n = 1;
     while (used.has(`${mark}${n}`) || names.has(label(n))) n++;
-    const size = { height: 1, base: 0 };
+    // 直角の 2 面が机に乗っていれば、箱も同じ机に乗っていることが多い。
+    const desk = venue.things.find((x) => x.piece.kind === "corner");
+    const base = piece.kind === "box" ? (desk?.piece.base ?? 0) : 0;
     venue.things.push({
       code: `${mark}${n}`,
       name: label(n),
-      piece: box
-        ? { kind: "box", ...size, width: 1, depth: 1 }
-        : { kind: "wall", ...size, width: 1.6 },
+      piece: { ...piece, base },
       spot: null,
     });
     // 床に付いている物が多いので、床からの高さは 0 で始める。
@@ -764,14 +1027,18 @@ export function startVenueLight(
     const m = mark();
     if (on.do === "fits") confirm();
     else if (on.do === "clear" && m) {
+      past.remember(snapshot);
       m.set = false;
       m.held = false;
       later();
       render();
     } else if (on.do === "remove") {
+      past.remember(snapshot);
       venue.things = venue.things.filter((x) => x.code !== selected);
       for (const mine of drafts.values()) mine.delete(selected);
       measured.delete(selected);
+      solved.delete(selected);
+      doubts = [];
       selected = "";
       changed();
       pickThing(all().at(-1)?.code ?? "");
@@ -783,6 +1050,8 @@ export function startVenueLight(
     const thing = venue.things.find((x) => x.code === selected);
     const key = input.dataset.k as SizeKey | "name" | undefined;
     if (!thing || !key) return;
+    past.remember(snapshot, `${key} ${selected}`);
+    drawHistory();
     if (key === "name") {
       const name = input.value.trim();
       if (!name) return;
@@ -792,13 +1061,24 @@ export function startVenueLight(
       )!.firstChild!.textContent = name;
     } else {
       const n = numberOf(input);
-      input.toggleAttribute("aria-invalid", n === null);
+      const blank = input.value === "" && !input.validity.badInput;
+      input.toggleAttribute(
+        "aria-invalid",
+        n === null && !(blank && key !== "base" && canSolve(thing))
+      );
       const done = measured.get(thing.code)!;
+      const old = thing.piece.base;
       if (n === null) done.delete(key);
       else {
         done.add(key);
         thing.piece = { ...thing.piece, [key]: n / 100 };
+        // 机の高さを直したら、同じ机に乗っている箱も付いていく。
+        if (key === "base" && thing.piece.kind === "corner")
+          for (const x of venue.things)
+            if (x.piece.kind === "box" && x.piece.base === old)
+              x.piece = { ...x.piece, base: n / 100 };
       }
+      drawSizes();
       later();
     }
     changed();
@@ -808,21 +1088,28 @@ export function startVenueLight(
     const p = projector();
     if (!p) return;
     const n = numberOf(lens);
+    past.remember(snapshot, `lens ${p.code}`);
+    drawHistory();
     if (n === null) ratios.delete(p.code!);
     else ratios.set(p.code!, n);
     later();
   });
+  find("[data-undo]").addEventListener("click", undo);
+  find("[data-redo]").addEventListener("click", redo);
   new ResizeObserver(() => draw()).observe(model);
   window.addEventListener("pagehide", () => {
     for (const output of outputs.values()) output.close();
   });
 
   return {
-    /** 大きさを入れ終えて、保存できる物。 */
-    ready: () => venue.things.filter(sized),
+    /** 大きさが決まって、保存できる物。 */
+    ready: () => venue.things.filter(complete),
     show(next: LightStep | null) {
       step = next;
       black = false;
+      // 台数やディスプレイを変えた後に、変える前の並びへ戻さない。
+      past.clear();
+      doubts = [];
       const codes = new Set(venue.projectors.map((p) => p.code!));
       for (const [code, output] of outputs)
         if (!codes.has(code)) {

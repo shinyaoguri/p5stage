@@ -20,11 +20,25 @@ import {
 import { along, gap, scale, sub } from "./locate";
 import type { Vec3 } from "./model";
 
+export type SizeKey = "width" | "height" | "depth";
 /** 会場で合わせる物。`base` は床から下の辺までの高さ。 */
 export type Piece = { width: number; height: number; base: number } & (
-  { kind: "wall" } | { kind: "box"; depth: number }
+  | { kind: "wall" }
+  | {
+      kind: "box";
+      depth: number;
+      /** 測っておらず、光から求める大きさ (#1480)。今の値は、始める所の見当。 */
+      free?: readonly SizeKey[];
+    }
+  /**
+   * 直角につながる 2 面 (#1480)。机に立てた 2 枚の板や、部屋の隅。`width` は向かって右の面、
+   * `depth` は左の面の幅。`open` は直角からのずれ (ラジアン) で、光から求める。
+   */
+  | { kind: "corner"; depth: number; open?: number }
 );
-/** 物の置き場所。`x`・`z` は底の中央、`yaw` は上から見て反時計回り。 */
+/**
+ * 物の置き場所。`x`・`z` は底の中央 (直角の 2 面では合わせ目)、`yaw` は上から見て反時計回り。
+ */
 export interface Spot {
   x: number;
   z: number;
@@ -45,7 +59,9 @@ export interface VenueFit {
   /** 印のあるプロジェクタだけを求める。ほかは null。 */
   lamps: (Optics | null)[];
   spots: (Spot | null)[];
-  /** 印ごとの、求めた位置で映る所と合わせた画素との離れ (px)。 */
+  /** 光から求めた大きさと開きを入れた物。 */
+  pieces: Piece[];
+  /** 印ごとの、求めた位置で映る所と合わせた画素との離れ (px)。まだ決まらない物の印は入らない。 */
   misses: number[];
   /** 物の位置の誤差の目安 (m)。基準にした物は 0。 */
   slack: number[];
@@ -66,9 +82,19 @@ export type Fitted =
   /** 大きさか角の取り違えで、どの置き方でもそろわない。 */
   | { ok: false; reason: "mismatch"; misses: number[] };
 
-/** 正面から見て左上から時計回り。箱は手前の面、奥の面の順。 */
+/** 正面から見て左上から時計回り。箱は手前の面、奥の面の順。直角の 2 面は、左・合わせ目・右。 */
 export function cornersOf(piece: Piece): Vec3[] {
   const { width: w, height: h, base } = piece;
+  if (piece.kind === "corner") {
+    const { depth: d, open = 0 } = piece;
+    const left = [Math.sin(open) * d, Math.cos(open) * d] as const;
+    const row = (y: number): Vec3[] => [
+      [left[0], y, left[1]],
+      [0, y, 0],
+      [w, y, 0],
+    ];
+    return [...row(base + h), ...row(base).reverse()];
+  }
   const face = (z: number): Vec3[] => [
     [-w / 2, base + h, z],
     [w / 2, base + h, z],
@@ -94,19 +120,26 @@ const MISMATCH = 0.01;
  * 投射比と打ち消し合い、映る絵をほとんど変えないので、物より緩く見る。
  */
 const LOOSE = { piece: 0.15, lamp: 1 };
+/** 直角に立てたつもりの 2 面の、開きのずれの見込み。これを超えるほど、角を動かした結果とみなさない。 */
+const SQUARE = 0.05;
 /** ステージに保存できる投射比。 */
 const RATIO = [0.2, 100] as const;
 
 interface Guess {
   lamps: (State | null)[];
   spots: (Spot | null)[];
+  pieces: readonly Piece[];
 }
-/** 動かす変数の持ち主。 */
-interface Part {
-  lamp?: number;
-  spot?: number;
-  count: number;
-}
+type Key = keyof Spot | SizeKey | "open";
+/** 動かす変数の持ち主。プロジェクタか、物のどちらか。 */
+type Part = { count: number } & (
+  | { lamp: number; spot?: undefined }
+  | { spot: number; lamp?: undefined; keys: Key[] }
+);
+/** 大きさをすべて測った物。これだけで先にプロジェクタを決める。 */
+const firm = (piece: Piece) => piece.kind !== "box" || !piece.free?.length;
+/** 手前を客席に向けた、直角の 2 面の向き。 */
+export const FACING = -Math.PI / 4;
 
 /** 位置と向きの 6 つに、レンズシフトと、分からないときは投射比が加わる。 */
 const variables = ({ known }: Lamp) => (known ? 7 : 8);
@@ -137,60 +170,98 @@ function search(
   lamps: readonly Lamp[],
   marks: readonly Mark[]
 ): Fitted {
-  const corners = pieces.map(cornersOf);
-  const local = (m: Mark) => corners[m.piece]![m.corner]!;
+  const shapes = new WeakMap<Piece, Vec3[]>();
+  /** 物の角。開きと大きさを動かしたときだけ作り直す。 */
+  function local({ pieces: list }: Pick<Guess, "pieces">, m: Mark) {
+    const piece = list[m.piece]!;
+    const have = shapes.get(piece) ?? cornersOf(piece);
+    shapes.set(piece, have);
+    return have[m.corner]!;
+  }
+  const basis = marks.filter((m) => firm(pieces[m.piece]!));
   const used = (key: "lamp" | "piece") => [
-    ...new Set(marks.map((m) => m[key])),
+    ...new Set(basis.map((m) => m[key])),
   ];
 
+  const keysOf = (piece: Piece): Key[] =>
+    piece.kind === "corner"
+      ? ["open"]
+      : piece.kind === "box"
+        ? [...(piece.free ?? [])]
+        : [];
   const partsOf = ({ lamps: on, spots }: Guess, anchor: number): Part[] => [
     ...on.flatMap((s, lamp) =>
       s ? [{ lamp, count: variables(lamps[lamp]!) }] : []
     ),
-    ...spots.flatMap((s, spot) =>
-      s && spot !== anchor ? [{ spot, count: 3 }] : []
-    ),
+    ...spots.flatMap((s, spot) => {
+      const keys: Key[] = [
+        ...(spot === anchor ? [] : (["x", "z", "yaw"] as const)),
+        ...keysOf(pieces[spot]!),
+      ];
+      return s && keys.length ? [{ spot, keys, count: keys.length }] : [];
+    }),
   ];
   const total = (parts: Part[]) => parts.reduce((n, p) => n + p.count, 0);
   function nudged(guess: Guess, parts: Part[], d: number[]): Guess {
-    const next = { lamps: [...guess.lamps], spots: [...guess.spots] };
+    const next = {
+      lamps: [...guess.lamps],
+      spots: [...guess.spots],
+      pieces: [...guess.pieces],
+    };
     let from = 0;
-    for (const { lamp, spot, count } of parts) {
-      const by = d.slice(from, (from += count));
-      if (lamp !== undefined) {
-        if (lamps[lamp]!.known) by.splice(6, 0, 0);
-        next.lamps[lamp] = moved(next.lamps[lamp]!, by);
-      } else {
-        const { x, z, yaw } = next.spots[spot!]!;
-        next.spots[spot!] = {
-          x: x + by[0]!,
-          z: z + by[1]!,
-          yaw: yaw + by[2]!,
-        };
+    for (const part of parts) {
+      const by = d.slice(from, (from += part.count));
+      if (part.lamp !== undefined) {
+        if (lamps[part.lamp]!.known) by.splice(6, 0, 0);
+        next.lamps[part.lamp] = moved(next.lamps[part.lamp]!, by);
+        continue;
       }
+      const spot = { ...next.spots[part.spot]! };
+      const size: Partial<Record<SizeKey | "open", number>> = {};
+      const old = next.pieces[part.spot]! as Partial<
+        Record<SizeKey | "open", number>
+      >;
+      part.keys.forEach((key, i) => {
+        if (key === "x" || key === "z" || key === "yaw") spot[key] += by[i]!;
+        else if (key === "open") size.open = (old.open ?? 0) + by[i]!;
+        // 大きさは対数で動かす。負にならない。
+        else size[key] = old[key]! * Math.exp(by[i]!);
+      });
+      next.spots[part.spot] = spot;
+      if (Object.keys(size).length)
+        next.pieces[part.spot] = { ...next.pieces[part.spot]!, ...size };
     }
     return next;
   }
-  const covered = ({ lamps: on, spots }: Guess) =>
-    marks.filter((m) => on[m.lamp] && spots[m.piece]);
-  function errors({ lamps: on, spots }: Guess, list: readonly Mark[]) {
+  const covered = ({ lamps: on, spots }: Guess, from = marks) =>
+    from.filter((m) => on[m.lamp] && spots[m.piece]);
+  /** 印ごとの縦横のずれの後に、直角からの開きを、合わせる誤差と釣り合う重さで並べる。 */
+  function errors(guess: Guess, list: readonly Mark[]) {
+    const { lamps: on, spots } = guess;
     const out: number[] = [];
     for (const m of list) {
       const { depth, px } = seen(
         on[m.lamp]!,
         lamps[m.lamp]!,
-        standing(spots[m.piece]!, local(m))
+        standing(spots[m.piece]!, local(guess, m))
       );
       if (depth < 0.01) return null;
       out.push(px[0] - m.px[0], px[1] - m.px[1]);
     }
+    guess.pieces.forEach((piece, i) => {
+      if (piece.kind === "corner" && spots[i])
+        out.push(((piece.open ?? 0) / SQUARE) * AIM);
+    });
     return out;
   }
 
   /** 減衰付きの最小二乗。 */
-  function settle(from: Guess, anchor: number, most = 80) {
-    const parts = partsOf(from, anchor);
-    const list = covered(from);
+  function descend(
+    from: Guess,
+    parts: Part[],
+    list: readonly Mark[],
+    most: number
+  ) {
     let guess = from;
     let now = errors(guess, list);
     let damping = 1e-2;
@@ -226,8 +297,28 @@ function search(
       }
       if (before - energy(now) <= 1e-9 * (1 + energy(now))) break;
     }
-    return { guess, cost: energy(now), list, count: total(parts) };
+    return { guess, cost: energy(now) };
   }
+  function settle(from: Guess, anchor: number, most = 80) {
+    const parts = partsOf(from, anchor);
+    const list = covered(from);
+    const { guess, cost } = descend(from, parts, list, most);
+    // 開きは、直角に近いという見込みが 1 つ分の手がかりになるので数えない。
+    const square = guess.pieces.filter(
+      (piece, i) => piece.kind === "corner" && guess.spots[i]
+    ).length;
+    return { guess, cost, list, count: total(parts) - square };
+  }
+  /** プロジェクタが、直角の 2 面の内側にあるか。裏から照らす置き方も、同じくらいよく合う。 */
+  const inside = ({ lamps: on, spots, pieces: shapes }: Guess) =>
+    basis.every((m) => {
+      const piece = shapes[m.piece]!;
+      const [state, spot] = [on[m.lamp], spots[m.piece]];
+      if (piece.kind !== "corner" || !state || !spot) return true;
+      const [x, y, z] = sub(state.pos, [spot.x, piece.base, spot.z]);
+      const [c, s] = [Math.cos(spot.yaw), Math.sin(spot.yaw)];
+      return y > 0 && x * c - z * s > 0 && x * s + z * c > 0;
+    });
   type Settled = ReturnType<typeof settle>;
 
   const wide = (list: readonly Mark[]) =>
@@ -250,9 +341,9 @@ function search(
   });
   /** 置いてある物を囲む所から、その物へ向けたプロジェクタ。 */
   function around(lamp: number, spots: Guess["spots"]) {
-    const list = marks.filter((m) => m.lamp === lamp && spots[m.piece]);
+    const list = basis.filter((m) => m.lamp === lamp && spots[m.piece]);
     const matches = list.map((m) => ({
-      at: standing(spots[m.piece]!, local(m)),
+      at: standing(spots[m.piece]!, local({ pieces }, m)),
       px: m.px,
     }));
     const points = matches.map(({ at }) => at);
@@ -291,7 +382,7 @@ function search(
     const state = guess.lamps[lamp]!;
     const size = lamps[lamp]!;
     const focal = Math.exp(state.zoom) * size.width;
-    const points = list.map(local);
+    const points = list.map((m) => local(guess, m));
     const far = (span(points) * focal) / wide(list);
     const [u, v] = [0, 1].map(
       (k) => list.reduce((sum, m) => sum + m.px[k]!, 0) / list.length
@@ -316,16 +407,20 @@ function search(
   }
   const by = (a: Settled, b: Settled) => a.cost - b.cost;
   /** 多くの始まりを粗く動かし、見込みのあるものだけを仕上げる。 */
-  const refined = (from: Guess[], anchor: number) =>
-    from
+  const refined = (from: Guess[], anchor: number) => {
+    const list = from
+      .filter(inside)
       .map((g) => settle(g, anchor, 12))
       .sort(by)
       .slice(0, 8)
       .map(({ guess }) => settle(guess, anchor))
       .sort(by);
+    const front = list.filter(({ guess }) => inside(guess));
+    return front.length ? front : list;
+  };
 
   // 角の多いプロジェクタから始め、同じ物を照らす次のプロジェクタへ広げる。
-  const count = (lamp: number) => marks.filter((m) => m.lamp === lamp).length;
+  const count = (lamp: number) => basis.filter((m) => m.lamp === lamp).length;
   const order = used("lamp").sort((a, b) => count(b) - count(a));
   const first = order[0];
   if (first === undefined) return { ok: false, reason: "few", need: 4 };
@@ -337,24 +432,28 @@ function search(
       3 * (has.size - 1);
     return Math.ceil(need / 2) - list.length;
   };
-  const need = partial(marks);
+  const need = partial(basis);
   if (need > 0) return { ok: false, reason: "few", need };
 
   const seenBy = (lamp: number) =>
     used("piece").filter((p) =>
-      marks.some((m) => m.lamp === lamp && m.piece === p)
+      basis.some((m) => m.lamp === lamp && m.piece === p)
     );
+  // 奥行きのある 2 面が、いちばんよい基準になる。
   const weight = (p: number) =>
-    marks.filter((m) => m.lamp === first && m.piece === p).length;
+    basis.filter((m) => m.lamp === first && m.piece === p).length +
+    (pieces[p]!.kind === "corner" ? 1 : 0);
   const near = seenBy(first).sort((a, b) => weight(b) - weight(a));
   const anchor = near[0]!;
   const nobody = lamps.map(() => null);
   const origin = pieces.map((_, i) =>
-    i === anchor ? { x: 0, z: 0, yaw: 0 } : null
+    i === anchor
+      ? { x: 0, z: 0, yaw: pieces[i]!.kind === "corner" ? FACING : 0 }
+      : null
   );
   let found = refined(
     around(first, origin).map((state) => {
-      let guess: Guess = { lamps: [...nobody], spots: origin };
+      let guess: Guess = { lamps: [...nobody], spots: origin, pieces };
       guess.lamps[first] = state;
       for (const piece of near.slice(1)) guess = put(guess, piece);
       return guess;
@@ -380,12 +479,20 @@ function search(
     );
   }
 
+  // プロジェクタが決まってから、大きさの分からない箱を足して、全部を一緒に直す。
+  const loose = pieces.flatMap((piece, i) => (firm(piece) ? [] : [i]));
+  if (loose.length)
+    found = found
+      .slice(0, 3)
+      .map(({ guess }) => settle(loose.reduce(measured, guess), anchor))
+      .sort(by);
+
   const top = found[0]!;
-  const list = errors(top.guess, marks);
-  const misses = marks.map((_, i) =>
+  const list = errors(top.guess, top.list);
+  const misses = top.list.map((_, i) =>
     list ? Math.hypot(list[2 * i]!, list[2 * i + 1]!) : Infinity
   );
-  const error = errorOf(top.cost, marks.length, top.count);
+  const error = errorOf(top.cost, top.list.length, top.count);
   if (!(error <= lamps[first]!.width * MISMATCH))
     return { ok: false, reason: "mismatch", misses };
   const slack = slackOf(top, Math.max(AIM, error));
@@ -399,7 +506,7 @@ function search(
   // 同じくらいよく合う別の置き方が残るときは、どちらかを当て推量で出さない。
   const limit = Math.max(3 * AIM, 2 * error);
   const others = found.filter(
-    ({ cost }) => errorOf(cost, marks.length, top.count) <= limit
+    (other) => errorOf(other.cost, other.list.length, other.count) <= limit
   );
   const most = Math.max(0.1, 6 * Math.max(...slack.spots));
   if (others.some(({ guess }) => spotsApart(guess, top.guess) > most))
@@ -425,11 +532,59 @@ function search(
           }
       ),
       spots: top.guess.spots,
+      pieces: [...top.guess.pieces],
       misses,
       slack: slack.spots,
       vague,
     },
   };
+
+  /** 決まったプロジェクタから、大きさの分からない箱を置く。角が足りず決まらなければ置かない。 */
+  function measured(guess: Guess, piece: number): Guess {
+    const list = marks.filter((m) => m.piece === piece && guess.lamps[m.lamp]);
+    const keys: Key[] = ["x", "z", "yaw", ...keysOf(pieces[piece]!)];
+    if (2 * list.length < keys.length + 2) return guess;
+    const part: Part = { spot: piece, keys, count: keys.length };
+    // 下の辺の高さは分かっているので、照らした線がその高さを通る所のあたりから始める。
+    const { base } = pieces[piece]!;
+    const reach = list.flatMap((m) => {
+      const state = guess.lamps[m.lamp]!;
+      const { width, height } = lamps[m.lamp]!;
+      const focal = Math.exp(state.zoom) * width;
+      const ray: Vec3 = [
+        (m.px[0] - width / 2) / focal,
+        ((0.5 + state.shiftV) * height - m.px[1]) / focal,
+        -1,
+      ];
+      const way = state.rows.map((row) => product(row, ray)) as Vec3;
+      const far = (base - state.pos[1]) / way[1];
+      return far > 0 ? [along(state.pos, way, far)] : [];
+    });
+    if (!reach.length) return guess;
+    const [x, , z] = middle(reach);
+    const wide = Math.max(0.05, span(reach) / 2);
+    const start = { ...pieces[piece]! };
+    for (const key of keysOf(start) as SizeKey[])
+      Object.assign(start, { [key]: wide });
+    const tries = Array.from({ length: 8 }, (_, i) => {
+      const spots = [...guess.spots];
+      const shapes = [...guess.pieces];
+      spots[piece] = { x, z, yaw: (i * Math.PI) / 4 };
+      shapes[piece] = start;
+      return descend({ ...guess, spots, pieces: shapes }, [part], list, 60);
+    }).sort((a, b) => a.cost - b.cost);
+    const best = tries[0]!;
+    const rows = slopes(part.count, (d) =>
+      errors(nudged(best.guess, [part], d), list)
+    );
+    const slip = spreadOf(rows, AIM);
+    const sure =
+      Number.isFinite(best.cost) &&
+      slip !== null &&
+      Math.hypot(slip[0]!, slip[1]!) <= LOOSE.piece &&
+      slip.slice(3).every((n) => n <= 0.5);
+    return sure ? best.guess : guess;
+  }
 
   /** 物の位置の、いちばん大きな違い。 */
   function spotsApart(a: Guess, b: Guess) {
@@ -451,25 +606,32 @@ function search(
     const rows = slopes(total(parts), (d) =>
       errors(nudged(guess, parts, d), list)
     );
-    if (rows.some((row) => !row)) return out;
+    const slip = spreadOf(rows, sigma);
+    if (!slip) return out;
+    let from = 0;
+    for (const part of parts) {
+      const own = slip.slice(from, (from += part.count));
+      if (part.lamp !== undefined)
+        out.lamps[part.lamp] = Math.hypot(...own.slice(0, 3));
+      else if (part.spot !== anchor)
+        out.spots[part.spot] = Math.hypot(...own.slice(0, 2));
+    }
+    return out;
+  }
+  /** 画素の誤差が、変数のそれぞれに伝わる量。求まらなければ null。 */
+  function spreadOf(rows: (number[] | null)[], sigma: number) {
+    if (rows.some((row) => !row)) return null;
     const scales = rows.map((row) => Math.sqrt(product(row!, row!)) || 1);
     const unit = rows.map((row, i) => row!.map((n) => n / scales[i]!));
     const inverse = solve(
       unit.map((a) => unit.map((b) => product(a, b))),
       unit.map((_, i) => unit.map((_, k) => (i === k ? 1 : 0)))
     );
-    if (!inverse) return out;
-    let from = 0;
-    for (const { lamp, spot, count: n } of parts) {
-      const wideBy = (k: number) =>
-        (inverse[from + k]![from + k]! * sigma ** 2) / scales[from + k]! ** 2;
-      const axes = lamp === undefined ? [0, 1] : [0, 1, 2];
-      const slip = Math.sqrt(axes.reduce((sum, k) => sum + wideBy(k), 0));
-      if (Number.isNaN(slip)) continue;
-      if (spot !== undefined) out.spots[spot] = slip;
-      else out.lamps[lamp!] = slip;
-      from += n;
-    }
-    return out;
+    // 決まらない変数は Infinity にする。
+    return (
+      inverse?.map((row, i) =>
+        row[i]! > 0 ? (Math.sqrt(row[i]!) * sigma) / scales[i]! : Infinity
+      ) ?? null
+    );
   }
 }
