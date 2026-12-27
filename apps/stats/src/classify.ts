@@ -25,6 +25,7 @@ export interface StatsBucket {
 export interface StatsGeo {
   readonly country?: unknown;
   readonly regionCode?: unknown;
+  readonly isEUCountry?: unknown;
 }
 
 export const UNKNOWN = "unknown";

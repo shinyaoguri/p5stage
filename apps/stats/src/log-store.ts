@@ -16,6 +16,9 @@ import {
   isResearchLogId,
   newResearchLogId,
   parseResearchLogEvents,
+  type OwnLogCursor,
+  type OwnLogPage,
+  type OwnLogRow,
 } from "@p5stage/shared";
 
 import { dayJst } from "./classify";
@@ -138,31 +141,6 @@ WHERE visit.visit_id = ?2 AND owner.user_id = ?1 AND owner.recording = 1
       .bind(userId, visitId, now.getTime()),
   ]);
   return results[1]?.results[0]?.open === 1;
-}
-
-/** 本人に渡す 1 件。訪問の ID は、同じ訪問の操作だと分かるように付ける。 */
-export interface OwnLogRow {
-  readonly visit_id: string;
-  readonly day_jst: string;
-  readonly tab_id: string | null;
-  readonly page_id: string | null;
-  readonly seq: number | null;
-  readonly log_version: number | null;
-  readonly at_ms: number | null;
-  readonly kind: string | null;
-  readonly detail: string | null;
-}
-
-/** 続きの位置。前の頁の最後の行。 */
-export interface OwnLogCursor {
-  readonly visit: string;
-  readonly page: string;
-  readonly seq: number;
-}
-
-export interface OwnLogPage {
-  readonly rows: OwnLogRow[];
-  readonly next: OwnLogCursor | null;
 }
 
 /** 本人の記録を鍵の順に返す。操作の無い訪問も 1 行で返す (操作の欄は `null`)。 */

@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { VISIT_MAX_MS } from "@p5stage/shared";
+import { VISIT_MAX_MS, type OwnLogCursor } from "@p5stage/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { asD1, sqliteWith } from "./helpers/sqlite-d1";
@@ -22,7 +22,6 @@ import {
   readOwnLog,
   setRecording,
   startVisit,
-  type OwnLogCursor,
 } from "../src/log-store";
 
 const ALICE = 101;

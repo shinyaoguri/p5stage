@@ -160,3 +160,49 @@ export function parseResearchLogEvents(
   }
   return events;
 }
+
+/** 本人に渡す 1 件。訪問の ID は、同じ訪問の操作だと分かるように付ける。 */
+export interface OwnLogRow {
+  readonly visit_id: string;
+  readonly day_jst: string;
+  readonly tab_id: string | null;
+  readonly page_id: string | null;
+  readonly seq: number | null;
+  readonly log_version: number | null;
+  readonly at_ms: number | null;
+  readonly kind: string | null;
+  readonly detail: string | null;
+}
+
+/** 続きの位置。前の頁の最後の行。 */
+export interface OwnLogCursor {
+  readonly visit: string;
+  readonly page: string;
+  readonly seq: number;
+}
+
+export interface OwnLogPage {
+  readonly rows: OwnLogRow[];
+  readonly next: OwnLogCursor | null;
+}
+
+/**
+ * 操作を足した結果。`open` は訪問がまだ使える、`closed` は使えない (送る側は訪問を捨てる)、
+ * `limited` は頻度の上限で受けなかった (訪問は使える。後で送り直す)。
+ */
+export type AppendResult = "open" | "closed" | "limited";
+
+/** 研究用の Worker が本体だけに開く口 (`apps/stats` の `ResearchLog`)。 */
+export interface ResearchLogService {
+  isRecording(userId: number): Promise<boolean>;
+  setRecording(userId: number, recording: boolean): Promise<void>;
+  /** 訪問を始めて ID を返す。始められなければ `null`。 */
+  startVisit(userId: number): Promise<string | null>;
+  append(
+    userId: number,
+    visitId: string,
+    events: unknown
+  ): Promise<AppendResult>;
+  read(userId: number, cursor: OwnLogCursor | null): Promise<OwnLogPage>;
+  erase(userId: number): Promise<void>;
+}

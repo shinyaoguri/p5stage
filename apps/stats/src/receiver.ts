@@ -9,6 +9,7 @@
  * - 応答は本文を持たない。送る側は `sendBeacon` で、応答を読まない
  * - `accepting` が偽の間は、検証だけして数えない (倫理審査で確かめるまでの受け口側の止め —
  *   ADR 0126 決定 8)
+ * - EU・EEA と国の分からない接続からの送信も、検証だけして数えない (ADR 0815 決定 1)
  *
  * DO・binding には依らず、依存を引数で受ける (単体テストから呼べるように)。
  */
@@ -16,6 +17,7 @@
 import {
   STATS_EVENT_PATH,
   STATS_MAX_BODY_BYTES,
+  isResearchRegion,
   parseStatsEvent,
 } from "@p5stage/shared";
 
@@ -59,7 +61,7 @@ function empty(status: number): Response {
 }
 
 /** 連打の判定。binding の不調では止めない (数え漏れより受け口の停止を避ける)。 */
-async function withinLimit(
+export async function withinLimit(
   limiter: StatsRateLimiter | undefined,
   key: string | null
 ): Promise<boolean> {
@@ -105,7 +107,13 @@ export async function handleStatsRequest(
   if (event === null) return empty(400);
 
   const userAgent = request.headers.get("User-Agent") ?? "";
-  if (!deps.accepting || isLikelyAutomated(userAgent)) return empty(204);
+  if (
+    !deps.accepting ||
+    !isResearchRegion(geo) ||
+    isLikelyAutomated(userAgent)
+  ) {
+    return empty(204);
+  }
   if (
     !(await withinLimit(deps.limiter, request.headers.get("CF-Connecting-IP")))
   ) {
