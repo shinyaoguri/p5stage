@@ -296,7 +296,7 @@ test.describe("サムネイル", () => {
     await typeIntoEditor(page, solidSketch("0,0,255"));
     await openInfoPanel(page);
     await expect(thumbnailButton(page)).toBeDisabled();
-    await expect(rowNote(page)).toContainText("保存していない変更");
+    await expect(rowNote(page)).toContainText("未保存の変更");
 
     // **実行せずに**保存した。画面に出ているのは赤のままなので、まだ入れない。
     await page.keyboard.press("Escape");
