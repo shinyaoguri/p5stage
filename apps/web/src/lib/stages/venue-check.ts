@@ -53,9 +53,11 @@ export async function doubtful(
   pieces: readonly Piece[],
   lamps: readonly Lamp[],
   marks: readonly Mark[],
-  pause: () => Promise<boolean>
+  pause: () => Promise<boolean>,
+  /** 全部の角で求めた結果。もう求めてあれば渡す。 */
+  fitted: Fitted = fitVenue(pieces, lamps, marks)
 ): Promise<Mark[]> {
-  const all = spread(fitVenue(pieces, lamps, marks), pieces, lamps, marks);
+  const all = spread(fitted, pieces, lamps, marks);
   const wide = Math.max(...marks.map((m) => lamps[m.lamp]!.width));
   if (all < (FINE * wide) / 1920) return [];
   const left: number[] = [];

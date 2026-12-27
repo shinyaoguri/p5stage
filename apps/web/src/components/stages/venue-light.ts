@@ -8,10 +8,9 @@ import {
   connectedScreens,
   type ConnectedScreen,
 } from "../../lib/stages/screens";
-import { doubtful } from "../../lib/stages/venue-check";
 import {
   cornersOf,
-  fitVenue,
+  type Fitted,
   type Mark,
   type Piece,
 } from "../../lib/stages/venue-fit";
@@ -35,6 +34,7 @@ import { pageLocale } from "../../scripts/ui/page-locale";
 import { TestOutput, type Picture } from "./test-output";
 import { button, el, group, numberField, numberOf, row } from "./venue-dom";
 import { VenueHistory } from "./venue-history";
+import { VenueSolver } from "./venue-solver";
 import { thingsPicture } from "./venue-picture";
 
 const t = venueLightMessages(pageLocale());
@@ -126,8 +126,15 @@ export function startVenueLight(
   let drafts = new Map<string, Map<string, Corner[]>>();
   /** 取り違えていそうな角。 */
   let doubts: Mark[] = [];
-  /** 求め直すたびに増える。古い見直しを捨てる目印。 */
-  let turn = 0;
+  const solver = new VenueSolver({
+    onFitted: apply,
+    onDoubts: (next) => {
+      const before = doubts.length;
+      doubts = next;
+      if (before || next.length) render();
+    },
+    onBusy: busy,
+  });
   const past = new VenueHistory<Snapshot>();
   let lamp = 0;
   let selected = "";
@@ -535,8 +542,14 @@ export function startVenueLight(
   picture.addEventListener("pointermove", drag);
 
   /* ---------- 位置を求める ---------- */
+  /** 今出している答えが、古くなっているか。 */
+  function busy(on: boolean) {
+    result.toggleAttribute("data-busy", on);
+  }
   function later() {
     clearTimeout(timer);
+    solver.cancel();
+    busy(true);
     timer = window.setTimeout(settle, QUIET);
   }
   function say(state: string, ...lines: string[]) {
@@ -544,23 +557,6 @@ export function startVenueLight(
     result.replaceChildren(
       ...lines.map((words) => el("p", { textContent: words }))
     );
-  }
-  /** 合わない角を探す。1 か所ずつ間を空けて、その間も動かせるようにする。 */
-  async function review(
-    pieces: Piece[],
-    lamps: Parameters<typeof fitVenue>[1],
-    found: Mark[],
-    mine: number
-  ) {
-    const pause = async () => {
-      await new Promise((done) => setTimeout(done));
-      return mine === turn;
-    };
-    const next = await doubtful(pieces, lamps, found, pause);
-    if (mine !== turn) return;
-    const before = doubts.length;
-    doubts = next;
-    if (before || next.length) render();
   }
   const isDoubt = (at: number, code: string, corner: number) =>
     doubts.some(
@@ -590,7 +586,9 @@ export function startVenueLight(
   }
   function settle() {
     clearTimeout(timer);
-    const mine = ++turn;
+    timer = 0;
+    solver.cancel();
+    busy(false);
     const things = all();
     const waiting = things.find((x) => setCount(x.code) && !usable(x));
     const found = marksFor(marks(), venue.projectors, things);
@@ -614,10 +612,11 @@ export function startVenueLight(
       shiftV: p.shiftV ?? 0,
       known: ratios.has(p.code!),
     }));
-    const fitted = fitVenue(pieces, lens, found);
-    if (fitted.ok || fitted.reason === "mismatch")
-      void review(pieces, lens, found, mine);
-    else if (doubts.length) {
+    solver.solve(pieces, lens, found);
+  }
+  function apply(fitted: Fitted) {
+    const things = all();
+    if (!fitted.ok && fitted.reason !== "mismatch") {
       doubts = [];
       drawDoubts();
     }
@@ -672,9 +671,14 @@ export function startVenueLight(
     );
     changed();
     draw();
+    drawMissing();
   }
 
   /* ---------- 画面 ---------- */
+  /** まだ輪郭を映せないことを、確かめる手順で知らせる。 */
+  function drawMissing() {
+    find("[data-check-none]").hidden = venue.projectors.some((p) => !p.rough);
+  }
   function pickLamp(at: number) {
     lamp = at;
     const p = projector();
@@ -1104,7 +1108,14 @@ export function startVenueLight(
   return {
     /** 大きさが決まって、保存できる物。 */
     ready: () => venue.things.filter(complete),
+    /** 求めている途中の位置が、決まるまで待つ。 */
+    idle() {
+      if (timer) settle();
+      return solver.idle();
+    },
     show(next: LightStep | null) {
+      // 並べる画面へ戻ると物の並びが変わるので、途中の答えは使わない。
+      if (next !== "align" && next !== "check") solver.cancel();
       step = next;
       black = false;
       // 台数やディスプレイを変えた後に、変える前の並びへ戻さない。
@@ -1121,7 +1132,7 @@ export function startVenueLight(
       if (!now()) selected = venue.things[0]?.code ?? all()[0]?.code ?? "";
       if (step === "align") settle();
       if (step === "connect") drawRows();
-      find("[data-check-none]").hidden = venue.projectors.some((p) => !p.rough);
+      drawMissing();
       if (step) render();
       else for (const output of outputs.values()) output.draw(null);
     },
