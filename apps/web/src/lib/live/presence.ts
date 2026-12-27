@@ -298,6 +298,8 @@ export interface AuthorAttachment {
    * くる (`parseLiveFrameRequest`)。
    */
   readonly liveFrameOff?: boolean;
+  /** このタブが隠れているか (#873)。Cast の窓があるときだけ作者が送ってくる (`followNotice`)。 */
+  readonly hidden?: boolean;
   /**
    * 繋いだ作者の利用者 ID (#1182)。Worker が所有者と確かめた値。休眠中の接続はデプロイを越えて
    * 残る (ADR 0037) ので、公開の段階が戻ったかを DO が判定し直すのに要る。
@@ -334,6 +336,7 @@ export function readAuthorAttachment(
     studioAuto: value.studioAuto === true,
     studioShareOff: value.studioShareOff === true,
     liveFrameOff: value.liveFrameOff === true,
+    hidden: value.hidden === true,
     ...(typeof value.userId === "number" ? { userId: value.userId } : {}),
     mayLive: value.mayLive !== false,
     mayStudioLive: value.mayStudioLive !== false,

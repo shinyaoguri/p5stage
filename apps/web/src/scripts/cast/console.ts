@@ -16,6 +16,7 @@ import { apiMessage, pageLocale } from "../ui/page-locale";
 import { LiveClient, type LiveState } from "../sketch/live-client";
 import { watchRevision } from "../ui/revision-watch";
 import { CastApi, readWorkReference, type CastWork } from "./cast-api";
+import { readCue, type Cue } from "./cue";
 import {
   outputChecks,
   performanceChecks,
@@ -35,6 +36,9 @@ const t = castMessages(pageLocale());
 const names = stageNames(pageLocale());
 
 const PANELS = ["works", "output", "mapping"] as const;
+/** 選んだ幕間の演出を覚える所。このブラウザの中だけで、ステージには入れない。 */
+const CUE_KEY = "p5stage:cast-cue";
+
 type Panel = (typeof PANELS)[number];
 
 const PANEL_TITLES: Record<Panel, string> = {
@@ -51,8 +55,8 @@ const RECEIVER_LABELS: Record<ReceiverState, string> = {
 };
 
 export function setUpConsole(root: HTMLElement): void {
-  const find = <T extends HTMLElement = HTMLElement>(selector: string): T => {
-    const found = root.querySelector<T>(selector);
+  const find = <T = HTMLElement>(selector: string): T => {
+    const found = root.querySelector(selector) as T | null;
     if (found === null) throw new Error(`部品がありません: ${selector}`);
     return found;
   };
@@ -93,6 +97,10 @@ export function setUpConsole(root: HTMLElement): void {
   let follower: { readonly id: string; readonly client: LiveClient } | null =
     null;
   let followState: LiveState = "off";
+  /** 映している作品を開いている自分のエディタのタブが、どれも隠れている (#873)。 */
+  let editorHidden = false;
+  let cue: Cue | null = null;
+  let tryingCue = false;
 
   const main = new MainWindow(part("frame"), part("canvas"), {
     onRendered: () => {
@@ -195,6 +203,7 @@ export function setUpConsole(root: HTMLElement): void {
     output.show(runOrigin);
     output.black(performance.state.black);
     output.mark(marked ? outputs.length + 1 : null);
+    output.cue(shownCue());
     return output;
   }
 
@@ -262,6 +271,9 @@ export function setUpConsole(root: HTMLElement): void {
     }
   );
 
+  /** いま出力に出す演出。無ければ null。 */
+  const shownCue = () => (editorHidden || tryingCue ? cue : null);
+
   /** 映しているのが自分の作品なら、保存の知らせにつなぐ。 */
   function syncFollower(): void {
     const { playing, revision } = performance.state;
@@ -277,6 +289,10 @@ export function setUpConsole(root: HTMLElement): void {
       applyRevision: () => performance.refresh(),
       onState: (state) => {
         followState = state;
+        render();
+      },
+      onEditor: (hidden) => {
+        editorHidden = hidden;
         render();
       },
     });
@@ -297,6 +313,12 @@ export function setUpConsole(root: HTMLElement): void {
     part("title").textContent = playing?.title ?? t.chooseWork;
     part("author").textContent = playing?.author ?? "";
     setText(part("state"), stateLabel());
+    // 次に開いた窓が、試していた演出から始まらないようにする。
+    if (openOutputs().length === 0) tryingCue = false;
+    for (const output of outputs) output.cue(shownCue());
+    setText(part("cue"), editorHidden && cue !== null ? t.editorHidden : "");
+    control("try-cue").disabled = cue === null || openOutputs().length === 0;
+    control("try-cue").textContent = tryingCue ? t.endCue : t.tryCue;
     setText(part("offline"), navigator.onLine ? "" : t.disconnected);
     setText(part("warning"), stalled ? t.stalled : warning);
     setText(
@@ -512,6 +534,27 @@ export function setUpConsole(root: HTMLElement): void {
     marked = !marked;
     control("mark").setAttribute("aria-pressed", String(marked));
     outputs.forEach((output, i) => output.mark(marked ? i + 1 : null));
+  });
+  const cues = find<HTMLSelectElement>('[data-control="cue"]');
+  try {
+    cue = readCue(localStorage.getItem(CUE_KEY));
+  } catch {
+    // 覚えられない設定のブラウザ。開いている間だけ選べる。
+  }
+  cues.value = cue ?? "";
+  cues.addEventListener("change", () => {
+    cue = readCue(cues.value);
+    if (cue === null) tryingCue = false;
+    try {
+      localStorage.setItem(CUE_KEY, cues.value);
+    } catch {
+      // 同上。
+    }
+    render();
+  });
+  control("try-cue").addEventListener("click", () => {
+    tryingCue = !tryingCue;
+    render();
   });
   control("close-surface").addEventListener("click", () => showPanel(null));
   for (const name of PANELS) {

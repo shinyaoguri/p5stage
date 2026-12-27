@@ -19,6 +19,8 @@ import {
   LIVE_PONG,
   LIVE_STALE_CODE,
   broadcastNotice,
+  editorNotice,
+  followNotice,
   liveFrameRequest,
   liveRequest,
   reactionNotice,
@@ -94,6 +96,13 @@ class FakeSocket {
   }
 }
 
+/** 表示と非表示を切り替えられるページ。 */
+const page = Object.assign(new EventTarget(), { hidden: false });
+const setHidden = (hidden: boolean) => {
+  page.hidden = hidden;
+  page.dispatchEvent(new Event("visibilitychange"));
+};
+
 function socket(): FakeSocket {
   const last = FakeSocket.instances.at(-1);
   if (last === undefined) throw new Error("接続が作られていません");
@@ -120,6 +129,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("window", { location: { origin: ORIGIN } });
+  vi.stubGlobal("document", page);
+  page.hidden = false;
 });
 
 afterEach(() => {
@@ -230,6 +241,31 @@ describe("ライブの状態の見え方 (#691)", () => {
     expect(liveView("connecting", true, false)).toBe("connecting");
     expect(liveView("refused", true, false)).toBe("refused");
     expect(liveView("off", true, false)).toBe("off");
+  });
+});
+
+describe("タブが隠れたことを自分の Cast へ伝える (#873)", () => {
+  it("尋ねられている間だけ送る", () => {
+    const { presence } = start();
+    presence.setTarget(SKETCH_ID);
+    socket().open();
+    setHidden(true);
+    expect(socket().sent).toEqual([]);
+
+    socket().receive(followNotice(true));
+    setHidden(false);
+    socket().receive(followNotice(false));
+    setHidden(true);
+    expect(socket().sent).toEqual([editorNotice(true), editorNotice(false)]);
+
+    // つなぎ直した先が古い版なら、尋ねてこないので送らない。
+    socket().receive(followNotice(true));
+    socket().drop();
+    vi.advanceTimersByTime(60_000);
+    socket().open();
+    setHidden(false);
+    expect(socket().sent).toEqual([]);
+    presence.dispose();
   });
 });
 

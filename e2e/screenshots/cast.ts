@@ -1,6 +1,7 @@
 /** 画面の証跡: Cast の上演。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
 import { expect, test } from "@playwright/test";
+import sharp from "sharp";
 
 import {
   createStage,
@@ -28,6 +29,15 @@ const SHOTS = [
   {
     file: "cast-checks.png",
     caption: "Cast — 出力の編集面の環境チェック。バーに警告の数が出る #1334",
+  },
+  {
+    file: "cast-cue-panel.png",
+    caption: "Cast — 幕間の演出を選んで試す。会場には文字を出さない #873",
+  },
+  {
+    file: "cast-cues.png",
+    caption:
+      "Cast — 出力窓に出る幕間の演出 5 種類 (残像・光の軌跡・幕間・星群・等高線) #873",
   },
   {
     file: "cast-refused.png",
@@ -82,6 +92,25 @@ const SHOTS = [
 ] as const;
 
 const { shotPath, saveMotion } = captureFor<typeof SHOTS>();
+
+/** 同じ大きさの絵を、間を空けて縦に並べる。 */
+async function stack(images: readonly Buffer[], path: string): Promise<void> {
+  const { width = 0, height = 0 } = await sharp(images[0]).metadata();
+  const step = height + 16;
+  await sharp({
+    create: {
+      width,
+      height: step * images.length - 16,
+      channels: 3,
+      background: "white",
+    },
+  })
+    .composite(
+      images.map((input, index) => ({ input, left: 0, top: index * step }))
+    )
+    .png()
+    .toFile(path);
+}
 
 /** 動いていることが分かる作品。`hue` で 2 つを見分ける。 */
 const orbit = (hue: number): string => `
@@ -253,6 +282,35 @@ function scenes(): void {
   });
 
   // 上の試験に足さない。`saveMotion` は録画を書き終えるためにページを閉じる。
+  test("Cast の幕間の演出 @shots", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize(MOTION_VIEWPORT);
+    await page.goto("/edit");
+    await login(page);
+    const id = await createWork(page, "tidal-orbit", "public", orbit(190));
+    await relayCastApi(page);
+    await openConsole(page);
+    await selectWork(page, id);
+    const output = await startInNewOutput(page);
+    await page.locator('[data-panel-toggle="output"]').click();
+
+    const cues: Buffer[] = [];
+    await page.getByLabel("幕間の演出").selectOption("echo");
+    await page.locator('[data-control="try-cue"]').click();
+    for (const cue of ["echo", "orbit", "iris", "stars", "contours"]) {
+      await page.getByLabel("幕間の演出").selectOption(cue);
+      await expect(
+        output.locator(`[data-cue="${cue}"]:only-of-type`)
+      ).toHaveCSS("opacity", "1");
+      cues.push(await output.screenshot());
+      if (cue === "iris") {
+        await page.screenshot({ path: shotPath("cast-cue-panel.png") });
+      }
+    }
+    await page.locator('[data-control="try-cue"]').click();
+    await stack(cues, shotPath("cast-cues.png"));
+  });
+
   test("Cast の面ごとの配置 @shots", async ({ browser }) => {
     test.setTimeout(60_000);
     const context = await browser.newContext({

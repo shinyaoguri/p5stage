@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   LIVE_BUSY_CODE,
+  editorNotice,
   liveFrameRequest,
   liveRequest,
   studioShareRequest,
@@ -1020,7 +1021,7 @@ describe("作者本人の Cast の窓 (#1422 / ADR 0119 決定 7)", () => {
     unlist();
     const guest = await watch(null);
     const cast = await own();
-    expect(cast.sent).toEqual([{ type: "revision", revision: EDITING }]);
+    expect(cast.last("revision")).toMatchObject({ revision: EDITING });
     await channel.publish(NEXT, false);
     expect(cast.last("revision")).toMatchObject({ revision: NEXT });
     expect(guest.last("revision")).toBeUndefined();
@@ -1060,11 +1061,46 @@ describe("作者本人の Cast の窓 (#1422 / ADR 0119 決定 7)", () => {
     expect(author.last("broadcast")).toMatchObject({ live: true, viewers: 1 });
     await channel.webSocketMessage(asSocket(fan), reactionRequest("clap"));
     expect(author.last("reaction")).toBeDefined();
-    const notices = author.sent.length;
     cast.close();
+    const notices = author.sent.length;
     await channel.webSocketClose(asSocket(cast));
-    expect(author.sent).toHaveLength(notices);
-    expect(cast.sent.every(({ type }) => type === "revision")).toBe(true);
+    expect(author.sent.slice(notices)).toEqual([{ type: "follow", on: false }]);
+    expect(new Set(cast.sent.map(({ type }) => type))).toEqual(
+      new Set(["revision", "editor"])
+    );
+  });
+
+  it("エディタのタブがどれも隠れたときだけ、隠れたと伝える (#873)", async () => {
+    OPEN();
+    const first = await attend();
+    // Cast が無い間は尋ねない。
+    expect(first.last("follow")).toBeUndefined();
+    const cast = await own();
+    const guest = await watch(null);
+    const hidden = () => cast.last("editor")?.hidden;
+    const tell = (socket: FakeSocket, value: boolean) =>
+      channel.webSocketMessage(asSocket(socket), editorNotice(value));
+    expect(first.last("follow")).toEqual({ type: "follow", on: true });
+    expect(hidden()).toBe(false);
+
+    await tell(first, true);
+    expect(hidden()).toBe(true);
+    // 2 枚目のタブは、答えるまで見えているものとして扱う。
+    const second = await attend();
+    expect(second.last("follow")).toEqual({ type: "follow", on: true });
+    expect(hidden()).toBe(false);
+    await tell(second, true);
+    expect(hidden()).toBe(true);
+    await tell(second, false);
+    expect(hidden()).toBe(false);
+    second.close();
+    await channel.webSocketClose(asSocket(second));
+    expect(hidden()).toBe(true);
+    // 閉じたなら、隠れているとは言わない。
+    first.close();
+    await channel.webSocketClose(asSocket(first));
+    expect(hidden()).toBe(false);
+    expect(guest.last("editor")).toBeUndefined();
   });
 
   it("作者の在席に数えない。エディタを離れれば編集の回が区切られる", async () => {

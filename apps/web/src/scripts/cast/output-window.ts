@@ -15,6 +15,7 @@ import type {
 } from "@p5stage/shared";
 
 import type { OutputView } from "./environment-check";
+import { showCue, type Cue } from "./cue";
 import { drawMark } from "./output-mark";
 import { OUTPUT_READY } from "./output-ready";
 import { ReceiverFrame } from "./receiver-frame";
@@ -52,6 +53,9 @@ export class OutputWindow {
   #mesh: VenueMesh | null = null;
   #black = false;
   #mark: number | null = null;
+  #cue: Cue | null = null;
+  /** 出している演出を片付ける。 */
+  #dropCue: (() => void) | null = null;
 
   constructor(layout: OutputLayout, events: OutputEvents) {
     this.#layout = layout;
@@ -124,6 +128,13 @@ export class OutputWindow {
     if (this.#window !== null && this.#ready) this.#drawMark(this.#window);
   }
 
+  /** 幕間の演出を、作品の手前に出す (#873)。null なら作品に戻す。作品はそのまま動く。 */
+  cue(cue: Cue | null): void {
+    if (cue === this.#cue) return;
+    this.#cue = cue;
+    if (this.#window !== null && this.#ready) this.#drawCue(this.#window);
+  }
+
   black(on: boolean): void {
     this.#black = on;
     if (this.#window !== null && this.#ready) this.#cover(this.#window);
@@ -169,6 +180,7 @@ export class OutputWindow {
         },
       });
     }
+    this.#drawCue(output);
     this.#drawMark(output);
     this.#cover(output);
     this.#events.onChange();
@@ -185,6 +197,20 @@ export class OutputWindow {
     canvas.className = "cast-mark";
     document.body.appendChild(canvas);
     drawMark(canvas, this.#layout.output.size, this.#mark);
+  }
+
+  /** 見分ける番号より奥、作品より手前に置く。 */
+  #drawCue(output: Window): void {
+    this.#dropCue?.();
+    this.#dropCue =
+      this.#cue === null
+        ? null
+        : showCue(
+            output,
+            this.#cue,
+            this.#layout.output.size,
+            output.document.querySelector(".cast-mark")
+          );
   }
 
   #cover(output: Window): void {
@@ -229,6 +255,7 @@ export class OutputWindow {
     if (this.#timer !== null) clearInterval(this.#timer);
     this.#timer = null;
     this.#window = null;
+    this.#dropCue = null;
     this.#ready = false;
     this.#receiver = null;
     this.#receiverState = null;

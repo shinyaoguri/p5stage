@@ -88,6 +88,18 @@ export const castMessages = defineMessages(
     failed: "This window can't draw the picture. WebGL isn't available",
     picture: "Projected picture",
     // 環境チェック
+    cue: "Interlude",
+    cueOff: "Off",
+    cueEcho: "Echo",
+    cueOrbit: "Orbit",
+    cueIris: "Iris",
+    cueStars: "Stars",
+    cueContours: "Contours",
+    tryCue: "Try it",
+    endCue: "Stop",
+    cueNote:
+      "Appears on the outputs, without words, while the editor tab for this sketch is hidden.",
+    editorHidden: "Interlude showing: open your editor tab to end it",
     checks: "Setup check",
     warnings: (count: number) =>
       `${count} ${count === 1 ? "warning" : "warnings"}`,
@@ -235,6 +247,19 @@ export const castMessages = defineMessages(
       "この作品の映像は読み取れません (外部の画像が読み取りを許していない可能性があります)",
     failed: "この窓では映像を描けません (WebGL を使えません)",
     picture: "投影する映像",
+    cue: "幕間の演出",
+    cueOff: "出さない",
+    cueEcho: "残像",
+    cueOrbit: "光の軌跡",
+    cueIris: "幕間",
+    cueStars: "星群",
+    cueContours: "等高線",
+    tryCue: "試す",
+    endCue: "やめる",
+    cueNote:
+      "映している作品のエディタのタブが隠れている間、出力に出ます。文字は映りません。",
+    editorHidden:
+      "エディタのタブが隠れているので、幕間を出しています。タブを開くと戻ります",
     checks: "環境チェック",
     warnings: (count) => `警告 ${count} 件`,
     windowSize: (size) => `${size} (出力と同じ)`,

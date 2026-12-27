@@ -17,6 +17,7 @@ import {
   LIVE_BUSY_CODE,
   LIVE_ENDED_CODE,
   LIVE_PING,
+  editorNotice,
   liveFrameRequest,
   liveRequest,
   parseLiveMessage,
@@ -296,9 +297,17 @@ export class AuthorPresence {
   #studioShareOff = false;
   /** このタブで「作業中の画像を撮らない」を選んでいるか (#919)。 */
   #liveFrameOff = false;
+  /** 作者本人の Cast が、この作品を映しているか (#873)。 */
+  #followed = false;
+  readonly #tellVisibility = () => {
+    if (this.#followed && this.#socket?.readyState === WebSocket.OPEN) {
+      this.#socket.send(editorNotice(document.hidden));
+    }
+  };
 
   constructor(options: AuthorPresenceOptions) {
     this.#options = options;
+    document.addEventListener("visibilitychange", this.#tellVisibility);
   }
 
   /**
@@ -370,6 +379,7 @@ export class AuthorPresence {
 
   /** ページを離れる。 */
   dispose(): void {
+    document.removeEventListener("visibilitychange", this.#tellVisibility);
     this.setTarget(null);
   }
 
@@ -420,6 +430,9 @@ export class AuthorPresence {
         this.#options.onRelease?.(message.live, message.studio);
       } else if (message?.type === "reaction") {
         this.#options.onReaction?.(message);
+      } else if (message?.type === "follow") {
+        this.#followed = message.on;
+        this.#tellVisibility();
       }
     });
 
@@ -482,6 +495,7 @@ export class AuthorPresence {
   #emit(state: AuthorPresenceState): void {
     // 繋がっていない間の数は古い。繋がれば DO が今の数を送ってくる。
     if (state !== "connected") {
+      this.#followed = false;
       this.#options.onLive?.(false, false, false);
       this.#options.onViewers?.(null);
     }
