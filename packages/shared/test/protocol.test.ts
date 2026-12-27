@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LUMA_CELLS } from "../src/luma";
 import { MAX_MOTION_BYTES } from "../src/motion";
 import { MAX_THUMBNAIL_BYTES } from "../src/thumbnails";
 
@@ -8,6 +9,7 @@ import {
   MAX_POINTER_COORDINATE,
   MIN_RUNNER_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
+  answersLuma,
   answersPing,
   envelope,
   isSupportedRunnerVersion,
@@ -631,6 +633,32 @@ describe("isSupportedRunnerVersion", () => {
     expect(isSupportedRunnerVersion(2.5)).toBe(false);
     expect(isSupportedRunnerVersion(Number.NaN)).toBe(false);
     expect(isSupportedRunnerVersion(Number.POSITIVE_INFINITY)).toBe(false);
+  });
+});
+
+describe("作品の明るさの問い合わせ (#1276)", () => {
+  it("尋ねるほうは中身を持たない", () => {
+    expect(parseHostMessage(envelope({ type: "luma", x: 1 }))).toEqual({
+      type: "luma",
+    });
+  });
+
+  it("決めた長さのバイト列だけを受け、ほかは読めなかったものとして扱う", () => {
+    const luma = new Uint8Array(LUMA_CELLS);
+    expect(parseRunnerMessage(envelope({ type: "luma", luma }))).toEqual({
+      type: "luma",
+      luma,
+    });
+    for (const broken of [null, undefined, new Uint8Array(3), "x", [1, 2]]) {
+      expect(
+        parseRunnerMessage(envelope({ type: "luma", luma: broken }))
+      ).toEqual({ type: "luma", luma: null });
+    }
+  });
+
+  it("古いランナーには尋ねない", () => {
+    expect(answersLuma(17)).toBe(false);
+    expect(answersLuma(PROTOCOL_VERSION)).toBe(true);
   });
 });
 

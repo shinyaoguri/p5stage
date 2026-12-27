@@ -52,6 +52,11 @@ const SHOTS = [
   },
   { file: "editor-error.png", caption: "エラーの起きた行と場所 #1294" },
   {
+    file: "text-on-art.png",
+    caption: "黒・白・灰色・黄色の上のコードとログ #1276",
+  },
+  { file: "text-on-fine-art.png", caption: "細かい格子の上のコード #1276" },
+  {
     file: "editor-output-motion.webp",
     caption: "エラー後の出力、履歴を開いて消去 #992",
   },
@@ -316,6 +321,36 @@ function scenes(): void {
     await settle(page);
     await page.screenshot({ path: shotPath("editor-error.png") });
   });
+
+  for (const [file, draw] of [
+    [
+      "text-on-art.png",
+      "background(0);noStroke();fill(255);rect(width*0.2,0,width,height);fill(128);rect(0,height*0.35,width,60);fill(255,210,0);rect(0,height*0.5,width,60)",
+    ],
+    [
+      "text-on-fine-art.png",
+      "background(255);for(let i=0;i<width;i+=6){line(i,0,i,height);line(0,i,width,i)}",
+    ],
+  ] as const) {
+    test(`作品に重ねた文字の色 ${file} @shots`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await openEditor(page);
+      await replaceEditorContent(
+        page,
+        `function setup(){createCanvas(windowWidth,windowHeight);${draw}}\nconsole.log("frame", 42);\n${Array.from(
+          { length: 14 },
+          (_, i) =>
+            `const step${i} = (t) => t * ${i} + "px"; // なめらかに寄せる`
+        ).join("\n")}`
+      );
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await expect(
+        page.locator("#console .console-line").last()
+      ).toHaveAttribute("data-ink", "dark");
+      await settle(page);
+      await page.screenshot({ path: shotPath(file) });
+    });
+  }
 
   test("パネルを開いたままの検索欄 @shots", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });

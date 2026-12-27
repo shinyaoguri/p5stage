@@ -10,6 +10,7 @@ import {
   MOTION_DURATION_MS,
   SKETCH_ALLOW,
   SKETCH_SANDBOX,
+  answersLuma,
   answersPing,
   envelope,
   isSupportedRunnerVersion,
@@ -96,6 +97,8 @@ export interface PreviewHostOptions {
    * 絞って知らせる。古いランナー (版 8 まで) からは来ない。
    */
   onActivity?(): void;
+  /** `requestLuma` の答え (`packages/shared/src/luma.ts` の並び)。読めなければ null。 */
+  onLuma?(luma: Uint8Array | null): void;
   /**
    * 作品が委譲されていない機能を使おうとして断られた (#627)。古いランナー (版 9 まで)
    * からは来ない。送り主の文書では他者のコードが動いているので、受けた側にできるのは
@@ -168,6 +171,8 @@ export class PreviewHost {
   #ready = false;
   /** つながっているランナーが `ping` に答えるか (#586)。 */
   #answersPing = false;
+  /** つながっているランナーが `luma` に答えるか (#1276)。 */
+  #answersLuma = false;
   #generation = 0;
   /** 最後に頼んだ実行 (`run`) の世代。止めた後は撮れる描画が出てこない (#223)。 */
   #runGeneration = 0;
@@ -224,6 +229,13 @@ export class PreviewHost {
       signal: this.#abort.signal,
     });
     container.appendChild(this.#frame);
+  }
+
+  /** 今見えている作品の明るさを尋ねる (#1276)。尋ねられなければ false。 */
+  requestLuma(): boolean {
+    if (!this.#ready || !this.#answersLuma) return false;
+    this.#post({ type: "luma" });
+    return true;
   }
 
   /**
@@ -550,6 +562,7 @@ export class PreviewHost {
         }
         this.#ready = true;
         this.#answersPing = answersPing(message.protocolVersion);
+        this.#answersLuma = answersLuma(message.protocolVersion);
         // 名乗り直したのなら、尋ねていた相手はもう居ない。
         this.#stallWatch?.cancel();
         this.#options.onReady?.();
@@ -602,6 +615,9 @@ export class PreviewHost {
       case "shortcut":
         // 送り主は上で確かめた (今のランナーの window)。動作の種類はパーサが絞った。
         this.#options.onShortcut?.(message.action);
+        return;
+      case "luma":
+        this.#options.onLuma?.(message.luma);
         return;
       case "pong":
         this.#stallWatch?.ponged();

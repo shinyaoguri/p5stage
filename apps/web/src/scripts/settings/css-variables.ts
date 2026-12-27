@@ -56,11 +56,11 @@ function codeTextFor(theme: string): "--fg" | "--paper" {
 function codeColor(
   hex: string,
   fallback: string,
-  theme: string,
+  token: string,
   alpha: number
 ): string {
   return hex.toLowerCase() === fallback.toLowerCase()
-    ? mixVar(codeTextFor(theme), alpha)
+    ? mixVar(token, alpha)
     : withAlpha(hex, alpha);
 }
 
@@ -72,6 +72,23 @@ function codeColor(
 export function cssVariablesFor(
   settings: EditorSettings
 ): Record<string, string> {
+  const text = codeTextFor(settings.editorTheme);
+  const cursor = (token: string) =>
+    codeColor(
+      settings.cursorColor,
+      SETTING_DEFS.cursorColor.default,
+      token,
+      settings.cursorOpacity
+    );
+  const currentLine = (token: string) =>
+    codeColor(
+      settings.currentLineColor,
+      SETTING_DEFS.currentLineColor.default,
+      token,
+      settings.currentLineOpacity
+    );
+  const selection = (token: string) => mixVar(token, settings.selectionOpacity);
+
   return {
     /*
      * 書体。Monaco へは editor-options.ts が直接渡すが、**エディタの周りにも
@@ -94,24 +111,17 @@ export function cssVariablesFor(
     ),
 
     // カーソルの幅は CSS に出さない (Monaco 側のオプションで持つ)。
-    "--editor-cursor-bg": codeColor(
-      settings.cursorColor,
-      SETTING_DEFS.cursorColor.default,
-      settings.editorTheme,
-      settings.cursorOpacity
-    ),
+    "--editor-cursor-bg": cursor(text),
+    "--editor-selection-bg": selection(text),
+    "--editor-current-line-bg": currentLine(text),
 
-    "--editor-selection-bg": mixVar(
-      codeTextFor(settings.editorTheme),
-      settings.selectionOpacity
-    ),
-
-    "--editor-current-line-bg": codeColor(
-      settings.currentLineColor,
-      SETTING_DEFS.currentLineColor.default,
-      settings.editorTheme,
-      settings.currentLineOpacity
-    ),
+    // 作品の明るさに合わせるとき (ADR 1276)。明るい文字の側と暗い文字の側。
+    "--editor-cursor-light": cursor("--paper"),
+    "--editor-cursor-dark": cursor("--ink"),
+    "--editor-selection-light": selection("--paper"),
+    "--editor-selection-dark": selection("--ink"),
+    "--editor-current-line-light": currentLine("--paper"),
+    "--editor-current-line-dark": currentLine("--ink"),
 
     // 分割表示でエディタ側が占める幅 (ADR 0032)。重ね表示の間も書いておく
     // (切り替えた瞬間に前の比率で並ぶように)。

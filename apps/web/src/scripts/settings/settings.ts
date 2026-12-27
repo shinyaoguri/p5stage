@@ -36,6 +36,8 @@ const LEGACY_FONT_FAMILIES = new Set([
   '"JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace',
 ]);
 
+const LEGACY_TEXT_SHADOW_BLUR = 3;
+
 /**
  * 値 1 つを扱える形に直す。判断できない値は定義の既定へ倒す。
  *
@@ -92,6 +94,14 @@ export function sanitizeSettings(input: unknown): EditorSettings {
   // 前の既定のまま置かれている書体は、今の既定へ引き継ぐ (上の表を参照)。
   if (LEGACY_FONT_FAMILIES.has(String(result.fontFamily))) {
     result.fontFamily = DEFAULT_FONT_FAMILY;
+  }
+  // ぼかしの既定が 3px だった頃 (ADR 1276 より前) の保存値。触ったかどうかは区別できないので、
+  // 前の既定と同じ値だけを今の既定へ引き継ぐ。
+  if (
+    source.adaptTextColor === undefined &&
+    source.textShadowBlur === LEGACY_TEXT_SHADOW_BLUR
+  ) {
+    result.textShadowBlur = SETTING_DEFS.textShadowBlur.default;
   }
   return result as EditorSettings;
 }

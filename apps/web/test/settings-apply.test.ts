@@ -33,17 +33,33 @@ describe("cssVariablesFor", () => {
         "--editor-text-shadow"
       ]
     ).toBe("var(--code-shadow-edge), 0 0 5px var(--bg), 0 0 5px var(--bg)");
+  });
+
+  it("既定 (ぼかし 0) は影を付けない (ADR 1276)", () => {
     expect(cssVariablesFor(DEFAULT_SETTINGS)["--editor-text-shadow"]).toBe(
-      "var(--code-shadow-edge), 0 0 3px var(--bg), 0 0 3px var(--bg)"
+      "none"
     );
   });
 
-  it("影のぼかし 0 は影を付けない", () => {
+  it("前の既定のままのぼかしだけを、今の既定へ引き継ぐ (ADR 1276)", () => {
+    expect(sanitizeSettings({ textShadowBlur: 3 }).textShadowBlur).toBe(0);
+    expect(sanitizeSettings({ textShadowBlur: 5 }).textShadowBlur).toBe(5);
+    // 新しい設定が書いた 3 は、本人が選んだ値。
     expect(
-      cssVariablesFor(sanitizeSettings({ textShadowBlur: 0 }))[
-        "--editor-text-shadow"
-      ]
-    ).toBe("none");
+      sanitizeSettings({ textShadowBlur: 3, adaptTextColor: true })
+        .textShadowBlur
+    ).toBe(3);
+  });
+
+  it("作品の明るさに合わせる色は、既定の白のときだけ両側に分ける (ADR 1276)", () => {
+    const variables = cssVariablesFor(DEFAULT_SETTINGS);
+    expect(variables["--editor-cursor-light"]).toContain("var(--paper)");
+    expect(variables["--editor-cursor-dark"]).toContain("var(--ink)");
+    const chosen = cssVariablesFor(
+      sanitizeSettings({ cursorColor: "#ff8800", cursorOpacity: 1 })
+    );
+    expect(chosen["--editor-cursor-light"]).toBe("rgb(255 136 0 / 1)");
+    expect(chosen["--editor-cursor-dark"]).toBe("rgb(255 136 0 / 1)");
   });
 
   it("札を敷いていた頃と、それより前の使わない設定は捨てる", () => {
@@ -68,10 +84,14 @@ describe("cssVariablesFor", () => {
 
   it("既定テーマ以外は明暗に関係なく墨の影に紙の文字色で載せる", () => {
     const variables = cssVariablesFor(
-      sanitizeSettings({ editorTheme: "monokai", selectionOpacity: 0.3 })
+      sanitizeSettings({
+        editorTheme: "monokai",
+        selectionOpacity: 0.3,
+        textShadowBlur: 4,
+      })
     );
     expect(variables["--editor-text-shadow"]).toBe(
-      "0 0 3px var(--ink), 0 0 3px var(--ink)"
+      "0 0 4px var(--ink), 0 0 4px var(--ink)"
     );
     expect(variables["--editor-selection-bg"]).toBe(
       "color-mix(in srgb, var(--paper) 30%, transparent)"
@@ -95,10 +115,16 @@ describe("cssVariablesFor", () => {
     // 変数が欠けると、その項目だけ前の設定が残り続ける。
     expect(Object.keys(cssVariablesFor(DEFAULT_SETTINGS)).sort()).toEqual([
       "--editor-current-line-bg",
+      "--editor-current-line-dark",
+      "--editor-current-line-light",
       "--editor-cursor-bg",
+      "--editor-cursor-dark",
+      "--editor-cursor-light",
       // 書体だけはエディタの外にも効く (タブ・作品の名前・コンソール・トースト)。
       "--editor-font-family",
       "--editor-selection-bg",
+      "--editor-selection-dark",
+      "--editor-selection-light",
       "--editor-text-shadow",
       // 分割表示の比率 (split-view.css が読む — #182)。
       "--split-ratio",

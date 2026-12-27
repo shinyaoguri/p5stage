@@ -23,7 +23,6 @@ import {
   saveNewSketch,
   typeIntoEditor,
 } from "./helpers";
-import { setTheme } from "./theme";
 
 /** 種として置いてある作品 (e2e/seed.sql)。 */
 const PUBLIC_ID = "E2EPublicSketch0";
@@ -264,7 +263,7 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     );
     expect(await topAtStageCenter(page)).toBe("code");
 
-    // コードは実行面の箱の中にあり、地も枠も敷かず文字の影で読ませる (ADR 0076)。
+    // コードは実行面の箱の中にあり、地も枠も敷かない (ADR 0076)。
     const stage = await page.locator("#stage").boundingBox();
     const code = page.locator('.sketch-file[data-file="sketch.js"]');
     const box = await code.boundingBox();
@@ -273,15 +272,15 @@ test.describe("作品ページの表示モード (#321 → #466)", () => {
     expect(box.y).toBeGreaterThanOrEqual(stage.y);
     expect(box.y + box.height).toBeLessThanOrEqual(stage.y + stage.height);
     await expect(code).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await expect(code).not.toHaveCSS("text-shadow", "none");
-    // 明のときだけ影の手前に 1px の縁が入る。暗は色の無い影で見え方を変えない (#598)。
-    await expect(code).not.toHaveCSS("text-shadow", /0px 0px 1px/);
-    await setTheme(page, "light");
-    await expect(code).toHaveCSS(
-      "text-shadow",
-      /^rgb\(246, 246, 241\) 0px 0px 1px, (rgb\(246, 246, 241\) 0px 0px 1px, ){2}rgb\(246, 246, 241\) 0px 0px 3px/
-    );
-    await setTheme(page, "dark");
+    // 影は無く、文字の色を作品の明るさに合わせる (ADR 1276)。
+    await expect(code).toHaveCSS("text-shadow", "none");
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          [...CSS.highlights.values()].some((highlight) => highlight.size > 0)
+        )
+      )
+      .toBe(true);
 
     await page.mouse.move(
       stage.x + stage.width / 2,
