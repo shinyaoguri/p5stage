@@ -4,7 +4,7 @@
  * - 帯の動くサムネイルは一覧のカードと同じ作法で再生する (`card-motion.ts`): 画面に出ている
  *   間だけ、**動きを減らす設定では止めたまま**。JS が無ければ静止画 (poster) のまま
  * - 「見出しの作品を選ぶ」は本人にだけ出す (`profile-own-tabs.ts` が出す)。押すと候補を引いて
- *   ダイアログを開き、保存したら API の応答 (`HeadlineView`) で帯をその場で差し替える。
+ *   ダイアログを開く。選ぶとすぐ保存し (ADR 1461)、応答 (`HeadlineView`) で帯をその場で差し替える。
  *   ページは共有キャッシュに載るので、読み直しても最大 60 秒は前の帯が返る — その場で
  *   差し替えないと、本人には保存が効かなかったように見える
  *
@@ -17,6 +17,10 @@ import "../../styles/dialog.css";
 import type { HeadlineCandidate, HeadlineView } from "../../lib/users/headline";
 
 import { profileMessages } from "../../lib/i18n/profile";
+
+import { startAutoSaveDialog } from "../autosave/autosave-dialog";
+import { saveRequest } from "../autosave/save-request";
+import { startAutoSave } from "../autosave/save-state";
 
 import { startCardMotion } from "./card-motion";
 import { frameDialog } from "./dialog-frame";
@@ -126,34 +130,6 @@ async function fetchChoice(): Promise<ChoiceResponse | null> {
   }
 }
 
-/** 選び直しを送る。成功なら新しい帯の値、失敗なら見せる文言。 */
-async function sendChoice(
-  sketchId: string | null
-): Promise<{ view: HeadlineView | null } | { message: string }> {
-  try {
-    const response = await fetch(ENDPOINT, {
-      method: "PUT",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ sketchId }),
-    });
-    const body = (await response.json().catch(() => null)) as {
-      headline?: unknown;
-    } | null;
-    if (!response.ok) {
-      return {
-        message: response.status === 404 ? t.headlineGone : t.failed,
-      };
-    }
-    const view = readHeadlineView(body?.headline ?? null);
-    return view === undefined ? { message: t.failed } : { view };
-  } catch {
-    return { message: t.failed };
-  }
-}
-
 /** 選ぶダイアログ。開くたびに候補を引き直して組み立て、閉じたら DOM から外す。 */
 function openDialog(choice: ChoiceResponse, slot: HTMLElement): void {
   const dialog = document.createElement("dialog");
@@ -164,6 +140,11 @@ function openDialog(choice: ChoiceResponse, slot: HTMLElement): void {
   const heading = document.createElement("h2");
   heading.id = "headline-dialog-heading";
   heading.textContent = t.chooseHeadline;
+  const state = document.createElement("span");
+  const head = document.createElement("div");
+  head.className = "save-head";
+  head.appendChild(heading);
+  head.appendChild(state);
 
   const note = document.createElement("p");
   note.className = "app-note";
@@ -206,74 +187,70 @@ function openDialog(choice: ChoiceResponse, slot: HTMLElement): void {
   hint.dataset.headlineNotice = "";
   field.appendChild(hint);
 
-  const error = document.createElement("p");
-  error.className = "app-dialog-error";
-  error.setAttribute("role", "alert");
-
   const actions = document.createElement("div");
   actions.className = "app-dialog-actions";
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "button";
-  cancel.textContent = t.cancel;
-  const save = document.createElement("button");
-  save.type = "button";
-  save.className = "button button-primary app-dialog-proceed";
-  save.textContent = t.save;
-  actions.appendChild(cancel);
-  actions.appendChild(save);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "button";
+  close.dataset.dialogClose = "";
+  close.textContent = t.close;
+  actions.appendChild(close);
 
-  dialog.appendChild(heading);
-  dialog.appendChild(note);
-  dialog.appendChild(field);
-  dialog.appendChild(error);
-  dialog.appendChild(actions);
+  for (const node of [head, note, field, actions]) dialog.appendChild(node);
 
-  let busy = false;
-  const setBusy = (next: boolean): void => {
-    busy = next;
-    cancel.disabled = next;
-    save.disabled = next;
-    select.disabled = next;
-    dialog.toggleAttribute("aria-busy", next);
-  };
-
-  cancel.addEventListener("click", () => {
-    if (!busy) dialog.close();
-  });
-  dialog.addEventListener("cancel", (event) => {
-    if (busy) event.preventDefault();
-  });
-  save.addEventListener("click", () => {
-    const sketchId = select.value === "" ? null : select.value;
-    // 変えていなければ送らない (出せない作品を選んだままにしたときも、ここで閉じる)。
-    if (sketchId === choice.sketchId) {
-      dialog.close();
-      return;
-    }
-    error.textContent = "";
-    setBusy(true);
-    void sendChoice(sketchId).then((result) => {
-      setBusy(false);
-      if ("message" in result) {
-        error.textContent = result.message;
-        return;
-      }
-      renderHeadline(slot, result.view);
-      dialog.close();
-      showToast(
-        sketchId === null ? t.headlineRemoved : t.headlineSaved,
-        "success"
-      );
-    });
-  });
+  const chosen = (): string | null =>
+    select.value === "" ? null : select.value;
+  let saved = choice.sketchId;
+  const stop = new AbortController();
+  const saver = startAutoSave(
+    state,
+    () => {
+      const sketchId = chosen();
+      if (sketchId === saved) return { kind: "clean" };
+      let view: HeadlineView | null = null;
+      return {
+        kind: "ready",
+        send: async () => {
+          const result = await saveRequest(
+            ENDPOINT,
+            "PUT",
+            { sketchId },
+            async (response) => {
+              const body = (await response.json()) as { headline?: unknown };
+              view = readHeadlineView(body.headline ?? null) ?? null;
+            }
+          );
+          // 選んでいる間に、公開をやめたか消した。同じものを送り直しても通らない。
+          return !result.ok && result.failure.kind === "rejected"
+            ? {
+                ok: false,
+                failure: {
+                  kind: "rejected",
+                  message: t.headlineGone,
+                  final: true,
+                },
+              }
+            : result;
+        },
+        settled: () => {
+          saved = sketchId;
+          renderHeadline(slot, view);
+        },
+      };
+    },
+    stop.signal
+  );
+  select.addEventListener("change", () => saver.commit());
 
   document.body.appendChild(dialog);
-  const release = frameDialog(dialog);
-  dialog.addEventListener("close", () => {
-    release();
-    dialog.remove();
+  startAutoSaveDialog(dialog, saver, {
+    closed: () => {
+      stop.abort();
+      release();
+      dialog.remove();
+    },
   });
+  const release = frameDialog(dialog);
   dialog.showModal();
   select.focus();
 }

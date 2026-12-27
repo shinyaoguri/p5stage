@@ -1022,7 +1022,14 @@ function scenes(): void {
           collection(page, collectionTitle),
           "作品の並びと長さ"
         );
-        await order.getByLabel("「ノイズの群れ」を見せる秒数").fill("90");
+        const seconds = order.getByLabel("「ノイズの群れ」を見せる秒数");
+        await seconds.fill("90");
+        await seconds.blur();
+        await autoSaved(order);
+        // 保存した直後の言葉が消えるまで待つ。
+        await expect(order.locator("[data-save-state]")).not.toHaveAttribute(
+          "data-fresh"
+        );
         await settle(page);
       };
       await openOrder();

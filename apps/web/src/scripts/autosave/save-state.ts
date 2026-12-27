@@ -248,11 +248,13 @@ export function mountSaveState(
  * 自動保存を始める。`root` は状態を出す所。
  *
  * つながった・画面に戻ってきたら、待っている分をやり直す。画面を離れるときは先に送り、
- * それでも残るものがあればブラウザの確認を出す。
+ * それでも残るものがあればブラウザの確認を出す。`signal` を止めると、見張るのをやめる
+ * (使い捨てのダイアログ用)。
  */
 export function startAutoSave(
   root: HTMLElement,
-  collect: () => Collected
+  collect: () => Collected,
+  signal?: AbortSignal
 ): AutoSaver {
   const confirmLeave = (event: BeforeUnloadEvent): void => {
     if (saver.leave()) event.preventDefault();
@@ -271,11 +273,18 @@ export function startAutoSave(
     },
   });
   const wake = (): void => saver.wake();
-  window.addEventListener("online", wake);
-  window.addEventListener("focus", wake);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") saver.leave();
-    else wake();
+  window.addEventListener("online", wake, { signal });
+  window.addEventListener("focus", wake, { signal });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.visibilityState === "hidden") saver.leave();
+      else wake();
+    },
+    { signal }
+  );
+  signal?.addEventListener("abort", () => {
+    saver.stop();
   });
   return saver;
 }

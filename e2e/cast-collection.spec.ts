@@ -19,6 +19,7 @@ import {
 import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
 import { exhibition } from "./stage-example";
 import {
+  closeSaved,
   addCollection,
   callApi,
   collection,
@@ -239,11 +240,7 @@ test("今回映す作品だけを選ぶと、手でも自動でもそれだけ�
   const green = dialog.getByLabel("「緑」を映す");
   const openDialog = () =>
     collectionMenu(collection(page, "公募"), "作品の並びと長さ");
-  const save = async () => {
-    const saved = page.waitForEvent("load");
-    await dialog.getByRole("button", { name: "保存" }).click();
-    await saved;
-  };
+  const save = () => closeSaved(dialog);
   await openDialog();
   await expect(choose).not.toBeChecked();
   await expect(green).toBeHidden();
@@ -254,7 +251,7 @@ test("今回映す作品だけを選ぶと、手でも自動でもそれだけ�
   await openDialog();
   await expect(choose).toBeChecked();
   await expect(green).not.toBeChecked();
-  await dialog.getByRole("button", { name: "やめる" }).click();
+  await dialog.getByRole("button", { name: "閉じる" }).click();
   // 応募は残っている。
   await expect(page.locator("[data-entries] [data-tile]")).toHaveCount(3);
 

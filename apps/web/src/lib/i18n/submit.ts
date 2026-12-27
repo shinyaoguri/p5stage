@@ -89,7 +89,7 @@ export const submitMessages = defineMessages(
     awardLabel: (max: number) => `Award (up to ${max} characters)`,
     awardRank: (max: number) => `Order (1–${max}, lowest first)`,
     awardRemove: "Remove award",
-    save: "Save",
+    awardGive: "Give award",
     // 感想
     feedback: "Feedback",
     feedbackWrite: "Give feedback",
@@ -191,7 +191,7 @@ export const submitMessages = defineMessages(
     awardLabel: (max) => `印 (${max} 文字まで)`,
     awardRank: (max) => `並び順 (1〜${max}。小さいほど先)`,
     awardRemove: "印を外す",
-    save: "保存",
+    awardGive: "付ける",
     feedback: "感想",
     feedbackWrite: "感想を書く",
     feedbackCount: (count) => `感想 ${count}`,

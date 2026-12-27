@@ -17,6 +17,30 @@
   line-height: 1.25rem;
 }
 
+/* 見出しと状態を並べる行。 */
+div.save-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+/* 長いダイアログを送っても、状態を見失わない。 */
+.app-dialog div.save-head {
+  position: sticky;
+  z-index: 1;
+  top: -1.25rem;
+  margin-top: -1.25rem;
+  padding-block: 1.25rem 0.5rem;
+  margin-bottom: 0.25rem;
+  background: var(--bg);
+}
+
+div.save-head > h2 {
+  margin: 0;
+}
+
 .save-state-body {
   min-width: 0;
 }

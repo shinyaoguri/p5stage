@@ -29,7 +29,7 @@ const t = studioMessages(Astro.locals.locale);
 
 <ul class="member-list">
   {members.map((member) => (
-    <li data-roster-row>
+    <li data-roster-row={member.login}>
       <a
         href={userPath(member.login)}
         title={memberLabel(member.login, member.displayName)}
@@ -48,13 +48,15 @@ const t = studioMessages(Astro.locals.locale);
           <span class="avatar" aria-hidden="true" />
         )}
         <span class="label" data-member-label>
-          {member.displayName !== null && (
-            <span class="name" data-roster-name>
-              {member.displayName}
-            </span>
-          )}
-          {/* 読み上げとコピーでは「名前 @login」の 1 続き (ADR 0082 決定 3)。 */}
-          {member.displayName !== null && " "}
+          {/* 自分の行は、名前を変えるとその場で書き換わる (settings-autosave.ts)。 */}
+          <span
+            class="name"
+            data-roster-name
+            hidden={member.displayName === null}
+          >
+            {member.displayName}
+          </span>
+          {/* 読み上げとコピーでは「名前 @login」の 1 続き (ADR 0082 決定 3)。 */}{" "}
           <span class="login" data-roster-login>
             @{member.login}
           </span>
@@ -138,7 +140,7 @@ const t = studioMessages(Astro.locals.locale);
     font-size: 0.8125rem;
   }
 
-  .name + .login {
+  .name:not([hidden]) + .login {
     color: var(--muted);
   }
 

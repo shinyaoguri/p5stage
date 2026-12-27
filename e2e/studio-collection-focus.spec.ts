@@ -37,6 +37,7 @@ import {
 } from "./helpers";
 import { sketchRunOrigin } from "./sketch-origins";
 import {
+  closeSaved,
   addCollection,
   addOwn,
   callApi,
@@ -617,20 +618,24 @@ test.describe("大きく見る枠で順に替える (#920)", () => {
     for (const sketchId of ids) await pick(page, id, cid, sketchId);
     await gotoCollection(page, "展示の回");
 
-    // 遅い見本だけ 40 秒にする。範囲の外は送らずに止める。
+    // 遅い見本だけ 40 秒にする。範囲の外は送らず、欄の下に理由を出す。
     await collectionMenu(target, "作品の並びと長さ");
     const dialog = page.locator("dialog[data-entry-order]");
     const field = dialog.getByLabel("「遅い見本」を見せる秒数");
-    const save = dialog.getByRole("button", { name: "保存" });
-    await expect(save).toBeDisabled();
     await field.fill("2");
-    await save.click();
-    await expect(field).toBeFocused();
+    await field.blur();
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(dialog.locator("[data-save-state]")).toContainText("未保存");
+    // 直さずに閉じようとすると確かめる。やめたら開いたまま。
+    await dialog.getByRole("button", { name: "閉じる" }).click();
+    await page
+      .getByRole("dialog", { name: "保存せずに閉じますか" })
+      .getByRole("button", { name: "やめる" })
+      .click();
     await expect(dialog).toBeVisible();
     await field.fill("40");
-    const saved = page.waitForEvent("load");
-    await save.click();
-    await saved;
+    await expect(field).not.toHaveAttribute("aria-invalid");
+    await closeSaved(dialog);
     // 長さだけを変えても、並べ替えたことにはならない。
     await collectionMenu(target, "作品の並びと長さ");
     await expect(field).toHaveValue("40");

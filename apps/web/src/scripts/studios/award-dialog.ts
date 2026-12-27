@@ -133,11 +133,11 @@ class AwardDialog {
     this.#remove.addEventListener("click", () => void this.#send(null));
     this.#save.type = "button";
     this.#save.className = "button button-primary app-dialog-proceed";
-    this.#save.textContent = t.save;
+    this.#save.textContent = t.awardGive;
     this.#save.dataset.awardSave = "";
     this.#save.addEventListener("click", () => {
       const label = this.#label.value.trim();
-      // 空で保存は「外す」と同じ (サーバも空を null に読む)。
+      // 空のままなら「外す」と同じ (サーバも空を null に読む)。
       void this.#send(
         label === "" ? null : { award: label, rank: Number(this.#rank.value) }
       );
