@@ -327,12 +327,27 @@ export class MappingEditor {
 
   duplicatePlacement(): void {
     const { placement } = this;
-    if (placement !== null) this.#addPlacement(placement);
+    if (placement !== null)
+      this.#addPlacement({ ...placement, locked: undefined });
+  }
+
+  /** 選んでいる配置を隠す・ロックする (#1427)。もう一度で戻す。 */
+  togglePlacement(mark: "hidden" | "locked"): void {
+    const { placements } = this.#mapping;
+    const { placement } = this;
+    if (placements === undefined || placement === null) return;
+    this.#commit({
+      placements: replaced(placements, this.#placed!, {
+        ...placement,
+        [mark]: placement[mark] ? undefined : true,
+      }),
+    });
   }
 
   removePlacement(): void {
     const { placements } = this.#mapping;
     if (placements === undefined || this.#placed === null) return;
+    if (this.placement?.locked) return;
     const index = this.#placed;
     this.#placed = null;
     this.#commit({ placements: without(placements, index) });
@@ -349,6 +364,7 @@ export class MappingEditor {
     const { placements } = this.#mapping;
     const { placement } = this;
     if (placements === undefined || placement === null) return;
+    if (placement.locked) return;
     this.#commit({
       placements: replaced(placements, this.#placed!, {
         ...placement,
@@ -365,8 +381,22 @@ export class MappingEditor {
     this.#commit({ placements: [...placements, placement] });
   }
 
-  /** 面ごとの配置をまとめて置く。同じ面にあったものと入れ替え、1 回で戻る。 */
-  spread(placements: readonly CastPlacement[]): boolean {
+  /** まとめて配る分のうち、ロックした配置のある面を除いたもの。 */
+  spreadable(placements: readonly CastPlacement[]): CastPlacement[] {
+    const locked = new Set(
+      this.#mapping.placements?.flatMap((one) =>
+        one.locked ? [one.surface] : []
+      )
+    );
+    return placements.filter(({ surface }) => !locked.has(surface));
+  }
+
+  /**
+   * 面ごとの配置をまとめて置く。同じ面にあったものと入れ替え、1 回で戻る。ロックした配置のある面は
+   * 変えない。
+   */
+  spread(drafts: readonly CastPlacement[]): boolean {
+    const placements = this.spreadable(drafts);
     const surfaces = new Set(placements.map(({ surface }) => surface));
     const kept = (this.#mapping.placements ?? []).filter(
       ({ surface }) => !surfaces.has(surface)

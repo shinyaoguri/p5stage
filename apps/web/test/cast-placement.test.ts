@@ -220,3 +220,48 @@ describe("会場を見回す絵", () => {
     expect(frontView(venue, placements!, "無い", size)).toBeNull();
   });
 });
+
+describe("表示切替とロック (#1427)", () => {
+  const placed = () => {
+    const { editor } = setUp();
+    editor.selectSurface("A前");
+    editor.place();
+    return editor;
+  };
+
+  it("隠すと位置を残したまま描かず、戻すと同じ所に出る。1 回で戻る", () => {
+    const editor = placed();
+    const before = editor.placement!;
+    editor.togglePlacement("hidden");
+    expect(editor.placement).toEqual({ ...before, hidden: true });
+    expect(editor.layout(0).view?.draws).toEqual([]);
+    expect(parseCastMapping(editor.mapping)).toEqual(editor.mapping);
+    editor.togglePlacement("hidden");
+    expect(editor.placement).toEqual(before);
+    editor.undo();
+    expect(editor.placement?.hidden).toBe(true);
+  });
+
+  it("ロックした配置は、動かすのも外すのも、まとめて配るのも効かない", () => {
+    const editor = placed();
+    editor.togglePlacement("locked");
+    const { mapping } = editor;
+    editor.changePlacement({ area, source: { x: 10 } });
+    editor.removePlacement();
+    const { source } = editor.placement!;
+    expect(editor.spread([{ surface: "A前", source, area }])).toBe(false);
+    expect(editor.mapping).toBe(mapping);
+
+    editor.spread([
+      { surface: "A前", source, area },
+      { surface: "A上", source, area },
+    ]);
+    expect(editor.mapping.placements).toEqual([
+      ...mapping.placements!,
+      { surface: "A上", source, area },
+    ]);
+    editor.selectSurface("A前");
+    editor.duplicatePlacement();
+    expect(editor.placement?.locked).toBeUndefined();
+  });
+});

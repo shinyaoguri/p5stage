@@ -160,13 +160,13 @@ export function placedWhole(
   };
 }
 
-/** 面に置いた作品を描く指示。模型に無い面のものは除く。 */
+/** 面に置いた作品を描く指示。隠したものと、模型に無い面のものは除く。 */
 const drawsOf = (
   surfaces: Venue["surfaces"],
   placements: readonly CastPlacement[]
 ): ViewDraw[] =>
-  placements.flatMap(({ surface, source, area }) => {
-    const face = surfaces.get(surface);
+  placements.flatMap(({ surface, source, area, hidden }) => {
+    const face = hidden ? undefined : surfaces.get(surface);
     const place = toRect(area, source);
     return face && place
       ? [

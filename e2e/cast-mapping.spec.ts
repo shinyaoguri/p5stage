@@ -961,6 +961,24 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
   await expect(number("area", "x")).toHaveValue("0.99");
   await tool(page, "undo").click();
 
+  // 隠すと、位置を残したまま出力窓から消える。ロックすると、引いても矢印キーでも動かない (#1427)。
+  const items = part("items").getByRole("button");
+  await part("hidden").check();
+  await expect(items).toHaveText(["壁 · 非表示"]);
+  await expectColors(output, CORNERS, Array(4).fill(BLACK));
+  await part("hidden").uncheck();
+  await part("locked").check();
+  await expect(items).toHaveText(["壁 · ロック中"]);
+  await expect(part("front-handles")).toBeHidden();
+  await expect(number("area", "x")).toBeDisabled();
+  await page.mouse.move(at(0.75), middle);
+  await page.mouse.down();
+  await page.mouse.move(at(0.25), middle, { steps: 2 });
+  await page.mouse.up();
+  await page.keyboard.press("ArrowLeft");
+  await expect(number("area", "x")).toHaveValue("1");
+  await expectColors(output, CORNERS, [BLACK, GREEN, BLACK, YELLOW]);
+
   // 見回しても、出力の絵は変わらない。
   const venue = (await part("venue").boundingBox())!;
   const lines = part("venue-lines").locator("polygon").first();
@@ -991,6 +1009,7 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
   await expectColors(again, CORNERS, [BLACK, GREEN, BLACK, YELLOW]);
   await page.locator('[data-panel-toggle="mapping"]').click();
   await expect(tool(page, "way")).toHaveValue("surface");
+  await expect(items).toHaveText(["壁 · ロック中"]);
   // 手で置く形に戻すと、配る前の絵に戻る。
   await tool(page, "way").selectOption({ label: "四隅を手で置く" });
   await expectColors(again, CORNERS, WHOLE);

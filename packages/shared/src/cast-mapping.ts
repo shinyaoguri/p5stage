@@ -105,6 +105,10 @@ export interface CastPlacement {
   readonly source: Rect;
   /** 面の上の四隅。面の中央が原点で、右と下へ数える。長さは m。 */
   readonly area: Quad;
+  /** 映さずに残してある (#1427)。 */
+  readonly hidden?: true;
+  /** 編集で動かさない (#1427)。映り方には関わらない。 */
+  readonly locked?: true;
 }
 
 /** マッピングの設定。 */
@@ -246,9 +250,11 @@ export function parseCastPlacement(
   canvas: Size
 ): CastPlacement | null {
   if (!isRecord(value) || !isRecord(value.area)) return null;
-  const { surface } = value;
+  const { surface, hidden, locked } = value;
   const source = readSource(value.source, canvas);
   if (source === null || !isSurfaceCode(surface)) return null;
+  for (const mark of [hidden, locked])
+    if (mark !== undefined && mark !== true) return null;
   const area: Partial<Record<(typeof QUAD_CORNERS)[number], Point>> = {};
   for (const corner of QUAD_CORNERS) {
     const point = value.area[corner];
@@ -261,7 +267,13 @@ export function parseCastPlacement(
   const quad = area as Quad;
   return isConvexQuad(quad) &&
     quadTurns(quad).every((turn) => Math.abs(turn) >= MIN_AREA_TURN)
-    ? { surface, source, area: quad }
+    ? {
+        surface,
+        source,
+        area: quad,
+        ...(hidden === true && { hidden }),
+        ...(locked === true && { locked }),
+      }
     : null;
 }
 
