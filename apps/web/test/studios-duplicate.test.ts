@@ -79,6 +79,7 @@ describe("duplicateCollections", () => {
       closeAtDeadline: false,
       entryLimit: null,
       publicOnly: false,
+      stageId: null,
       shareWork: false,
       resultsPublishedAt: null,
       createdAt: CREATED,

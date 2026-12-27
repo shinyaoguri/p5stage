@@ -196,6 +196,7 @@ export const DEADLINE_MAX = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
  * - 1 人が出せる作品の数 `entryLimit` は 1〜99 の整数か null (無制限。#531)
  * - 公開作品だけを受け付けるか `publicOnly` は真偽値 (省略は false。#532)
  * - 作業中を見せ合うか `shareWork` は真偽値 (省略は false。#859)
+ * - 映すステージ `stage` は URL か ID。空は指定なし、省略は今の指定を保つ (#1432)
  */
 export function parseCollectionInput(
   body: unknown,
@@ -269,7 +270,40 @@ export function parseCollectionInput(
       record.shareWork,
       "作業中を見せ合うかは true か false で指定してください"
     ),
+    ...(record.stage === undefined
+      ? {}
+      : { stageId: parseStageReference(record.stage, origin) }),
   };
+}
+
+const STAGE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/**
+ * 指定するステージを読む (#1432)。ステージの ID か、このサイトのステージのページ
+ * (`/stages/<id>`・編集の画面も可) の URL。空と null は「指定なし」。
+ */
+function parseStageReference(value: unknown, origin: string): string | null {
+  if (value === null) return null;
+  const unreadable = new StudioInputError(
+    "ステージの URL を入れてください (このサイトのステージのページの URL)"
+  );
+  if (typeof value !== "string") throw unreadable;
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  if (STAGE_ID.test(trimmed)) return trimmed;
+  if (!URL.canParse(trimmed, origin)) throw unreadable;
+  const url = new URL(trimmed, origin);
+  if (url.origin !== new URL(origin).origin) throw unreadable;
+  const path = splitLocale(url.pathname)?.pathname ?? "";
+  const [head, id = "", ...rest] = path.split("/").filter(Boolean);
+  if (
+    head !== "stages" ||
+    !STAGE_ID.test(id) ||
+    !["", "edit"].includes(rest.join("/"))
+  ) {
+    throw unreadable;
+  }
+  return id;
 }
 
 /** 真偽値の項目。省略は false。 */

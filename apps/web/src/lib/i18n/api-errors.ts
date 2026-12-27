@@ -55,6 +55,7 @@ const API_ERRORS: Readonly<Record<string, string>> = {
   invalid_report: "Choose a reason",
   invalid_revision: "This revision doesn't exist",
   invalid_runs: "Couldn't read the revisions to save",
+  invalid_stage: "This stage doesn't exist",
   invalid_template: "This sketch can't be used as a template",
   invalid_video: "This video can't be read",
   kept_file:

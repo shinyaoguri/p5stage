@@ -52,6 +52,7 @@ import {
   studioDescriptionsShown,
 } from "../../../../../lib/studios/access";
 import { studioRestrictedNote } from "../../../../../lib/moderation/report";
+import { loadCollectionStage } from "../../../../../lib/studios/collection-stage";
 import {
   collectionTiles,
   receivingChip,
@@ -366,6 +367,11 @@ try {
   if (!(error instanceof OriginConfigError)) throw error;
 }
 
+/** 映すステージ (#1432)。限定公開の名前とリンクは所属者にだけ返る。 */
+const stage = Astro.locals.hideStages
+  ? null
+  : await loadCollectionStage(env.DB, collection.stageId, role);
+
 const overdue = collection.deadlineAt !== null && now > collection.deadlineAt;
 // 受付の時期 (#530)。メンバーは受付中にだけ出せる (主催のピックは縛らない)。
 const receiving = receivingState(collection, now);
@@ -618,6 +624,23 @@ const awarded = entry.entries.some((item) => item.award !== null);
         </div>
       )}
 
+      {stage !== null && (
+        <p
+          class="template-line collection-stage"
+          data-collection-stage={stage.kind}
+        >
+          {stage.kind === "gone" ? (
+            t.stageGone
+          ) : (
+            <Fragment>
+              <span class="template-label">{t.stage}</span>
+              <a href={`/stages/${stage.id}`}>{stage.name}</a>
+              <span class="template-owner">@{stage.owner}</span>
+            </Fragment>
+          )}
+        </p>
+      )}
+
       {tileCards.length === 0 ? (
         <p class="empty" data-no-entries>
           {t.noEntries}
@@ -817,6 +840,12 @@ const awarded = entry.entries.some((item) => item.award !== null);
           <CollectionForm
             collection={collection}
             cancelable={true}
+            stageUrl={
+              collection.stageId === null
+                ? undefined
+                : new URL(`/stages/${collection.stageId}`, Astro.url.origin)
+                    .href
+            }
             templateUrl={
               entry.template === null
                 ? undefined
@@ -1168,6 +1197,10 @@ const awarded = entry.entries.some((item) => item.award !== null);
     gap: 0.25rem 0.5rem;
     align-items: baseline;
     font-size: 0.9375rem;
+  }
+
+  .template-line.collection-stage {
+    margin-top: 0.75rem;
   }
 
   .template-line a {

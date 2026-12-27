@@ -99,6 +99,7 @@ interface CollectionRow {
   readonly entry_limit: number | null;
   readonly public_only: number;
   readonly share_work: number;
+  readonly stage_id: string | null;
   readonly results_published_at: number | null;
   readonly created_at: number;
   readonly updated_at: number;
@@ -131,7 +132,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.name_hint, st.gist_clone, st.moderation_hold, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work, results_published_at, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work, stage_id, results_published_at, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -209,6 +210,7 @@ function toCollection(row: CollectionRow): StudioCollection {
     entryLimit: row.entry_limit,
     publicOnly: row.public_only === 1,
     shareWork: row.share_work === 1,
+    stageId: row.stage_id,
     resultsPublishedAt: row.results_published_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -367,8 +369,8 @@ export async function duplicateStudio(
           `INSERT INTO studio_collections
              (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
               template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only,
-              share_work, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              share_work, stage_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           generateStudioId(),
@@ -385,6 +387,7 @@ export async function duplicateStudio(
           copy.entryLimit,
           copy.publicOnly ? 1 : 0,
           copy.shareWork ? 1 : 0,
+          copy.stageId,
           now,
           now
         )
@@ -1104,8 +1107,8 @@ export async function createCollection(
       `INSERT INTO studio_collections
          (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
           template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work,
-          created_at, updated_at)
-       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          stage_id, created_at, updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
         WHERE ${IS_HOST} AND ${CREATION_COUNTS.collection} < ?
@@ -1125,6 +1128,7 @@ export async function createCollection(
       input.entryLimit,
       input.publicOnly ? 1 : 0,
       input.shareWork ? 1 : 0,
+      input.stageId ?? null,
       now,
       now,
       studioId,
@@ -1162,7 +1166,8 @@ export async function updateCollection(
       `UPDATE studio_collections
           SET title = ?, description = ?, deadline_at = ?, draft = ?, hosts_only = ?,
               template_sketch_id = ?, opens_at = ?, close_at_deadline = ?, entry_limit = ?,
-              public_only = ?, share_work = ?, updated_at = ?
+              public_only = ?, share_work = ?,
+              stage_id = CASE WHEN ? THEN stage_id ELSE ? END, updated_at = ?
         WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
     .bind(
@@ -1177,6 +1182,9 @@ export async function updateCollection(
       input.entryLimit,
       input.publicOnly ? 1 : 0,
       input.shareWork ? 1 : 0,
+      // 送られていなければ、今の指定を保つ (#1432)。
+      input.stageId === undefined ? 1 : 0,
+      input.stageId ?? null,
       now,
       collectionId,
       studioId,

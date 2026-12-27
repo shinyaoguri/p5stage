@@ -18,7 +18,9 @@ import {
   typeIntoEditor,
   waitForSeal,
 } from "../helpers";
+import { createStage } from "../cast-stage";
 import { WEB_ORIGIN } from "../origins";
+import { exhibition } from "../stage-example";
 import {
   addCollection,
   addOwn,
@@ -865,11 +867,13 @@ function scenes(): void {
     );
     const pick = await saveNewSketch(page, "主催の見本", "public");
     await gotoStudio(page, id);
+    const wall = await createStage(page, "教室の壁", exhibition);
     const collectionTitle = "第 1 回 ノイズで描く";
     await addCollection(page, {
       title: collectionTitle,
       deadline: "2099-01-20T23:59",
       shareWork: true,
+      stage: `${WEB_ORIGIN}/stages/${wall}`,
     });
     // 作成直後の URL を使い、提出・撮影のたびにフォルダの一覧を読み直さずに済ませる。
     const collectionUrl = page.url();

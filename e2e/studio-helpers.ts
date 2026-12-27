@@ -206,6 +206,8 @@ export async function addCollection(
     hostsOnly?: boolean;
     /** 雛形の作品ページの URL か作品 ID (#276)。 */
     template?: string;
+    /** 映すステージのページの URL (#1432)。 */
+    stage?: string;
   }
 ): Promise<void> {
   const panel = await openCollectionCreate(page);
@@ -241,6 +243,9 @@ export async function addCollection(
   }
   if (fields.template !== undefined) {
     await panel.getByLabel(/^雛形/).fill(fields.template);
+  }
+  if (fields.stage !== undefined) {
+    await panel.getByLabel(/^映すステージ/).fill(fields.stage);
   }
   await panel.getByRole("button", { name: "足す" }).click();
   // 足すと、できたコレクションのページへ移る (#917)。

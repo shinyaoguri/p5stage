@@ -31,6 +31,8 @@ export const collectionMessages = defineMessages(
     entryLimitNote: "Leave empty for no limit. Hosts' picks don't count.",
     template: "Starter sketch (optional)",
     templateNote: "URL of the sketch page that members remix to begin.",
+    stage: "Stage (optional)",
+    stageNote: "URL of the stage page these sketches are shown on.",
     publicOnly: "Accept public sketches only",
     shareWork: "Share work in progress",
     shareWorkNote:
@@ -97,6 +99,8 @@ export const collectionMessages = defineMessages(
     entryLimitNote: "空なら無制限。主催のピックは数えません。",
     template: "雛形 (任意)",
     templateNote: "メンバーが派生させて始める作品の、ページの URL。",
+    stage: "映すステージ (任意)",
+    stageNote: "作品を映すステージの、ページの URL。",
     publicOnly: "公開作品だけを受け付ける",
     shareWork: "作業中を見せ合う",
     shareWorkNote:

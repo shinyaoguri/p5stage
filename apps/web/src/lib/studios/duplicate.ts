@@ -56,6 +56,8 @@ export interface DuplicatedCollection {
   readonly publicOnly: boolean;
   /** 作業中を見せ合うか (#859)。設定の一部として写す。 */
   readonly shareWork: boolean;
+  /** 指定したステージ (#1432)。設定の一部として写す。 */
+  readonly stageId: string | null;
 }
 
 /**
@@ -82,5 +84,6 @@ export function duplicateCollections(
       entryLimit: collection.entryLimit,
       publicOnly: collection.publicOnly,
       shareWork: collection.shareWork,
+      stageId: collection.stageId,
     }));
 }

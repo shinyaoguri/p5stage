@@ -11,7 +11,9 @@
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
+import { canUseOperation } from "../../../../../lib/release/access";
 import { isStudioId } from "../../../../../lib/studios/id";
+import { stageAssignable } from "../../../../../lib/studios/collection-stage";
 import {
   StudioInputError,
   parseCollectionInput,
@@ -78,6 +80,17 @@ export const POST: APIRoute = async ({ request, url, params }) => {
       "invalid_template",
       TEMPLATE_REJECTION_MESSAGES[rejection]
     );
+  }
+
+  // 映すステージ (#1432)。ステージを見せていない環境では、欄を出さないので送られてこない。
+  if (
+    input.stageId !== undefined &&
+    !(
+      canUseOperation(request, auth.session, { kind: "stage.view" }) &&
+      (await stageAssignable(env.DB, input.stageId, null))
+    )
+  ) {
+    return jsonError(400, "invalid_stage", "ステージが見つかりません");
   }
 
   const limited = await checkDailyLimit(
