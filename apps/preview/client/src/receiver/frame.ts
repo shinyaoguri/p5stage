@@ -16,6 +16,7 @@ import {
 
 import type { CanvasSource } from "./canvas-source";
 import type { Compositor, Picture } from "./compositor";
+import { tintOf } from "./program";
 
 /** 何も映さない。 */
 export const NOTHING: Picture = { faces: [], masks: [] };
@@ -73,14 +74,18 @@ export function mappedPicture(
     height: source.height / placed.height,
   });
   const masks = output.masks.map((points) => points.map(toWindow));
+  const shared = {
+    masks,
+    ...(marks && { marks }),
+    ...(output.color && { tint: tintOf(output.color) }),
+  };
   if (view !== undefined) {
     // 模型が届く前に、合わせる前の絵を会場に出さない。
     if (mesh === null) return NOTHING;
     const [mx, my, mw] = rows(view.matrix);
     return {
       faces: [],
-      masks,
-      ...(marks && { marks }),
+      ...shared,
       ...(beams && {
         // 出力窓と同じ関数で、機器の画素の絵を作る。
         beams: beams.map(({ layout, throw: thrown }) => {
@@ -127,8 +132,7 @@ export function mappedPicture(
         QUAD_CORNERS.map((corner) => [corner, toWindow(quad[corner])])
       ) as unknown as Quad,
     })),
-    masks,
-    ...(marks && { marks }),
+    ...shared,
   };
 }
 

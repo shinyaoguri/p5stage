@@ -4,6 +4,8 @@
  * 補正とマスク。前者は「マッピング」、後者は「出力」のパネルに出す (#1448)。
  * 動きは `scripts/cast/mapping-panel.ts`、つまみで動かす枠は `OutputMap.astro`。
  */
+import { CAST_COLOR_KEYS } from "@p5stage/shared";
+
 import { castMessages } from "../../lib/i18n/cast";
 import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
 import RowMarks from "./RowMarks.astro";
@@ -97,6 +99,29 @@ const SOURCE_FIELDS = [
     </button>
   </div>
 
+  <details class="cast-fold">
+    <summary>
+      {t.color}
+      <small data-map="color-changed" hidden>
+        {t.colorChanged}
+      </small>
+    </summary>
+    <div class="cast-fold-body">
+      {CAST_COLOR_KEYS.map((key) => (
+        <label class="output-row">
+          {t[key]}
+          <span class="output-level">
+            <input type="range" min="0" max="200" data-color={key} />
+            <output data-color-value={key} />
+          </span>
+        </label>
+      ))}
+      <button type="button" class="button button-dense" data-map="reset-color">
+        {t.resetColor}
+      </button>
+    </div>
+  </details>
+
   <details class="cast-fold" data-surface="overlap-tools" open hidden>
     <summary>{surface.overlap}</summary>
     <div class="cast-fold-body">
@@ -144,6 +169,23 @@ const SOURCE_FIELDS = [
 
   .output-row select {
     min-width: 0;
+  }
+
+  .output-level {
+    display: flex;
+    gap: var(--unit);
+    align-items: center;
+    min-width: 0;
+  }
+
+  .output-level input {
+    min-width: 0;
+  }
+
+  .output-level output {
+    width: 5ch;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 
   .output-cap {
