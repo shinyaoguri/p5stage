@@ -47,8 +47,10 @@ import { GATED_FEATURES, type GatedFeature } from "./embedding";
  * 16: cast の画面が受けたキーを作品へ渡す経路を足した (`key` — #873)。
  * 17: エラーの短い文と起きた場所を足した (`console` の `error` — #1294)。
  * 18: 作品の明るさの問い合わせを足した (`luma` — #1276)。
+ * 19: 上演の作品が、通信が切れると続けられないかもしれないことの知らせを足した
+ *     (`external-host` / `assets-missing` — #835)。
  */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 /**
  * 本体が動かせるランナーの最低版。
@@ -78,7 +80,7 @@ export function isSupportedRunnerVersion(version: number): boolean {
 }
 
 /** `luma` に答えるようになったランナーの版 (#1276)。 */
-const LUMA_PROTOCOL_VERSION = 18;
+const LUMA_PROTOCOL_VERSION = 19;
 
 /** そのランナーが `luma` に答えるか。 */
 export function answersLuma(version: number): boolean {
@@ -380,7 +382,14 @@ export type RunnerMessage =
   | {
       readonly type: "canvas-fixed";
       readonly setting: FixedCanvasSetting;
-    };
+    }
+  /**
+   * 上演の作品が、外部のサーバと通信した (#835)。ホストごとに 1 回。`canvas-fixed` と同じく、
+   * 作品が自分で送ってもできるのは操作する人への知らせを出すことだけ。
+   */
+  | { readonly type: "external-host"; readonly host: string }
+  /** 上演の前に手元へ揃えられなかった素材の数 (#835)。その素材は、使うときに配信元から読む。 */
+  | { readonly type: "assets-missing"; readonly count: number };
 
 /** postMessage に載せる封筒。中身だけでは自分宛てか判別できない。 */
 export interface Envelope<T> {
@@ -608,6 +617,13 @@ export function parseCaptureMedia(
   return CAPTURE_MEDIA.filter((media) => value.includes(media));
 }
 
+/** 外部のホスト (ポート付きも可) を読む (#835)。操作画面に出すので、ホストの形だけを通す。 */
+export function parseHostName(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z0-9.:[\]_-]{1,253}$/i.test(value)
+    ? value
+    : null;
+}
+
 /** 固定した指定の名前を読む (#1334)。知らない名前は null。 */
 export function parseFixedCanvasSetting(
   value: unknown
@@ -704,6 +720,14 @@ export function parseRunnerMessage(value: unknown): RunnerMessage | null {
       const setting = parseFixedCanvasSetting(record.setting);
       return setting === null ? null : { type: "canvas-fixed", setting };
     }
+    case "external-host": {
+      const host = parseHostName(record.host);
+      return host === null ? null : { type: "external-host", host };
+    }
+    case "assets-missing":
+      return isNonNegativeInteger(record.count) && record.count > 0
+        ? { type: "assets-missing", count: record.count }
+        : null;
     case "shortcut":
       return typeof record.action === "string" &&
         RUNNER_SHORTCUTS.includes(record.action)

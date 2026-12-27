@@ -34,7 +34,8 @@ export async function createWork(
   page: Page,
   title: string,
   visibility: "public" | "unlisted",
-  code: string
+  code: string,
+  files: Readonly<Record<string, string>> = {}
 ): Promise<string> {
   const headers = { Origin: WEB_ORIGIN };
   const created = await page.request.post(`${WEB_ORIGIN}/api/sketches`, {
@@ -47,7 +48,9 @@ export async function createWork(
     `${WEB_ORIGIN}/api/sketches/${id}/files`,
     {
       headers,
-      data: { files: { "index.html": INDEX_HTML, "sketch.js": code } },
+      data: {
+        files: { "index.html": INDEX_HTML, "sketch.js": code, ...files },
+      },
     }
   );
   expect(saved.status()).toBe(200);

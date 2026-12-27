@@ -729,3 +729,55 @@ export function projectionBridgeScript(runnerOrigin: string): string {
 })();
 </script>`;
 }
+
+/**
+ * 上演の作品が外部のサーバと通信したことを知らせる (#835)。通信が切れると続けられないかも
+ * しれない作品を、開演の前に見分けるためのもの。通信は止めない。
+ *
+ * スクリプトと CSS の読み込みは知らせない — 始めに 1 度読めば、後で通信が切れても動く
+ * (p5.js の CDN がこれに当たる)。作品の Worker の中の通信は、ここからは見えない。
+ */
+export function networkBridgeScript(runnerOrigin: string): string {
+  return `<script>
+(function () {
+  var TARGET = ${serializeForScript(runnerOrigin)};
+  var LOADED_ONCE = { script: true, link: true, css: true };
+  var reported = {};
+
+  function report(value) {
+    try {
+      var url = new URL(value, document.baseURI);
+      if (!/^(https?|wss?):$/.test(url.protocol)) return;
+      if (url.host === new URL(TARGET).host || reported[url.host]) return;
+      reported[url.host] = true;
+      window.parent.postMessage(
+        { source: "p5stage-sketch", kind: "external-host", host: url.host },
+        TARGET
+      );
+    } catch (e) {
+      /* 知らせが届かなくても、作品はそのまま動く */
+    }
+  }
+
+  if (typeof PerformanceObserver === "function") {
+    new PerformanceObserver(function (list) {
+      list.getEntries().forEach(function (entry) {
+        if (!LOADED_ONCE[entry.initiatorType]) report(entry.name);
+      });
+    }).observe({ type: "resource", buffered: true });
+  }
+
+  // つなぎ続ける通信は、上の記録に出ない。
+  ["WebSocket", "EventSource"].forEach(function (name) {
+    var Native = window[name];
+    if (typeof Native !== "function") return;
+    window[name] = new Proxy(Native, {
+      construct: function (target, args, newTarget) {
+        report(args[0]);
+        return Reflect.construct(target, args, newTarget);
+      },
+    });
+  });
+})();
+</script>`;
+}

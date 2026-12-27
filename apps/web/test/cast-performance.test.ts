@@ -9,7 +9,10 @@ import {
   type Program,
 } from "../src/scripts/cast/cast-api";
 import { fitTransform } from "../src/scripts/cast/main-window";
-import { Performance } from "../src/scripts/cast/performance";
+import {
+  Performance,
+  type PerformanceStage,
+} from "../src/scripts/cast/performance";
 import { castShortcut } from "../src/scripts/cast/shortcut";
 
 const program = (id: string): Program => ({
@@ -30,7 +33,12 @@ function setUp() {
     signal: AbortSignal;
     answer: (value: Answer<Program>) => Promise<void>;
   }[] = [];
-  const stage = { show: vi.fn(), black: vi.fn(), end: vi.fn() };
+  const stage = {
+    prepare: vi.fn<PerformanceStage["prepare"]>(() => Promise.resolve(null)),
+    show: vi.fn(),
+    black: vi.fn(),
+    end: vi.fn(),
+  };
   const performance = new Performance(
     (id, signal) =>
       new Promise((resolve) => {
@@ -39,8 +47,7 @@ function setUp() {
           signal,
           answer: async (value) => {
             resolve(value);
-            await Promise.resolve();
-            await Promise.resolve();
+            for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
           },
         });
       }),
@@ -84,6 +91,40 @@ describe("上演の順序", () => {
     });
     expect(stage.show).toHaveBeenCalledTimes(1);
     expect(stage.end).not.toHaveBeenCalled();
+  });
+
+  it("次を動かす所を用意できなければ、今の映像を続ける (#835)", async () => {
+    const { performance, stage, start } = setUp();
+    await start("a");
+    const refusal = { kind: "offline", message: "つながりません" } as const;
+    stage.prepare.mockResolvedValueOnce(refusal);
+    await start("b");
+    expect(performance.state).toMatchObject({
+      playing: { id: "a" },
+      starting: null,
+      refusal,
+    });
+    expect(stage.show).toHaveBeenCalledTimes(1);
+    await start("b");
+    expect(performance.state).toMatchObject({
+      playing: { id: "b" },
+      refusal: null,
+    });
+  });
+
+  it("用意を待つ間に終了したら、始めない (#835)", async () => {
+    const { performance, stage, start } = setUp();
+    const { promise, resolve } = Promise.withResolvers<null>();
+    stage.prepare.mockReturnValueOnce(promise);
+    await start("a");
+    const [, signal] = stage.prepare.mock.calls[0]!;
+    performance.end();
+    expect(signal.aborted).toBe(true);
+    resolve(null);
+    await promise;
+    await Promise.resolve();
+    expect(stage.show).not.toHaveBeenCalled();
+    expect(performance.state).toMatchObject({ playing: null, starting: null });
   });
 
   it("終了は答えを待たず、遅れて届いた答えでは始めない", async () => {

@@ -29,6 +29,9 @@ export function fitTransform(width: number, height: number): string {
   return `translate(${x}px, ${y}px) scale(${scale})`;
 }
 
+/** 次の実行環境とつながるまで待つ上限。 */
+const CONNECT_TIMEOUT_MS = 15_000;
+
 export interface MainWindowEvents {
   /** 作品が画面に出た。 */
   onRendered(): void;
@@ -37,12 +40,18 @@ export interface MainWindowEvents {
   onError(message: string): void;
   /** 上演の固定と違う値を作品が指定した (効いていない)。 */
   onCanvasFixed(setting: FixedCanvasSetting): void;
+  onExternalHost(host: string): void;
+  onAssetsMissing(count: number): void;
 }
 
 export class MainWindow {
   readonly #canvas: HTMLElement;
   readonly #events: MainWindowEvents;
   #host: PreviewHost | null = null;
+  #slot: HTMLElement | null = null;
+  /** つながるのを待っているか、つながって出番を待っている実行環境。 */
+  #next: { readonly host: PreviewHost; readonly slot: HTMLElement } | null =
+    null;
 
   constructor(
     frame: HTMLElement,
@@ -61,20 +70,58 @@ export class MainWindow {
     }).observe(frame);
   }
 
-  /** 作品を、まっさらなオリジンで動かす。前の作品は iframe ごと捨てる。 */
-  load(program: Program, runOrigin: string): void {
-    this.clear();
-    this.#host = new PreviewHost(this.#canvas, {
+  /**
+   * まっさらなオリジンの実行環境を、今の作品の裏に用意する。つながらなければ false。
+   *
+   * 今の作品を先に捨てると、通信が切れていたときに会場が黒くなったまま戻せない (#835)。
+   * 用意する間は次の作品を動かさないので、動いている作品はいつも 1 つ。
+   */
+  prepare(
+    program: Program,
+    runOrigin: string,
+    signal: AbortSignal
+  ): Promise<boolean> {
+    this.#discardNext();
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const slot = this.#canvas.ownerDocument.createElement("div");
+    slot.className = "cast-next";
+    this.#canvas.appendChild(slot);
+    const host = new PreviewHost(slot, {
       previewOrigin: runOrigin,
+      onReady: () => resolve(true),
       // 許可は Cast のオリジンに残り、後で映す作品にも効く。他人の作品にはカメラなどを渡さない (#627)。
       allow: program.work.own ? SKETCH_ALLOW : SKETCH_VIEW_ALLOW,
       projected: true,
       onCanvasFixed: this.#events.onCanvasFixed,
+      onExternalHost: this.#events.onExternalHost,
+      onAssetsMissing: this.#events.onAssetsMissing,
       onRendered: this.#events.onRendered,
       onStalled: this.#events.onStalled,
       onError: this.#events.onError,
     });
-    this.#host.run(program.files, program.assets);
+    const next = { host, slot };
+    this.#next = next;
+    const stop = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(CONNECT_TIMEOUT_MS),
+    ]);
+    stop.addEventListener("abort", () => resolve(false));
+    return promise.then((connected) => {
+      if (!connected && this.#next === next) this.#discardNext();
+      return connected;
+    });
+  }
+
+  /** 用意した実行環境で作品を動かす。前の作品は iframe ごと捨てる。 */
+  start(program: Program): void {
+    const next = this.#next;
+    if (next === null) return;
+    this.#next = null;
+    this.clear();
+    next.slot.className = "";
+    this.#host = next.host;
+    this.#slot = next.slot;
+    next.host.run(program.files, program.assets);
   }
 
   sendKey(phase: "down" | "up", key: SketchKey): void {
@@ -82,7 +129,16 @@ export class MainWindow {
   }
 
   clear(): void {
+    this.#discardNext();
     this.#host?.dispose();
+    this.#slot?.remove();
     this.#host = null;
+    this.#slot = null;
+  }
+
+  #discardNext(): void {
+    this.#next?.host.dispose();
+    this.#next?.slot.remove();
+    this.#next = null;
   }
 }

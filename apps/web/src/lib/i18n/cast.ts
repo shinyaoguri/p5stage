@@ -40,6 +40,11 @@ export const castMessages = defineMessages(
     popupBlocked:
       "Couldn't open the output window. Allow pop-ups for this site",
     offline: "Couldn't reach p5stage to check",
+    notConnected: "Couldn't connect to where sketches run",
+    disconnected:
+      "You're offline. You can't switch sketches or open output windows",
+    outputNeedsConnection: "You need a connection to open an output window",
+    updated: "p5stage was updated. Reload when you're not projecting",
     checkingStage: "Checking the stage…",
     stageMissing: "Stage not found.",
     stageUnknown: "Couldn't check the stage.",
@@ -101,6 +106,10 @@ export const castMessages = defineMessages(
     pixelDensityFixed: "The sketch's pixelDensity() is ignored. It's always 1",
     drawingBufferFixed:
       "The sketch's preserveDrawingBuffer: false is ignored. It would project black",
+    assetsMissing: (count: number) =>
+      `${count} ${count === 1 ? "asset wasn't" : "assets weren't"} ready before projecting. Project the sketch again to retry`,
+    externalHosts: (hosts: string) =>
+      `The sketch talks to ${hosts}. If the connection drops, it may not keep working`,
     // マッピング
     outputOf: "Output",
     fit: "Sketch size",
@@ -174,6 +183,11 @@ export const castMessages = defineMessages(
     popupBlocked:
       "出力窓を開けませんでした。このサイトのポップアップを許可してください",
     offline: "p5stage と通信できず、確かめられませんでした",
+    notConnected: "作品を動かす場所につながりませんでした",
+    disconnected:
+      "通信が切れています。作品の差し替えと出力窓を開く操作はできません",
+    outputNeedsConnection: "出力窓を開くには、通信が必要です",
+    updated: "p5stage が更新されました。上演していないときに読み直してください",
     checkingStage: "ステージを確認しています…",
     stageMissing: "指定したステージが見つかりません。",
     stageUnknown: "ステージを確認できませんでした。",
@@ -231,6 +245,10 @@ export const castMessages = defineMessages(
     pixelDensityFixed: "作品の pixelDensity() は効きません。いつも 1 です",
     drawingBufferFixed:
       "作品の preserveDrawingBuffer: false は効きません。効くと黒く映ります",
+    assetsMissing: (count) =>
+      `素材 ${count} 件を、上演の前に揃えられませんでした。もう一度映すと、読み直します`,
+    externalHosts: (hosts) =>
+      `作品が ${hosts} と通信しています。通信が切れると、続けられないことがあります`,
     outputOf: "出力",
     fit: "作品の大きさ",
     contain: "収める",

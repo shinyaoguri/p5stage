@@ -33,7 +33,7 @@ export const MESSAGE_TYPES = {
 
 /** 1 ファイルの答え方。中身を返すか、アセットの配信先へ転送する。 */
 export type Entry =
-  | { readonly body: string; readonly type: string }
+  | { readonly body: string | Blob; readonly type: string }
   | { readonly redirect: string };
 
 /** Service Worker がファイルを引く鍵。URL の `<ランナー>/<世代>` の部分と同じ。 */
@@ -92,14 +92,23 @@ export function readFilePath(
  * アセットは配信オリジンへの転送で答える。CSS の `url()` や Worker の中からの参照のように、
  * ブリッジが届かない経路でも読めるようにするため。同じ名前のファイルがあればそちらを
  * 勝たせる (`runner-main.ts` の `buildRuntimeUrls` と同じ重ね順)。
+ *
+ * 上演の前に手元へ揃えた素材 (`stored`) は、転送せずに中身で答える (#835)。
  */
 export function buildEntries(
   files: Readonly<Record<string, string>>,
-  assets: Readonly<Record<string, string>>
+  assets: Readonly<Record<string, string>>,
+  stored: ReadonlyMap<string, Blob> = new Map()
 ): [string, Entry][] {
   const entries = new Map<string, Entry>();
   for (const [name, url] of Object.entries(assets)) {
-    entries.set(name, { redirect: url });
+    const blob = stored.get(name);
+    entries.set(
+      name,
+      blob === undefined
+        ? { redirect: url }
+        : { body: blob, type: blob.type || mimeForFileName(name) }
+    );
   }
   for (const [name, content] of Object.entries(files)) {
     entries.set(name, { body: content, type: mimeForFileName(name) });
@@ -116,7 +125,10 @@ function isEntry(value: unknown): value is Entry {
       typeof entry.redirect === "string" && /^https?:\/\//.test(entry.redirect)
     );
   }
-  return typeof entry.body === "string" && typeof entry.type === "string";
+  return (
+    (typeof entry.body === "string" || entry.body instanceof Blob) &&
+    typeof entry.type === "string"
+  );
 }
 
 /**

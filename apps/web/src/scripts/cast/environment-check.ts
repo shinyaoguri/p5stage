@@ -89,6 +89,10 @@ export interface PerformanceFacts {
   readonly canvas: Size;
   readonly fit: CastFitMode;
   readonly fixed: ReadonlySet<FixedCanvasSetting>;
+  /** 作品が通信した外部のホスト。 */
+  readonly externalHosts: ReadonlySet<string>;
+  /** 手元に揃えられなかった素材の数。 */
+  readonly missingAssets: number;
 }
 
 /** 出力によらない行 (ブラウザと作品)。 */
@@ -118,6 +122,15 @@ export function performanceChecks(
   }
   if (fixed.has("preserveDrawingBuffer")) {
     checks.push({ level: "note", text: t.drawingBufferFixed });
+  }
+  if (facts.missingAssets > 0) {
+    checks.push({ level: "warn", text: t.assetsMissing(facts.missingAssets) });
+  }
+  if (facts.externalHosts.size > 0) {
+    checks.push({
+      level: "note",
+      text: t.externalHosts([...facts.externalHosts].join(", ")),
+    });
   }
   return checks;
 }

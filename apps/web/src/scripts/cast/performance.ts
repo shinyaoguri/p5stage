@@ -3,7 +3,8 @@
  *
  * 守る約束 (ADR 0081 の追記):
  *
- * - 開始と差し替えは、直前の確認が通ってから映す。断られたら今の映像を続ける
+ * - 開始と差し替えは、直前の確認が通り、次を動かす所につながってから映す。どちらかが駄目なら
+ *   今の映像を続ける (#835)
  * - 暗転と終了はその場で効く。API の応答を待たず、段階にも依らない
  * - 終了や次の開始の後に届いた応答では、何も始めない
  */
@@ -22,6 +23,8 @@ export interface PerformanceState {
 
 /** 映像を出す側 (主の窓と出力窓)。 */
 export interface PerformanceStage {
+  /** 次の作品を動かす所を用意する。用意できなければ、その理由。 */
+  prepare(program: Program, signal: AbortSignal): Promise<Refusal | null>;
   show(program: Program): void;
   black(on: boolean): void;
   end(): void;
@@ -66,9 +69,13 @@ export class Performance {
     const answer = await this.#request(id, pending.signal);
     // 待っている間に終わったか、次の作品が選ばれた。
     if (pending.signal.aborted) return;
+    const refusal = answer.ok
+      ? await this.#stage.prepare(answer.value, pending.signal)
+      : answer.refusal;
+    if (pending.signal.aborted) return;
     this.#pending = null;
-    if (!answer.ok) {
-      this.#update({ starting: null, refusal: answer.refusal });
+    if (!answer.ok || refusal !== null) {
+      this.#update({ starting: null, refusal });
       return;
     }
     this.#stage.show(answer.value);
