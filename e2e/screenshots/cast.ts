@@ -67,6 +67,10 @@ const SHOTS = [
     caption: "ステージのページ — 持ち主が開いている作品の募集 #1111",
   },
   {
+    file: "stage-performances.png",
+    caption: "ステージのページ — いま上演中 #1508",
+  },
+  {
     file: "cast-collection-program.png",
     caption: "コレクションのページ — Cast で映す作品を選ぶダイアログ #1112",
   },
@@ -368,6 +372,12 @@ function scenes(): void {
     await page.setViewportSize(MOTION_VIEWPORT);
     await createStudioAsHost(page, { title: "空間表現の授業" });
     const stage = await createStage(page, "展示室", exhibition);
+    await callApi(page, "PUT", `/api/stages/${stage}`, {
+      name: "展示室",
+      visibility: "public",
+      scene: exhibition,
+      revision: 1,
+    });
     await addCollection(page, {
       title: "第 3 回 波",
       playSeconds: 40,
@@ -456,6 +466,21 @@ function scenes(): void {
     await page.locator('[data-control="close-surface"]').click();
     await settle(page);
     await page.screenshot({ path: shotPath("cast-collection-narrow.png") });
+    await page.locator('[data-panel-toggle="works"]').click();
+    await page.getByLabel("ステージのページに「いま上演中」と出す").check();
+    const viewer = await page.context().newPage();
+    await viewer.setViewportSize(MOTION_VIEWPORT);
+    await expect(async () => {
+      await viewer.goto(`/stages/${stage}`);
+      await expect(viewer.locator("[data-performances] li")).toHaveCount(1, {
+        timeout: 500,
+      });
+    }).toPass();
+    await settle(viewer);
+    await viewer.screenshot({
+      path: shotPath("stage-performances.png"),
+      fullPage: true,
+    });
   });
 
   test("Cast の面ごとの配置 @shots", async ({ browser }) => {

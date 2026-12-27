@@ -2,10 +2,13 @@
 import SiteLayout from "../../../layouts/SiteLayout.astro";
 import StageBrowser from "../../../components/stages/StageBrowser.astro";
 import StageCalls from "../../../components/stages/StageCalls.astro";
+import StagePerformances from "../../../components/stages/StagePerformances.astro";
+import { castEntryOrigin } from "../../../lib/cast/release";
 import { readableStage } from "../../../lib/stages/access";
 import { stagePageMessages } from "../../../lib/i18n/stages";
 import { studioAccess } from "../../../lib/studios/release";
 import { listStageCalls } from "../../../lib/studios/stage-calls";
+import { listPerformances } from "../../../lib/stages/performances";
 import { env } from "cloudflare:workers";
 export const prerender = false;
 Astro.response.headers.set("Cache-Control", "private, no-store");
@@ -18,6 +21,11 @@ const calls =
   access?.browse && studios.browse
     ? await listStageCalls(env.DB, access.stage.id, Date.now())
     : null;
+const cast = castEntryOrigin(Astro.request);
+const performances =
+  access?.browse && cast !== null
+    ? await listPerformances(env.DB, access.stage.id, Date.now())
+    : [];
 ---
 
 <SiteLayout
@@ -31,6 +39,14 @@ const calls =
           {...access}
           recruit={access.browse && studios.session !== null && studios.host}
         />
+        {cast !== null && performances.length > 0 && (
+          <StagePerformances
+            {performances}
+            {cast}
+            stage={access.stage.id}
+            manage={studios.session?.user.id === access.stage.ownerId}
+          />
+        )}
         {calls !== null && <StageCalls calls={calls} />}
       </Fragment>
     ) : (

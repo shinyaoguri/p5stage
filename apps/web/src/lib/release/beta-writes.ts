@@ -28,6 +28,8 @@ export const API_WRITES: Readonly<Record<string, WritePlace>> = {
   "POST /api/cast/collections/[ref]": "anywhere",
   "POST /api/cast/mappings": "anywhere",
   "PUT /api/cast/mappings/[id]": "anywhere",
+  "PUT /api/cast/performances": "anywhere",
+  "DELETE /api/cast/performances": "anywhere",
   "POST /api/cast/works/[id]/perform": "anywhere",
   "DELETE /api/research/log": "production",
   "PUT /api/research/recording": "anywhere",
