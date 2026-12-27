@@ -106,6 +106,26 @@ const id = (name: string) => `stage-editor-${name}`;
           <button class="button button-dense">{t.close}</button>
         </form>
       </dialog>
+      <div class="se-history">
+        <button
+          type="button"
+          class="toolbar-btn"
+          data-part="undo"
+          aria-label={t.undo}
+          title={t.undo}
+          disabled
+          set:html={PAGE_ICONS.undo}
+        />
+        <button
+          type="button"
+          class="toolbar-btn"
+          data-part="redo"
+          aria-label={t.redo}
+          title={t.redo}
+          disabled
+          set:html={PAGE_ICONS.redo}
+        />
+      </div>
       <p class="se-status" data-part="status" role="status"></p>
       <button
         type="button"
@@ -652,6 +672,10 @@ const id = (name: string) => `stage-editor-${name}`;
     flex-wrap: wrap;
     justify-content: flex-end;
     row-gap: calc(var(--unit) / 2);
+  }
+
+  .se-history {
+    display: flex;
   }
 
   [data-export] {
