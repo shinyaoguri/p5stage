@@ -13,6 +13,7 @@ import {
 } from "../src/lib/stages/model";
 import {
   cornersOf,
+  facing,
   fitVenue,
   standing,
   type Piece,
@@ -21,6 +22,7 @@ import {
 import {
   aimedAt,
   displayThings,
+  litOutline,
   marksFor,
   placedIn,
   readVenue,
@@ -316,5 +318,103 @@ describe("会場の物とステージの行き来 (#1449)", () => {
     const [wall, ground] = solids;
     const apart = { ...ground!, pos: [1, 0, 1] as Vec3 };
     expect(venueShaped({ ...scene, solids: [wall!, apart] })).toBe(false);
+  });
+});
+
+describe("会場に映す輪郭 (#1517)", () => {
+  const eye: Vec3 = [-0.4, 2.7, 5.4];
+  const wall: Thing = {
+    code: "WL1",
+    name: "壁",
+    piece: { kind: "wall", width: 3, height: 2, base: 0 },
+    spot: { x: 0, z: 0, yaw: 0 },
+  };
+  const floor: Thing = {
+    code: "WF1",
+    name: "壁と床",
+    piece: { kind: "floor", width: 3, depth: 2, height: 2, base: 0 },
+    spot: { x: 0, z: 0, yaw: 0 },
+  };
+  const crate: Thing = {
+    code: "BX1",
+    name: "箱",
+    piece: { kind: "box", width: 0.8, depth: 0.6, height: 0.7, base: 0 },
+    spot: { x: 0.3, z: 0.9, yaw: 0.3 },
+  };
+  const length = (lines: [Vec3, Vec3][]) =>
+    lines.reduce(
+      (sum, [a, b]) => sum + Math.hypot(...a.map((n, i) => n - b[i]!)),
+      0
+    );
+  /** 箱の中を通らずに、レンズから見えるか。 */
+  const clear = ([x, y, z]: Vec3) => {
+    const { yaw, x: cx, z: cz } = crate.spot!;
+    for (let k = 1; k < 400; k++) {
+      const s = k / 400;
+      const p = [
+        eye[0] + (x - eye[0]) * s - cx,
+        eye[1] + (y - eye[1]) * s,
+        eye[2] + (z - eye[2]) * s - cz,
+      ] as const;
+      const a = p[0] * Math.cos(yaw) - p[2] * Math.sin(yaw);
+      const c = p[0] * Math.sin(yaw) + p[2] * Math.cos(yaw);
+      if (
+        Math.abs(a) < 0.4 - 0.02 &&
+        Math.abs(c) < 0.3 - 0.02 &&
+        p[1] > 0.02 &&
+        p[1] < 0.7 - 0.02
+      )
+        return false;
+    }
+    return true;
+  };
+
+  it("箱だけなら、手前の 3 面を囲む 9 本を残し、奥の 3 本を除く", () => {
+    const lines = litOutline(eye, crate, [crate]);
+    expect(lines).toHaveLength(9);
+    // 奥の下の隅に集まる 3 本が無い。
+    const far = standing(crate.spot!, cornersOf(crate.piece)[6]!);
+    for (const line of lines)
+      for (const p of line)
+        expect(Math.hypot(...p.map((n, i) => n - far[i]!))).toBeGreaterThan(
+          0.1
+        );
+  });
+  it.each([
+    ["壁", wall],
+    ["壁と床", floor],
+  ])("%s の辺のうち、箱の裏に隠れる所だけを除く", (_, back) => {
+    const whole = length(litOutline(eye, back, [back]));
+    const lines = litOutline(eye, back, [back, crate]);
+    expect(length(lines)).toBeLessThan(whole - 0.2);
+    for (const [a, b] of lines)
+      for (let k = 0; k <= 20; k++)
+        expect(clear(a.map((n, i) => n + ((b[i]! - n) * k) / 20) as Vec3)).toBe(
+          true
+        );
+  });
+  it("壁に付けて床に置いた箱の、見える辺は、数 mm めり込んでも残る", () => {
+    const near: Thing = {
+      ...crate,
+      piece: { ...crate.piece, base: -0.005 },
+      spot: { x: 0.3, z: 0.295, yaw: 0 },
+    };
+    expect(litOutline(eye, near, [floor, near])).toHaveLength(9);
+  });
+  it("直角の 2 面を手前から照らすと、7 本とも残る", () => {
+    const piece: Piece = {
+      kind: "corner",
+      width: 1,
+      depth: 1,
+      height: 1,
+      base: 0,
+    };
+    const corner: Thing = {
+      code: "AN1",
+      name: "直角の 2 面",
+      piece,
+      spot: { x: 0, z: 0, yaw: facing(piece) },
+    };
+    expect(litOutline([0, 1.5, 5], corner, [corner])).toHaveLength(7);
   });
 });

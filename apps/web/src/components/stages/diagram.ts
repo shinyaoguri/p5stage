@@ -1,9 +1,16 @@
 // 保存した配置の正投影。各札に WebGL コンテキストを作らず、光の届き方は編集画面で扱う。
 import { Euler, MathUtils, Vector3 } from "three";
 import { stageCardMessages, stagePageMessages } from "../../lib/i18n/stages";
-import type { StageScene, Vec3 } from "../../lib/stages/model";
+import {
+  outputsOf,
+  projected,
+  projectorCode,
+  type StageScene,
+  type Vec3,
+} from "../../lib/stages/model";
 import { THEME_CHANGE_EVENT } from "../../lib/theme";
 import { pageLocale } from "../../scripts/ui/page-locale";
+import { wallsOf } from "./projected-walls";
 import { normalOf, polygons } from "./shapes";
 import type { Surface } from "./mesh";
 
@@ -13,6 +20,8 @@ interface Face {
   points: Vector3[];
   room: boolean;
   floor: boolean;
+  /** プロジェクタが平らな面に映した絵。 */
+  light: boolean;
 }
 
 function rotation([x, y, z]: Vec3) {
@@ -43,6 +52,7 @@ export async function diagram(root: HTMLElement) {
     faces.push({
       room: !!s.room,
       floor: !!s.floorTone,
+      light: !!s.pixels && projected(s),
       points: points.map((p) =>
         p
           .clone()
@@ -52,13 +62,17 @@ export async function diagram(root: HTMLElement) {
       ),
     });
   }
+  // 重ねて並べた絵は、Cast と同じく、まとめて 1 面と数える (#1521)。
+  const walls = wallsOf(scene.solids);
   for (const s of scene.solids) {
     if (s.hash) continue;
+    const joined = (walls.get(s.code) ?? s).code !== s.code;
     for (const [, points] of polygons(s)) {
       add(s, points);
-      count++;
+      if (!joined) count++;
     }
   }
+  const order = outputsOf(scene).map(({ code }) => code);
   function draw(view = "all") {
     const ctx = context!;
     const normal =
@@ -102,9 +116,15 @@ export async function diagram(root: HTMLElement) {
           .add(from);
       return [project(from), project(to)] as const;
     });
-    const screens = scene.solids
-      .filter((s) => s.pixels)
-      .map((s) => project(new Vector3(...s.pos)));
+    const badges = [
+      ...lamps.map(([p], i) => ({
+        p,
+        code: projectorCode(scene.projectors[i]!, i),
+      })),
+      ...scene.solids
+        .filter((s) => s.pixels)
+        .map(({ code, pos }) => ({ p: project(new Vector3(...pos)), code })),
+    ];
     const marks = missing.map((s) => project(new Vector3(...s.pos)));
     const lo = new Vector3(Infinity, Infinity, Infinity);
     const hi = new Vector3(-Infinity, -Infinity, -Infinity);
@@ -163,15 +183,23 @@ export async function diagram(root: HTMLElement) {
       ctx.lineTo(x(b), y(b));
       ctx.stroke();
     }
+    // 映った絵は、光と同じ点線で囲む。重ねた所が、両方の枠で見える。
+    for (const { points, light } of patches) {
+      if (!light) continue;
+      ctx.beginPath();
+      for (const p of points) ctx.lineTo(x(p), y(p));
+      ctx.closePath();
+      ctx.stroke();
+    }
     ctx.setLineDash([]);
-    [...lamps.map(([p]) => p), ...screens].forEach((p, i) => {
+    for (const { p, code } of badges) {
       ctx.fillStyle = color("accent");
       ctx.beginPath();
       ctx.arc(x(p), y(p), 26, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = color("bg");
-      ctx.fillText(String(i + 1), x(p), y(p));
-    });
+      ctx.fillText(String(order.indexOf(code) + 1), x(p), y(p));
+    }
     tally.textContent = missing.length
       ? card.missingModels(missing.length)
       : card.faces(count);

@@ -2,12 +2,11 @@
 import { project, type Optics } from "../../lib/stages/calibrate";
 import {
   placesOf,
-  projected,
   solidsOf,
   stacked,
   type Panel,
 } from "../../lib/stages/display-row";
-import type { Vec3 } from "../../lib/stages/model";
+import { projected, type Vec3 } from "../../lib/stages/model";
 import { opticsOf } from "../../lib/stages/venue-view";
 
 const cm = (metres: number) => `${Math.round(metres * 1000) / 10} cm`;
@@ -17,7 +16,8 @@ export function venuePicture(
   panels: readonly Panel[],
   selected: number,
   view: { width: number; height: number },
-  person: string
+  person: string,
+  numberOf: (code: string) => number
 ): string {
   const solids = solidsOf(panels);
   const shift = solids[0]!.pos[0];
@@ -101,7 +101,7 @@ export function venuePicture(
       return (
         `<polygon class="shape" data-pick="${i}"${i === selected ? " data-on" : ""} points="${points}"/>` +
         (middle
-          ? `<text class="number" style="font-size:${size.toFixed(0)}px" x="${middle[0]}" y="${middle[1]! + size / 3}">${i + 1}</text>`
+          ? `<text class="number" style="font-size:${size.toFixed(0)}px" x="${middle[0]}" y="${middle[1]! + size / 3}">${numberOf(panels[i]!.code)}</text>`
           : "")
       );
     })

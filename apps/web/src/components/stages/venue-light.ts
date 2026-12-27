@@ -23,6 +23,7 @@ import {
   hidden,
   layoutOf,
   litLine,
+  litOutline,
   marksFor,
   outlineOf,
   placedIn,
@@ -76,6 +77,8 @@ export interface VenueDraft {
   panels: Panel[];
   things: Thing[];
   projectors: ProjectorDef[];
+  /** Cast と同じ、出力の番号。 */
+  numberOf: (code: string) => number;
   /** 並べた画面の呼び名。 */
   panelName: (at: number) => string;
 }
@@ -183,6 +186,7 @@ export function startVenueLight(
   };
   const now = () => all().find((thing) => thing.code === selected);
   const projector = () => venue.projectors[lamp];
+  const numberAt = (at: number) => venue.numberOf(venue.projectors[at]!.code!);
 
   function cornersFor(p: ProjectorDef, thing: Thing): Corner[] {
     const mine = drafts.get(p.code!) ?? new Map<string, Corner[]>();
@@ -333,18 +337,18 @@ export function startVenueLight(
   /** 映す絵。編集画面の図も、同じものから描く。 */
   function pictureOf(p: ProjectorDef, n: number): Picture {
     const base: Picture = {
-      title: t.windowTitle(n + 1),
+      title: t.windowTitle(venue.numberOf(p.code!)),
       width: p.width,
       height: p.height,
       pattern: black ? "black" : "number",
       cross: null,
-      label: String(n + 1),
+      label: String(venue.numberOf(p.code!)),
       lines: [],
     };
     if (black || step === "connect") return base;
     const optics = opticsOf(p);
     const litOf = (thing: Thing) =>
-      outlineOf(thing).flatMap(([a, b]) => {
+      litOutline(optics.pos, thing, all()).flatMap(([a, b]) => {
         const line = litLine(optics, a, b);
         return line ? [line] : [];
       });
@@ -629,7 +633,8 @@ export function startVenueLight(
     }
     if (!fitted.ok) {
       if (fitted.reason === "few") return say("", t.few(fitted.need));
-      if (fitted.reason === "apart") return say("", t.apart(fitted.lamp + 1));
+      if (fitted.reason === "apart")
+        return say("", t.apart(numberAt(fitted.lamp)));
       return say("bad", t[fitted.reason]);
     }
     const { misses, vague } = fitted.fit;
@@ -663,7 +668,7 @@ export function startVenueLight(
     say(
       "ok",
       t.solved(mean.toFixed(1)),
-      ...vague.flatMap((v, i) => (v ? [t.vague(i + 1)] : [])),
+      ...vague.flatMap((v, i) => (v ? [t.vague(numberAt(i))] : [])),
       ...shallow.map((x) => t.shallow(nameOf(x))),
       ...(left.some((x) => !shallow.includes(x))
         ? [
@@ -720,7 +725,7 @@ export function startVenueLight(
           el(
             "div",
             {},
-            el("strong", {}, t.output(i + 1)),
+            el("strong", {}, t.output(venue.numberOf(p.code!))),
             el("p", { className: "vs-state", textContent: words })
           ),
         ];
@@ -751,11 +756,11 @@ export function startVenueLight(
   }
   function drawTabs() {
     tabs.replaceChildren(
-      ...venue.projectors.map((_, i) => {
+      ...venue.projectors.map((p, i) => {
         const tab = el<HTMLButtonElement>("button", {
           type: "button",
           className: "button button-dense",
-          textContent: t.output(i + 1),
+          textContent: t.output(venue.numberOf(p.code!)),
           ariaPressed: String(i === lamp),
         });
         tab.dataset.lampTab = String(i);
@@ -791,8 +796,10 @@ export function startVenueLight(
           lines: outlineOf(x),
           on: x.code === selected,
         })),
-        venue.projectors.flatMap((x, i) =>
-          x.rough ? [] : [{ label: String(i + 1), optics: opticsOf(x) }]
+        venue.projectors.flatMap((x) =>
+          x.rough
+            ? []
+            : [{ label: String(venue.numberOf(x.code!)), optics: opticsOf(x) }]
         ),
         { width: Math.round(width) || 480, height: Math.round(height) || 220 }
       );
@@ -844,7 +851,7 @@ export function startVenueLight(
       fits.classList.add("button-primary");
     const parts: Node[] = [
       group(
-        t.corners(lamp + 1),
+        t.corners(numberAt(lamp)),
         sketch,
         fits,
         ...(corners[current]!.set ? [button(t.clear, "clear")] : []),

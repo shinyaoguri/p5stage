@@ -1,5 +1,11 @@
 // ディスプレイを、床からの高さと、ほかのディスプレイからの間隔だけで並べる (#1449)。長さは m。
-import type { ProjectorDef, SolidDef, StageScene, Vec3 } from "./model";
+import {
+  projected,
+  type ProjectorDef,
+  type SolidDef,
+  type StageScene,
+  type Vec3,
+} from "./model";
 
 /** 画面の対角 1 インチ (m)。 */
 export const INCH = 0.0254;
@@ -60,13 +66,6 @@ export function placesOf(panels: readonly Panel[]): Place[] {
   return out;
 }
 
-/**
- * 平らな面に四角く映すプロジェクタの画面か (#1477)。映った絵の大きさと高さだけで決まるので、
- * ディスプレイと同じ立体として持ち、識別子で見分ける。
- */
-export const projected = ({ code }: Pick<Panel, "code">) =>
-  /^PS\d+$/.test(code);
-
 /** 並べる相手と重ねられる幅。ディスプレイは重ならないので 0。 */
 export function lapMax(panels: readonly Panel[], at: number): number {
   const me = panels[at]!;
@@ -77,18 +76,28 @@ export function lapMax(panels: readonly Panel[], at: number): number {
     : Math.min(me.width, by.width);
 }
 
-/** 同じ種類の前の 1 台と同じ大きさで、右隣に足す。 */
-export function nextPanel(panels: readonly Panel[], light = false): Panel {
-  const mark = light ? "PS" : "DP";
-  const used = new Set(panels.map((p) => p.code));
-  let n = 1;
-  while (used.has(`${mark}${n}`)) n++;
+/** `from` 番から数えて、まだ使っていない識別子。 */
+export function freeCode(
+  mark: string,
+  used: readonly { code?: string }[],
+  from = 1
+): string {
+  let n = from;
+  while (used.some(({ code }) => code === `${mark}${n}`)) n++;
+  return `${mark}${n}`;
+}
+/** 同じ種類の前の 1 台と同じ大きさで、右隣に足す。`from` は、プロジェクタの番号。 */
+export function nextPanel(
+  panels: readonly Panel[],
+  light = false,
+  from = 1
+): Panel {
   const same = panels.findLast((p) => projected(p) === light);
   const pixels: Panel["pixels"] = same ? [...same.pixels] : [1920, 1080];
   return {
     // eslint-disable-next-line p5stage/both-languages -- 保存する既定の名前。見せるときに stage-names.ts で訳す
     name: light ? "プロジェクタの画面" : "ディスプレイ",
-    code: `${mark}${n}`,
+    code: freeCode(light ? "PS" : "DP", panels, from),
     ...(same
       ? { width: same.width, height: same.height }
       : sized(light ? 100 : 55, pixels)),

@@ -1,3 +1,4 @@
+import { projected } from "../src/lib/stages/model";
 import { describe, expect, it } from "vitest";
 import {
   arrangeable,
@@ -6,7 +7,6 @@ import {
   nextPanel,
   panelsOf,
   placesOf,
-  projected,
   sized,
   solidsOf,
   type Panel,

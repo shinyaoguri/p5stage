@@ -439,6 +439,108 @@ export const edgesOf = ({ kind }: Piece): [number, number][] => {
       ];
 };
 
+/** `cornersOf` の番号で囲んだ、光をさえぎる面。 */
+const facesOf = ({ kind }: Piece): number[][] => {
+  if (kind === "wall") return [[0, 1, 2, 3]];
+  if (kind === "corner")
+    return [
+      [0, 1, 4, 5],
+      [1, 2, 3, 4],
+    ];
+  if (kind === "floor")
+    return [
+      [0, 1, 3, 2],
+      [2, 3, 5, 4],
+    ];
+  return [
+    [0, 1, 2, 3],
+    [4, 5, 6, 7],
+    ...[0, 1, 2, 3].map((i) => [i, (i + 1) % 4, 4 + ((i + 1) % 4), 4 + i]),
+  ];
+};
+/** ほかの物の面のすぐ裏を、面の上と見なす厚み (m)。床や壁に接した辺が、計算の誤差で消えないようにする。 */
+const SKIN = 0.03;
+/**
+ * レンズから見える所だけにした、物の輪郭 (#1517)。面がさえぎるのは、レンズと面の縁を通る平面で囲まれた、
+ * 面の裏側。その中に入る部分を、辺から除く。
+ */
+export function litOutline(
+  eye: Vec3,
+  thing: Thing,
+  things: readonly Thing[]
+): [Vec3, Vec3][] {
+  const minus = (a: Vec3, b: Vec3) => a.map((n, i) => n - b[i]!) as Vec3;
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /** 2 本の線を含み、`p` が正の側になる平面の向き。平面が決まらなければ null。 */
+  const plane = (a: Vec3, b: Vec3, p: Vec3): Vec3 | null => {
+    const n: Vec3 = [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ];
+    const size = Math.hypot(...n);
+    const side = dot(n, p);
+    if (size < 1e-9 || Math.abs(side) < 1e-6 * size) return null;
+    return n.map((v) => (v / size) * Math.sign(side)) as Vec3;
+  };
+  /** 影の内側を `n・(p − eye) > least` で表した、平面の組。 */
+  const shades = things.flatMap((other) => {
+    if (!other.spot) return [];
+    const skin = other === thing ? 1e-3 : SKIN;
+    const at = cornersOf(other.piece).map((c) =>
+      minus(standing(other.spot!, c), eye)
+    );
+    return facesOf(other.piece).flatMap((face) => {
+      const ring = face.map((i) => at[i]!);
+      const middle = [0, 1, 2].map(
+        (k) => ring.reduce((sum, p) => sum + p[k]!, 0) / ring.length
+      ) as Vec3;
+      const back = plane(
+        minus(ring[1]!, ring[0]!),
+        minus(ring[2]!, ring[0]!),
+        ring[0]!
+      );
+      const sides = ring.map((p, i) =>
+        plane(p, ring[(i + 1) % ring.length]!, middle)
+      );
+      // 真横から見た面は、何も隠さない。
+      if (!back || sides.some((side) => !side)) return [];
+      return [
+        [
+          { n: back, least: dot(back, ring[0]!) + skin },
+          ...sides.map((n) => ({ n: n!, least: 1e-3 })),
+        ],
+      ];
+    });
+  });
+  return outlineOf(thing).flatMap(([a, b]) => {
+    const [from, along] = [minus(a, eye), minus(b, a)];
+    let open: [number, number][] = [[0, 1]];
+    for (const shade of shades) {
+      let [start, end] = [0, 1];
+      for (const { n, least } of shade) {
+        const [base, step] = [dot(n, from) - least, dot(n, along)];
+        if (Math.abs(step) < 1e-9) {
+          if (base <= 0) end = -1;
+        } else if (step > 0) start = Math.max(start, -base / step);
+        else end = Math.min(end, -base / step);
+      }
+      if (end <= start) continue;
+      open = open.flatMap(([p, q]): [number, number][] => [
+        [p, Math.min(q, start)],
+        [Math.max(p, end), q],
+      ]);
+      open = open.filter(([p, q]) => q > p);
+    }
+    const at = (k: number) => a.map((n, i) => n + along[i]! * k) as Vec3;
+    // 角のすぐ脇に残る切れ端は、点にしか見えない。
+    const long = Math.hypot(...along);
+    return open
+      .filter(([p, q]) => (q - p) * long > SKIN)
+      .map(([p, q]): [Vec3, Vec3] => [at(p), at(q)]);
+  });
+}
+
 /** 辺の映る所。レンズの後ろへ続く辺は、前にある側だけにする。 */
 export function litLine(o: Optics, a: Vec3, b: Vec3): [Pixel, Pixel] | null {
   const near = 0.05;
