@@ -8,105 +8,74 @@ const { started } = Astro.props;
 ---
 
 {!started && (
-  <p class="legal-callout" id="research-stats-not-started">
-    Recording for research has not started yet. It will start only after the
-    Operator's institution has approved this method in an ethics review, and
-    after what is collected and how long it is kept are described here. You can
-    opt out from this browser in advance.
+  <p id="research-stats-not-started">
+    We plan to keep records to study how sketches are viewed. This has not
+    started. It will start only after the Operator's institution has approved it
+    in an ethics review and what is collected is described here. You can opt out
+    in advance below.
   </p>
 )}
 {started && (
   <Fragment>
     <p>
-      To study how sketches are viewed, and whether viewers open the code or
-      past revisions along the way, the Service records views and actions on the
-      pages of public sketches. Aggregated results are published in conference
-      presentations and papers. Recording is on by default, without asking for
-      consent.{" "}
+      To study how sketches are viewed, the Service records views and actions on
+      public sketch pages. It doesn't keep which sketch it was, its code, or
+      anything you type. Results are published in conference presentations and
+      papers as totals that can't identify anyone.
+    </p>
+    <p>
+      If you are not logged in, only counts are kept. Records made while logged
+      in are deleted after 5 years, and you can download or delete them at any
+      time.{" "}
       <strong>
-        You can stop it at any time with the controls at the bottom of this
-        section.
+        Recording is on by default. You can turn it off below at any time.
       </strong>
     </p>
-
-    <h3>If you are not logged in: counts only</h3>
-    <ul>
-      <li>
-        Your browser sends that the sketch ran for 5 seconds in a row, whether
-        the code and past revisions could be opened and were opened, ranges for
-        how long each was visible, and ranges for features of the sketch (such
-        as the number of lines or revisions). Nothing that identifies the
-        sketch, device or person is sent, and no cookies are attached.
-      </li>
-      <li>
-        Only monthly counts are kept. The estimated country (region, for Japan),
-        OS family and device type are counted separately. The counts are kept
-        indefinitely.
-      </li>
-      <li>
-        The numbers are not treated as numbers of people, and categories with
-        few counts are merged or not published. One person's share can't be
-        removed afterwards.
-      </li>
-    </ul>
-
-    <h3>If you are logged in: a record of actions</h3>
-    <ul>
-      <li>
-        The record holds the order and length of time in which the sketch, code
-        and past revisions were visible; opening the code, choosing a revision,
-        remixing and opening the editor; whether the sketch is your own; ranges
-        for features of the sketch; and the date.
-      </li>
-      <li>
-        It does not hold which sketch it was, its name, its code, anything you
-        typed, or URLs.
-      </li>
-      <li>
-        Actions are linked only within one visit (which ends after 30 minutes
-        away, or after 24 hours). The link to your account is kept separately so
-        that you can download and delete your records, and is not included in
-        the data used for research.
-      </li>
-      <li>
-        Records are deleted after 5 years. Deleted records remain in recovery
-        data for up to 30 days. They are removed from data exported for research
-        the next time it is updated.
-      </li>
-      <li>
-        Stopping applies to your account on every device. You can download all
-        of your records and delete all of them. They can't be removed from
-        aggregated results that are already published.
-      </li>
-    </ul>
-
-    <h3>In both cases</h3>
-    <ul>
-      <li>
-        Nothing is collected from connections in the EU or EEA (including
-        regions where EU law applies), or whose country is unknown.
-      </li>
-      <li>
-        Nothing is collected from unlisted sketches, inside studios, inside the
-        editor or on Cast screens.
-      </li>
-      <li>
-        Nothing is sent from browsers with Global Privacy Control or Do Not
-        Track turned on, or from browsers that can't save the setting.
-      </li>
-      <li>
-        The IP address and similar information are processed on receipt but not
-        stored for research. The User-Agent string is not kept either.
-      </li>
-      <li>
-        Stopping in this browser leaves a single marker in it (localStorage).
-        Clearing the site's data also clears the marker and turns sending back
-        on.
-      </li>
-      <li>
-        This is separate from the view counts shown to authors, and the two are
-        not linked.
-      </li>
-    </ul>
+    <details>
+      <summary>Details</summary>
+      <ul>
+        <li>
+          <strong>While logged in</strong>: the order and length of time in
+          which the sketch, code and past revisions were visible; opening the
+          code, choosing a revision, remixing and opening the editor; whether
+          the sketch is your own; ranges such as the number of lines or
+          revisions; and the date. Actions are linked only within one visit
+          (which ends after 30 minutes away, or after 24 hours). The link to
+          your account is kept separately so that you can download and delete
+          your records, and is not included in the data used for research.
+        </li>
+        <li>
+          <strong>While not logged in</strong>: that the sketch ran for 5
+          seconds in a row, whether the code and past revisions could be opened
+          and were opened, ranges for how long each was visible and for features
+          of the sketch, the estimated country (region, for Japan), OS family
+          and device type, all as monthly counts. The counts are kept
+          indefinitely, and one person's share can't be removed.
+        </li>
+        <li>
+          <strong>Where nothing is collected</strong>: connections in the EU or
+          EEA (including regions where EU law applies) or whose country is
+          unknown, unlisted sketches, studios, the editor and Cast screens.
+          Nothing is sent from browsers with Global Privacy Control or Do Not
+          Track turned on, or that can't save the setting.
+        </li>
+        <li>
+          <strong>Deleted records</strong> remain in recovery data for up to 30
+          days. They are removed from data exported for research the next time
+          it is updated, but not from totals that are already published.
+        </li>
+        <li>
+          The IP address and similar information are processed on receipt but
+          not kept for research. No tracking cookies are used. Small counts are
+          merged or not published. Nothing is linked to the view counts shown to
+          authors.
+        </li>
+        <li>
+          Turning recording off also leaves a marker in this browser
+          (localStorage). Clearing the site's data clears it. If you turn
+          recording off while logged in, it is off on all your devices.
+        </li>
+      </ul>
+    </details>
   </Fragment>
 )}

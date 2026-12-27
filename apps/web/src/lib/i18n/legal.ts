@@ -25,36 +25,24 @@ export const legalMessages = defineMessages(
     originalAfter: " is the authoritative text and prevails if they differ.",
     // 研究用の記録の設定
     stats: "Records for research",
-    statsBrowser: "This browser",
+    statsAllow: "Allow records for research",
     statsNoScript:
       "Changing this setting requires JavaScript. Nothing is sent from browsers with JavaScript turned off.",
-    statsSending: "Set to send. This setting applies only to this browser.",
-    statsWillSend: "Set to send. Recording hasn't started yet.",
-    statsStopped:
-      "Stopped. This browser won't send anything more. Counts already aggregated can't be removed.",
+    statsBrowserOff: "Off in this browser only.",
     statsSignal:
-      "Not sending because of your browser's settings (Global Privacy Control / Do Not Track).",
-    statsStorage: "Not sending because this browser can't save the setting.",
-    statsStop: "Stop sending from this browser",
-    statsResume: "Resume",
-    logAccount: "Your account",
-    logNoScript: "Changing this setting requires JavaScript.",
-    logGuest:
-      "Log in to stop, download or delete the record of actions made while logged in.",
-    logOn: "Recording. This setting applies to all your devices.",
-    logOff: "Stopped on all your devices. Existing records are kept.",
-    logUnavailable:
+      "Nothing is sent from this browser because of its settings (Global Privacy Control / Do Not Track).",
+    statsStorage:
+      "Nothing is sent from this browser because it can't save the setting.",
+    statsUnavailable:
       "The setting couldn't be checked. Reload the page to try again.",
-    logStop: "Stop recording",
+    statsFailed: "That didn't work. Try again.",
     logDownload: "Download records",
     logErase: "Delete all records",
     logEraseTitle: "Delete all your records?",
     logEraseBody:
       "Deleted records can't be restored. This doesn't change whether new actions are recorded.",
     logErased: "Your records have been deleted.",
-    logFailed: "That didn't work. Try again.",
-    statsSame:
-      "Opting out doesn't change how sketches look or which features you can use. Nothing is shown only to people who take part.",
+    statsSame: "Turning this off doesn't change how p5stage looks or works.",
     // 運営への支援
     sponsor: "Support p5stage",
     sponsorTitle: "Support p5stage — p5stage",
@@ -92,36 +80,24 @@ export const legalMessages = defineMessages(
     originalLink: "英語版",
     originalAfter: "は参考の翻訳で、食い違うときは日本語版に従います。",
     stats: "研究用の記録",
-    statsBrowser: "このブラウザ",
+    statsAllow: "研究用の記録を許可する",
     statsNoScript:
       "この設定を変えるには JavaScript が要ります。JavaScript が無効なブラウザからは送りません。",
-    statsSending: "送る設定です。このブラウザだけに効きます。",
-    statsWillSend: "送る設定です。記録はまだ始めていません。",
-    statsStopped:
-      "止めました。このブラウザからは新たに送りません。すでに集計した件数からは取り除けません。",
+    statsBrowserOff: "このブラウザだけで止めています。",
     statsSignal:
-      "ブラウザの設定 (Global Privacy Control / Do Not Track) により、送っていません。",
-    statsStorage: "このブラウザは設定を保存できないため、送っていません。",
-    statsStop: "このブラウザから送るのを止める",
-    statsResume: "再開する",
-    logAccount: "このアカウント",
-    logNoScript: "この設定を変えるには JavaScript が要ります。",
-    logGuest:
-      "ログインすると、ログイン中の操作の記録を止める・ダウンロードする・消すことができます。",
-    logOn: "記録する設定です。どの端末にも効きます。",
-    logOff: "どの端末でも止めています。今までの記録は残っています。",
-    logUnavailable:
+      "ブラウザの設定 (Global Privacy Control / Do Not Track) により、このブラウザからは送っていません。",
+    statsStorage:
+      "このブラウザは設定を保存できないため、このブラウザからは送っていません。",
+    statsUnavailable:
       "設定を確かめられませんでした。ページを読み込み直してください。",
-    logStop: "記録を止める",
+    statsFailed: "うまくいきませんでした。もう一度お試しください。",
     logDownload: "記録をダウンロード",
     logErase: "記録をすべて消す",
     logEraseTitle: "操作の記録をすべて消しますか?",
     logEraseBody:
       "消した記録は元に戻せません。これから記録するかどうかの設定は変わりません。",
     logErased: "記録をすべて消しました。",
-    logFailed: "うまくいきませんでした。もう一度お試しください。",
-    statsSame:
-      "止めても、作品の見え方や使える機能は変わりません。協力した人だけに見せるものもありません。",
+    statsSame: "止めても、作品の見え方や使える機能は変わりません。",
     sponsor: "運営を支援する",
     sponsorTitle: "運営を支援する — p5stage",
     sponsorDescription:

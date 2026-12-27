@@ -5,7 +5,7 @@
  * 実ブラウザで確かめる。送信の細部 (本文・ヘッダー・CSP) は `research-stats.spec.ts` が見る。
  *
  * - 節で止める → 一般公開の作品ページから送らない。再開する → 送る
- * - GPC / DNT・保存できない環境では、止める操作を出さずに理由を出す
+ * - GPC / DNT・保存できない環境では、スイッチを使えなくして理由を出す
  * - 作品情報のパネルの「研究用の統計について」とフッターから節へ辿れる
  * - 止めても作品ページの操作は同じ (ADR 0126 決定 4)
  * - ポリシーのページは受け口へ何も送らず、CSP に受け口を足さない (ADR 0075)
@@ -80,31 +80,23 @@ test.describe("研究用の統計の停止の設定", () => {
     expect(
       connectSources(response?.headers()["content-security-policy"])
     ).not.toContain(STATS_ORIGIN);
-    const control = page.locator("#research-stats-control");
-    await expect(page.locator("#research-stats-nojs")).toBeHidden();
-    await expect(
-      control.getByText("送る設定です。このブラウザだけに効きます。")
-    ).toBeVisible();
-    await expect(page.locator("#research-stats-resume")).toBeHidden();
+    const toggle = page.locator("#research-stats-switch");
+    await expect(toggle).toBeChecked();
+    await expect(toggle).toBeEnabled();
 
-    // 止める: 再開の操作に移り、取り除けないことを伝える。読み直しても止めたまま。
-    await page.locator("#research-stats-stop").click();
-    await expect(page.locator("#research-stats-stop")).toBeHidden();
-    await expect(page.locator("#research-stats-resume")).toBeFocused();
-    await expect(
-      control.getByText("すでに集計した件数からは取り除けません")
-    ).toBeVisible();
+    // 読み直しても止めたまま。
+    await toggle.uncheck();
+    await expect(toggle).toBeFocused();
     await page.reload();
-    await expect(page.locator("#research-stats-resume")).toBeVisible();
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).not.toBeChecked();
     expect(policySent).toEqual([]);
 
     expect(await viewAndWait(page)).toEqual([]);
 
     // 再開する: 作品ページが送る。
     await page.goto(POLICY_PATH);
-    await page.locator("#research-stats-resume").click();
-    await expect(page.locator("#research-stats-stop")).toBeVisible();
-    await expect(page.locator("#research-stats-stop")).toBeFocused();
+    await toggle.check();
     expect(policySent).toEqual([]);
 
     const sent = await viewAndWait(page);
@@ -136,7 +128,7 @@ test.describe("研究用の統計の停止の設定", () => {
     },
     {
       name: "保存できない環境",
-      text: "このブラウザは設定を保存できないため、送っていません。",
+      text: "このブラウザは設定を保存できないため",
       init: () => {
         Storage.prototype.setItem = () => {
           throw new DOMException("blocked", "QuotaExceededError");
@@ -146,18 +138,16 @@ test.describe("研究用の統計の停止の設定", () => {
   ];
 
   for (const reason of reasons) {
-    test(`${reason.name}では、止める操作を出さずに理由を出す`, async ({
+    test(`${reason.name}では、スイッチを使えなくして理由を出す`, async ({
       page,
     }) => {
       await page.addInitScript(reason.init);
       await page.goto(POLICY_PATH);
       const control = page.locator("#research-stats-control");
       await expect(control.getByText(reason.text)).toBeVisible();
-      await expect(page.locator("#research-stats-stop")).toBeHidden();
-      await expect(page.locator("#research-stats-resume")).toBeHidden();
-      await expect(
-        control.getByText("送る設定です。このブラウザだけに効きます。")
-      ).toBeHidden();
+      const toggle = page.locator("#research-stats-switch");
+      await expect(toggle).toBeDisabled();
+      await expect(toggle).not.toBeChecked();
       // 止めても変わらないことは、どの状態でも書いてある。
       await expect(
         page.getByText("止めても、作品の見え方や使える機能は変わりません。")
@@ -213,8 +203,7 @@ async function controlsOnSketchPage(
     const page = await context.newPage();
     if (optedOut) {
       await page.goto(POLICY_PATH);
-      await page.locator("#research-stats-stop").click();
-      await expect(page.locator("#research-stats-resume")).toBeVisible();
+      await page.locator("#research-stats-switch").uncheck();
     }
     await page.goto(PUBLIC_PATH);
     await running(page);
