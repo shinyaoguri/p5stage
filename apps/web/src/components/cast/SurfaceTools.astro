@@ -112,6 +112,16 @@ const NUMBERS = [
     ></div>
 
     <div class="surface-chosen" data-surface="chosen" hidden>
+      <div class="surface-buttons">
+        <label class="surface-check">
+          <input type="checkbox" data-surface="hidden" />
+          {t.hide}
+        </label>
+        <label class="surface-check">
+          <input type="checkbox" data-surface="locked" />
+          {t.lock}
+        </label>
+      </div>
       <label class="surface-check">
         <input type="checkbox" data-surface="free" />
         {t.freeCorners}

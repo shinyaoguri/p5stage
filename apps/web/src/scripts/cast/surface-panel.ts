@@ -251,9 +251,13 @@ export class SurfacePanel {
     }
     placements.forEach((placement, index) => {
       const button = items.children[index]!;
-      button.querySelector("span")!.textContent = this.#label(
-        placement.surface
-      );
+      button.querySelector("span")!.textContent = [
+        this.#label(placement.surface),
+        placement.hidden && t.hidden,
+        placement.locked && t.locked,
+      ]
+        .filter(Boolean)
+        .join(" · ");
       button.setAttribute("aria-pressed", String(index === placed));
     });
   }
@@ -326,7 +330,7 @@ export class SurfacePanel {
     const spread = this.#spread;
     spread?.fit(size);
     const camera = spread?.camera ?? orbitOptics(this.#orbit, size);
-    const drafts = spread?.placements;
+    const drafts = spread && this.#editor.spreadable(spread.placements);
     const covered = new Set(drafts?.map((draft) => draft.surface));
     const placements = (mapping.placements ?? [])
       .filter((placement) => !covered.has(placement.surface))
@@ -480,8 +484,14 @@ export class SurfacePanel {
 
     this.#part("chosen").hidden = placement === null;
     if (placement === null) return;
+    const locked = placement.locked === true;
+    this.#part<HTMLInputElement>("hidden").checked = placement.hidden === true;
+    this.#part<HTMLInputElement>("locked").checked = locked;
+    for (const name of ["free", "fill", "ratio", "remove"])
+      this.#part<HTMLButtonElement>(name).disabled = locked;
     const pose = poseOf(placement.area);
     for (const field of this.#numbers()) {
+      field.disabled = locked;
       const { number, key } = field.dataset;
       const value =
         number === "source"
@@ -508,7 +518,7 @@ export class SurfacePanel {
     box: Rect,
     quads: readonly (Quad | null)[]
   ): void {
-    const { placed } = this.#editor;
+    const { placed, placement } = this.#editor;
     this.#part(name).style.setProperty(
       "--ratio",
       String(box.width / box.height)
@@ -535,7 +545,7 @@ export class SurfacePanel {
       polygon.toggleAttribute("data-selected", index === placed);
     });
 
-    const chosen = placed === null ? null : quads[placed];
+    const chosen = placed === null || placement?.locked ? null : quads[placed];
     const handles = this.#part(`${name}-handles`);
     handles.hidden = !chosen;
     if (!chosen) return;
@@ -581,7 +591,7 @@ export class SurfacePanel {
       if (event.button !== 0) return;
       choose?.();
       const { placement } = editor;
-      if (placement === null) return;
+      if (placement === null || placement.locked) return;
       start = {
         at: locate(event),
         source: placement.source,
@@ -775,6 +785,10 @@ export class SurfacePanel {
         this.render();
       });
     }
+    for (const mark of ["hidden", "locked"] as const)
+      this.#part(mark).addEventListener("change", () =>
+        editor.togglePlacement(mark)
+      );
     this.#connectOverlap();
     this.#connectVenue();
     this.#connectSpread();
