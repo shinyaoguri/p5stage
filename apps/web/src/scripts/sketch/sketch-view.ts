@@ -149,7 +149,8 @@ async function fetchOlder(
   return { entries, more: body.more === true };
 }
 
-function collectFiles(blocks: HTMLElement[]): SketchFiles {
+/** 表示中のファイル。 */
+export function collectFiles(blocks: Iterable<HTMLElement>): SketchFiles {
   const files: Record<string, string> = {};
   for (const block of blocks) {
     const name = block.dataset.file;
@@ -174,10 +175,10 @@ export interface SketchViewOptions {
   /** 版のシークバーを立てた (過去の版を選べる表示になった — 研究用の統計 #826)。 */
   onRevisionsAvailable?(): void;
   /**
-   * 閲覧者が明示的に過去の版を選んだ (つまみ・履歴の一覧)。最新へ戻す操作・「戻る」・
-   * 作者の保存への追従では呼ばない。
+   * 閲覧者が明示的に版を選んだ (つまみ・履歴の一覧・「最新の版へ」)。`back` は最新からいくつ前かで、
+   * 最新なら 0。「戻る」・作者の保存への追従では呼ばない。
    */
-  onPastRevisionPicked?(): void;
+  onRevisionPicked?(back: number): void;
 }
 
 export class SketchView {
@@ -516,9 +517,10 @@ export class SketchView {
         this.#syncChrome();
       },
       onPick: (revision) => {
-        if (revision !== this.#scrubber?.head) {
-          this.#options.onPastRevisionPicked?.();
-        }
+        const at = this.#timeline.findIndex(
+          (entry) => entry.revision === revision
+        );
+        this.#options.onRevisionPicked?.(this.#timeline.length - 1 - at);
       },
     });
     this.#options.onRevisionsAvailable?.();

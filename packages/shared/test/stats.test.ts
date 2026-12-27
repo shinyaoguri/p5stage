@@ -16,7 +16,39 @@ import {
   statsEventBody,
 } from "../src/stats";
 
+const PAGE = {
+  entry: "linked",
+  code: "unavailable",
+  revision: "unavailable",
+  moves: "revision-code",
+  work: "none",
+  sourceCode: "none",
+  past: "none",
+  any: "none",
+  lines: "100-199",
+  files: "2-4",
+  renderer: "unknown",
+  assets: "none",
+  history: "10-49",
+  origin: "original",
+  live: "yes",
+};
+
 describe("parseStatsEvent", () => {
+  it("表示の要約は、決めた欄と値だけを受ける", () => {
+    const page = (s: unknown) => ({ v: STATS_SPEC_VERSION, m: "page", s });
+    expect(parseStatsEvent(page(PAGE))).toEqual(page(PAGE));
+    expect(parseStatsEvent(page({ ...PAGE, work: "61" }))).toBeNull();
+    expect(parseStatsEvent(page({ ...PAGE, sketch: "abc" }))).toBeNull();
+    expect(parseStatsEvent(page({ ...PAGE, any: undefined }))).toBeNull();
+    expect(parseStatsEvent({ ...page(PAGE), n: 2 })).toBeNull();
+    expect(parseStatsEvent(page(undefined))).toBeNull();
+    // いちばん長い値の並びでも、受け口の上限に収まる。
+    expect(JSON.stringify(page(PAGE)).length).toBeLessThan(
+      STATS_MAX_BODY_BYTES
+    );
+  });
+
   it("view は版と計測だけで受ける", () => {
     expect(parseStatsEvent({ v: STATS_SPEC_VERSION, m: "view" })).toEqual({
       v: STATS_SPEC_VERSION,
@@ -25,7 +57,7 @@ describe("parseStatsEvent", () => {
   });
 
   it.each(
-    STATS_METRICS.filter((m) => m !== "view").flatMap((m) =>
+    STATS_METRICS.filter((m) => m !== "view" && m !== "page").flatMap((m) =>
       STATS_STAGES.map((e) => [m, e] as const)
     )
   )("%s の %s を受ける", (m, e) => {

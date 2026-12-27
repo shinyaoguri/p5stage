@@ -187,13 +187,15 @@ export {
 export {
   STATS_EVENT_PATH,
   STATS_MAX_BODY_BYTES,
+  STATS_FEATURES,
   STATS_METRICS,
+  STATS_SECONDS,
   STATS_SPEC_VERSION,
   STATS_STAGES,
   parseStatsEvent,
   statsEventBody,
 } from "./stats";
-export type { StatsEvent, StatsMetric, StatsStage } from "./stats";
+export type { StatsEvent, StatsMetric, StatsPage, StatsStage } from "./stats";
 
 export {
   CAST_FIT_MODES,

@@ -3,7 +3,7 @@
  * (`npm run stats:export -- --month 2027-01 > stats-2027-01.csv`。#829 / ADR 0126 決定 7)。
  *
  * - 確定していない月 (月が明けて 2 日たっていない月) は断る
- * - 少数の区分は統合し、総数との差から逆算できる区分を残さない (`suppressSmallCells`)。
+ * - 少数の区分は統合し、総数との差から逆算できる区分を残さない (`publishableRows`)。
  *   統合の閾値は `--min` で上げられるが、既定 (10) より下げられない
  * - 読むのは研究用の D1 `p5stage-stats` だけ。本体の Worker はこの D1 を持たない。読むには
  *   Cloudflare の資格情報 (`wrangler login`、または D1 の読み取りだけを許した API トークンを
@@ -24,7 +24,7 @@ import {
   isConfirmed,
   isMonth,
   parseD1Json,
-  suppressSmallCells,
+  publishableRows,
   toCsv,
 } from "../apps/stats/src/report.ts";
 
@@ -86,6 +86,4 @@ const output = execFileSync(
   { cwd: STATS, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }
 );
 
-process.stdout.write(
-  toCsv(suppressSmallCells(parseD1Json(output), options.min))
-);
+process.stdout.write(toCsv(publishableRows(parseD1Json(output), options.min)));
