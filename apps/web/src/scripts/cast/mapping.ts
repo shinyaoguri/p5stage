@@ -22,8 +22,11 @@ import {
   type OutputLayout,
   type Point,
   type Rect,
+  type OutputView,
   type Size,
 } from "@p5stage/shared";
+
+import { outputView, type Venue } from "../../lib/stages/venue-view";
 
 /** 映す先。`code` はステージの機器の識別子で、ステージを選んでいなければ無い。 */
 export interface OutputTarget extends Size {
@@ -37,6 +40,14 @@ export interface MappingSelection {
   readonly index: number;
   readonly point: number;
 }
+
+/** 何も映さない見え方。配置はあるのに計算できないとき、合わせる前の絵を会場に出さない。 */
+const DARK: OutputView = {
+  matrix: Array(12).fill(0),
+  depth: Array(4).fill(0),
+  alone: null,
+  draws: [],
+};
 
 const FIRST_FACE = { kind: "face", index: 0, point: 0 } as const;
 
@@ -69,6 +80,7 @@ const without = <T>(list: readonly T[], index: number): T[] =>
 export class MappingEditor {
   readonly #onChange: () => void;
   #mapping: CastMapping;
+  #venue: Venue | null = null;
   #selection: MappingSelection = { output: 0, ...FIRST_FACE };
 
   constructor(canvas: Size, sizes: readonly Size[], onChange: () => void) {
@@ -112,7 +124,20 @@ export class MappingEditor {
   /** 出力 1 つの受け側に渡す分。 */
   layout(output: number): OutputLayout {
     const { canvas, fit, outputs } = this.#mapping;
-    return { canvas, fit, output: outputs[output]! };
+    const layout = { canvas, fit, output: outputs[output]! };
+    if (this.#mapping.placements === undefined) return layout;
+    const view = this.#venue && outputView(this.#venue, this.#mapping, output);
+    return { ...layout, view: view ?? DARK };
+  }
+
+  /** ステージの模型。面ごとの配置があるときだけ要る。読み込むまでは null。 */
+  get venue(): Venue | null {
+    return this.#venue;
+  }
+
+  setVenue(venue: Venue): void {
+    this.#venue = venue;
+    this.#onChange();
   }
 
   /** 出力を、開いたステージの出力に合わせる。大きさの同じ出力は、合わせた形を残す。 */

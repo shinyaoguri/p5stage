@@ -48,6 +48,7 @@ export const castMessages = defineMessages(
     checkingStage: "Checking the stage…",
     stageMissing: "Stage not found.",
     stageUnknown: "Couldn't check the stage.",
+    venueUnread: "Couldn't load the stage's model. Reload this page",
     stage: (name: string, version: number, count: number) =>
       `${name} · revision ${version} · ${outputs(count)}`,
     // 作品
@@ -192,6 +193,8 @@ export const castMessages = defineMessages(
     checkingStage: "ステージを確認しています…",
     stageMissing: "指定したステージが見つかりません。",
     stageUnknown: "ステージを確認できませんでした。",
+    venueUnread:
+      "ステージの模型を読み込めませんでした。画面を読み込み直してください",
     stage: (name, version, count) =>
       `${name} · 版 ${version} · 出力 ${count} 台`,
     closePanel: "編集面を閉じる",

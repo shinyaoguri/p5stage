@@ -6,6 +6,8 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import type { StageScene } from "../apps/web/src/lib/stages/model";
+
 import {
   createStage,
   createWork,
@@ -602,4 +604,211 @@ test("作品を映さなくても、出力の番号と上向きの矢印を映�
   await mark.click();
   await expect(output.locator(".cast-mark")).toHaveCount(0);
   await expectColors(output, near, Array(4).fill(BLACK));
+});
+
+type At = readonly [number, number, number];
+
+/** 位置と狙いだけで決まるカメラで、点が画面のどこに見えるか。製品の式とは別に、向きの外積から求める。 */
+function seenFrom(pos: At, target: At, throwRatio: number, at: At): Spot {
+  const sub = (a: At, b: At): At => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a: At, b: At) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a: At, b: At): At => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const unit = (a: At): At => {
+    const n = Math.hypot(...a);
+    return [a[0] / n, a[1] / n, a[2] / n];
+  };
+  const front = unit(sub(target, pos));
+  const right = unit(cross(front, [0, 1, 0]));
+  const up = cross(right, front);
+  const to = sub(at, pos);
+  const far = dot(to, front);
+  return [
+    0.5 + (throwRatio * dot(to, right)) / far,
+    0.5 - (throwRatio * 16 * dot(to, up)) / far / 9,
+  ];
+}
+
+test("面に配った作品は、斜めから映しても面の上で歪まず、手前の物の影になる所は暗い (#1393)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(page, "四色", "public", quarters());
+  const lens = {
+    pos: [3, 2.2, 3.2] as [number, number, number],
+    target: [0, 1.2, 0] as [number, number, number],
+    width: 1920,
+    height: 1080,
+    throwRatio: 0.9,
+    mount: "斜め",
+    code: "P1",
+  };
+  const flat = {
+    kind: "plane" as const,
+    params: { w: 4, h: 2.4 },
+    pos: [0, 1.2, 0] as [number, number, number],
+  };
+  const scene: StageScene = {
+    seat: [0, 0, 4],
+    solids: [
+      { ...flat, code: "W", name: "壁" },
+      {
+        code: "B",
+        name: "手前の箱",
+        kind: "box" as const,
+        params: { w: 0.4, h: 0.4, d: 0.4 },
+        pos: [1.49, 1.17, 1] as [number, number, number],
+      },
+      {
+        code: "DP1",
+        name: "画面",
+        kind: "display" as const,
+        params: { w: 1.6, h: 0.9 },
+        pos: [-6, 1, 0] as [number, number, number],
+        rot: [0, 40, 0] as [number, number, number],
+        pixels: [1920, 1080] as [number, number],
+      },
+    ],
+    projectors: [lens],
+  };
+  const stage = await createStage(page, "斜めの壁", scene);
+  const canvas = { width: 1920, height: 1080 };
+  const corners = (w: number, h: number) => ({
+    topLeft: { x: -w / 2, y: -h / 2 },
+    topRight: { x: w / 2, y: -h / 2 },
+    bottomRight: { x: w / 2, y: h / 2 },
+    bottomLeft: { x: -w / 2, y: h / 2 },
+  });
+  const source = { x: 0, y: 0, ...canvas };
+  const full = {
+    topLeft: { x: 0, y: 0 },
+    topRight: { x: 1920, y: 0 },
+    bottomRight: { x: 1920, y: 1080 },
+    bottomLeft: { x: 0, y: 1080 },
+  };
+  const mapping = (change: object) => ({
+    version: 3,
+    canvas,
+    fit: "contain",
+    outputs: ["P1", "DP1"].map((code) => ({
+      code,
+      size: canvas,
+      faces: [{ source, quad: full }],
+      masks: [],
+      ...(code === "P1" ? change : {}),
+    })),
+    placements: [
+      { surface: "W", source, area: corners(3.2, 1.8) },
+      { surface: "DP1", source, area: corners(1.6, 0.9) },
+    ],
+  });
+  const headers = { Origin: CAST_ORIGIN, "Sec-Fetch-Site": "same-site" };
+  const input = (change: object, stageVersion = 1) => ({
+    name: "斜め",
+    stageVersion,
+    stageShapeVersion: 1,
+    mapping: mapping(change),
+  });
+  const api = `${WEB_ORIGIN}/api/cast/mappings`;
+  const created = await page.request.post(`${api}?stage=${stage}`, {
+    headers,
+    data: input({}),
+  });
+  expect(created.status()).toBe(201);
+  const { id } = (await created.json()) as { id: string };
+
+  /** 壁の上の点 (中央から右と上へ、m) と、そこに見えるはずの色。 */
+  const onWall: [number, number, string][] = [
+    [-0.08, 0.08, RED],
+    [0.08, 0.08, GREEN],
+    [-0.08, -0.08, BLUE],
+    [0.08, -0.08, YELLOW],
+    [-1.5, 0.8, RED],
+    [1.5, 0.8, GREEN],
+    [-1.5, -0.8, BLUE],
+    // 作品を置いた範囲の外。
+    [-1.7, 0, BLACK],
+    [0, 1, BLACK],
+  ];
+  const spotsFrom = (pos: At): Spot[] => [
+    ...onWall.map(([x, y]) =>
+      seenFrom(pos, lens.target, lens.throwRatio, [x, 1.2 + y, 0])
+    ),
+    // 手前の箱は配る先ではないので、何も当てない。最初の位置からは、後ろに作品の緑と黄がある。
+    seenFrom(pos, lens.target, lens.throwRatio, [1.49, 1.17, 1]),
+  ];
+  const colors = [...onWall.map(([, , color]) => color), BLACK];
+
+  await relayCastApi(page);
+  await openConsole(page, stage);
+  await selectWork(page, work);
+  const first = await startInNewOutput(page);
+  await expectColors(first, spotsFrom(lens.pos), colors);
+
+  // ディスプレイには、画面に置いた絵がそのまま出る。
+  await page.locator('[data-panel-toggle="output"]').click();
+  await expect(page.locator('[data-part="output-state"]').first()).toHaveText(
+    "映しています"
+  );
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "出力 2を開く" }).click();
+  await expectColors(await popup, CORNERS, WHOLE);
+  await page.locator('[data-control="end"]').click();
+
+  // 補正は計算した絵の全体を動かし、マスクはその後に出力の上で塗る。
+  const half = {
+    topLeft: { x: 0, y: 0 },
+    topRight: { x: 960, y: 0 },
+    bottomRight: { x: 960, y: 540 },
+    bottomLeft: { x: 0, y: 540 },
+  };
+  const [red] = spotsFrom(lens.pos) as [Spot];
+  const [mx, my] = [red[0] * 960, red[1] * 540];
+  const mask = [
+    { x: mx - 6, y: my - 6 },
+    { x: mx + 6, y: my - 6 },
+    { x: mx + 6, y: my + 6 },
+    { x: mx - 6, y: my + 6 },
+  ];
+  const fixed = await page.request.put(`${api}/${id}`, {
+    headers,
+    data: { ...input({ correction: half, masks: [mask] }), revision: 1 },
+  });
+  expect(fixed.ok()).toBe(true);
+  await openConsole(page, stage);
+  await selectWork(page, work);
+  await expectColors(
+    await startInNewOutput(page),
+    [
+      ...spotsFrom(lens.pos).map(([x, y]): Spot => [x / 2, y / 2]),
+      RIGHT_BOTTOM,
+    ],
+    [BLACK, ...colors.slice(1), BLACK]
+  );
+  await page.locator('[data-control="end"]').click();
+
+  // プロジェクタを動かしても、同じ配置のまま壁の同じ所に映る。
+  const undone = await page.request.put(`${api}/${id}`, {
+    headers,
+    data: { ...input({}), revision: 2 },
+  });
+  expect(undone.ok()).toBe(true);
+  const pos = [-2.6, 1.6, 3.4] as [number, number, number];
+  const updated = await page.request.put(`${WEB_ORIGIN}/api/stages/${stage}`, {
+    headers: { Origin: WEB_ORIGIN },
+    data: {
+      name: "斜めの壁",
+      visibility: "unlisted",
+      scene: { ...scene, projectors: [{ ...lens, pos }] },
+      revision: 1,
+    },
+  });
+  expect(updated.ok()).toBe(true);
+  await openConsole(page, stage);
+  await selectWork(page, work);
+  await expectColors(await startInNewOutput(page), spotsFrom(pos), colors);
 });

@@ -180,7 +180,10 @@ export class MappingPanel {
       handle.setAttribute("aria-pressed", String(index === selection.point));
     });
 
-    this.#preview?.arrange(editor.layout(selection.output));
+    this.#preview?.arrange(
+      editor.layout(selection.output),
+      editor.venue?.mesh ?? null
+    );
   }
 
   #part<T = HTMLElement>(name: string): T {
@@ -199,6 +202,7 @@ export class MappingPanel {
             place: "console",
             runOrigin: this.#runOrigin,
             layout: this.#editor.layout(this.#editor.selection.output),
+            mesh: this.#editor.venue?.mesh ?? null,
           })
         : null;
   }

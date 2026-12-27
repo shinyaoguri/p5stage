@@ -15,6 +15,8 @@ import {
   type CastMapping,
   type CastOutput,
 } from "../src/cast-mapping";
+import { parseVenueMessage } from "../src/cast-receiver";
+import { envelope } from "../src/protocol";
 
 const canvas = { width: 1920, height: 1080 };
 const mapping = defaultCastMapping(canvas, [
@@ -60,6 +62,8 @@ describe("検証", () => {
   it("知らない版・合わせ方・大きさを読まない", () => {
     for (const change of [
       { version: 1 },
+      { version: 4 },
+      // 版 3 は、配置を持つ。
       { version: 3 },
       { fit: "zoom" },
       { canvas: { width: 0, height: 10 } },
@@ -157,5 +161,101 @@ describe("検証", () => {
         },
       })
     ).toBeNull();
+  });
+});
+
+describe("投影面への配置 (版 3)", () => {
+  const placement = {
+    surface: "A前",
+    source: { x: 0, y: 0, ...canvas },
+    area: {
+      topLeft: { x: -1, y: -0.5 },
+      topRight: { x: 1, y: -0.5 },
+      bottomRight: { x: 1, y: 0.5 },
+      bottomLeft: { x: -1, y: 0.5 },
+    },
+  };
+  const placed = { ...mapping, version: 3, placements: [placement] };
+  const readPlacement = (change: object) =>
+    read({ ...placed, placements: [{ ...placement, ...change }] });
+
+  it("配置と補正を読み戻せる。配置を持つ設定は、いつも版 3", () => {
+    const correction = face.quad;
+    const full = {
+      ...placed,
+      outputs: mapping.outputs.map((one) => ({ ...one, correction })),
+    };
+    // 補正は出力の大きさで検証するので、小さい出力では広げた位置として読める。
+    expect(read(full)).toEqual(full);
+    expect(read({ ...placed, placements: [] })!.placements).toEqual([]);
+    expect(read({ ...mapping, placements: [] })!.version).toBe(3);
+  });
+
+  it("版 2 の設定は、配置を足さずに版 2 のまま読む", () => {
+    const old = read(mapping)!;
+    expect(old.version).toBe(2);
+    expect("placements" in old).toBe(false);
+  });
+
+  it("読めない配置は断る", () => {
+    for (const change of [
+      { surface: "" },
+      { surface: 1 },
+      { surface: "x".repeat(200) },
+      { source: { x: 0, y: 0, width: 0, height: 1 } },
+      { area: null },
+      { area: { ...placement.area, topLeft: { x: 0, y: null } } },
+      { area: { ...placement.area, topLeft: { x: 20_000, y: 0 } } },
+      { area: { ...placement.area, topLeft: placement.area.bottomRight } },
+      {
+        area: {
+          topLeft: { x: 0, y: 0 },
+          topRight: { x: 1e-4, y: 0 },
+          bottomRight: { x: 1e-4, y: 1e-4 },
+          bottomLeft: { x: 0, y: 1e-4 },
+        },
+      },
+    ])
+      expect(readPlacement(change)).toBeNull();
+    const many = Array.from({ length: 129 }, () => placement);
+    expect(read({ ...placed, placements: many })).toBeNull();
+    expect(readOutput({ correction: {} })).toBeNull();
+  });
+
+  it("模型と見え方は、数が合わないものを読まない", () => {
+    const part = { start: 0, count: 3, oneSided: false };
+    const points = new Float32Array(9);
+    const venue = (mesh: object) =>
+      parseVenueMessage(envelope({ type: "venue", mesh }));
+    expect(venue({ points, parts: [part] })).toEqual({ points, parts: [part] });
+    for (const mesh of [
+      { points: [...points], parts: [part] },
+      { points: new Float32Array(8), parts: [] },
+      { points: new Float32Array(9).fill(NaN), parts: [] },
+      { points, parts: [{ ...part, count: 4 }] },
+      { points, parts: [{ ...part, start: -1 }] },
+      { points, parts: [{ ...part, oneSided: undefined }] },
+    ])
+      expect(venue(mesh)).toBeNull();
+
+    const matrix = Array(12).fill(0) as number[];
+    const view = {
+      matrix,
+      depth: [0, 0, 0, 1],
+      alone: null,
+      draws: [{ part: 0, place: matrix, source: placement.source }],
+    };
+    const layout = { canvas, fit: "contain", output };
+    expect(parseOutputLayout({ ...layout, view })).toEqual({ ...layout, view });
+    for (const change of [
+      { matrix: matrix.slice(1) },
+      { depth: [0, 0, 0, NaN] },
+      { alone: -1 },
+      { draws: [{ part: 0.5, place: matrix, source: placement.source }] },
+      { draws: [{ part: 0, place: matrix, source: {} }] },
+    ])
+      expect(
+        parseOutputLayout({ ...layout, view: { ...view, ...change } })
+      ).toBeNull();
   });
 });
