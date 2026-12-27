@@ -5,15 +5,17 @@ import {
   nextPanel,
   panelsOf,
   placesOf,
+  projected,
   sized,
   solidsOf,
   type Panel,
+  without,
 } from "../src/lib/stages/display-row";
 import { parseStage } from "../src/lib/stages/model";
 
 const row = (count: number) => {
   const panels: Panel[] = [];
-  for (let i = 0; i < count; i++) panels.push(nextPanel(panels, `DP${i + 1}`));
+  for (let i = 0; i < count; i++) panels.push(nextPanel(panels));
   return panels;
 };
 const scene = (panels: Panel[]) => ({
@@ -94,5 +96,48 @@ describe("ディスプレイの大きさと間隔から空間を作る (#1449)",
       expect(
         arrangeable({ ...scene(row(2)), solids: [a!, { ...b!, ...change }] })
       ).toBe(false);
+  });
+});
+
+describe("平らな面に映すプロジェクタの画面 (#1477)", () => {
+  it("大きさは同じ種類から引き継ぎ、ディスプレイと同じ立体で残り、読み戻しても見分けられる", () => {
+    const panels = [nextPanel([])];
+    panels.push(nextPanel(panels, true));
+    Object.assign(panels[1]!, { width: 3, height: 1.6875, gap: 0.5, base: 1 });
+    panels.push(nextPanel(panels), nextPanel(panels, true));
+    expect(panels.map((p) => p.code)).toEqual(["DP1", "PS1", "DP2", "PS2"]);
+    expect(inchesOf(panels[2]!)).toBeCloseTo(55, 6);
+    expect(panels[3]!.width).toBe(3);
+
+    const { scene: read } = parseStage({
+      name: "常設の壁",
+      visibility: "unlisted",
+      scene: scene(panels),
+    });
+    const back = panelsOf(read);
+    expect(back.map(projected)).toEqual([false, true, false, true]);
+    expect(back[1]).toMatchObject({ width: 3, base: 1 });
+    expect(back[1]!.gap).toBeCloseTo(0.5, 6);
+  });
+
+  it("途中の 1 台を外しても、残りの置き場所の関係は変わらない", () => {
+    const panels = row(4);
+    Object.assign(panels[1]!, { gap: 0.4 });
+    Object.assign(panels[2]!, { to: 1, side: "above", gap: 0.2 });
+    Object.assign(panels[3]!, { to: 1, gap: 0.3 });
+    const before = solidsOf(panels);
+    const after = solidsOf(without(panels, 1));
+    expect(after.map((s) => s.code)).toEqual(["DP1", "DP3", "DP4"]);
+    for (const [a, b] of [
+      [0, 1],
+      [1, 2],
+    ] as const) {
+      const old = [before[0]!, before[2]!, before[3]!];
+      for (const axis of [0, 1] as const)
+        expect(after[b]!.pos[axis] - after[a]!.pos[axis]).toBeCloseTo(
+          old[b]!.pos[axis] - old[a]!.pos[axis],
+          6
+        );
+    }
   });
 });

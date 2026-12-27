@@ -14,6 +14,11 @@ export const stageVenueMessages = defineMessages(
     question: "What will you use at the venue?",
     projector: "Projectors",
     projectorNote: "Cast light onto walls and objects",
+    target: "What does it light?",
+    targetOf: (n: number) => `What does projector ${n} light?`,
+    lamp: (n: number) => `Projector ${n}`,
+    flat: "One rectangle on a flat surface",
+    solid: "Objects or several surfaces",
     display: "Displays",
     displayNote: "Monitors and TVs that show the picture themselves",
     fewer: (kind: string) => `One fewer: ${kind}`,
@@ -23,6 +28,10 @@ export const stageVenueMessages = defineMessages(
     after: "What comes next",
     afterDisplays:
       "Enter each display's size and distances to build the space. You don't need to be at the venue.",
+    flatTitle: "Projectors on a flat surface",
+    afterFlat:
+      "Enter the size and height of the projected picture, just like a display. If the picture isn't a rectangle, correct it with the projector's keystone setting first.",
+    solidTitle: "Projectors on objects",
     afterProjectors:
       "Then light the corners of walls and objects to find where the projectors are. You can enter the sizes before you go to the venue.",
     next: "Next",
@@ -38,6 +47,9 @@ export const stageVenueMessages = defineMessages(
     readDenied:
       "The browser didn't allow it. Enter the resolutions by hand, or allow window management for this site.",
     panel: (n: number) => `Display ${n}`,
+    projected: (n: number) => `Projected screen ${n}`,
+    projectedNote:
+      "Measure the lit picture itself, after squaring it with keystone correction. For a floor or a tilted surface, turn it later in the stage editor.",
     size: "Size",
     inches: "Inches",
     width: "Width",
@@ -77,6 +89,11 @@ export const stageVenueMessages = defineMessages(
     question: "会場で使う出力は、いくつありますか？",
     projector: "プロジェクタ",
     projectorNote: "壁や物に光を当てる",
+    target: "何に映しますか？",
+    targetOf: (n) => `プロジェクタ ${n} で何に映しますか？`,
+    lamp: (n) => `プロジェクタ ${n}`,
+    flat: "平らな面に四角く",
+    solid: "立体や複数の面に",
     display: "ディスプレイ",
     displayNote: "モニタやテレビなど、画面そのものに映す",
     fewer: (kind) => `${kind}を減らす`,
@@ -86,6 +103,10 @@ export const stageVenueMessages = defineMessages(
     after: "この後の手順",
     afterDisplays:
       "1 台ごとに大きさと間隔を入れると、空間ができます。会場にいなくても作れます。",
+    flatTitle: "平らな面に映すプロジェクタ",
+    afterFlat:
+      "映った絵の大きさと高さを、ディスプレイと同じように入れます。四角に映らないときは、先にプロジェクタの台形補正で整えます。",
+    solidTitle: "立体や複数の面に映すプロジェクタ",
     afterProjectors:
       "光を壁や物の角に重ねて、プロジェクタの位置を求めます。壁や物の大きさは、会場に行く前に入れられます。",
     next: "次へ",
@@ -100,6 +121,9 @@ export const stageVenueMessages = defineMessages(
     readDenied:
       "ブラウザが許可しませんでした。解像度を数字で入れるか、このサイトにウィンドウの管理を許可してください。",
     panel: (n) => `ディスプレイ ${n}`,
+    projected: (n) => `プロジェクタの画面 ${n}`,
+    projectedNote:
+      "台形補正で四角に整えてから、映った絵そのものを測ります。床や傾いた面に映すときは、後でステージエディタで向きを変えます。",
     size: "大きさ",
     inches: "型",
     width: "幅",

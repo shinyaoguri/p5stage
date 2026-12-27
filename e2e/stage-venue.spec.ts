@@ -14,6 +14,16 @@ import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
 const setup = (page: Page) => page.locator("[data-venue-setup]");
 const more = (page: Page, kind: string) =>
   setup(page).locator(`[data-kind="${kind}"] [data-by="1"]`);
+/** プロジェクタを、立体に当てるものとして足す。 */
+const addLamp = async (page: Page) => {
+  await more(page, "projector").click();
+  await target(page, -1, "solid").check();
+};
+const target = (page: Page, at: number, to: "flat" | "solid") =>
+  setup(page)
+    .locator("[data-targets] fieldset")
+    .nth(at)
+    .locator(`[value="${to}"]`);
 const next = (page: Page) => setup(page).locator("[data-next]");
 const value = (page: Page, key: string) =>
   setup(page).locator(`[data-panels] [data-k="${key}"]`);
@@ -183,6 +193,65 @@ test("つないだ画面の解像度を、左から順に入れる", async ({ pa
   ]);
 });
 
+test("平らな面に映すプロジェクタは、映った絵の大きさと高さだけで終わる (#1477)", async ({
+  page,
+}) => {
+  await open(page);
+  const steps = setup(page).locator("[data-step]:visible");
+  await more(page, "projector").click();
+  // 何に映すかを答えるまで、手順が決まらない。
+  await expect(next(page)).toBeDisabled();
+  await target(page, 0, "solid").check();
+  await expect(steps).toHaveCount(4);
+  await target(page, 0, "flat").check();
+  await expect(steps).toHaveCount(2);
+  // 続けて足す分は、同じ答えから始める。
+  await more(page, "projector").click();
+  await expect(target(page, 1, "flat")).toBeChecked();
+  await more(page, "display").click();
+  await next(page).click();
+
+  await expect(panel(page, 1)).toContainText("プロジェクタの画面 1");
+  await expect(panel(page, 3)).toContainText("ディスプレイ 3");
+  await value(page, "width").fill("300");
+  await value(page, "height").fill("168.8");
+  await value(page, "base").fill("90");
+  await stored(page);
+  const { scene } = await saved(page);
+  expect(scene.projectors).toEqual([]);
+  expect(scene.solids.map((s: { code: string }) => s.code)).toEqual([
+    "PS1",
+    "PS2",
+    "DP1",
+  ]);
+  expect(scene.solids[0].params.w).toBeCloseTo(3, 6);
+  expect(scene.solids[0].params.h).toBeCloseTo(1.688, 6);
+  expect(scene.solids[0].pos[1]).toBeCloseTo(0.9 + 0.844, 6);
+
+  // 開き直しても、プロジェクタとして数え、答えも残っている。
+  await page.reload();
+  await expect(setup(page)).toHaveAttribute("data-ready", "true");
+  await setup(page).locator("[data-back]:visible").click();
+  await expect(
+    setup(page).locator('[data-kind="projector"] [data-count]')
+  ).toHaveText("2");
+  await expect(target(page, 0, "flat")).toBeChecked();
+  // 1 台だけを立体に変えると、光を合わせる手順が足される。
+  await target(page, 1, "solid").check();
+  await expect(steps).toHaveCount(5);
+  await next(page).click();
+  await expect(setup(page).locator("[data-open]")).toHaveCount(2);
+  await setup(page).locator("[data-forward]:visible").click();
+  await expect(setup(page).locator("[data-outputs] li")).toHaveCount(1);
+  await stored(page);
+  const mixed = (await saved(page)).scene;
+  expect(mixed.projectors).toHaveLength(1);
+  expect(mixed.solids.map((s: { code: string }) => s.code)).toEqual([
+    "PS1",
+    "DP1",
+  ]);
+});
+
 test("保存できないときは理由とやり直しを出し、入れた値を失わない", async ({
   page,
 }) => {
@@ -217,7 +286,7 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
   }) => {
     test.slow();
     await open(page);
-    await more(page, "projector").click();
+    await addLamp(page);
     await next(page).click();
     // 番号を映す窓を開く。
     const [output] = await Promise.all([
@@ -320,8 +389,8 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
   test("会場に行く前に、壁と箱の大きさだけを作って残せる", async ({ page }) => {
     await open(page);
     await more(page, "display").click();
-    await more(page, "projector").click();
-    await more(page, "projector").click();
+    await addLamp(page);
+    await addLamp(page);
     await next(page).click();
     await expect(setup(page).locator('[data-go="cast"]')).toHaveCount(2);
     await expect(setup(page).locator('[data-go="cast"]:visible')).toHaveCount(

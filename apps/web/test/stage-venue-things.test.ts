@@ -72,7 +72,7 @@ const solve = (panels: Panel[], things: Thing[], marks: Marks) => {
 
 describe("会場の物とステージの行き来 (#1449)", () => {
   it("ディスプレイの角にも光を合わせると、並べた場所を動かさずに、箱とプロジェクタの位置がそろう", () => {
-    const panels = [nextPanel([], "DP1")];
+    const panels = [nextPanel([])];
     const [display] = displayThings(panels);
     const { lamps, spots } = solve(
       panels,
@@ -110,7 +110,7 @@ describe("会場の物とステージの行き来 (#1449)", () => {
   });
 
   it("ディスプレイを照らしていなければ、重ならない所へまとめて置く", () => {
-    const panels = [nextPanel([], "DP1")];
+    const panels = [nextPanel([])];
     const { lamps, spots } = solve(
       panels,
       [boxAt(null)],
@@ -127,7 +127,7 @@ describe("会場の物とステージの行き来 (#1449)", () => {
   });
 
   it("保存して読み戻しても、物の大きさ・場所と、角に映る画素が変わらない", () => {
-    const panels = [nextPanel([], "DP1")];
+    const panels = [nextPanel([])];
     const wall: Thing = {
       code: "壁1",
       name: "壁",
@@ -178,7 +178,7 @@ describe("会場の物とステージの行き来 (#1449)", () => {
 
   it("まだ光を合わせていない物は、重ならない仮の場所に置き、読み戻しても仮のまま", () => {
     const things = [boxAt(null), { ...boxAt(null), code: "箱2" }];
-    const solids = solidsWith([nextPanel([], "DP1")], things);
+    const solids = solidsWith([nextPanel([])], things);
     for (let i = 1; i < solids.length; i++)
       expect(solids[i]!.pos[0] - solids[i]!.params.w! / 2).toBeGreaterThan(
         solids[i - 1]!.pos[0] + solids[i - 1]!.params.w! / 2

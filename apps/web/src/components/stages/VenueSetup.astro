@@ -96,6 +96,12 @@ const kinds = [
               ＋
             </button>
           </div>
+          {kind === "projector" && (
+            <div class="vs-target" data-target-box hidden>
+              <h2>{t.target}</h2>
+              <div data-targets />
+            </div>
+          )}
         </div>
       ))}
       <p class="vs-note">{t.limit(MAX_OUTPUTS)}</p>
@@ -106,8 +112,12 @@ const kinds = [
         <strong>{t.display}</strong>
         {t.afterDisplays}
       </p>
-      <p data-after="projector" hidden>
-        <strong>{t.projector}</strong>
+      <p data-after="flat" hidden>
+        <strong>{t.flatTitle}</strong>
+        {t.afterFlat}
+      </p>
+      <p data-after="solid" hidden>
+        <strong>{t.solidTitle}</strong>
         {t.afterProjectors}
       </p>
       <button
@@ -486,6 +496,48 @@ const kinds = [
     display: block;
     color: var(--muted);
     font-size: var(--text-meta);
+  }
+
+  .vs-target {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: var(--unit);
+    font-size: var(--text-meta);
+  }
+
+  .vs-target h2 {
+    font-size: var(--text-body);
+  }
+
+  .vs-target > div {
+    display: grid;
+    gap: var(--unit);
+    max-height: 14rem;
+    overflow: auto;
+  }
+
+  .vs-target :global(fieldset) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--unit) var(--gap);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .vs-target :global(legend) {
+    float: left;
+    min-width: 7rem;
+    padding: 0;
+  }
+
+  .vs-target :global(label) {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) / 2);
+    min-height: var(--control-dense);
+    cursor: pointer;
   }
 
   .vs-count {

@@ -45,6 +45,7 @@ const NAMES: Record<string, string> = {
   "天井・正面": "Ceiling, front",
   新しい置き場所: "New position",
   ディスプレイ: "Display",
+  プロジェクタの画面: "Projected screen",
 };
 
 export function stageNames(locale: Locale) {
