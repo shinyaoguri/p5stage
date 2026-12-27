@@ -4,7 +4,7 @@
 -- 正規 URL への 302・キャッシュヘッダ・別オリジンでの実行は**作品が 1 件でも
 -- 無いと確かめられない**ので、ここで直に置く。
 --
--- 中身 (R2) は e2e/seed-content.json を同じキーで置く (playwright.config.ts)。
+-- 中身 (R2) は e2e/seed-content.json を同じキーで置く (e2e/seed-state.ts)。
 -- テスト中に GitHub へ出ていかないよう、`revision_checked_at` は末尾の UPDATE で
 -- 1 年先へ寄せる (再検証の間隔に入らない。投入した時刻では全件実行の長さに負ける — #360)。
 --
@@ -15,7 +15,7 @@
 -- `isGistId` で足切りする — #81)。
 --
 -- 16 進にすると名前で読めなくなるので、どれがどの種かはここで引く。末尾の 1 桁だけが
--- 違い、頭はすべて `e2e1` + 0 の並び。同じ値を playwright.config.ts (R2 のコピー) と
+-- 違い、頭はすべて `e2e1` + 0 の並び。同じ値を e2e/seed-state.ts (R2 のコピー) と
 -- e2e/fake-github/viewer.ts (偽 GitHub 側の実物) も持つ。
 --
 --   …0001  公開                    …0006  他人 (フォークの相手)
@@ -90,7 +90,7 @@ DELETE FROM sketch_stills
 -- この種が出る。時刻を今にしてあるのはそのため — 一覧は `updated_at DESC` で
 -- 24 件に切るので、1970 年のままだと並列の spec が保存する作品に押し出されうる。
 -- `thumbnail_revision` は新着カードのサムネイル (Phase 4-4 の仕組みを Phase 5 が使う)。
--- 実体は playwright.config.ts が `thumbs/` へ同じキーで置く。
+-- 実体は e2e/seed-state.ts が `thumbs/` へ同じキーで置く。
 --
 -- `thumbnail_layout` は撮ったときの見え方 (UI 刷新 U-3 / ADR 0040)。中身
 -- (e2e/seed-content.json) は 200x200 の canvas を余白 0 の文書の左上に置くので、
@@ -205,7 +205,7 @@ ON CONFLICT(id) DO UPDATE SET
   delivery_blocked_at = excluded.delivery_blocked_at,
   delivery_blocked_revision = excluded.delivery_blocked_revision;
 
--- 配信中の版は**アセットを使わない**中身 (playwright.config.ts が
+-- 配信中の版は**アセットを使わない**中身 (e2e/seed-state.ts が
 -- seed-content.json を置く)。断られた版が載ってしまえば、ここが
 -- seed-content-assets.json の中身に変わる。
 INSERT OR REPLACE INTO gist_revisions (gist_id, revision, created_at)
@@ -612,7 +612,7 @@ VALUES
 --
 -- 切り離し (ADR 0012、0026 で廃止) が残した形 — 台帳と R2 のコピーは
 -- あるのに、どの作品の `gist_id` にも無い。回収 (`orphan-gists.ts`) に消されることを
--- `orphan-gist-gc.spec.ts` が見る。コピーは playwright.config.ts が置く。
+-- `orphan-gist-gc.spec.ts` が見る。コピーは e2e/seed-state.ts が置く。
 --
 -- 印 (`orphan_gists`) を落として、実行のたびに「まだ気付いていない」から始める
 -- (ローカルの D1 は実行をまたいで残る)。
