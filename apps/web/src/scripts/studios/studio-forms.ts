@@ -106,7 +106,7 @@ export function termsVersionOf(result: ApiResult): string | null {
 }
 
 /** フォームの中の状態の文。無ければ何も出さない (操作は壊さない)。 */
-function setStatus(
+export function setStatus(
   root: Element,
   message: string,
   kind: "error" | "info"
@@ -118,7 +118,7 @@ function setStatus(
 }
 
 /** 送っている間はボタンを止める (二度押しでスタジオが 2 つできないように)。 */
-async function whileBusy<T>(
+export async function whileBusy<T>(
   button: HTMLButtonElement | null,
   task: () => Promise<T>
 ): Promise<T> {
@@ -549,6 +549,11 @@ export function collectionsUrl(studioId: string): string {
 
 function collectionUrl(studioId: string, collectionId: string): string {
   return `${collectionsUrl(studioId)}/${encodeURIComponent(collectionId)}`;
+}
+
+/** 上演の案内 (#1451)。 */
+export function showUrl(studioId: string, collectionId: string): string {
+  return `${collectionUrl(studioId, collectionId)}/show`;
 }
 
 export function entriesUrl(studioId: string, collectionId: string): string {

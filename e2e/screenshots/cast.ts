@@ -68,6 +68,14 @@ const SHOTS = [
     caption: "コレクションのページ — Cast で映す作品を選ぶダイアログ #1112",
   },
   {
+    file: "collection-show.png",
+    caption: "コレクションのページ — 上演の案内と、実際に映した作品 #1451",
+  },
+  {
+    file: "collection-show-dialog.png",
+    caption: "コレクションのページ — 上演の案内を書くダイアログ #1451",
+  },
+  {
     file: "cast-collection-narrow.png",
     caption: "Cast — 順に映す操作 (狭い幅) #1437",
   },
@@ -372,6 +380,19 @@ function scenes(): void {
     await settle(page);
     await order.screenshot({ path: shotPath("cast-collection-program.png") });
     await order.getByRole("button", { name: "やめる" }).click();
+    await collectionMenu(collection(page, "第 3 回 波"), "上演の案内");
+    const show = page.locator("dialog[data-show-dialog]");
+    await show.getByLabel(/^会場/).fill("旧校舎 1 階 展示室");
+    await show.getByLabel("始まり").fill("2026-02-01T18:00");
+    await show.getByLabel(/^終わり/).fill("2026-02-03T21:00");
+    await show.getByLabel("上演した").check();
+    await show.getByLabel(/small-harbor/).uncheck();
+    await settle(page);
+    await show.screenshot({ path: shotPath("collection-show-dialog.png") });
+    await show.getByRole("button", { name: "保存" }).click();
+    await expect(page.locator("[data-show='held']")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("collection-show.png") });
     const back = page.url();
     await callApi(page, "PATCH", `/api${path.split("/collections")[0]}`, {
       visibility: "public",

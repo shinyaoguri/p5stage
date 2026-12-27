@@ -28,6 +28,8 @@ import { env } from "cloudflare:workers";
 
 import CollectionFocusView from "../../../../../components/CollectionFocusView.astro";
 import CollectionForm from "../../../../../components/CollectionForm.astro";
+import CollectionShow from "../../../../../components/CollectionShow.astro";
+import CollectionShowDialog from "../../../../../components/CollectionShowDialog.astro";
 import LocalTime from "../../../../../components/LocalTime.astro";
 import SketchGrid from "../../../../../components/SketchGrid.astro";
 import SiteLayout from "../../../../../layouts/SiteLayout.astro";
@@ -90,6 +92,7 @@ import {
 } from "../../../../../lib/studios/input";
 import {
   STUDIOS_PATH,
+  studioCollectionPath,
   studioLineagePath,
   studioPath,
   studioProgressPath,
@@ -412,9 +415,26 @@ const make: StageMake | null =
           entry.entries.find(
             (row) => row.entry.kind === "pick" && row.mappingId !== null
           )?.mappingId ?? null,
-        call: { studioId: id, collectionId: cid },
+        // 募集が終わっても作り始められる (#1451)。応募先は引き継がない。
+        call:
+          studio.archivedAt === null &&
+          receivingState(collection, now) !== "closed"
+            ? { studioId: id, collectionId: cid }
+            : null,
       }
     : null;
+
+/** 案内に並べる、実際に映した作品 (#1451)。見ている人に見える行だけがある。 */
+const shownWorks = entry.entries.flatMap(({ shown, sketch }) => {
+  const card = entryCards.get(sketch.id);
+  const href =
+    tileCards.find(
+      ({ tile }) => (tile.entry?.sketch.id ?? tile.working?.id) === sketch.id
+    )?.card.href ?? null;
+  return shown && card !== undefined
+    ? [{ title: card.title, owner: sketch.ownerLogin, href }]
+    : [];
+});
 
 const overdue = collection.deadlineAt !== null && now > collection.deadlineAt;
 // 受付の時期 (#530)。メンバーは受付中にだけ出せる (主催のピックは縛らない)。
@@ -674,6 +694,17 @@ const awarded = entry.entries.some((item) => item.award !== null);
         </div>
       )}
 
+      {stage !== null && collection.show !== null && (
+        <CollectionShow
+          show={collection.show}
+          now={now}
+          hosts={page.members
+            .filter((member) => member.role === "host")
+            .map(({ login }) => login)}
+          shown={shownWorks}
+        />
+      )}
+
       {stage !== null && (
         <p
           class="template-line collection-stage"
@@ -697,7 +728,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
                   >
                     {t.simulate}
                   </a>
-                  {make !== null && !archived && receiving !== "closed" && (
+                  {make !== null && (
                     <a class="button button-dense" href={stageMakePath(make)}>
                       {t.makeForStage}
                     </a>
@@ -950,6 +981,28 @@ const awarded = entry.entries.some((item) => item.award !== null);
         </dialog>
       )}
 
+      {hostable && stage !== null && (
+        <CollectionShowDialog
+          show={collection.show}
+          url={
+            new URL(
+              localePath(
+                Astro.locals.localeBase,
+                studioCollectionPath(studio.id, collection.id)
+              ),
+              Astro.url.origin
+            ).href
+          }
+          membersOnly={!outward}
+          works={entry.entries.map(({ sketch, shown, inProgram }) => ({
+            id: sketch.id,
+            title: sketch.title,
+            owner: sketch.ownerLogin,
+            shown: collection.show?.state === "held" ? shown : inProgram,
+          }))}
+        />
+      )}
+
       {/* 作品の並べ替え (#1417)。「…」メニューから開く。 */}
       {hostable && entry.entries.length > 1 && (
         <dialog
@@ -1071,10 +1124,12 @@ const awarded = entry.entries.some((item) => item.award !== null);
   import {
     entriesUrl,
     resetCollectionForm,
+    showUrl,
     startCollectionForm,
     startOrderList,
     startWithdrawButtons,
   } from "../../../../../scripts/studios/studio-forms";
+  import { startShowDialog } from "../../../../../scripts/studios/show-dialog";
   import { startCollectionTiles } from "../../../../../scripts/studios/collection-tiles";
   import { startWorkingRefresh } from "../../../../../scripts/studios/working-refresh";
   import { startTemplateButtons } from "../../../../../scripts/studios/template-start";
@@ -1112,6 +1167,15 @@ const awarded = entry.entries.some((item) => item.award !== null);
       if (form) {
         startCollectionForm(form, studioId);
         dialog.addEventListener("close", () => resetCollectionForm(form));
+      }
+      if (
+        dialog.matches("[data-show-dialog]") &&
+        section.dataset.collectionId
+      ) {
+        startShowDialog(
+          dialog,
+          showUrl(studioId, section.dataset.collectionId)
+        );
       }
       if (
         dialog.matches("[data-entry-order]") &&

@@ -12,6 +12,12 @@ import { isSketchId } from "../sketches/id";
 import type { HostChange } from "./access";
 import { AWARD_MAX_LENGTH, AWARD_RANK_MAX } from "./award";
 import {
+  SHOW_STATES,
+  SHOW_VENUE_MAX_LENGTH,
+  type CollectionShow,
+  type ShowState,
+} from "./show";
+import {
   JOIN_POLICIES,
   STUDIO_VISIBILITIES,
   type CollectionInput,
@@ -423,6 +429,47 @@ function moment(raw: unknown, message: string): number | null {
     throw new StudioInputError(message);
   }
   return raw;
+}
+
+/** 上演の案内の変更 (#1451)。 */
+export interface ShowChange {
+  /** null は案内をやめる。 */
+  readonly show: CollectionShow | null;
+  /** 実際に映した作品。上演したとき以外は空。 */
+  readonly shown: readonly string[];
+}
+
+/** 上演の案内の本文を読む (`PUT /api/studios/[id]/collections/[cid]/show`)。 */
+export function parseShowChange(body: unknown): ShowChange {
+  const { show, shown } = asObject(body);
+  if (show === null) return { show: null, shown: [] };
+  const { venue, startsAt, endsAt, state } = asObject(show);
+  const badTime = "上演の日時が読めません";
+  const start = moment(startsAt, badTime);
+  const end = moment(endsAt, badTime);
+  if (start === null) {
+    throw new StudioInputError("上演の始まりの日時を入れてください");
+  }
+  if (end !== null && end < start) {
+    throw new StudioInputError("上演の終わりは、始まりより後にしてください");
+  }
+  if (!SHOW_STATES.some((known) => known === state)) {
+    throw new StudioInputError("上演の状態が読めません");
+  }
+  if (state === "held" && !isSketchIdList(shown)) {
+    throw new StudioInputError(
+      "映した作品は ID の重ならない配列で指定してください"
+    );
+  }
+  return {
+    show: {
+      venue: oneLine(venue, "会場", SHOW_VENUE_MAX_LENGTH),
+      startsAt: start,
+      endsAt: end,
+      state: state as ShowState,
+    },
+    shown: state === "held" && isSketchIdList(shown) ? shown : [],
+  };
 }
 
 /**

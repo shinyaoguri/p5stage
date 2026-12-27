@@ -82,6 +82,7 @@ describe("duplicateCollections", () => {
       stageId: null,
       playSeconds: null,
       shareWork: false,
+      show: null,
       resultsPublishedAt: null,
       createdAt: CREATED,
       updatedAt: CREATED,

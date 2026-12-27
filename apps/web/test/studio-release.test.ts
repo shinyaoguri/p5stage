@@ -129,6 +129,7 @@ const CASES: readonly Case[] = [
     signedOut: 404,
   },
   { file: "[id]/collections/[cid]/reveal.ts", method: "POST", side: "hosting" },
+  { file: "[id]/collections/[cid]/show.ts", method: "PUT", side: "hosting" },
   {
     file: "[id]/collections/[cid]/results.ts",
     method: "POST",
