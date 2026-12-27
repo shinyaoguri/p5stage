@@ -90,6 +90,16 @@ describe("localizeDateTime", () => {
     ).toBe("2026/12/5 04:00");
   });
 
+  it("日付だけの表示も、閲覧者のタイムゾーンの日付になる", () => {
+    const datetime = "2026-12-05T20:00:00.000Z";
+    expect(localizeDateTime(datetime, "Asia/Tokyo", "ja", true)).toBe(
+      "2026/12/6"
+    );
+    expect(localizeDateTime(datetime, "America/New_York", "en", true)).toBe(
+      "Dec 5, 2026"
+    );
+  });
+
   it("日本の閲覧者が描き直しても、サーバの文字と同じになる (ちらつかない)", () => {
     // サーバが描いた文字と `datetime` の組を、クライアントが Asia/Tokyo で描き直す。
     // 日付・年の変わり目と、ミリ秒の端数を持つ時刻も混ぜる。
