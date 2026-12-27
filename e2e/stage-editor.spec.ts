@@ -2425,21 +2425,22 @@ test.describe("会場で合わせる (#1122)", () => {
     await login(page);
     await page.goto("/stages");
     await page.getByRole("link", { name: "実際の会場から作る" }).click();
+    await page.locator('[data-kind="projector"] [data-by="1"]').click();
+    await page.locator("[data-next]").click();
     const app = page.locator('[data-part="app"]');
     await expect(app).toHaveAttribute("data-ready", "true");
     const guide = part(app, "guide");
     const step = (name: string) => guide.locator(`[data-step="${name}"]`);
     const now = guide.locator('[aria-current="step"]');
-    // 仮の部屋もプロジェクタも無い。
+    // 答えた台数のプロジェクタだけがあり、仮の部屋は無い。
     await expect(part(app, "room-count")).toHaveText("0");
     await expect(part(app, "solid-count")).toHaveText("0");
-    await expect(part(app, "projectors")).toContainText("まだありません");
+    await expect(part(app, "projector-count")).toHaveText("1 台");
     await expect(step("match")).toBeDisabled();
     await app.locator('[data-control="save"]').click();
     await expect(part(app, "status")).toContainText("映す面がありません");
 
-    await expect(now).toContainText("プロジェクタを足す");
-    await now.click();
+    await part(app, "projectors").locator("button[data-projector]").click();
     await expect(part(app, "settings")).toContainText("今の位置は仮のものです");
     await expect(now).toContainText("基準点を足す");
     for (const x of [-1.8, 1.5]) {

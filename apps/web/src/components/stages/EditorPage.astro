@@ -3,6 +3,7 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import type { Stage } from "../../lib/stages/model";
 import StageEditor from "./StageEditor.astro";
+import VenueSetup from "./VenueSetup.astro";
 import { betaUrl } from "../../lib/release/beta-url";
 import { needsBetaMessage } from "../../lib/release/required-feature";
 import { stagePageMessages } from "../../lib/i18n/stages";
@@ -11,9 +12,11 @@ interface Props {
   status: number;
   unavailable?: boolean;
   copy: boolean;
-  venue?: boolean;
+  /** 実際の会場から作る専用の画面を出すか (#1449)。 */
+  setup?: boolean;
+  venue?: number;
 }
-const { status, stage, copy, venue } = Astro.props;
+const { status, stage, copy, setup, venue } = Astro.props;
 const beta = betaUrl(Astro.url.href);
 const t = stagePageMessages(Astro.locals.locale);
 const Layout = status === 200 ? BaseLayout : SiteLayout;
@@ -44,6 +47,8 @@ const Layout = status === 200 ? BaseLayout : SiteLayout;
         {needsBetaMessage("stage", Astro.locals.locale)}{" "}
         {beta && <a href={beta}>{t.openBeta}</a>}
       </p>
+    ) : setup ? (
+      <VenueSetup stage={stage} />
     ) : (
       <StageEditor stage={stage} copy={copy} venue={venue} />
     )}

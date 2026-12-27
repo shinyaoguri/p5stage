@@ -10,8 +10,8 @@ import { castEntryOrigin } from "../../lib/cast/release";
 interface Props {
   stage: Stage | null;
   copy: boolean;
-  /** 実際の会場から作るか。部屋もプロジェクタも無い所から始める。 */
-  venue?: boolean;
+  /** 実際の会場から作るときの、プロジェクタの台数。ほかは何も無い所から始める。 */
+  venue?: number;
 }
 const { stage, copy, venue } = Astro.props;
 const { locale } = Astro.locals;
@@ -44,7 +44,7 @@ const id = (name: string) => `stage-editor-${name}`;
   data-part="app"
   data-initial={JSON.stringify(stage)}
   data-copy={String(copy)}
-  data-venue={venue ? "" : undefined}
+  data-venue={venue}
   data-cast={cast}
   aria-labelledby={id("title")}
 >
