@@ -140,8 +140,8 @@ export class AssetsPanel {
     const section = options.inspector.section("assets");
     section.appendChild(this.#body);
     this.#toggle.addEventListener("click", () => this.open());
-    this.#observer = new IntersectionObserver(([entry]) => {
-      if (!entry?.isIntersecting) return;
+    this.#observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
       this.#observer.disconnect();
       void this.#refreshLibrary();
     });
