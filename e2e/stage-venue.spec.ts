@@ -1,9 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { project, type Optics } from "../apps/web/src/lib/stages/calibrate";
+import {
+  cornersOf,
+  standing,
+  type Spot,
+} from "../apps/web/src/lib/stages/venue-fit";
 import { login } from "./helpers";
+import { box, boxAt, hit, markAt, match, real, wall } from "./venue-light";
 import { CAST_ORIGIN, WEB_ORIGIN } from "./origins";
 
-/** 実際の会場から作る専用の画面 (#1449)。プロジェクタを合わせるところは stage-editor.spec.ts が見る。 */
+/** 実際の会場から作る専用の画面 (#1449)。エディタで合わせるところは stage-editor.spec.ts が見る。 */
 const setup = (page: Page) => page.locator("[data-venue-setup]");
 const more = (page: Page, kind: string) =>
   setup(page).locator(`[data-kind="${kind}"] [data-by="1"]`);
@@ -81,7 +88,7 @@ test("ディスプレイの大きさと間隔を入れると空間ができ、�
   await panel(page, 2).click();
   await expect(value(page, "gap")).toHaveValue("30");
   await expect(value(page, "base")).toHaveValue("120.5");
-  await setup(page).locator('[data-go="cast"]').click();
+  await setup(page).locator('[data-go="cast"]:visible').click();
   await expect(page).toHaveURL((url) => url.origin === CAST_ORIGIN);
 });
 
@@ -120,7 +127,7 @@ test("上に重ねる・縦にする・全部の台に写す操作が、模型�
   await expect(value(page, "py")).toHaveValue("1000");
 
   // 台数を減らして戻っても、残りは変わらない。
-  await setup(page).locator("[data-back]").click();
+  await setup(page).locator("[data-back]:visible").click();
   await setup(page).locator('[data-kind="display"] [data-by="-1"]').click();
   await next(page).click();
   await expect(shapes).toHaveCount(2);
@@ -128,7 +135,7 @@ test("上に重ねる・縦にする・全部の台に写す操作が、模型�
   expect((await saved(page)).scene.solids).toHaveLength(2);
 
   // 続きはいつものエディタで直せる。
-  await setup(page).locator('[data-go="editor"]').click();
+  await setup(page).locator('[data-go="editor"]:visible').click();
   await expect(page).toHaveURL(/\/edit$/);
   await expect(page.locator('[data-part="app"]')).toHaveAttribute(
     "data-ready",
@@ -182,7 +189,7 @@ test("保存できないときは理由とやり直しを出し、入れた値�
   await value(page, "base").fill("150");
   await expect(status(page)).toContainText("保存できていません");
   // 送れていない間は、ほかの画面へ進まない。
-  await setup(page).locator('[data-go="editor"]').click();
+  await setup(page).locator('[data-go="editor"]:visible').click();
   await expect(status(page)).toContainText("保存できていません");
   await expect(value(page, "base")).toHaveValue("150");
   await page.unroute("**/api/stages/*");
@@ -193,20 +200,168 @@ test("保存できないときは理由とやり直しを出し、入れた値�
   expect(s.pos[1] - s.params.h / 2).toBeCloseTo(1.5, 6);
 });
 
-test("ディスプレイとプロジェクタがあるときは、並べてから合わせる手順へ進む", async ({
-  page,
-}) => {
-  await open(page);
-  await more(page, "display").click();
-  await more(page, "projector").click();
-  await next(page).click();
-  await expect(setup(page).locator('[data-go="cast"]')).toBeHidden();
-  await setup(page).locator('[data-go="match"]').click();
-  const app = page.locator('[data-part="app"]');
-  await expect(app).toHaveAttribute("data-ready", "true");
-  await expect(app.locator('[data-part="projector-count"]')).toHaveText("2 台");
-  // まだ実物に合わせていないので、案内が出る。
-  await expect(app.locator('[data-part="guide"]')).toBeVisible();
+test.describe("プロジェクタの光を物の角に合わせる", () => {
+  const picture = (page: Page) => setup(page).locator("[data-picture] svg");
+  const result = (page: Page) => setup(page).locator("[data-result]");
+  const forward = (page: Page) =>
+    setup(page).locator("[data-forward]:visible").click();
+  const add = (page: Page, kind: string) =>
+    setup(page).locator(`[data-add-kind="${kind}"]`).click();
+  const size = (page: Page, key: string) =>
+    setup(page).locator(`[data-things] [data-k="${key}"]`);
+  test("壁と箱の角に光を重ねて大きさを入れると、位置が決まり、輪郭が実物に重なる", async ({
+    page,
+  }) => {
+    test.slow();
+    await open(page);
+    await more(page, "projector").click();
+    await next(page).click();
+    // 番号を映す窓を開く。
+    const [output] = await Promise.all([
+      page.waitForEvent("popup"),
+      setup(page).locator('[data-outputs] [data-do="project"]').click(),
+    ]);
+    await expect(output).toHaveTitle("プロジェクタ 1");
+    await forward(page);
+    await expect(result(page)).toContainText("壁や箱を足してください");
+
+    await add(page, "wall");
+    // 大きさを入れるまで保存できる形にならないことを、隠さない。
+    await expect(status(page)).toContainText("大きさを入れると保存します");
+    for (const n of [0, 1, 2, 3]) await match(page, n, hit(wall, n));
+    await expect(result(page)).toContainText("壁 1 の測った大きさ");
+    await size(page, "width").fill("330");
+    await size(page, "height").fill("140");
+    await expect(result(page)).toContainText("位置が決まりました");
+
+    await add(page, "box");
+    for (const [key, cm] of [
+      ["width", "120"],
+      ["height", "120"],
+      ["depth", "90"],
+    ] as const)
+      await size(page, key).fill(cm);
+    for (const n of [0, 1]) await match(page, n, hit(box, n));
+    // 動かしている途中の角は、位置を求め直しても動かない。
+    await setup(page).locator('[data-corner="4"]').click();
+    await page.keyboard.press("Shift+ArrowUp");
+    const held = await markAt(page);
+    await size(page, "width").fill("121");
+    await expect(result(page)).toContainText("位置が決まりました");
+    const first = await result(page).textContent();
+    await size(page, "width").fill("120");
+    await expect(result(page)).not.toHaveText(first!);
+    expect(await markAt(page)).toEqual(held);
+    // 図の下の札から選んでも、矢印と Enter で続けられる。
+    for (const n of [4, 5]) await match(page, n, hit(box, n));
+    await expect(setup(page).locator("[data-corner][data-set]")).toHaveCount(4);
+    await expect(result(page)).toHaveAttribute("data-state", "ok");
+    await expect(result(page)).not.toContainText("仮の値");
+    await expect(status(page)).toHaveText("保存済み");
+
+    const { scene } = await saved(page);
+    expect(scene.solids.map((s: { kind: string }) => s.kind)).toEqual([
+      "plane",
+      "box",
+    ]);
+    const [p] = scene.projectors;
+    expect(p.rough).toBeUndefined();
+    const found: Optics = {
+      ...real,
+      pos: p.pos,
+      rot: p.rot.map((n: number) => (n * Math.PI) / 180),
+      throwRatio: p.throwRatio,
+      shiftV: p.shiftV,
+    };
+    const [, b] = scene.solids;
+    expect(Math.hypot(b.pos[0] - boxAt.x, b.pos[2] - boxAt.z)).toBeLessThan(
+      0.05
+    );
+    // 合わせていない箱の下の角も、同じ画素に映る。
+    const spot: Spot = {
+      x: b.pos[0],
+      z: b.pos[2],
+      yaw: (b.rot[1] * Math.PI) / 180,
+    };
+    for (const n of [2, 3]) {
+      const at = cornersOf(box)[n]!;
+      const [a, c] = [
+        project(found, standing(spot, at))!,
+        project(real, standing(boxAt, at))!,
+      ];
+      expect(Math.hypot(a[0] - c[0], a[1] - c[1])).toBeLessThan(8);
+    }
+
+    // B で、窓も絵も暗くなる。
+    await page.keyboard.press("b");
+    await expect(picture(page).locator(".mark")).toHaveCount(0);
+    await page.keyboard.press("b");
+    await forward(page);
+    await expect(picture(page).locator(".edge")).toHaveCount(16);
+
+    // 開き直すと、同じ所から続けられる。合わせた印は残らない。
+    const closed = output.waitForEvent("close");
+    await page.reload();
+    await closed;
+    await expect(setup(page)).toHaveAttribute("data-ready", "true");
+    await expect(size(page, "width")).toHaveValue("330");
+    const [x, y] = await markAt(page);
+    const [u, v] = hit(wall, 0);
+    expect(Math.hypot(x! - u, y! - v)).toBeLessThan(4);
+    await expect(setup(page).locator("[data-corner][data-set]")).toHaveCount(0);
+    await forward(page);
+    await setup(page).locator('[data-go="cast"]:visible').click();
+    await expect(page).toHaveURL((url) => url.origin === CAST_ORIGIN);
+  });
+
+  test("会場に行く前に、壁と箱の大きさだけを作って残せる", async ({ page }) => {
+    await open(page);
+    await more(page, "display").click();
+    await more(page, "projector").click();
+    await more(page, "projector").click();
+    await next(page).click();
+    await expect(setup(page).locator('[data-go="cast"]')).toHaveCount(2);
+    await expect(setup(page).locator('[data-go="cast"]:visible')).toHaveCount(
+      0
+    );
+    await forward(page);
+    await expect(setup(page).locator("[data-outputs] li")).toHaveCount(2);
+    await forward(page);
+    // ディスプレイの角も、位置をそろえる相手に選べる。
+    await expect(setup(page).locator("[data-thing]")).toHaveText([
+      /ディスプレイ 1/,
+    ]);
+    await add(page, "wall");
+    await size(page, "width").fill("200");
+    await size(page, "height").fill("0");
+    await expect(size(page, "height")).toHaveAttribute("aria-invalid", "");
+    await size(page, "height").fill("150");
+    await size(page, "base").fill("30");
+    await size(page, "name").fill("奥の壁");
+    await expect(status(page)).toHaveText("保存済み");
+    const { scene } = await saved(page);
+    expect(scene.projectors.map((p: { rough?: boolean }) => p.rough)).toEqual([
+      true,
+      true,
+    ]);
+    const [display, made] = scene.solids;
+    expect(made.name).toBe("奥の壁");
+    expect(made.params).toEqual({ w: 2, h: 1.5 });
+    expect(made.pos[1]).toBeCloseTo(0.3 + 0.75, 6);
+    expect(made.pos[0] - 1).toBeGreaterThan(
+      display.pos[0] + display.params.w / 2
+    );
+
+    await page.reload();
+    await expect(setup(page)).toHaveAttribute("data-ready", "true");
+    await forward(page);
+    await forward(page);
+    await expect(size(page, "base")).toHaveValue("30");
+    await setup(page).locator('[data-do="remove"]').click();
+    await expect(setup(page).locator("[data-thing]")).toHaveCount(1);
+    await expect(status(page)).toHaveText("保存済み");
+    expect((await saved(page)).scene.solids).toHaveLength(1);
+  });
 });
 
 test("向きを変えたステージは、並べる画面ではなくエディタで開く", async ({

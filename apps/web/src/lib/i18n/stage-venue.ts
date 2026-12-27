@@ -11,7 +11,6 @@ export const stageVenueMessages = defineMessages(
     steps: "Steps",
     stepOutputs: "Outputs",
     stepPlace: "Sizes and layout",
-    stepMatch: "Match the projectors",
     question: "What will you use at the venue?",
     projector: "Projectors",
     projectorNote: "Cast light onto walls and objects",
@@ -25,7 +24,7 @@ export const stageVenueMessages = defineMessages(
     afterDisplays:
       "Enter each display's size and distances to build the space. You don't need to be at the venue.",
     afterProjectors:
-      "Then find where the projectors are in the stage editor, using reference points and light.",
+      "Then light the corners of walls and objects to find where the projectors are. You can enter the sizes before you go to the venue.",
     next: "Next",
     changeLater: "You can change this later.",
     placeNote: "Enter sizes and distances. The space changes as you type.",
@@ -64,7 +63,6 @@ export const stageVenueMessages = defineMessages(
     castNote: "In Cast, choose which window goes to which display.",
     openEditor: "Edit in the stage editor",
     editorNote: "Turn displays, or add walls and objects.",
-    match: "Match the projectors",
     saving: "Saving…",
     saved: "Saved",
     unsaved: "Not saved yet",
@@ -81,7 +79,6 @@ export const stageVenueMessages = defineMessages(
     steps: "手順",
     stepOutputs: "出力を決める",
     stepPlace: "大きさと並び",
-    stepMatch: "プロジェクタを合わせる",
     question: "会場で使う出力は、いくつありますか？",
     projector: "プロジェクタ",
     projectorNote: "壁や物に光を当てる",
@@ -95,7 +92,7 @@ export const stageVenueMessages = defineMessages(
     afterDisplays:
       "1 台ごとに大きさと間隔を入れると、空間ができます。会場にいなくても作れます。",
     afterProjectors:
-      "プロジェクタの位置は、続けてステージエディタで、基準点と光を使って求めます。",
+      "光を壁や物の角に重ねて、プロジェクタの位置を求めます。壁や物の大きさは、会場に行く前に入れられます。",
     next: "次へ",
     changeLater: "後から変えられます。",
     placeNote: "大きさと間隔を入れます。入れるたびに、空間が変わります。",
@@ -133,7 +130,6 @@ export const stageVenueMessages = defineMessages(
     castNote: "Cast では、どのウィンドウをどの画面に出すかを選びます。",
     openEditor: "ステージエディタで続ける",
     editorNote: "画面の向きを変えたり、壁や物を足したりできます。",
-    match: "プロジェクタを合わせる",
     saving: "保存中…",
     saved: "保存済み",
     unsaved: "まだ保存していません",

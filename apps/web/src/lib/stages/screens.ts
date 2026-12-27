@@ -3,13 +3,17 @@
 export interface ConnectedScreen {
   label: string;
   pixels: [number, number];
+  /** 窓を開く場所。ブラウザの座標での、画面の左上と大きさ。 */
+  place: Place;
 }
-interface Detailed {
-  label: string;
-  width: number;
-  height: number;
+export interface Place {
   left: number;
   top: number;
+  width: number;
+  height: number;
+}
+interface Detailed extends Place {
+  label: string;
   devicePixelRatio: number;
 }
 interface Details {
@@ -32,9 +36,10 @@ export async function connectedScreens(): Promise<ConnectedScreen[] | null> {
   return details.screens
     .filter((s) => s !== details.currentScreen)
     .sort((a, b) => a.left - b.left || a.top - b.top)
-    .map(({ label, width, height, devicePixelRatio: ratio }) => ({
+    .map(({ label, left, top, width, height, devicePixelRatio: ratio }) => ({
       label,
       // OS の拡大縮小を戻し、実際に描く画素の数にする。
       pixels: [Math.round(width * ratio), Math.round(height * ratio)],
+      place: { left, top, width, height },
     }));
 }

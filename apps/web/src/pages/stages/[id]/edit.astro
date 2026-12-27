@@ -1,13 +1,13 @@
 ---
 import EditorPage from "../../../components/stages/EditorPage.astro";
-import { arrangeable } from "../../../lib/stages/display-row";
 import { editorPage } from "../../../lib/stages/editor-page";
+import { venueShaped } from "../../../lib/stages/venue-things";
 export const prerender = false;
 const props = await editorPage(Astro.request, Astro.params.id ?? "", false);
 const setup =
   Astro.url.searchParams.get("start") === "venue" &&
   !!props.stage &&
-  arrangeable(props.stage.scene);
+  venueShaped(props.stage.scene);
 Astro.response.headers.set("Cache-Control", "private, no-store");
 Astro.response.status = props.status;
 ---

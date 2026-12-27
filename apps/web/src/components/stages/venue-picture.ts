@@ -135,3 +135,109 @@ export function venuePicture(
   }
   return `<svg viewBox="0 0 ${view.width} ${view.height}" aria-hidden="true">${floor}${figure}${shapes}${sizes}</svg>`;
 }
+
+/** 物の輪郭とプロジェクタの、右の手前の上から見た略図。 */
+export function thingsPicture(
+  things: readonly { name: string; lines: [Vec3, Vec3][]; on: boolean }[],
+  lamps: readonly { label: string; optics: Optics }[],
+  view: { width: number; height: number }
+): string {
+  const points = [
+    ...things.flatMap((thing) => thing.lines.flat()),
+    ...lamps.map(({ optics }) => optics.pos),
+  ];
+  const ends = ([0, 1, 2] as const).map((k) => {
+    const all = points.map((p) => p[k]);
+    return [k === 1 ? 0 : Math.min(...all), Math.max(...all)] as const;
+  });
+  const target = ends.map(([a, b]) => (a + b) / 2) as Vec3;
+  const size = Math.max(1, Math.hypot(...ends.map(([a, b]) => b - a)));
+  const eye = (far: number): Optics =>
+    opticsOf({
+      pos: [target[0] + far * 0.5, target[1] + far * 0.45, target[2] + far],
+      target,
+      throwRatio: 1.4,
+      mount: "",
+      ...view,
+    });
+  const edge = 28;
+  const fits = (camera: Optics) =>
+    points.every((p) => {
+      const px = project(camera, p);
+      return (
+        px &&
+        px[0] > edge &&
+        px[1] > edge &&
+        px[0] < view.width - edge &&
+        px[1] < view.height - edge
+      );
+    });
+  // 全部が収まるまで、少しずつ下がる。
+  let far = size * 0.6;
+  while (!fits(eye(far)) && far < size * 20) far *= 1.08;
+  const camera = eye(far);
+  const at = (p: Vec3) =>
+    project(camera, p)?.map((n) => Math.round(n * 10) / 10);
+  const line = (a: Vec3, b: Vec3, name: string) => {
+    const [from, to] = [at(a), at(b)];
+    return from && to
+      ? `<line class="${name}" x1="${from[0]}" y1="${from[1]}" x2="${to[0]}" y2="${to[1]}"/>`
+      : "";
+  };
+  const text = (p: Vec3, words: string, dy: number) => {
+    const px = at(p);
+    return px
+      ? `<text x="${px[0]}" y="${px[1]! + dy}">${escaped(words)}</text>`
+      : "";
+  };
+  const [west, east] = [
+    Math.floor(ends[0]![0]) - 1,
+    Math.ceil(ends[0]![1]) + 1,
+  ];
+  const [back, front] = [Math.floor(ends[2]![0]) - 1, Math.ceil(ends[2]![1])];
+  let floor = "";
+  // 遠い物があっても、線の数は増やしすぎない。
+  const step = Math.max(1, Math.ceil(Math.max(east - west, front - back) / 24));
+  for (let x = west; x <= east; x += step)
+    floor += line([x, 0, back], [x, 0, front], "floor");
+  for (let z = back; z <= front; z += step)
+    floor += line([west, 0, z], [east, 0, z], "floor");
+  const shapes = things
+    .map(({ name, lines, on }) => {
+      const top = lines.flat().reduce((a, b) => (b[1] > a[1] ? b : a));
+      const middle = lines
+        .flat()
+        .reduce((sum, p) => [sum[0] + p[0], 0, sum[2] + p[2]] as Vec3, [
+          0, 0, 0,
+        ] as Vec3)
+        .map((n) => n / (lines.length * 2)) as Vec3;
+      return (
+        lines.map(([a, b]) => line(a, b, on ? "edge on" : "edge")).join("") +
+        text([middle[0], top[1], middle[2]], name, -8)
+      );
+    })
+    .join("");
+  const lights = lamps
+    .map(({ label, optics }) => {
+      const px = at(optics.pos);
+      if (!px) return "";
+      const [pitch, yaw] = optics.rot;
+      const way: Vec3 = [
+        -Math.sin(yaw) * Math.cos(pitch),
+        Math.sin(pitch),
+        -Math.cos(yaw) * Math.cos(pitch),
+      ];
+      const ahead = optics.pos.map((n, i) => n + way[i]! * 0.8) as Vec3;
+      const foot: Vec3 = [optics.pos[0], 0, optics.pos[2]];
+      return (
+        line(optics.pos, foot, "floor") +
+        line(optics.pos, ahead, "size") +
+        `<circle class="lamp" cx="${px[0]}" cy="${px[1]}" r="10"/>` +
+        `<text class="number" x="${px[0]}" y="${px[1]! + 4.5}">${label}</text>`
+      );
+    })
+    .join("");
+  return `<svg viewBox="0 0 ${view.width} ${view.height}" aria-hidden="true">${floor}${shapes}${lights}</svg>`;
+}
+const escaped = (words: string) =>
+  words.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
