@@ -5,11 +5,12 @@
  * 受け側は主の窓の作品と同じ使い捨てのオリジンにあり、送り主の文書のとなりで他者のコードが
  * 動いている。
  *
- * - 受け側 → cast は**表示の状態の言い換えだけ**で、操作の合図は持たせない
+ * - 受け側 → cast は**表示の状態と測った値だけ**で、操作の合図は持たせない
  * - cast → 受け側は面とマスクの並びだけ。受け側は送り主を確かめたうえで、値もここで読み直す。
  *   並びの正本は cast の画面にあり、受け側から読み戻さない
  */
 
+import type { Size } from "./cast-geometry";
 import { parseOutputLayout, type OutputLayout } from "./cast-mapping";
 import { unwrap } from "./protocol";
 
@@ -54,17 +55,58 @@ export const RECEIVER_STATES = [
 ] as const;
 export type ReceiverState = (typeof RECEIVER_STATES)[number];
 
-export interface ReceiverMessage {
-  readonly type: "receiver-state";
-  readonly state: ReceiverState;
+/** 受け側が 1 秒ごとに測る値 (#1334)。環境チェックに出すだけで、映像には使わない。 */
+export interface ReceiverMetrics {
+  /** 1 秒あたりの描画の回数。作品と同じイベントループなので、作品が重いと下がる。 */
+  readonly fps: number;
+  /** 映している作品の canvas の画素。映していなければ null。 */
+  readonly content: Size | null;
+}
+
+export type ReceiverMessage =
+  | { readonly type: "receiver-state"; readonly state: ReceiverState }
+  | { readonly type: "receiver-metrics"; readonly metrics: ReceiverMetrics };
+
+/** 画面に出す値として受けられる上限。どの画面でもあり得ない桁を弾く。 */
+const MAX_METRIC = 100_000;
+
+function isMetric(value: unknown): value is number {
+  return (
+    Number.isInteger(value) &&
+    (value as number) >= 0 &&
+    (value as number) <= MAX_METRIC
+  );
+}
+
+function parseMetrics(value: unknown): ReceiverMetrics | null {
+  const { fps, content } = (value ?? {}) as {
+    fps?: unknown;
+    content?: unknown;
+  };
+  if (!isMetric(fps)) return null;
+  if (content === null) return { fps, content };
+  const { width, height } = (content ?? {}) as Partial<Size>;
+  return isMetric(width) && isMetric(height)
+    ? { fps, content: { width, height } }
+    : null;
 }
 
 /** 受け側からの知らせを読む。知らない形はすべて null。 */
 export function parseReceiverMessage(value: unknown): ReceiverMessage | null {
-  const message = unwrap(value) as { type?: unknown; state?: unknown } | null;
-  if (message === null || message.type !== "receiver-state") return null;
-  const state = RECEIVER_STATES.find((known) => known === message.state);
-  return state === undefined ? null : { type: "receiver-state", state };
+  const message = unwrap(value) as {
+    type?: unknown;
+    state?: unknown;
+    metrics?: unknown;
+  } | null;
+  if (message?.type === "receiver-state") {
+    const state = RECEIVER_STATES.find((known) => known === message.state);
+    return state === undefined ? null : { type: "receiver-state", state };
+  }
+  if (message?.type === "receiver-metrics") {
+    const metrics = parseMetrics(message.metrics);
+    return metrics === null ? null : { type: "receiver-metrics", metrics };
+  }
+  return null;
 }
 
 /** cast → 受け側: 映す並び。届くたびに置き換える。 */

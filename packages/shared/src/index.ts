@@ -94,6 +94,7 @@ export type { ShortcutAction, ShortcutEvent } from "./shortcuts";
 
 export {
   CAPTURE_MEDIA,
+  FIXED_CANVAS_SETTINGS,
   CHANNEL,
   ACTIVITY_INTERVAL_MS,
   MIN_RUNNER_PROTOCOL_VERSION,
@@ -102,6 +103,7 @@ export {
   envelope,
   isSupportedRunnerVersion,
   parseCaptureMedia,
+  parseFixedCanvasSetting,
   parseGatedFeatures,
   parseHostMessage,
   parseRunnerMessage,
@@ -109,6 +111,7 @@ export {
 export type {
   AssetUrls,
   CaptureMedia,
+  FixedCanvasSetting,
   ConsoleLevel,
   Envelope,
   HostMessage,
@@ -254,6 +257,7 @@ export {
 export type {
   LayoutMessage,
   ReceiverMessage,
+  ReceiverMetrics,
   ReceiverPlace,
   ReceiverState,
 } from "./cast-receiver";

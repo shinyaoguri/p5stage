@@ -5,7 +5,11 @@
  * 作品の `windowWidth` は変わらず、会場の映像に響かない。
  */
 
-import { SKETCH_ALLOW, SKETCH_VIEW_ALLOW } from "@p5stage/shared";
+import {
+  SKETCH_ALLOW,
+  SKETCH_VIEW_ALLOW,
+  type FixedCanvasSetting,
+} from "@p5stage/shared";
 
 import { PreviewHost } from "../preview-host";
 import type { Program } from "./cast-api";
@@ -30,6 +34,8 @@ export interface MainWindowEvents {
   /** 作品が止まらなくなった (true)・また応えた (false)。 */
   onStalled(stalled: boolean): void;
   onError(message: string): void;
+  /** 上演の固定と違う値を作品が指定した (効いていない)。 */
+  onCanvasFixed(setting: FixedCanvasSetting): void;
 }
 
 export class MainWindow {
@@ -61,6 +67,8 @@ export class MainWindow {
       previewOrigin: runOrigin,
       // 許可は Cast のオリジンに残り、後で映す作品にも効く。他人の作品にはカメラなどを渡さない (#627)。
       allow: program.work.own ? SKETCH_ALLOW : SKETCH_VIEW_ALLOW,
+      projected: true,
+      onCanvasFixed: this.#events.onCanvasFixed,
       onRendered: this.#events.onRendered,
       onStalled: this.#events.onStalled,
       onError: this.#events.onError,

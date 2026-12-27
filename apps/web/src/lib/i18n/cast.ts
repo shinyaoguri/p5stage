@@ -76,6 +76,30 @@ export const castMessages = defineMessages(
       "Can't read this sketch's picture. An external image may not allow it",
     failed: "This window can't draw the picture. WebGL isn't available",
     picture: "Projected picture",
+    // 環境チェック
+    checks: "Setup check",
+    warnings: (count: number) =>
+      `${count} ${count === 1 ? "warning" : "warnings"}`,
+    windowSize: (size: string) => `${size}, same as the projector`,
+    screenMismatch: (screen: string, output: string) =>
+      `The screen is ${screen}, but the output is ${output}. The picture is scaled to fit`,
+    notFullscreen: (size: string) =>
+      `Not full screen (${size}). Double-click the window`,
+    displayScale: (percent: number) => `Display scaling ${percent}%`,
+    slow: (fps: number) => `${fps} fps. Motion may look rough`,
+    notDrawing: "Not drawing. Check that the window isn't covered",
+    browserOk: "Browser: Chrome or Chromium-based",
+    browserUntested:
+      "Use Chrome. In this browser, blackout may not work if a sketch freezes",
+    resizedContain: (work: string, canvas: string) =>
+      `Fitting a ${work} sketch into ${canvas}`,
+    resizedCover: (work: string, canvas: string) =>
+      `Filling ${canvas} with a ${work} sketch. Its edges are cut off`,
+    resizedStretch: (work: string, canvas: string) =>
+      `Stretching a ${work} sketch to ${canvas}`,
+    pixelDensityFixed: "The sketch's pixelDensity() is ignored. It's always 1",
+    drawingBufferFixed:
+      "The sketch's preserveDrawingBuffer: false is ignored. It would project black",
     // マッピング
     outputOf: "Output",
     fit: "Sketch size",
@@ -167,6 +191,28 @@ export const castMessages = defineMessages(
       "この作品の映像は読み取れません (外部の画像が読み取りを許していない可能性があります)",
     failed: "この窓では映像を描けません (WebGL を使えません)",
     picture: "投影する映像",
+    checks: "環境チェック",
+    warnings: (count) => `警告 ${count} 件`,
+    windowSize: (size) => `${size} (プロジェクタと同じ)`,
+    screenMismatch: (screen, output) =>
+      `画面は ${screen} で、出力の ${output} と違います。大きさを合わせて映しています`,
+    notFullscreen: (size) =>
+      `全画面ではありません (${size})。窓をダブルクリックしてください`,
+    displayScale: (percent) => `画面の拡大率 ${percent}%`,
+    slow: (fps) => `${fps} fps。動きが粗く見えることがあります`,
+    notDrawing: "描画が止まっています。窓が隠れていないか確かめてください",
+    browserOk: "ブラウザ: Chrome 系",
+    browserUntested:
+      "Chrome を使ってください。このブラウザでは、作品が止まらなくなるとブラックアウトできないことがあります",
+    resizedContain: (work, canvas) =>
+      `作品 ${work} を、${canvas} に収めて映しています`,
+    resizedCover: (work, canvas) =>
+      `作品 ${work} で、${canvas} を埋めています。端が切れます`,
+    resizedStretch: (work, canvas) =>
+      `作品 ${work} を、${canvas} に引き伸ばして映しています`,
+    pixelDensityFixed: "作品の pixelDensity() は効きません。いつも 1 です",
+    drawingBufferFixed:
+      "作品の preserveDrawingBuffer: false は効きません。効くと黒く映ります",
     outputOf: "出力",
     fit: "作品の大きさ",
     contain: "収める",

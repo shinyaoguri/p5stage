@@ -2,6 +2,7 @@
 
 import {
   castRunOrigin,
+  type FixedCanvasSetting,
   type OutputLayout,
   type ReceiverState,
   type SketchOriginTemplate,
@@ -11,6 +12,11 @@ import { castMessages } from "../../lib/i18n/cast";
 import type { Stage } from "../../lib/stages/model";
 import { apiMessage, pageLocale } from "../ui/page-locale";
 import { CastApi, readWorkReference, type CastWork } from "./cast-api";
+import {
+  outputChecks,
+  performanceChecks,
+  type Check,
+} from "./environment-check";
 import { MainWindow, VIRTUAL_CANVAS } from "./main-window";
 import { MappingEditor } from "./mapping";
 import { MappingPanel } from "./mapping-panel";
@@ -65,6 +71,8 @@ export function setUpConsole(root: HTMLElement): void {
   /** 主の窓・出力窓で気付いたこと。 */
   let stalled = false;
   let warning = "";
+  /** 映している作品が指定して、上演では効かなかったもの。 */
+  const fixed = new Set<FixedCanvasSetting>();
 
   const main = new MainWindow(part("frame"), part("canvas"), {
     onRendered: () => {
@@ -77,6 +85,10 @@ export function setUpConsole(root: HTMLElement): void {
     },
     onError: (message) => {
       warning = message;
+      render();
+    },
+    onCanvasFixed: (setting) => {
+      fixed.add(setting);
       render();
     },
   });
@@ -129,6 +141,7 @@ export function setUpConsole(root: HTMLElement): void {
         if (runTemplate === null) return;
         rendered = false;
         stalled = false;
+        fixed.clear();
         // 前の作品の知らせを残さない。出力窓を開けなかった知らせは、開くまで残す。
         if (openOutputs().length > 0) warning = "";
         // 読み込むたびに使い捨てのオリジンを替える。前の作品が止まらなくなっていても道連れに
@@ -141,6 +154,7 @@ export function setUpConsole(root: HTMLElement): void {
         for (const output of outputs) output.black(on);
       },
       end() {
+        fixed.clear();
         showOn(null);
         for (const output of outputs) {
           output.black(false);
@@ -201,14 +215,49 @@ export function setUpConsole(root: HTMLElement): void {
 
     const count = `${openOutputs().length}/${outputs.length}`;
     part("output-count").textContent = count;
+    const warnings = renderOutputs();
+    part("output-warnings").textContent = `!${warnings}`;
+    part("output-warnings").hidden = warnings === 0;
     find('[data-panel-toggle="output"]').setAttribute(
       "aria-label",
-      t.outputCount(count)
+      warnings === 0
+        ? t.outputCount(count)
+        : `${t.outputCount(count)} · ${t.warnings(warnings)}`
     );
-    renderOutputs();
   }
 
-  function renderOutputs(): void {
+  /** 環境チェックの行を書き、警告の数を返す。 */
+  function renderChecks(list: Element, checks: readonly Check[]): number {
+    // 毎秒届く値で、変わらない行まで作り直さない。
+    while (list.children.length > checks.length)
+      list.lastElementChild!.remove();
+    checks.forEach(({ level, text }, index) => {
+      const row = (list.children[index] ??
+        list.appendChild(document.createElement("li"))) as HTMLElement;
+      if (row.dataset.level !== level) row.dataset.level = level;
+      if (row.textContent !== text) row.textContent = text;
+    });
+    return checks.filter(({ level }) => level === "warn").length;
+  }
+
+  /** 出力の一覧と環境チェックを書き、警告の数を返す。 */
+  function renderOutputs(): number {
+    const { canvas, fit } = editor.mapping;
+    let warnings = renderChecks(
+      part("checks"),
+      performanceChecks(
+        {
+          userAgent: navigator.userAgent,
+          content:
+            outputs.find(({ metrics }) => metrics !== null)?.metrics?.content ??
+            null,
+          canvas,
+          fit,
+          fixed,
+        },
+        t
+      )
+    );
     const list = part("outputs");
     const row = find<HTMLTemplateElement>('[data-part="output-row"]').content;
     while (list.children.length > outputs.length) {
@@ -226,11 +275,11 @@ export function setUpConsole(root: HTMLElement): void {
     }
     outputs.forEach((output, index) => {
       const item = list.children[index]!;
-      const { width, height } = editor.mapping.outputs[index]!.size;
+      const { size } = editor.mapping.outputs[index]!;
       const name = t.outputName(index + 1);
       item.querySelector('[data-part="output-name"]')!.textContent = name;
       item.querySelector('[data-part="output-size"]')!.textContent =
-        `${width}×${height}`;
+        `${size.width}×${size.height}`;
       const button = item.querySelector('[data-control="output"]')!;
       button.textContent = output.isOpen ? t.close : t.open;
       button.setAttribute(
@@ -245,7 +294,12 @@ export function setUpConsole(root: HTMLElement): void {
             ? t.opened
             : RECEIVER_LABELS[output.receiverState]
       );
+      warnings += renderChecks(
+        item.querySelector('[data-part="output-checks"]')!,
+        outputChecks(size, output.view, output.metrics, t)
+      );
     });
+    return warnings;
   }
 
   function openOutput(index: number): void {
