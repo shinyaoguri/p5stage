@@ -3,6 +3,7 @@
  * マッピングの編集面のツール列 (#1225。骨格は #873 の案 D)。何を選んでいるかと、数値での指定。
  * 動きは `scripts/cast/mapping-panel.ts`、つまみで動かす枠は `OutputMap.astro`。
  */
+import { MAPPING_NAME_MAX_LENGTH } from "../../lib/cast/mappings";
 import { castMessages } from "../../lib/i18n/cast";
 
 const t = castMessages(Astro.locals.locale);
@@ -19,6 +20,45 @@ const SOURCE_FIELDS = [
 ---
 
 <div class="mapping-tools" data-map="tools">
+  <form class="mapping-saves" data-map="saves" hidden>
+    <label class="mapping-row" data-map="list-row" hidden>
+      {t.savedMappings}
+      <select class="field field-dense" data-map="save-list"></select>
+    </label>
+    <label class="mapping-row">
+      {t.mappingName}
+      <input
+        type="text"
+        class="field field-dense"
+        data-map="save-name"
+        autocomplete="off"
+        maxlength={MAPPING_NAME_MAX_LENGTH}
+        pattern=".*\S.*"
+        required
+      />
+    </label>
+    <div class="mapping-buttons">
+      <button
+        type="submit"
+        class="button button-primary button-dense"
+        data-map="save"
+      >
+        {t.save}
+      </button>
+      <button type="button" class="button button-dense" data-map="save-new">
+        {t.saveNew}
+      </button>
+      <button type="button" class="button button-dense" data-map="revert">
+        {t.revert}
+      </button>
+    </div>
+    <p class="mapping-note" data-map="save-state" role="status"></p>
+    <p class="mapping-notice" data-map="save-notice" role="alert" hidden></p>
+  </form>
+  <p class="mapping-note" data-map="no-stage">
+    {t.needsStage}
+  </p>
+
   <label class="mapping-row" data-map="output-row" hidden>
     {t.outputOf}
     <select class="field field-dense" data-map="output"></select>
@@ -91,13 +131,19 @@ const SOURCE_FIELDS = [
       {t.removeFace}
     </button>
   </div>
-  <p class="mapping-note">{t.notSaved}</p>
 </div>
 
 <style>
   .mapping-tools {
     display: grid;
     gap: calc(var(--unit) * 1.5);
+  }
+
+  .mapping-saves {
+    display: grid;
+    gap: var(--unit);
+    padding-bottom: calc(var(--unit) * 1.5);
+    border-bottom: var(--stroke-rule) solid var(--rule);
   }
 
   .mapping-row {
@@ -150,6 +196,14 @@ const SOURCE_FIELDS = [
   .mapping-row[hidden],
   .mapping-fields[hidden] {
     display: none;
+  }
+
+  .mapping-saves p {
+    margin: 0;
+  }
+
+  .mapping-notice {
+    color: var(--warn);
   }
 
   .mapping-note {

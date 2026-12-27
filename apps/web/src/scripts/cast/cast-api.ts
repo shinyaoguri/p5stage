@@ -2,6 +2,11 @@
 
 import type { AssetUrls, SketchFiles } from "@p5stage/shared";
 
+import type {
+  MappingInput,
+  MappingSummary,
+  StoredMapping,
+} from "../../lib/cast/mappings";
 import type { CastWork } from "../../lib/cast/work-access";
 import { castMessages } from "../../lib/i18n/cast";
 import { splitLocale } from "../../lib/i18n/locale";
@@ -17,9 +22,24 @@ export type { CastWork };
  * - `login` ログインが要る
  * - `closed` この環境では Cast を使えない (公開段階)
  * - `work` 作品を映せない (見つからない・公開されていない・中身が無い)
+ * - `mapping` マッピングを開けない・保存できない
  * - `offline` 通信できず分からない
  */
-export type RefusalKind = "login" | "closed" | "work" | "offline";
+export type RefusalKind = "login" | "closed" | "work" | "mapping" | "offline";
+
+/** マッピングの API が断る符号 (#1349)。 */
+const MAPPING_ERRORS: ReadonlySet<unknown> = new Set([
+  "conflict",
+  "creation_limit",
+  "daily_create_limit",
+  "invalid_input",
+  "mapping_unreadable",
+  "needs_beta",
+  "not_found",
+  "production_only",
+  "terms_required",
+  "too_large",
+]);
 
 export interface Refusal {
   readonly kind: RefusalKind;
@@ -53,7 +73,9 @@ function refusalOf(status: number, body: unknown): Refusal {
         ? "closed"
         : error === "work_unavailable" || error === "work_not_ready"
           ? "work"
-          : null;
+          : MAPPING_ERRORS.has(error)
+            ? "mapping"
+            : null;
   return kind === null || message === null ? OFFLINE : { kind, message };
 }
 
@@ -95,6 +117,49 @@ export class CastApi {
       headers: { "Content-Type": "application/json" },
       body: "{}",
       signal,
+    });
+  }
+
+  /** そのステージに自分が保存したマッピング。新しい順。 */
+  async ownMappings(stage: string): Promise<Answer<readonly MappingSummary[]>> {
+    const answer = await this.#call<{ mappings: MappingSummary[] }>(
+      `/api/cast/mappings?stage=${encodeURIComponent(stage)}`
+    );
+    return answer.ok ? { ok: true, value: answer.value.mappings } : answer;
+  }
+
+  mapping(id: string): Promise<Answer<StoredMapping>> {
+    return this.#call(`/api/cast/mappings/${encodeURIComponent(id)}`);
+  }
+
+  createMapping(
+    stage: string,
+    input: MappingInput
+  ): Promise<Answer<StoredMapping>> {
+    return this.#send(
+      "POST",
+      `/api/cast/mappings?stage=${encodeURIComponent(stage)}`,
+      input
+    );
+  }
+
+  /** `revision` は読んだときの番号。先に別の保存があれば断られる。 */
+  updateMapping(
+    id: string,
+    revision: number,
+    input: MappingInput
+  ): Promise<Answer<StoredMapping>> {
+    return this.#send("PUT", `/api/cast/mappings/${encodeURIComponent(id)}`, {
+      ...input,
+      revision,
+    });
+  }
+
+  #send<T>(method: string, path: string, body: unknown): Promise<Answer<T>> {
+    return this.#call(path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
     });
   }
 

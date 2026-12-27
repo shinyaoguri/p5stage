@@ -3,6 +3,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  createStage,
   createWork,
   openConsole,
   relayCastApi,
@@ -11,6 +12,7 @@ import {
 } from "../cast-stage";
 import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
+import { exhibition } from "../stage-example";
 import { MOTION_VIEWPORT, captureFor, settle, type ShotArea } from "./capture";
 
 const SHOTS = [
@@ -41,7 +43,8 @@ const SHOTS = [
   },
   {
     file: "cast-mapping.png",
-    caption: "Cast — マッピング。面 2 つの四隅とマスクを合わせている画面 #1225",
+    caption:
+      "Cast — マッピング。面 2 つの四隅とマスクを合わせ、ステージごとに保存する画面 #1225 #1349",
   },
   {
     file: "cast-mapped-output.png",
@@ -179,8 +182,12 @@ function scenes(): void {
       await page.goto("/edit");
       await login(page);
       const work = await createWork(page, "tidal-orbit", "public", orbit(190));
+      const stage = await createStage(page, "展示室", {
+        ...exhibition,
+        projectors: [exhibition.projectors[0]!],
+      });
       await relayCastApi(page);
-      await openConsole(page);
+      await openConsole(page, stage);
       await selectWork(page, work);
       const output = await startInNewOutput(page);
       await page.locator('[data-panel-toggle="mapping"]').click();

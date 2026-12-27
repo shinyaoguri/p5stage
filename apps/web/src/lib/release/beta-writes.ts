@@ -24,6 +24,8 @@ export const API_WRITES: Readonly<Record<string, WritePlace>> = {
   "DELETE /api/assets/[sha256]": "production",
   "PUT /api/assets/[sha256]": "anywhere",
   "POST /api/auth/logout": "anywhere",
+  "POST /api/cast/mappings": "anywhere",
+  "PUT /api/cast/mappings/[id]": "anywhere",
   "POST /api/cast/works/[id]/perform": "anywhere",
   "POST /api/sketches": "anywhere",
   "DELETE /api/sketches/[id]": "production",
