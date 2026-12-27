@@ -36,6 +36,33 @@
   display: none;
 }
 
+/* 並べ替えの一覧 (コレクション — #397、中の作品 — #1417)。題と「上へ / 下へ」を 1 行に並べる。 */
+.order-list {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.order-item {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.order-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.order-buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.375rem;
+}
+
 /* 失敗は色だけに頼らず、太字でも区別する。 */
 .studio-status[data-kind="error"] {
   color: var(--accent);

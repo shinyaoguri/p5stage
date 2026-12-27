@@ -123,6 +123,7 @@ interface EntryRow extends SketchWithOwnerRow {
   readonly entry_hide_code: number;
   readonly entry_award: string | null;
   readonly entry_award_rank: number | null;
+  readonly entry_position: number | null;
 }
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
@@ -1327,6 +1328,36 @@ export async function reorderCollections(
 }
 
 /**
+ * コレクションの中の作品を並べ替える (#1417)。`orderedIds` の順に position を 0 から振り、
+ * 含まれない行の position は外す (後ろへ、今までの並びで付く)。空の配列なら元の並びに戻る。
+ * 主催でなければ・そのスタジオのコレクションでなければ・行が 1 つも無ければ false。
+ *
+ * 出した時刻・版・種類には触らない。1 つの文で書くので、半端な並びは残らない。
+ */
+export async function reorderEntries(
+  db: D1Database,
+  studioId: string,
+  collectionId: string,
+  hostId: number,
+  orderedIds: readonly string[]
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE studio_entries
+          SET position = (SELECT j.key FROM json_each(?) j
+                           WHERE j.value = studio_entries.sketch_id)
+        WHERE collection_id = ?
+          AND EXISTS (SELECT 1 FROM studio_collections c
+                       WHERE c.id = studio_entries.collection_id
+                         AND c.studio_id = ?)
+          AND ${IS_HOST}`
+    )
+    .bind(JSON.stringify(orderedIds), collectionId, studioId, studioId, hostId)
+    .run();
+  return result.meta.changes > 0;
+}
+
+/**
  * コレクションを消す。中に出された作品の行も一緒に消える (作品そのものは消えない)。
  * 主催でなければ (そのスタジオのコレクションでなければ) 何も起きず false。
  *
@@ -1607,6 +1638,8 @@ export interface StudioPageEntry {
    * null** — 外に開いたスタジオでも、所属者の間のやり取りは件数も外に出さない。
    */
   readonly feedbackCount: number | null;
+  /** 主催が並べ替えた行か (#1417)。並べ替えの後に出された行は false で、その後ろに付く。 */
+  readonly placed: boolean;
 }
 
 /** スタジオのページに出す雛形 (#276 / ADR 0060)。 */
@@ -1620,7 +1653,7 @@ export interface StudioPageTemplate {
 
 export interface StudioPageCollection {
   readonly collection: StudioCollection;
-  /** 主催のピックを先に、その後は出された古い順。 */
+  /** 主催が並べ替えた順。並べ替えていない行はその後ろに、ピックを先に、出された古い順。 */
   readonly entries: readonly StudioPageEntry[];
   /**
    * 雛形。無ければ null。**所属者にだけ返す** — URL を知る人にも見せるスタジオで、
@@ -1773,13 +1806,15 @@ export async function loadStudioPage(
                 e.exposed AS entry_exposed,
                 e.hide_code AS entry_hide_code,
                 e.award AS entry_award,
-                e.award_rank AS entry_award_rank
+                e.award_rank AS entry_award_rank,
+                e.position AS entry_position
            FROM studio_entries e
            JOIN studio_collections c ON c.id = e.collection_id
            JOIN sketches s ON s.id = e.sketch_id
            JOIN users u ON u.id = s.owner_id
           WHERE c.studio_id = ? AND s.deleted_at IS NULL
-          ORDER BY e.kind = 'pick' DESC, e.added_at, e.sketch_id`
+          ORDER BY e.position IS NULL, e.position,
+                   e.kind = 'pick' DESC, e.added_at, e.sketch_id`
       )
       .bind(studioId),
     // 雛形は削除されても (tombstone) 返す。ページは「削除されました」と出す。
@@ -1871,6 +1906,7 @@ export async function loadStudioPage(
           : (feedbackCounts.get(
               feedbackCountKey(row.entry_collection_id, row.id)
             ) ?? 0),
+      placed: row.entry_position !== null,
     });
   }
   // 印の順に先頭へ。印を見せない人のリストは印がどれも null なので、並びは変わらない。

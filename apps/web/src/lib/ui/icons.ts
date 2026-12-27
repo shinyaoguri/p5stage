@@ -25,6 +25,7 @@ export const ICONS = {
   import: decorative(lucide.Upload),
   download: decorative(lucide.Download),
   visibility: decorative(lucide.Eye),
+  reorder: decorative(lucide.ArrowUpDown),
   settings: decorative(lucide.Settings),
   fullscreen: decorative(lucide.Maximize),
   exitFullscreen: decorative(lucide.Minimize),
