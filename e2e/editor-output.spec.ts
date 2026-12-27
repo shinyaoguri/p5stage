@@ -15,49 +15,101 @@ async function run(page: Page, code: string) {
   await expectGeneration(page, 2);
 }
 
-test("直近のエラーを残して最新行を表示し、履歴は開いた時だけ末尾へ進む", async ({
+test("最後のエラーを下端に残し、読み返している間は末尾へ動かさない", async ({
   page,
 }) => {
   await run(
     page,
     `console.error("boom");console.error("boom");for(let i=0;i<=200;i++)console.log("frame "+i);
-  addEventListener("message",e=>{if(e.data==="append")console.log("another")})`
+  addEventListener("message",e=>{if(e.data==="append")console.log("another");if(e.data==="fail")console.error("later")})`
   );
+  const send = (message: string) =>
+    page
+      .frames()
+      .find((f) => f.url() === "about:srcdoc")!
+      .evaluate((data) => window.postMessage(data, "*"), message);
   const panel = consolePanel(page);
-  await expect(panel.locator(".console-panel-count")).toContainText("203 件");
-  await expect(panel.locator(".console-panel-toggle")).toHaveAttribute(
-    "aria-expanded",
-    "false"
-  );
+  const history = panel.locator(".console-history");
+  // 200 行から外れたエラーも残り、最新の行も操作なしで見えている。
   await expect(panel.getByRole("status")).toHaveText("boom");
-  await expect(panel.locator(".console-latest")).toHaveText("frame 200");
+  await expect(panel.locator(".console-pinned .console-line-count")).toHaveText(
+    "2"
+  );
   await expect(consoleLines(page)).toHaveCount(200);
-  await expect(page.locator("#editor")).toContainText("boom");
+  await expect(consoleLines(page).last()).toHaveText("frame 200");
+  await expect(consoleLines(page).last()).toBeInViewport();
   expect(
     await page.evaluate(
       () => document.activeElement?.closest("#editor") !== null
     )
   ).toBe(true);
-  await panel.locator(".console-panel-toggle").click();
-  const history = panel.locator(".console-history");
-  await expect(history).toBeVisible();
-  await expect(history.locator(".console-archived")).toContainText("boom");
-  expect(await history.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  // 件数と消去は、触れるまで見えない。
+  const head = panel.locator(".console-panel-head");
+  await expect(head).toHaveCSS("opacity", "0");
+  await consoleLines(page).last().locator(".console-line-message").hover();
+  await expect(head).toHaveCSS("opacity", "1");
+  await expect(panel.locator(".console-panel-count")).toContainText("203 件");
+
   await history.evaluate((el) => {
     el.scrollTop = 0;
   });
-  await page
-    .frames()
-    .find((f) => f.url() === "about:srcdoc")!
-    .evaluate(() => window.postMessage("append", "*"));
+  await send("append");
   await expect(consoleLines(page).last()).toHaveText("another");
   expect(await history.evaluate((el) => el.scrollTop)).toBe(0);
+  // 新しいエラーは固定した所だけに出し、並びには重ねない。
+  await send("fail");
+  await expect(panel.getByRole("status")).toHaveText("later");
+  await expect(consoleLines(page).last()).toBeHidden();
+  // 次のエラーが来たら、前のエラーは並びへ戻る。
+  await send("append");
+  await expect(consoleLines(page).last()).toBeVisible();
+
+  await page.mouse.move(100, 300);
+  await expect(head).toHaveCSS("opacity", "0");
+  await history.focus();
+  await expect(head).toHaveCSS("opacity", "1");
   await panel.getByRole("button", { name: "消去" }).click();
   await expect(panel).toBeHidden();
-  await expect(panel).not.toContainText("boom");
+  await expect(panel).not.toContainText("later");
 });
 
-test("分割と高さが縮んだ画面でエラーとコードの下端を守る", async ({ page }) => {
+test("文字の無い所のクリックはコードへ通り、最終行は出力の上まで送れる", async ({
+  page,
+}) => {
+  await run(
+    page,
+    'console.log("a");console.log("b");console.error("c");' +
+      "\n// line".repeat(80)
+  );
+  await page.locator("#inspect-close").click();
+  await expect(consolePanel(page)).toBeVisible();
+  const blank = await page.locator("#console").evaluate((el) => {
+    const line = el
+      .querySelector(".console-line:not([hidden])")!
+      .getBoundingClientRect();
+    const target = document.elementFromPoint(line.right - 60, line.top + 8);
+    return target?.closest("#editor") != null;
+  });
+  expect(blank).toBe(true);
+
+  await page.mouse.move(200, 300);
+  await page.mouse.wheel(0, 5000);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const bottoms = [
+          ...document.querySelectorAll("#editor .view-lines .view-line"),
+        ].map((el) => el.getBoundingClientRect().bottom);
+        return (
+          document.querySelector("#console")!.getBoundingClientRect().top -
+          Math.max(...bottoms)
+        );
+      })
+    )
+    .toBeGreaterThanOrEqual(0);
+});
+
+test("分割と高さが縮んだ画面で、出力が欄からはみ出さない", async ({ page }) => {
   await run(page, 'console.error("long ".repeat(150));console.log("frame");');
   await expect(consolePanel(page)).toBeVisible();
   await page.locator("#view-split").click();
@@ -71,17 +123,17 @@ test("分割と高さが縮んだ画面でエラーとコードの下端を守�
         gap:
           (innerWidth > 600 ? rect("#stage").left : innerWidth) - output.right,
         left: output.left,
-        space: output.top - rect("#editor").bottom,
+        bottom: innerHeight - output.bottom,
         editor: rect("#editor").height,
         error: rect(".console-summary-error").height,
       };
     });
     expect(bounds.gap).toBeCloseTo(8, 0);
     expect(bounds.left).toBeGreaterThanOrEqual(0);
-    expect(bounds.space).toBeGreaterThanOrEqual(0);
+    expect(bounds.bottom).toBeGreaterThanOrEqual(0);
     expect(bounds.editor).toBeGreaterThan(30);
     expect(bounds.error).toBeGreaterThan(0);
-    expect(bounds.error).toBeLessThanOrEqual(36);
+    expect(bounds.error).toBeLessThanOrEqual(64);
   }
 });
 

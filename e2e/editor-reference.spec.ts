@@ -195,7 +195,7 @@ test("上下分割では出力と資料を開いたまま、設定・閉じる�
     'console.error("boom");console.log("next");'
   );
   await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(page.locator(".console-latest")).toHaveText("next");
+  await expect(page.locator(".console-line-message").last()).toHaveText("next");
   await page.locator("#view-split").click();
   await show(page);
   await page.locator("#reference-pin").click();
