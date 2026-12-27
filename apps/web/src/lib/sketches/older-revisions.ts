@@ -58,8 +58,7 @@ import {
   type OlderCommits,
 } from "./older-revisions-plan";
 import { findReplacement } from "./revision-aliases";
-import { listRevisions } from "./revision-log";
-import { REVISION_RETENTION } from "./revision-view";
+import { listHeldRevisions, startsAtRevision } from "./revision-log";
 import type { Sketch } from "./sketch";
 
 /** 1 回の要求で辿る一覧のページの上限 (100 件 × 100 = 1 万版)。 */
@@ -70,6 +69,14 @@ export const MAX_PAGES = 100;
  * 取れたページはキャッシュに残るので、次の要求が続きから辿る。
  */
 export const MAX_FETCH_PAGES = 20;
+
+/**
+ * この時刻より後に作られた作品は、Gist の最初の版から台帳に載っている (#914)。
+ *
+ * 外で作られた Gist を作品にする道 (ADR 0012) は ADR 0115 でやめ、片付けた版の印も #748 から
+ * 必ず残る。それより前の作品は見分けが付かないので、今までどおり Gist の一覧で確かめる。
+ */
+export const LEDGER_COMPLETE_SINCE = Date.UTC(2026, 11, 28);
 
 /** 一覧のページを持つ秒数。世代が鍵に入っているので、主に古い世代を捨てるための期限。 */
 const LIST_TTL_SECONDS = 24 * 60 * 60;
@@ -531,7 +538,7 @@ export type OlderRevisionList =
  * `before` より古い版を `limit` 件まで (新しい順 — ADR 0109 決定 6 のシークバーが左へ伸ばす分)。
  * `before` が null なら新しい方から。
  *
- * 台帳の窓 (最新 N 行) の中は台帳から、窓を使い切ったら窓の最古より古い版を Gist の一覧から
+ * 台帳の窓 (`listHeldRevisions`) の中は台帳から、窓を使い切ったら窓の最古より古い版を Gist の一覧から
  * 続ける。境目では SHA で重複を除く。窓の中は作品ページの履歴と同じく区切りで絞り、
  * Gist の側は作品の顔より古いコミットだけ (`older-revisions-plan.ts`)。
  *
@@ -558,7 +565,7 @@ export async function listOlderRevisions(
   const visibleThrough = showsLiveMark(sketch)
     ? undefined
     : sketch.sealedThrough;
-  const window = await listRevisions(deps.db, gistId, REVISION_RETENTION);
+  const window = await listHeldRevisions(deps.db, gistId, deps.now());
   // 付け直した版の旧い ID は窓にも Gist の一覧にも無い。新しい ID に直してから続ける
   // (#1173・#1183)。
   const start =
@@ -579,6 +586,16 @@ export async function listOlderRevisions(
 
   const subject = historySubject(sketch);
   if (subject === null) return { kind: "ok", entries, more: false };
+  // 窓が最初の版まで届いていれば、その先は無い。無いことを確かめるためだけに、Gist の一覧を
+  // 先頭から窓の端まで読まない (#914)。
+  const oldest = pick.kind === "window" ? window.at(-1) : undefined;
+  if (
+    oldest !== undefined &&
+    sketch.createdAt >= LEDGER_COMPLETE_SINCE &&
+    (await startsAtRevision(deps.db, gistId, oldest.revision))
+  ) {
+    return { kind: "ok", entries, more: false };
+  }
   if (below !== null && (await isPendingRevision(deps.db, gistId, below))) {
     const pending = await listPendingBelow(
       deps.db,

@@ -27,6 +27,7 @@ import {
   prependOlder,
   revisionFromSearch,
   scrubPosition,
+  scrubTicks,
   scrubUrl,
   type ScrubEntry,
 } from "../../lib/sketches/revision-scrub";
@@ -246,13 +247,10 @@ export class RevisionScrubber {
     const count = this.#timeline.length;
     this.#range.max = String(count - 1);
     this.#ticks.replaceChildren(
-      ...this.#timeline.map((_, index) => {
+      ...scrubTicks(count).map((position) => {
         const tick = document.createElement("span");
         tick.className = "sketch-scrub-tick";
-        tick.style.setProperty(
-          "--scrub-pos",
-          String(scrubPosition(index, count))
-        );
+        tick.style.setProperty("--scrub-pos", String(position));
         return tick;
       })
     );

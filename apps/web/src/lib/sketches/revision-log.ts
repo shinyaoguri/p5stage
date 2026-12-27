@@ -12,6 +12,11 @@
  */
 
 import { notReplacedSql } from "./revision-aliases";
+import {
+  RECENT_RETENTION_LIMIT,
+  recentSince,
+  REVISION_RETENTION,
+} from "./revision-view";
 
 /** 台帳の 1 行。 */
 export interface RevisionEntry {
@@ -237,6 +242,65 @@ export async function listRevisions(
     .all<RevisionRow>();
 
   return results.map(toEntry);
+}
+
+/**
+ * 台帳の窓 (`recentSince` のコメント) を新しい順に引く (#701・#914)。先頭から途切れずに持っている
+ * 範囲で、この外の台帳の行は飛び飛びに残った止めた版かもしれない。
+ *
+ * 窓の広さは、片付け (`revision-retention.ts`) と同じく付け直された旧い版も含めた行で数え、
+ * 並べるときに旧い版を除く。
+ */
+export async function listHeldRevisions(
+  db: D1Database,
+  gistId: string,
+  now: number
+): Promise<RevisionEntry[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT revision, created_at, ran_at
+         FROM (SELECT gist_id, revision, created_at, ran_at,
+                      ROW_NUMBER() OVER (ORDER BY created_at DESC, revision DESC) AS place
+                 FROM gist_revisions
+                WHERE gist_id = ?1
+                ORDER BY created_at DESC, revision DESC
+                LIMIT ?2) AS w
+        WHERE (place <= ?3 OR created_at >= ?4)
+          AND ${notReplacedSql("w")}
+        ORDER BY place`
+    )
+    .bind(gistId, RECENT_RETENTION_LIMIT, REVISION_RETENTION, recentSince(now))
+    .all<RevisionRow>();
+
+  return results.map(toEntry);
+}
+
+/**
+ * `oldest` より古い版が、これまで 1 つも無かったか (#914)。
+ *
+ * 片付けは消す版の月を同じ batch で `gist_save_months` に残すので、印が無く、台帳にもこれより古い行が
+ * 無ければ、この Gist は `oldest` から始まっている。Gist が p5stage の外で先に作られた作品と、印が
+ * できる前に片付いた作品では言えない (`older-revisions.ts` の `LEDGER_COMPLETE_SINCE`)。
+ */
+export async function startsAtRevision(
+  db: D1Database,
+  gistId: string,
+  oldest: string
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS older
+        WHERE EXISTS (SELECT 1 FROM gist_save_months WHERE gist_id = ?1)
+           OR EXISTS (SELECT 1 FROM gist_revisions r
+                       WHERE r.gist_id = ?1
+                         AND (r.created_at, r.revision) < (
+                               SELECT b.created_at, b.revision FROM gist_revisions b
+                                WHERE b.gist_id = ?1 AND b.revision = ?2)
+                         AND ${notReplacedSql("r")})`
+    )
+    .bind(gistId, oldest)
+    .first();
+  return row === null;
 }
 
 /**

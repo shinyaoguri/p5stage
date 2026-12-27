@@ -42,7 +42,11 @@ import { env } from "cloudflare:workers";
 import { tokyoDate } from "../users/activity";
 
 import { packKey, revisionKey } from "./revision-store";
-import { REVISION_RETENTION } from "./revision-view";
+import {
+  RECENT_RETENTION_LIMIT,
+  recentSince,
+  REVISION_RETENTION,
+} from "./revision-view";
 
 /** 1 起動の上限。テストは小さくした値を渡して、複数回の起動を短く回す。 */
 export interface RetentionLimits {
@@ -117,27 +121,49 @@ const PINNED = `(r.revision IS s.current_revision
                                   WHERE e.sketch_id = s.id
                                     AND m.pack = r.pack))))`;
 
+/** 作品 `s` の台帳の、新しい方から `n` + 1 番目の行。`n` 版以下なら行が無い。 */
+const nthNewest = (n: string): string => `SELECT n.created_at, n.revision
+                         FROM gist_revisions n
+                        WHERE n.gist_id = s.gist_id
+                        ORDER BY n.created_at DESC, n.revision DESC
+                        LIMIT 1 OFFSET ${n}`;
+
 /**
- * 台帳の行 `r` が新しい方から N 版の外にあるか。N + 1 番目の版 (並びは台帳の時刻、同じ
- * 時刻は SHA) 以前の行。N 版以下なら副問い合わせが NULL を返して偽になる。`?2` が N。
+ * 作品 `s` の、窓 (`recentSince` のコメント) の外のいちばん新しい行。新しい方から N 版の外で、
+ * 24 時間より前に載ったか、新しい方から `RECENT_RETENTION_LIMIT` 版の外にある行。`?2` が N、
+ * `?4` が 24 時間前、`?5` が直近の上限。窓の外が無ければ行が無い。
  *
- * 索引 `gist_revisions_order` (0057) の並びと同じなので、N + 1 番目は索引を N + 1 行
- * 読むだけで決まり、その先は範囲の検索になる。
+ * どちらの条件も、ある行が満たせばそれより古い行も満たすので、1 行決めればそれ以前がすべて窓の外に
+ * なる。並びは索引 `gist_revisions_order` (0057) と同じで、読むのは索引の N + 1 行・
+ * `RECENT_RETENTION_LIMIT` + 1 行と、24 時間前から先の N 行まで (`+` は、範囲を時刻の方で
+ * 引かせる印)。
+ */
+const EDGE = `SELECT created_at, revision FROM (
+                  SELECT * FROM (
+                    SELECT k.created_at, k.revision
+                      FROM (${nthNewest("?2")}) AS b
+                      CROSS JOIN gist_revisions k
+                     WHERE k.gist_id = s.gist_id
+                       AND k.created_at < ?4
+                       AND (+k.created_at, +k.revision) <= (b.created_at, b.revision)
+                     ORDER BY k.created_at DESC, k.revision DESC
+                     LIMIT 1)
+                  UNION ALL
+                  SELECT * FROM (${nthNewest("?5")}))
+                 ORDER BY created_at DESC, revision DESC
+                 LIMIT 1`;
+
+/**
+ * 台帳の行 `r` が窓の外にあるか。組の版なら、組の最後の版 (いちばん新しい) も窓の外にあること。
+ * `edge` は窓の外のいちばん新しい行を返す文。無ければ NULL になって偽になる。
  */
 const beyondKept = (
-  row: string
-): string => `(${row}.created_at, ${row}.revision) <= (
-                SELECT k.created_at, k.revision FROM gist_revisions k
-                 WHERE k.gist_id = s.gist_id
-                 ORDER BY k.created_at DESC, k.revision DESC
-                 LIMIT 1 OFFSET ?2)`;
-
-/** 組の版なら、組の最後の版 (いちばん新しい) も N 版の外にあること。 */
-const BEYOND_KEPT = `${beyondKept("r")}
+  edge: string
+): string => `(r.created_at, r.revision) <= (${edge})
                 AND NOT EXISTS (SELECT 1 FROM gist_revisions h
                                  WHERE h.gist_id = r.gist_id
                                    AND h.revision = r.pack
-                                   AND NOT ${beyondKept("h")})`;
+                                   AND NOT (h.created_at, h.revision) <= (${edge}))`;
 
 /**
  * 見に行く作品を、ID の順に `after` の続きから引く。
@@ -152,7 +178,8 @@ const BEYOND_KEPT = `${beyondKept("r")}
 export async function listRetentionCandidates(
   db: D1Database,
   after: string,
-  limit: number
+  limit: number,
+  now: number
 ): Promise<RetentionCandidate[]> {
   const { results } = await db
     .prepare(
@@ -164,7 +191,7 @@ export async function listRetentionCandidates(
           AND CASE WHEN s.gist_deleted_at IS NULL
                 THEN EXISTS (SELECT 1 FROM gist_revisions r
                               WHERE r.gist_id = s.gist_id
-                                AND ${BEYOND_KEPT}
+                                AND ${beyondKept(EDGE)}
                                 AND NOT ${PINNED})
                 ELSE EXISTS (SELECT 1 FROM gist_blobs b
                               WHERE b.gist_id = s.gist_id)
@@ -175,7 +202,13 @@ export async function listRetentionCandidates(
         ORDER BY s.id
         LIMIT ?3`
     )
-    .bind(after, REVISION_RETENTION, limit)
+    .bind(
+      after,
+      REVISION_RETENTION,
+      limit,
+      recentSince(now),
+      RECENT_RETENTION_LIMIT
+    )
     .all<{
       readonly id: string;
       readonly gist_id: string;
@@ -222,22 +255,38 @@ export function copyKeys(
  * 凍結した作品とそうでない作品を UNION ALL の 2 本に分けるのは、N 版の外の判定を索引の
  * 範囲の検索に乗せるため (OR でつなぐと行ごとに副問い合わせを解き直す)。どちらも
  * 並びどおりに出るので、SQLite は並べ替えずに 2 本を合わせ、`limit` で読み止める。
+ *
+ * 窓の端は作品ごとに先に 1 度だけ決める (`edges`)。組の版は、行ごとに組の最後の版と比べるので、
+ * その場で決めると同じ端を消す版の数だけ数え直す。
  */
 export async function listExpiredRevisions(
   db: D1Database,
   candidates: readonly RetentionCandidate[],
-  limit: number
+  limit: number,
+  now: number
 ): Promise<ExpiredRevision[]> {
   if (candidates.length === 0) return [];
   const { results } = await db
     .prepare(
-      `SELECT sketch_id, revision, created_at, refs_revision, pack FROM (
+      `WITH edges (id, revision, created_at) AS MATERIALIZED (
+         SELECT m.id, m.revision,
+                (SELECT v.created_at FROM gist_revisions v
+                  WHERE v.gist_id = m.gist_id AND v.revision = m.revision)
+           FROM (SELECT s.id, s.gist_id,
+                        (SELECT revision FROM (${EDGE})) AS revision
+                   FROM sketches s
+                  WHERE s.id IN (SELECT value FROM json_each(?1))
+                    AND s.gist_deleted_at IS NULL
+                  LIMIT -1) AS m)
+       SELECT sketch_id, revision, created_at, refs_revision, pack FROM (
          SELECT s.id AS sketch_id, r.revision, r.created_at, r.refs_revision, r.pack
            FROM sketches s
            JOIN gist_revisions r ON r.gist_id = s.gist_id
           WHERE s.id IN (SELECT value FROM json_each(?1))
             AND s.gist_deleted_at IS NULL
-            AND ${BEYOND_KEPT}
+            AND ${beyondKept(
+              "SELECT e.created_at, e.revision FROM edges e WHERE e.id = s.id"
+            )}
             AND NOT ${PINNED}
          UNION ALL
          SELECT s.id, r.revision, r.created_at, r.refs_revision, r.pack
@@ -252,7 +301,9 @@ export async function listExpiredRevisions(
     .bind(
       JSON.stringify(candidates.map((candidate) => candidate.id)),
       REVISION_RETENTION,
-      limit
+      limit,
+      recentSince(now),
+      RECENT_RETENTION_LIMIT
     )
     .all<{
       readonly sketch_id: string;
@@ -578,7 +629,8 @@ export async function retainRevisions(
       const candidates = await listRetentionCandidates(
         db,
         cursor,
-        limits.pageSize
+        limits.pageSize,
+        now
       );
       if (candidates.length === 0) {
         wrapped = true;
@@ -588,7 +640,8 @@ export async function retainRevisions(
       const expired = await listExpiredRevisions(
         db,
         candidates,
-        limits.revisionLimit
+        limits.revisionLimit,
+        now
       );
       const round = planRound(candidates, expired, limits.revisionLimit);
 
