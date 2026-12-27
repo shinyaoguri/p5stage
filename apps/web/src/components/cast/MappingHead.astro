@@ -1,6 +1,6 @@
 ---
 /**
- * マッピングと出力のパネルの見出し (#1448)。何を開いているか・元に戻す・保存を 1 行に置き、名前や
+ * マッピングと出力のパネルの見出し (#1448)。何を開いているか・保存の状態・元に戻すを 1 行に置き、名前や
  * 保存した形の選び直しは、名前を押すと開く。
  * 動きは `scripts/cast/mapping-saves.ts` (保存) と `scripts/cast/surface-panel.ts` (元に戻す・大きさ)。
  */
@@ -29,7 +29,7 @@ const surface = castSurfaceMessages(Astro.locals.locale);
       </span>
       <Fragment set:html={ICONS.expand} />
     </button>
-    <span class="mapping-state" data-map="save-state" role="status"></span>
+    <span class="mapping-state" data-map="save-state" hidden></span>
     <button
       type="button"
       class="toolbar-btn"
@@ -46,14 +46,6 @@ const surface = castSurfaceMessages(Astro.locals.locale);
       title={surface.redo}
       set:html={PAGE_ICONS.redo}
     />
-    <button
-      type="submit"
-      class="button button-primary button-dense"
-      data-map="save"
-      hidden
-    >
-      {t.save}
-    </button>
   </div>
   <div
     class="mapping-settings"
@@ -69,8 +61,6 @@ const surface = castSurfaceMessages(Astro.locals.locale);
         data-map="save-name"
         autocomplete="off"
         maxlength={MAPPING_NAME_MAX_LENGTH}
-        pattern=".*\S.*"
-        required
       />
     </label>
     <label class="mapping-field" data-map="list-row" hidden>
@@ -92,15 +82,15 @@ const surface = castSurfaceMessages(Astro.locals.locale);
       {t.ownFitNote}
     </p>
     <div class="mapping-actions">
-      <button type="button" class="button button-dense" data-map="save-new">
-        {t.saveNew}
-      </button>
-      <button type="button" class="button button-dense" data-map="revert">
-        {t.revert}
+      <button type="button" class="button button-dense" data-map="duplicate">
+        {t.duplicate}
       </button>
     </div>
   </div>
-  <p class="mapping-notice" data-map="save-notice" role="alert" hidden></p>
+  <p class="mapping-notice" data-map="save-notice" hidden>
+    <span data-map="notice-text" role="alert"></span>
+    <span class="mapping-notice-actions" data-map="notice-actions"></span>
+  </p>
 </form>
 
 <style>
@@ -155,9 +145,16 @@ const surface = castSurfaceMessages(Astro.locals.locale);
   }
 
   .mapping-state {
-    flex: 1 0 auto;
-    color: var(--muted);
-    font-size: var(--text-label);
+    flex: none;
+  }
+
+  .mapping-state[hidden] {
+    display: none;
+  }
+
+  /* 元に戻すは、状態があってもなくても右端に置く。 */
+  .mapping-bar > .mapping-state + button {
+    margin-left: auto;
   }
 
   .mapping-settings {
@@ -193,5 +190,22 @@ const surface = castSurfaceMessages(Astro.locals.locale);
   .mapping-notice {
     padding: 0 calc(var(--unit) * 1.5) var(--unit);
     color: var(--warn);
+  }
+
+  .mapping-notice-actions :global(button) {
+    margin-left: calc(var(--unit) / 2);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  .mapping-notice-actions :global(button:focus-visible) {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
   }
 </style>

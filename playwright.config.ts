@@ -126,120 +126,8 @@ const RESET_PERSIST = ownsE2eRun
   ? `node ../../e2e/reset-persist.ts ${PERSIST_DIR} && `
   : "";
 
-/**
- * 作品ページ用の種を蒔く。
- *
- * 作品を作るには GitHub の認可が要り、E2E では踏めない。しかし作品ページの
- * 表示・正典 URL への 302・キャッシュヘッダ・別オリジンでの実行は**作品が
- * 1 件も無いと確かめられない**。D1 と R2 に直に置いて、配信経路
- * (D1 のポインタ → R2 の中身) をそのまま踏ませる (ADR 0011)。
- *
- * 種の `revision_checked_at` は今なので再検証の間隔に入らない。
- * つまりこのテストの間、Worker から GitHub へは出ていかない。
- *
- * パスは apps/web から見た相対 (このコマンドは cwd: apps/web で走る)。
- */
-const SEED_SQL = "../../e2e/seed.sql";
-const SEED_CONTENT = "../../e2e/seed-content.json";
-/** アセットを使う作品の中身 (Phase 3-3)。参照する実体は下の SEED_BLOBS。 */
-const SEED_ASSET_CONTENT = "../../e2e/seed-content-assets.json";
-/**
- * 旧版の中身 (Phase 4-1)。
- *
- * 履歴から過去の版を開く道 (`?rev=`) は、**写しが 2 世代ないと確かめられない**。
- * アセット側は同じ `cat.png` が別の実体を指すので、当時のマニフェストで解決されて
- * いるかが配信 URL の sha256 に出る。
- */
-const SEED_CONTENT_PREV = "../../e2e/seed-content-prev.json";
-const SEED_ASSET_CONTENT_PREV = "../../e2e/seed-content-assets-prev.json";
-
-/** 種のリビジョン。本物と同じ 16 進 40 桁 (e2e/seed.sql と合わせる)。 */
-const SEED_REVISION = "e2e1111111111111111111111111111111111111";
-const SEED_REVISION_PREV = "e2e0000000000000000000000000000000000000";
-
-/**
- * 種の写し (R2)。gist_id は本物と同じ 16 進 32 桁で、`e2e/seed.sql` と揃える (#81)。
- * **どの ID がどの種かは seed.sql 冒頭の対応表で引く** — 末尾 1 桁だけが違う。
- */
-const SEED_OBJECTS = [
-  // 公開
-  ["e2e10000000000000000000000000001", SEED_REVISION, SEED_CONTENT],
-  ["e2e10000000000000000000000000001", SEED_REVISION_PREV, SEED_CONTENT_PREV],
-  // 限定公開
-  ["e2e10000000000000000000000000002", SEED_REVISION, SEED_CONTENT],
-  ["e2e10000000000000000000000000002", SEED_REVISION_PREV, SEED_CONTENT_PREV],
-  // アセットを使う
-  ["e2e10000000000000000000000000003", SEED_REVISION, SEED_ASSET_CONTENT],
-  [
-    "e2e10000000000000000000000000003",
-    SEED_REVISION_PREV,
-    SEED_ASSET_CONTENT_PREV,
-  ],
-  // 台帳を持たない作品 (Phase 4-1)。写しだけを置き、履歴は Cron に埋めさせる。
-  ["e2e10000000000000000000000000004", SEED_REVISION, SEED_CONTENT],
-  ["e2e10000000000000000000000000004", SEED_REVISION_PREV, SEED_CONTENT_PREV],
-  // フォークの相手 (Phase 4-3)。偽 GitHub 側にも同じ中身を置いてあるので、
-  // 作品ページで見たものがそのまま複製される。
-  ["e2e10000000000000000000000000006", SEED_REVISION, SEED_CONTENT],
-  ["e2e10000000000000000000000000007", SEED_REVISION, SEED_CONTENT],
-  ["e2e10000000000000000000000000008", SEED_REVISION, SEED_ASSET_CONTENT],
-  // 作者が GitHub 側で壊した作品 (#70)。**配信中の版はアセットを使わない方**で、
-  // 偽 GitHub 側にだけ壊れたマニフェストの版がある。
-  ["e2e10000000000000000000000000009", SEED_REVISION, SEED_CONTENT],
-  // どの作品からも引けない Gist の写し (#169)。回収に消されることを見る。
-  ["e2e1000000000000000000000000000a", SEED_REVISION, SEED_CONTENT],
-]
-  .map(
-    ([gistId, revision, content]) =>
-      `npx wrangler r2 object put p5stage-content/gists/${gistId}/${revision}.json --file=${content} --content-type=application/json --local --persist-to ${PERSIST_DIR}`
-  )
-  .join(" && ");
-
-/**
- * アセットの実体 (ADR 0014 の配信対象)。
- *
- * キーは中身の sha256 で、`e2e/fixtures/dot.png` と `e2e/seed-content-assets.json` の
- * マニフェストが同じ値を指す。ずれていないことは `assets.spec.ts` が実ファイルから
- * 計算し直して確かめる。
- *
- * 緑の方は**旧版だけが参照する実体** (Phase 4-1)。今の版から外れた実体が過去の版で
- * そのまま配られることを、配信 URL の sha256 で確かめる。
- */
-const SEED_BLOBS = [
-  [
-    "7c12c1f9323964065d6b659ec1fe67544707644bf1ce287b9b1c195250adfdfe",
-    "dot.png",
-  ],
-  [
-    "7d7e41d5f4c76f3e3fd8d8c0793726ed5d7d0e40d91207d94a95fd28dd1b5c91",
-    "dot-green.png",
-  ],
-  // 外形監視が本番に置いている 1×1 の画像 (`e2e/monitoring.spec.ts`)
-  [
-    "8663ea37723367df90f2e5eb5bbc3b8c662713ab34829940578630604d508cc0",
-    "monitor-probe.png",
-  ],
-]
-  .map(
-    ([sha256, file]) =>
-      `npx wrangler r2 object put p5stage-assets/blobs/${sha256} --file=../../e2e/fixtures/${file} --content-type=image/png --local --persist-to ${PERSIST_DIR}`
-  )
-  .join(" && ");
-
-/**
- * サムネイルの実体 (Phase 4-4 / ADR 0019)。フィードの新着カード (Phase 5) に
- * 絵が出ることを確かめる。キーは (sketchId, revision) で (#445)、seed.sql の
- * `thumbnail_revision` と組。絵は 1x1 の dot.png で足りる — 見るのは
- * 「配信ホストから絵が返ること」で、絵の中身ではない。
- */
-const SEED_THUMBS = ["E2EPublicSketch0"]
-  .map(
-    (sketchId) =>
-      `npx wrangler r2 object put p5stage-content/thumbs/${sketchId}/${SEED_REVISION}.png --file=../../e2e/fixtures/dot.png --content-type=image/png --local --persist-to ${PERSIST_DIR}`
-  )
-  .join(" && ");
-
-const SEED_COMMANDS = `npx wrangler d1 execute p5stage --local --persist-to ${PERSIST_DIR} --file=${SEED_SQL} && ${SEED_OBJECTS} && ${SEED_BLOBS} && ${SEED_THUMBS}`;
+/** スキーマを当て、作品ページ用の種 (D1 の行と R2 の写し) を置く (`e2e/seed-state.ts`)。 */
+const SEED_STATE = `node ../../e2e/seed-state.ts ${PERSIST_DIR}`;
 
 /**
  * ビルド成果物を E2E 用に整える (#38 / Phase 3-5b / `e2e/prepare-dev-worker.ts`)。
@@ -402,9 +290,9 @@ export default defineConfig({
   ],
   webServer: [
     {
-      // セッションは D1 に置くので、起動前にローカルの D1 へスキーマを当てる。
-      // 置き場は先に消してあるので (上の RESET_PERSIST)、手元でも CI と同じく空から全部当たる。
-      // 続けて作品ページ用の種を蒔く (下の SEED_COMMANDS)。
+      // セッションは D1 に置くので、起動前にローカルの D1 へスキーマを当て、作品ページ用の種を
+      // 蒔く (上の SEED_STATE)。置き場は先に消してあるので (上の RESET_PERSIST)、手元でも CI と
+      // 同じく空から全部当たる。
       //
       // 管理者 (ADR 0025) はログインする偽の利用者にする。本番の値 (wrangler.jsonc) の
       // ままだと誰も `/admin` を開けず、管理者の側を確かめられない。
@@ -424,7 +312,7 @@ export default defineConfig({
       // ビルドの後に `routes` を外す (下の STRIP_ROUTES)。付いたままだと
       // `wrangler dev` がその custom_domain をリクエスト URL のホストとして使い、
       // OAuth の `redirect_uri` が本番のドメインになって認可から戻れない。
-      command: `npm run build -- --config ../../e2e/astro.config.mjs && ${PREPARE_WORKER} && ${RESET_PERSIST}npx wrangler d1 migrations apply p5stage --local --persist-to ${PERSIST_DIR} && ${SEED_COMMANDS} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var 'PUBLIC_SKETCH_ORIGIN_TEMPLATE:${SKETCH_ORIGIN_TEMPLATE}' --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var PUBLIC_CAST_ORIGIN:${CAST_ORIGIN} --var 'PUBLIC_CAST_RUN_ORIGIN_TEMPLATE:${CAST_RUN_ORIGIN_TEMPLATE}' --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var PUBLIC_STATS_ORIGIN:${STATS_ORIGIN} --var PUBLIC_CF_WEB_ANALYTICS_TOKEN:${E2E_WEB_ANALYTICS_TOKEN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var LIVE_PRESENCE_PING_SECONDS:${LIVE_PRESENCE_PING_SECONDS} --var EDIT_SEAL_IDLE_SECONDS:${EDIT_SEAL_IDLE_SECONDS} --var GIST_PUSH_USER_IDS:${GIST_PUSH_USER_IDS} --var GIST_SYNC_INTERVAL_SECONDS:${GIST_SYNC_INTERVAL_SECONDS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --var ANALYTICS_ACCOUNT_ID:${FAKE_ACCOUNT_ID} --var ANALYTICS_API_TOKEN:${FAKE_ANALYTICS_TOKEN} --var ANALYTICS_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var TERMS_VERSION:${E2E_TERMS_VERSION} --var PRIVACY_VERSION:${E2E_PRIVACY_VERSION} --inspector-port ${WEB_INSPECTOR_PORT}`,
+      command: `npm run build -- --config ../../e2e/astro.config.mjs && ${PREPARE_WORKER} && ${RESET_PERSIST}${SEED_STATE} && npx wrangler dev --port ${WEB_PORT} --persist-to ${PERSIST_DIR} --test-scheduled --var PUBLIC_PREVIEW_ORIGIN:${PREVIEW_ORIGIN} --var 'PUBLIC_SKETCH_ORIGIN_TEMPLATE:${SKETCH_ORIGIN_TEMPLATE}' --var PUBLIC_ASSETS_ORIGIN:${ASSETS_ORIGIN} --var PUBLIC_CAST_ORIGIN:${CAST_ORIGIN} --var 'PUBLIC_CAST_RUN_ORIGIN_TEMPLATE:${CAST_RUN_ORIGIN_TEMPLATE}' --var PUBLIC_WEB_ORIGIN:${WEB_ORIGIN} --var PUBLIC_STATS_ORIGIN:${STATS_ORIGIN} --var PUBLIC_CF_WEB_ANALYTICS_TOKEN:${E2E_WEB_ANALYTICS_TOKEN} --var ASSET_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var THUMBNAIL_GC_GRACE_HOURS:${GC_GRACE_HOURS} --var LIVE_PRESENCE_PING_SECONDS:${LIVE_PRESENCE_PING_SECONDS} --var EDIT_SEAL_IDLE_SECONDS:${EDIT_SEAL_IDLE_SECONDS} --var GIST_PUSH_USER_IDS:${GIST_PUSH_USER_IDS} --var GIST_SYNC_INTERVAL_SECONDS:${GIST_SYNC_INTERVAL_SECONDS} --var GITHUB_CLIENT_ID:e2e-client-id --var GITHUB_CLIENT_SECRET:e2e-client-secret --var GITHUB_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var ADMIN_GITHUB_IDS:${FAKE_VIEWER.id} --var ANALYTICS_ACCOUNT_ID:${FAKE_ACCOUNT_ID} --var ANALYTICS_API_TOKEN:${FAKE_ANALYTICS_TOKEN} --var ANALYTICS_TEST_ORIGIN:${FAKE_GITHUB_ORIGIN} --var TERMS_VERSION:${E2E_TERMS_VERSION} --var PRIVACY_VERSION:${E2E_PRIVACY_VERSION} --inspector-port ${WEB_INSPECTOR_PORT}`,
       cwd: appDir("web"),
       url: `${WEB_ORIGIN}/edit`,
       reuseExistingServer: !isCI && !classroom,
