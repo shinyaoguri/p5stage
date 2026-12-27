@@ -290,7 +290,63 @@ test("平らな面に映すプロジェクタは、映った絵の大きさと�
   ]);
 });
 
+/** どの手順の説明も、折り返して 2 行までに収まる (#1519)。 */
+async function brief(page: Page) {
+  const lines = await setup(page)
+    .locator(".vs-side p:visible")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { height, fontSize } = getComputedStyle(node);
+        const line = parseFloat(getComputedStyle(node).lineHeight);
+        return {
+          words: node.textContent.trim(),
+          rows: Math.round(
+            parseFloat(height) / (line || parseFloat(fontSize) * 1.5)
+          ),
+        };
+      })
+    );
+  expect(lines.length).toBeGreaterThan(0);
+  expect(lines.filter(({ rows }) => rows > 2)).toEqual([]);
+}
+/** 全部の手順を、合わせずに通る。 */
+async function walk(page: Page) {
+  await more(page, "display").click();
+  await more(page, "projector").click();
+  await target(page, 0, "flat").check();
+  await more(page, "projector").click();
+  await target(page, 1, "solid").check();
+  await brief(page);
+  await next(page).click();
+  await brief(page);
+  const forward = setup(page).locator("[data-forward]:visible");
+  await forward.click();
+  await brief(page);
+  await forward.click();
+  await brief(page);
+  await setup(page).locator('[data-add-kind="floor"]').click();
+  await brief(page);
+  await forward.click();
+  await brief(page);
+  // 合わせていなければ、合わせる手順へ戻るボタンが主になる。
+  await expect(
+    setup(page).locator(".vs-side .button-primary:visible")
+  ).toHaveAttribute("data-back", "");
+}
+test("どの手順の説明も 2 行までに収まる (#1519)", async ({ page }) => {
+  await open(page);
+  await walk(page);
+});
+
 test.describe("英語の表示", () => {
+  test("どの手順の説明も 2 行までに収まる (#1519)", async ({ page }) => {
+    await page.goto("/edit");
+    await login(page);
+    await page.goto("/stages/new?start=venue");
+    await expect(setup(page)).toHaveAttribute("data-ready", "true");
+    await walk(page);
+  });
+
   test.use({
     extraHTTPHeaders: {
       "X-Test-Environment": "production",
@@ -538,6 +594,28 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
     );
     await expect(size(page, "width")).toHaveValue("");
     await expect(doubts).toBeHidden();
+    // 机の面が描かれ、名前どうしは重ならず、見回せる (#1520)。
+    const model = setup(page).locator("[data-model]");
+    await expect(model.locator(".desk")).toHaveCount(1);
+    const [one, two] = await model
+      .locator("text:not(.number)")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getBoundingClientRect().toJSON())
+      );
+    expect(one.bottom <= two.top || two.bottom <= one.top).toBe(true);
+    const seen = () => model.locator(".desk").getAttribute("points");
+    const before = await seen();
+    const at = (await model.boundingBox())!;
+    await page.mouse.move(at.x + 200, at.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 300, at.y + 50, { steps: 3 });
+    await page.mouse.up();
+    expect(await seen()).not.toBe(before);
+    await model.focus();
+    const dragged = await seen();
+    await page.keyboard.press("ArrowLeft");
+    expect(await seen()).not.toBe(dragged);
+
     await stored(page);
 
     const { scene } = await saved(page);
@@ -688,6 +766,54 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
       expect(
         Math.hypot(...[0, 1, 2].map((k) => at[a!][k] - at[b!][k]))
       ).toBeCloseTo(5 * Math.sqrt(3), 0);
+  });
+
+  test("今するべき操作だけが主のボタンになり、物を選ぶ所から始まる (#1516・#1518)", async ({
+    page,
+    context,
+  }) => {
+    await open(page);
+    await addLamp(page);
+    await more(page, "display").click();
+    await next(page).click();
+    await forward(page);
+    const lead = setup(page)
+      .locator(".vs-side, .vs-body")
+      .locator(".button-primary:visible");
+    await expect(lead).toHaveText(["映す"]);
+    const skip = setup(page).locator("[data-forward]:visible");
+    await expect(skip).toHaveText("大きさだけ先に入れる");
+    await skip.click();
+
+    // 合わせなくてよいディスプレイは、選ばれずに後ろにある。
+    const things = setup(page).locator("[data-things]");
+    await expect(things.locator('[aria-expanded="true"]')).toHaveCount(0);
+    await expect(result(page)).toContainText("光を当てる壁や箱");
+    await expect(things.locator("button").first()).toHaveAttribute(
+      "data-add-kind",
+      /./
+    );
+    await expect(things.locator("button").last()).toContainText(
+      "ディスプレイ 2"
+    );
+    await expect(lead).toHaveText(["映す"]);
+    await add(page, "wall");
+    await size(page, "width").fill("330");
+    await size(page, "height").fill("140");
+    await expect(lead).toHaveText(["映す"]);
+
+    const opened = context.waitForEvent("page");
+    await lead.click();
+    await opened;
+    await expect(lead).toHaveText(["角に重なった"]);
+    for (const n of [0, 1, 2, 3]) await match(page, n, hit(wall, n));
+    await expect(result(page)).toHaveAttribute("data-state", "ok");
+    await expect(lead).toHaveText(["次へ"]);
+    await lead.click();
+    await expect(lead).toHaveText([/Cast で開く/]);
+    // 映すのをやめると、また映すところから。
+    await setup(page).locator("[data-project]").click();
+    await expect(lead).toHaveText(["映す"]);
   });
 
   test("会場に行く前に、壁と箱の大きさだけを作って残せる", async ({ page }) => {

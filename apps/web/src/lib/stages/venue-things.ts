@@ -163,16 +163,7 @@ export function solidsWith(
       if (!spot) right = at.x + half(thing);
       if (piece.kind === "floor") return wallAndFloor(thing, at);
       if (piece.kind === "corner")
-        return foldsOf(
-          thing,
-          at,
-          // 同じ面に乗る物の下まで、乗っている面を広げる。
-          things.flatMap((o) =>
-            o.spot && o.piece.kind === "box" && o.piece.base === base
-              ? cornersOf(o.piece).map((c) => standing(o.spot!, c))
-              : []
-          )
-        );
+        return foldsOf(thing, at, onDesk(things, base));
       return {
         code,
         name,
@@ -190,6 +181,29 @@ export function solidsWith(
   ];
 }
 
+/** 同じ高さの面に乗っている箱の角。 */
+const onDesk = (things: readonly Thing[], base: number) =>
+  things.flatMap((o) =>
+    o.spot && o.piece.kind === "box" && o.piece.base === base
+      ? cornersOf(o.piece).map((c) => standing(o.spot!, c))
+      : []
+  );
+/** 直角の 2 面が乗っている面の、幅と奥行き。`on` の下まで広げる。 */
+function deskOf(
+  piece: Extract<Piece, { kind: "corner" }>,
+  at: Spot,
+  on: readonly Vec3[]
+) {
+  const [c, s] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+  const far = on.map(([x, , z]) => {
+    const [a, b] = [x - at.x, z - at.z];
+    return [a * c - b * s, a * s + b * c] as const;
+  });
+  return {
+    wide: Math.max(piece.width, ...far.map(([a]) => a)),
+    deep: Math.max(piece.depth, ...far.map(([, b]) => b)),
+  };
+}
 /** 置き場所から見た真ん中と向きで、板を作る。 */
 const boards =
   (code: string, name: string, at: Spot) =>
@@ -273,13 +287,7 @@ function foldsOf(
 ): SolidDef[] {
   if (piece.kind !== "corner") return [];
   const { width, depth, height, base, open = 0 } = piece;
-  const [c, s] = [Math.cos(at.yaw), Math.sin(at.yaw)];
-  const far = on.map(([x, , z]) => {
-    const [a, b] = [x - at.x, z - at.z];
-    return [a * c - b * s, a * s + b * c] as const;
-  });
-  const wide = Math.max(width, ...far.map(([a]) => a));
-  const deep = Math.max(depth, ...far.map(([, b]) => b));
+  const { wide, deep } = deskOf(piece, at, on);
   const board = boards(code, name, at);
   return [
     board(
@@ -449,8 +457,8 @@ const facesOf = ({ kind }: Piece): number[][] => {
     ];
   if (kind === "floor")
     return [
-      [0, 1, 3, 2],
-      [2, 3, 5, 4],
+      [0, 1, 2, 3],
+      [3, 2, 4, 5],
     ];
   return [
     [0, 1, 2, 3],
@@ -458,6 +466,23 @@ const facesOf = ({ kind }: Piece): number[][] => {
     ...[0, 1, 2, 3].map((i) => [i, (i + 1) % 4, 4 + ((i + 1) % 4), 4 + i]),
   ];
 };
+/** 略図で塗る面。直角の 2 面には、乗っている面も足す (#1520)。 */
+export function facesIn(thing: Thing, things: readonly Thing[]): Vec3[][] {
+  const { piece, spot } = thing;
+  if (!spot) return [];
+  const at = cornersOf(piece).map((c) => standing(spot, c));
+  const faces = facesOf(piece).map((face) => face.map((i) => at[i]!));
+  if (piece.kind !== "corner") return faces;
+  const { base } = piece;
+  const { wide, deep } = deskOf(piece, spot, onDesk(things, base));
+  const desk: Vec3[] = [
+    [0, base, 0],
+    [wide, base, 0],
+    [wide, base, deep],
+    [0, base, deep],
+  ];
+  return [...faces, desk.map((p) => standing(spot, p))];
+}
 /** ほかの物の面のすぐ裏を、面の上と見なす厚み (m)。床や壁に接した辺が、計算の誤差で消えないようにする。 */
 const SKIN = 0.03;
 /**

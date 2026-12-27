@@ -10,6 +10,7 @@ import type { Piece } from "../../lib/stages/venue-fit";
 import { edgesOf, hidden, layoutOf } from "../../lib/stages/venue-things";
 import { ICONS } from "../../lib/ui/icons";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
+import { TARGET_ICONS } from "./venue-icons";
 interface Props {
   stage: Stage | null;
 }
@@ -41,6 +42,12 @@ const keys = [
   ["Enter", l.keyNext],
   ["B", l.keyDark],
 ];
+/** プロジェクタの側ですること。 */
+const tips = [
+  [l.keystone, "M5 5h14l-3 14H8zM3 3l18 18"],
+  [l.still, "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z"],
+  [l.fullscreen, "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"],
+] as const;
 const steps = [
   ["outputs", t.stepOutputs],
   ["place", t.stepPlace],
@@ -135,18 +142,20 @@ const kinds = [
     </section>
     <aside class="vs-side">
       <h2>{t.after}</h2>
-      <p data-after="display" hidden>
-        <strong>{t.display}</strong>
-        {t.afterDisplays}
-      </p>
-      <p data-after="flat" hidden>
-        <strong>{t.flatTitle}</strong>
-        {t.afterFlat}
-      </p>
-      <p data-after="solid" hidden>
-        <strong>{t.solidTitle}</strong>
-        {t.afterProjectors}
-      </p>
+      <ul class="vs-tips">
+        <li data-after="flat" hidden>
+          <Fragment set:html={TARGET_ICONS.flat} />
+          <p>{t.afterFlat}</p>
+        </li>
+        <li data-after="solid" hidden>
+          <Fragment set:html={TARGET_ICONS.solid} />
+          <p>{t.afterProjectors}</p>
+        </li>
+        <li data-after="display" hidden>
+          <Fragment set:html={PAGE_ICONS.outputs} />
+          <p>{t.afterDisplays}</p>
+        </li>
+      </ul>
       <button
         type="button"
         class="button button-dense button-primary"
@@ -216,10 +225,15 @@ const kinds = [
       <h2>{l.stepConnect}</h2>
       <p>{l.connectNote}</p>
       <h3>{l.projectorSide}</h3>
-      <ul>
-        <li>{l.keystone}</li>
-        <li>{l.still}</li>
-        <li>{l.fullscreen}</li>
+      <ul class="vs-tips">
+        {tips.map(([words, path]) => (
+          <li>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d={path} />
+            </svg>
+            <p>{words}</p>
+          </li>
+        ))}
       </ul>
       <button
         type="button"
@@ -228,9 +242,7 @@ const kinds = [
       >
         {l.next}
       </button>
-      <p class="vs-note">{l.notThere}</p>
       <p class="vs-note">
-        {l.curved}
         <button type="button" class="vs-link" data-go="shapes">
           {l.curvedLink}
         </button>
@@ -293,26 +305,34 @@ const kinds = [
       </div>
       <div class="vs-model" data-model-box>
         <h3>{l.model}</h3>
-        <div data-model></div>
+        <div
+          data-model
+          tabindex="0"
+          role="application"
+          aria-label={l.model}
+        ></div>
       </div>
     </section>
     <aside class="vs-side" data-only="align">
       <h2>{l.stepAlign}</h2>
       <p>{l.alignNote}</p>
-      <ol class="vs-panels" data-things aria-label={l.things}></ol>
-      <div class="vs-add" data-add>
-        {shapes.map(([kind, words, path]) => (
-          <button
-            type="button"
-            class="button button-dense"
-            data-add-kind={kind}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d={path} />
-            </svg>
-            {words}
-          </button>
-        ))}
+      <div class="vs-things" data-things>
+        <ol class="vs-panels" data-own aria-label={l.things}></ol>
+        <div class="vs-add" data-add>
+          {shapes.map(([kind, words, path]) => (
+            <button
+              type="button"
+              class="button button-dense"
+              data-add-kind={kind}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d={path} />
+              </svg>
+              {words}
+            </button>
+          ))}
+        </div>
+        <ol class="vs-panels" data-near aria-label={l.screens}></ol>
       </div>
       <details>
         <summary>{l.lens}</summary>
@@ -344,7 +364,6 @@ const kinds = [
     <aside class="vs-side" data-only="check">
       <h2>{l.stepCheck}</h2>
       <p>{l.checkNote}</p>
-      <p>{l.checkOff}</p>
       <p class="vs-warn" data-check-none>
         {l.checkNone}
       </p>
@@ -365,7 +384,7 @@ const kinds = [
         <p class="vs-note">{t.editorNote}</p>
       </div>
       <button type="button" class="button button-dense" data-back>
-        {l.back}
+        {l.matchAgain}
       </button>
     </aside>
   </div>
@@ -591,6 +610,14 @@ const kinds = [
     border: 0;
   }
 
+  .vs-target :global(svg) {
+    width: 44px;
+    height: 44px;
+    fill: none;
+    stroke: var(--fg);
+    stroke-width: 1;
+  }
+
   .vs-target :global(legend) {
     float: left;
     min-width: 7rem;
@@ -662,10 +689,6 @@ const kinds = [
     font-size: 17px;
   }
 
-  .vs-side p strong {
-    display: block;
-  }
-
   .vs-read,
   .vs-go {
     display: grid;
@@ -730,8 +753,30 @@ const kinds = [
     max-width: 16rem;
   }
 
-  .vs-side ul {
-    padding-left: 1.4em;
+  .vs-tips {
+    display: grid;
+    gap: var(--unit);
+    padding: 0;
+    list-style: none;
+  }
+
+  .vs-tips li:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) * 1.5);
+  }
+
+  .vs-tips :global(svg) {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+
+  .vs-app :global(.lit) {
+    fill: color-mix(in srgb, var(--accent) 35%, transparent);
   }
 
   .vs-side h3,
@@ -901,6 +946,38 @@ const kinds = [
     stroke-width: 1.5;
   }
 
+  /* まだ何も置いていなければ、形の絵から選んで始める (#1518)。 */
+  .vs-add[data-first] {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .vs-add[data-first] button {
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: calc(var(--unit) * 1.5) var(--unit);
+  }
+
+  .vs-add[data-first] svg {
+    width: 56px;
+    height: 56px;
+  }
+
+  .vs-things {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 1.5);
+  }
+
+  .vs-things ol:empty {
+    display: none;
+  }
+
+  /* 会場に映っていない絵は、薄くする (#1516)。 */
+  .vs-picture[data-dark] :global(svg) {
+    opacity: 0.45;
+  }
+
   .vs-model {
     display: flex;
     flex: 2 1 0;
@@ -913,8 +990,16 @@ const kinds = [
     padding: calc(var(--unit) / 2) var(--unit);
   }
 
+  .vs-model > div:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: calc(-1 * var(--focus-width));
+  }
+
   .vs-model > div {
     flex: 1;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
     min-height: 0;
     overflow: hidden;
   }
@@ -925,8 +1010,17 @@ const kinds = [
     height: 100%;
   }
 
-  .vs-model :global(.floor) {
+  .vs-model :global(:is(.floor, .leg)) {
     stroke: var(--rule);
+  }
+
+  .vs-model :global(.face) {
+    fill: color-mix(in srgb, var(--fg) 12%, transparent);
+  }
+
+  .vs-model :global(.desk) {
+    fill: color-mix(in srgb, var(--fg) 20%, transparent);
+    stroke: var(--muted);
   }
 
   .vs-model :global(:is(.edge, .size)) {
