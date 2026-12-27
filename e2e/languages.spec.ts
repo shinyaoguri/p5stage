@@ -49,6 +49,7 @@ const WRITTEN_BY_AUTHORS = [
   ".card-title",
   ".card-author",
   ".more-title",
+  ".lineage-change",
   "a.chip",
   ".headline-title",
   ".activity a.work",

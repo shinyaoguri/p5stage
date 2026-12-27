@@ -21,12 +21,15 @@ export interface SketchInfo {
   readonly tags: readonly string[];
   /** AI の関与の申告。null は「未申告」。 */
   readonly aiInvolvement: AiInvolvement | null;
+  /** 派生の「何を変えたか」(#1386)。派生でない作品は null。 */
+  readonly remixNote: string | null;
 }
 
 export const EMPTY_SKETCH_INFO: SketchInfo = {
   description: "",
   tags: [],
   aiInvolvement: null,
+  remixNote: null,
 };
 
 export interface SketchInfoPanelOptions {

@@ -30,6 +30,8 @@ export interface LineageWork {
   readonly card: SketchCard;
   /** 派生した時刻。元の作品は null。 */
   readonly derivedAt: number | null;
+  /** 派生した人が書いた「何を変えたか」。空なら出さない。 */
+  readonly note: string;
 }
 
 /** 木の節。描く側 (`LineageTree.astro`) が受け取る形。 */
@@ -191,6 +193,7 @@ export async function loadSketchLineage(
   ): LineageWork => ({
     card: toSketchCards([sketch], thumbnailOrigin, showLive)[0]!,
     derivedAt,
+    note: derivedAt === null ? "" : sketch.remixNote,
   });
   const branch = (node: LineageNode<Item>): LineageBranch => ({
     work: workOf(node.item.sketch, node.item.createdAt),

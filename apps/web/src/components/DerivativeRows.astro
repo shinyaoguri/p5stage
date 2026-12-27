@@ -23,15 +23,19 @@ const t = sketchMessages(Astro.locals.locale);
     <li data-derivative-row={original.id}>
       <LineageTree
         root={{
-          work: { card: original, derivedAt: null },
-          children: derivatives.map(({ work, derivedAt, next }) => ({
-            work: { card: work, derivedAt },
+          work: { card: original, derivedAt: null, note: "" },
+          children: derivatives.map(({ work, derivedAt, note, next }) => ({
+            work: { card: work, derivedAt, note },
             children:
               next === null
                 ? []
                 : [
                     {
-                      work: { card: next.work, derivedAt: next.derivedAt },
+                      work: {
+                        card: next.work,
+                        derivedAt: next.derivedAt,
+                        note: next.note,
+                      },
                       children: [],
                     },
                   ],

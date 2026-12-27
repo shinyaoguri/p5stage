@@ -105,6 +105,24 @@ beforeEach(() => {
   );
 });
 
+describe("線に添える一言", () => {
+  it("派生に書いた「何を変えたか」が付く。元の作品に見せる作品には付けない", async () => {
+    insert("hidden", null, { visibility: "unlisted" });
+    insert("root", "hidden");
+    insert("a", "root");
+    insert("b", "root");
+    sqlite.exec(`UPDATE sketches SET remix_note = '色を青に' WHERE id != 'b'`);
+    const lineage = await loadSketchLineage(db, "a", null, true);
+    expect(lineage?.root.work.note).toBe("");
+    expect(
+      lineage?.root.children.map(({ work }) => [work.card.id, work.note])
+    ).toEqual([
+      ["a", "色を青に"],
+      ["b", ""],
+    ]);
+  });
+});
+
 describe("木の形", () => {
   it("どの作品から見ても、元の作品からの枝分かれを古い順に描く", async () => {
     insert("root");

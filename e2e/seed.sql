@@ -45,7 +45,7 @@ UPDATE sketches
        current_revision = NULL, revision_etag = NULL, revision_checked_at = NULL,
        revision_committed_at = NULL, gist_deleted_at = NULL, gist_public = NULL,
        forked_from_sketch_id = NULL, forked_from_revision = NULL,
-       forked_from_digest = NULL, license = NULL, ai_involvement = NULL,
+       forked_from_digest = NULL, license = NULL, ai_involvement = NULL, remix_note = '',
        thumbnail_revision = NULL, thumbnail_layout = NULL, motion_thumbnail = NULL,
        delivery_blocked_at = NULL, delivery_blocked_revision = NULL,
        deleted_at = NULL, content_purged_at = NULL,
@@ -574,6 +574,17 @@ ON CONFLICT(id) DO UPDATE SET
   gist_deleted_at = excluded.gist_deleted_at,
   forked_from_sketch_id = excluded.forked_from_sketch_id,
   forked_from_revision = excluded.forked_from_revision;
+
+-- 派生した人が書いた「何を変えたか」(#1386)。最後は上限の 40 字。
+UPDATE sketches
+   SET remix_note = CASE id
+         WHEN 'E2ERelayDerive12' THEN '線を増やして、色を青に'
+         WHEN 'E2ERelayDerive13' THEN 'Added a grid'
+         WHEN 'E2ERelayNext0123' THEN '曲線を点の集まりに置き換えた'
+         ELSE '点を渦に並べ直し、マウスの速さで回る向きと色の濃さが少しずつ変わるようにしてみた'
+       END
+ WHERE id IN ('E2ERelayDerive12', 'E2ERelayDerive13', 'E2ERelayNext0123',
+              'E2ERelayNext1231');
 
 -- この版が知らない機能の印が付いた作品とステージ (#1237 / ADR 1214)。開かず、書き換えない。
 -- 持ち主はログインする人。一覧の件数を変えないよう、どちらも限定公開にする。

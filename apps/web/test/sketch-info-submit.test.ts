@@ -18,6 +18,7 @@ const INFO: SketchInfo = {
   description: "説明",
   tags: ["generative"],
   aiInvolvement: null,
+  remixNote: null,
 };
 
 interface Call {

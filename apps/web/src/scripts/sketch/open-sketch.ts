@@ -165,6 +165,8 @@ export interface OpenedSketch {
   readonly liveReactions: boolean;
   /** AI の関与の申告 (#458 / ADR 0071)。未申告・読めなければ null。 */
   readonly aiInvolvement: AiInvolvement | null;
+  /** 派生の「何を変えたか」(#1386)。派生でない作品は null (欄を出さない)。 */
+  readonly remixNote: string | null;
   /**
    * 「情報」の行の元 (#541 / ADR 0083)。最後に中身へ手を入れた時刻
    * (エポックミリ秒)。読めなければ null (行を出さない)。
@@ -276,6 +278,8 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       gistDeletedAt?: number | null;
       liveReactions?: unknown;
       aiInvolvement?: unknown;
+      forkedFromSketchId?: unknown;
+      remixNote?: unknown;
       updatedAt?: unknown;
       thumbnailRevision?: unknown;
       motionThumbnail?: unknown;
@@ -319,6 +323,7 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
     aiInvolvement: isAiInvolvement(body.sketch?.aiInvolvement)
       ? body.sketch.aiInvolvement
       : null,
+    remixNote: readRemixNote(body.sketch),
     updatedAt:
       typeof body.sketch?.updatedAt === "number" ? body.sketch.updatedAt : null,
     ownerLogin:
@@ -334,6 +339,17 @@ export async function loadSketch(id: string): Promise<OpenedSketch> {
       body.sketch.motionThumbnail !== null,
     sync: readSyncView(body.sync),
   };
+}
+
+/** 派生の「何を変えたか」。派生でない作品と、読めない応答では null。 */
+function readRemixNote(
+  sketch:
+    | { readonly forkedFromSketchId?: unknown; readonly remixNote?: unknown }
+    | null
+    | undefined
+): string | null {
+  if (typeof sketch?.forkedFromSketchId !== "string") return null;
+  return typeof sketch.remixNote === "string" ? sketch.remixNote : null;
 }
 
 /** 今のサムネイルの識別子。形の合わない値は無いものとして扱う (自動で撮り直す側に倒す)。 */

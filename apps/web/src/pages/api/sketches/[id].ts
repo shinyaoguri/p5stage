@@ -53,6 +53,7 @@ const COLUMN_FIELDS = [
   "description",
   "visibility",
   "aiInvolvement",
+  "remixNote",
 ] as const;
 
 function hasKey(body: unknown, key: string): boolean {
@@ -127,18 +128,21 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
       patch?.title !== undefined ||
       patch?.description !== undefined ||
       // AI の関与の申告も Gist のタイトルファイルへ写すものなので、凍結後は止める (ADR 0071)。
-      patch?.aiInvolvement !== undefined;
+      patch?.aiInvolvement !== undefined ||
+      patch?.remixNote !== undefined;
     if (editsContent) {
       const current = await getSketch(env.DB, id);
-      if (
-        current !== null &&
-        current.ownerId === auth.session.user.id &&
-        current.gistDeletedAt !== null
-      ) {
+      const own = current?.ownerId === auth.session.user.id ? current : null;
+      if (own !== null && own.gistDeletedAt !== null) {
         return jsonError(
           409,
           "gist_deleted",
           "GitHub 上で Gist が削除されたため、この作品はもう編集できません"
+        );
+      }
+      if (own !== null && own.forkedFromSketchId === null && patch?.remixNote) {
+        throw new SketchInputError(
+          "何を変えたかは、派生した作品にだけ書けます"
         );
       }
     }

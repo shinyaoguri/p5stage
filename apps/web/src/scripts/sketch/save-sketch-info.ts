@@ -36,6 +36,9 @@ export async function saveSketchInfo(
   if (info.aiInvolvement !== previous.aiInvolvement) {
     body.aiInvolvement = info.aiInvolvement;
   }
+  if (info.remixNote !== null && info.remixNote !== previous.remixNote) {
+    body.remixNote = info.remixNote;
+  }
   let response: Response;
   try {
     response = await fetch(`/api/sketches/${encodeURIComponent(sketchId)}`, {

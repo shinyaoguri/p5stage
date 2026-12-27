@@ -39,8 +39,10 @@ export interface ShelfDerivative<T> {
   readonly work: T;
   /** 派生した時刻。 */
   readonly derivedAt: number;
+  /** 派生した人が書いた「何を変えたか」。空なら出さない。 */
+  readonly note: string;
   /** この派生から、ほかの人が続けた最新の 1 件。 */
-  readonly next: { readonly work: T; readonly derivedAt: number } | null;
+  readonly next: Omit<ShelfDerivative<T>, "next"> | null;
 }
 
 /** 棚の 1 行。 */
@@ -73,10 +75,15 @@ export function pickDerivativeShelf(
           return {
             work,
             derivedAt: work.createdAt,
+            note: work.remixNote,
             next:
               next === undefined
                 ? null
-                : { work: next, derivedAt: next.createdAt },
+                : {
+                    work: next,
+                    derivedAt: next.createdAt,
+                    note: next.remixNote,
+                  },
           };
         }),
     }))
@@ -124,9 +131,9 @@ export async function loadDerivativeShelf(
     return (pickDerivativeShelf(originals, derivatives, followers) ?? []).map(
       (row) => ({
         original: card(row.original),
-        derivatives: row.derivatives.map(({ work, derivedAt, next }) => ({
+        derivatives: row.derivatives.map(({ work, next, ...rest }) => ({
+          ...rest,
           work: card(work),
-          derivedAt,
           next: next === null ? null : { ...next, work: card(next.work) },
         })),
       })

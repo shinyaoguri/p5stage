@@ -157,6 +157,11 @@ export interface Sketch {
    */
   readonly aiInvolvement: AiInvolvement | null;
   /**
+   * 派生した人が書く「何を変えたか」の一言 (#1386 / ADR 0146)。系譜の線に添える。空文字は
+   * 書いていない。派生でない作品は持てず、さらに派生しても引き継がない。
+   */
+  readonly remixNote: string;
+  /**
    * 一覧に載せない理由 (`listing_hold` — #450 / ADR 0084)。中身が既定のテンプレートのまま
    * (`template`)・派生した時点から変えていない (`unchanged_fork`) なら値を持ち、公開でも
    * 一覧・検索・ライブの棚に出ない。null は載せてよい。
@@ -256,6 +261,9 @@ export const TITLE_MAX_LENGTH = 100;
 
 /** 説明の上限。作品ページに出る程度の長さに留める。 */
 export const DESCRIPTION_MAX_LENGTH = 2000;
+
+/** 「何を変えたか」の上限。系譜の線の上に、数行で収まる長さ。 */
+export const REMIX_NOTE_MAX_LENGTH = 40;
 
 /** タイトルが空のときに使う名前。名前を付けずに保存できるようにするため。 */
 // eslint-disable-next-line p5stage/both-languages -- 画面は空の題を送らない。API を直に呼んだときだけの控え
@@ -362,6 +370,23 @@ export interface SketchPatch {
    * 作品名と同じく、エディタが後から呼ぶ `POST .../gist-title` が持つ (ADR 0071)。
    */
   readonly aiInvolvement?: AiInvolvement | null;
+  /** 「何を変えたか」。派生でない作品に書こうとしたら、受け取った側が断る。 */
+  readonly remixNote?: string;
+}
+
+/** 「何を変えたか」を 1 行に整える。空にすれば消える。 */
+export function normalizeRemixNote(value: unknown, locale: Locale): string {
+  if (value === null) return "";
+  if (typeof value !== "string") {
+    throw new SketchInputError("何を変えたかは文字列で指定してください");
+  }
+  const line = value.replace(/\s+/g, " ").trim();
+  if (line.length > REMIX_NOTE_MAX_LENGTH) {
+    throw new SketchInputError(
+      savingMessages(locale).remixNoteTooLong(REMIX_NOTE_MAX_LENGTH)
+    );
+  }
+  return line;
 }
 
 /** AI の関与の度合い。null (未申告) か、選べる値だけを受け付ける。 */
@@ -390,6 +415,7 @@ export function parseSketchPatch(body: unknown): SketchPatch {
     description?: string;
     visibility?: Visibility;
     aiInvolvement?: AiInvolvement | null;
+    remixNote?: string;
   } = {};
 
   if ("title" in source) patch.title = normalizeTitle(source.title);
@@ -401,6 +427,9 @@ export function parseSketchPatch(body: unknown): SketchPatch {
   }
   if ("aiInvolvement" in source) {
     patch.aiInvolvement = normalizeAiInvolvement(source.aiInvolvement);
+  }
+  if ("remixNote" in source) {
+    patch.remixNote = normalizeRemixNote(source.remixNote, "ja");
   }
 
   if (Object.keys(patch).length === 0) {

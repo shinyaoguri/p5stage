@@ -1,5 +1,5 @@
 /**
- * エディタの「作品」のタブで、説明・タグ・AI の関与を編集する。
+ * エディタの「作品」のタブで、説明・タグ・AI の関与と、派生なら「何を変えたか」を編集する。
  *
  * 送るボタンは、直したときから出す (#1275)。送った後は「保存しました」と言って残り、次に直すと
  * また送れる。
@@ -21,6 +21,7 @@ import { licenseAssetNote } from "../../lib/sketches/license";
 import {
   DESCRIPTION_MAX_LENGTH,
   normalizeDescription,
+  normalizeRemixNote,
   SketchInputError,
 } from "../../lib/sketches/sketch";
 import {
@@ -53,6 +54,7 @@ export class SketchEditDrawer {
   readonly #options: SketchEditDrawerOptions;
   readonly #description: HTMLTextAreaElement;
   readonly #tags: HTMLInputElement;
+  readonly #remixNote: HTMLInputElement;
   readonly #aiInvolvement: HTMLSelectElement;
   readonly #aiInvolvementHint: HTMLElement;
   readonly #licenseAssets: HTMLElement;
@@ -68,6 +70,7 @@ export class SketchEditDrawer {
     this.#options = options;
     this.#description = this.#find<HTMLTextAreaElement>("#description-input");
     this.#tags = this.#find<HTMLInputElement>("#tags-input");
+    this.#remixNote = this.#find<HTMLInputElement>("#remix-note-input");
     this.#aiInvolvement = this.#find<HTMLSelectElement>(
       "#ai-involvement-select"
     );
@@ -130,13 +133,15 @@ export class SketchEditDrawer {
       event.stopPropagation();
       void this.#run();
     });
-    this.#tags.addEventListener("keydown", (event) => {
-      // 変換確定の Enter で送らない (日本語のタグを打っている最中に確定する)。
-      if (event.key !== "Enter" || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void this.#run();
-    });
+    for (const line of [this.#tags, this.#remixNote]) {
+      line.addEventListener("keydown", (event) => {
+        // 変換確定の Enter で送らない (日本語を打っている最中に確定する)。
+        if (event.key !== "Enter" || event.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void this.#run();
+      });
+    }
     this.#proceed.addEventListener("click", () => void this.#run());
 
     // AI の関与 (#458 / ADR 0071)。「未申告」はいつでも選び直せる値として先頭に置く。
@@ -169,6 +174,8 @@ export class SketchEditDrawer {
   #fill(): void {
     this.#description.value = this.#info.description;
     this.#tags.value = formatTagInput(this.#info.tags);
+    this.#find("#remix-note-field").hidden = this.#info.remixNote === null;
+    this.#remixNote.value = this.#info.remixNote ?? "";
     this.#aiInvolvement.value = this.#info.aiInvolvement ?? UNSPECIFIED_VALUE;
     this.#renderAiInvolvementHint();
     this.refreshAssets();
@@ -203,6 +210,7 @@ export class SketchEditDrawer {
     this.#proceed.textContent = busy ? t.saving : t.saveInfo;
     this.#description.disabled = busy;
     this.#tags.disabled = busy;
+    this.#remixNote.disabled = busy;
     this.#aiInvolvement.disabled = busy || this.#frozen;
     this.#renderAiInvolvementHint();
   }
@@ -223,6 +231,10 @@ export class SketchEditDrawer {
         ),
         tags: parseTagInput(this.#tags.value, pageLocale()),
         aiInvolvement: this.#chosenAiInvolvement(),
+        remixNote:
+          this.#info.remixNote === null
+            ? null
+            : normalizeRemixNote(this.#remixNote.value, pageLocale()),
       };
     } catch (error) {
       if (!(error instanceof SketchInputError)) throw error;

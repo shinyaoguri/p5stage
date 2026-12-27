@@ -97,7 +97,9 @@ export const LATEST_WINDOW_MS = 60 * 60 * 1000;
  *
  * 行ごとに決まる条件なので、キーセット方式のページ送り (`page-cursor.ts`) がそのまま使え、
  * 誰に対しても同じ結果になる (共有キャッシュの前提を崩さない)。副問い合わせは
- * `sketches_owner (owner_id, updated_at DESC)` の索引に乗る。
+ * `sketches_owner (owner_id, updated_at DESC)` の索引に乗る。条件に単項の `+` を付けて
+ * `sketches_public` を選ばせない — 統計の無い SQLite は、表に列が 1 つ増えただけで
+ * そちらへ乗り換え、区切りの公開作品を行ごとに全部読んだ (#1386)。
  *
  * 限定公開・凍結・削除した作品は、ほかの作品を隠さない (副問い合わせも一覧の条件で絞る)。
  * 作者ページ・タグ・検索には使わない — 間引くのは「今」を見せる新着だけ。
@@ -112,7 +114,7 @@ export const LATEST_PER_AUTHOR_WINDOW = `NOT EXISTS (
                AND t.updated_at < (s.updated_at / ${String(LATEST_WINDOW_MS)} + 1) * ${String(LATEST_WINDOW_MS)}
                AND (t.updated_at > s.updated_at
                     OR (t.updated_at = s.updated_at AND t.id > s.id))
-               AND ${listedSketch("t")}
+               AND +${listedSketch("t")}
           )`;
 
 /**

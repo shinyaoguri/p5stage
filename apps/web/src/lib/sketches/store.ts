@@ -84,6 +84,7 @@ interface SketchRow {
   readonly studio_live_auto: number;
   readonly live_reactions: number;
   readonly ai_involvement: string | null;
+  readonly remix_note: string;
   readonly listing_hold: string | null;
   readonly moderation_hold: string | null;
   readonly required_feature: string | null;
@@ -126,6 +127,7 @@ const COLUMN_NAMES = [
   "studio_live_auto",
   "live_reactions",
   "ai_involvement",
+  "remix_note",
   "listing_hold",
   "moderation_hold",
   "required_feature",
@@ -177,6 +179,7 @@ function toSketch(row: SketchRow): Sketch {
     liveReactions: row.live_reactions === 1,
     // CHECK 制約が値を縛っている (migrations/0035)。
     aiInvolvement: row.ai_involvement as AiInvolvement | null,
+    remixNote: row.remix_note,
     // CHECK 制約が値を縛っている (migrations/0037)。知らない値は「載せてよい」と読む。
     listingHold: isListingHold(row.listing_hold) ? row.listing_hold : null,
     // CHECK 制約が値を縛っている (migrations/0038)。知らない値は「外していない」と読む。
@@ -267,6 +270,7 @@ export async function createSketch(
     studioLiveAuto: false,
     liveReactions: false,
     aiInvolvement: null,
+    remixNote: "",
     listingHold: null,
     moderationHold: null,
     requiredFeature: null,
@@ -393,6 +397,7 @@ export async function createSketchFromGist(
     liveReactions: false,
     // 派生・取り込みでは引き継がない。書いた人が変われば関与も変わる (ADR 0071)。
     aiInvolvement: null,
+    remixNote: "",
     listingHold: null,
     moderationHold: null,
     requiredFeature,
@@ -764,13 +769,17 @@ export async function updateSketch(
     // 作者の選択は Durable Object が公開範囲の変化を見て取り消す (`channel.ts`)。
     assignments.push("studio_live_since = NULL", "studio_live_auto = 0");
   }
-  // 中身への手入れかどうか。AI の関与の申告だけなら `updated_at` を進めない —
+  // 中身への手入れかどうか。AI の関与の申告と「何を変えたか」だけなら `updated_at` を進めない —
   // 一覧の並びは「最後に中身へ手を入れた順」で、申告を選び直しただけで順番を動かさない
   // (ライセンスと同じ — migrations/0035)。
   const touchesContent = assignments.length > 0;
   if (patch.aiInvolvement !== undefined) {
     assignments.push("ai_involvement = ?");
     values.push(patch.aiInvolvement);
+  }
+  if (patch.remixNote !== undefined) {
+    assignments.push("remix_note = ?");
+    values.push(patch.remixNote);
   }
   if (assignments.length === 0) return null;
 
