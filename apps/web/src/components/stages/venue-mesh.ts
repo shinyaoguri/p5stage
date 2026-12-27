@@ -33,7 +33,8 @@ export function buildVenue(
   const parts: { start: number; count: number; oneSided: boolean }[] = [];
   const surfaces = new Map<string, VenueSurface>();
 
-  function add(s: SolidDef, code: string, vertices: Vector3[]) {
+  function add(s: SolidDef, key: string, vertices: Vector3[]) {
+    const code = s.code + key;
     const [x, y, z] = (s.rot ?? [0, 0, 0]).map(MathUtils.degToRad) as [
       number,
       number,
@@ -60,6 +61,8 @@ export function buildVenue(
     const offset = new Vector3(...s.pos);
     surfaces.set(code, {
       part: parts.length,
+      solid: { code: s.code, name: s.name },
+      key,
       center: center.applyEuler(turn).add(offset).toArray(),
       right: right.applyEuler(turn).toArray(),
       down: down.applyEuler(turn).toArray(),
@@ -83,13 +86,13 @@ export function buildVenue(
       groupFaces([...model], s.groups).forEach(({ points }, i) =>
         add(
           s,
-          s.code + String(i + 1),
+          String(i + 1),
           points.map((p) => p.clone().multiplyScalar(s.params.scale ?? 1))
         )
       );
     else if (!s.hash)
       for (const [key, points] of polygons(s))
-        add(s, single(s.kind) ? s.code : s.code + key, triangles(points));
+        add(s, single(s.kind) ? "" : key, triangles(points));
   }
   return {
     mesh: { points: new Float32Array(numbers), parts },

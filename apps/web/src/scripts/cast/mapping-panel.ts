@@ -7,7 +7,6 @@
  */
 
 import {
-  CAST_FIT_MODES,
   MAX_CAST_FACES,
   MAX_CAST_MASKS,
   MAX_CAST_MASK_POINTS,
@@ -19,6 +18,7 @@ import {
 import { castMessages } from "../../lib/i18n/cast";
 import { pageLocale } from "../ui/page-locale";
 import type { MappingEditor, MappingSelection } from "./mapping";
+import { showNumber, watchTyping } from "./number-field";
 import { ReceiverFrame } from "./receiver-frame";
 
 const t = castMessages(pageLocale());
@@ -85,7 +85,6 @@ export class MappingPanel {
         `${index + 1} (${size.width}×${size.height})`;
     });
     select("output").value = String(selection.output);
-    select("fit").value = mapping.fit;
 
     const items = [
       ...output.faces.map((_, index) => ({ kind: "face", index }) as const),
@@ -109,9 +108,12 @@ export class MappingPanel {
       const button = buttons[at]!;
       button.dataset.kind = item.kind;
       button.dataset.index = String(item.index);
-      button.textContent = (item.kind === "face" ? t.face : t.mask)(
-        item.index + 1
-      );
+      button.textContent =
+        item.kind === "mask"
+          ? t.mask(item.index + 1)
+          : editor.onSurfaces
+            ? t.whole
+            : t.face(item.index + 1);
       button.setAttribute("aria-pressed", String(selected(item)));
     });
 
@@ -121,10 +123,13 @@ export class MappingPanel {
     disable("add-face", output.faces.length >= MAX_CAST_FACES);
     disable("add-mask", output.masks.length >= MAX_CAST_MASKS);
     disable("remove", face !== null && output.faces.length <= 1);
+    // 投影面に配る形では、計算した絵の全体の四隅を 1 組だけ動かす。
+    this.#part("add-face").hidden = editor.onSurfaces;
+    this.#part("remove").hidden = editor.onSurfaces && face !== null;
     disable("add-point", points.length >= MAX_CAST_MASK_POINTS);
     disable("remove-point", points.length <= MIN_CAST_MASK_POINTS);
     this.#part("reset").hidden = face === null;
-    this.#part("source").hidden = face === null;
+    this.#part("source").hidden = face === null || editor.onSurfaces;
     this.#part("add-point").hidden = mask === null;
     this.#part("remove-point").hidden = mask === null;
     this.#part("remove").textContent =
@@ -133,7 +138,7 @@ export class MappingPanel {
     const nameOf = (point: number): string =>
       face === null ? t.vertex(point + 1) : t.corner(point);
     const setNumber = (name: string, value: number) => {
-      this.#part<HTMLInputElement>(name).value = String(Math.round(value));
+      showNumber(this.#part(name), String(Math.round(value)));
     };
     this.#part("point-name").textContent = nameOf(selection.point);
     const at = points[selection.point]!;
@@ -217,17 +222,15 @@ export class MappingPanel {
         this.render();
       });
     };
-    const onNumber = (name: string, apply: (value: number) => void) =>
+    const onNumber = (name: string, apply: (value: number) => void) => {
+      watchTyping(this.#part(name));
       onChange(name, (text) => {
         if (text !== "" && Number.isFinite(Number(text))) apply(Number(text));
       });
+    };
     const point = (): Point => editor.points[editor.selection.point]!;
 
     onChange("output", (value) => editor.selectOutput(Number(value)));
-    onChange("fit", (value) => {
-      const fit = CAST_FIT_MODES.find((mode) => mode === value);
-      if (fit !== undefined) editor.setFit(fit);
-    });
     onNumber("point-x", (x) => editor.movePoint({ ...point(), x }));
     onNumber("point-y", (y) => editor.movePoint({ ...point(), y }));
     for (const edge of ["x", "y", "width", "height"] as const) {
@@ -268,6 +271,7 @@ export class MappingPanel {
     handle.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
       editor.selectPoint(index);
+      editor.startGesture();
       const at = locate(event);
       const from = editor.points[index]!;
       grip = { x: from.x - at.x, y: from.y - at.y };
@@ -281,6 +285,8 @@ export class MappingPanel {
         y: Math.round(at.y + grip.y),
       });
     });
+    for (const end of ["pointerup", "pointercancel"])
+      handle.addEventListener(end, () => editor.endGesture());
     return handle;
   }
 }

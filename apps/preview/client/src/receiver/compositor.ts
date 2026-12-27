@@ -84,7 +84,9 @@ uniform vec4 u_depth;
 uniform vec2 u_size;
 out float v_depth;
 out vec3 v_at;
+out vec3 v_point;
 void main() {
+  v_point = a_point;
   vec4 point = vec4(a_point, 1.0);
   vec3 at = point * u_view;
   v_at = point * u_place;
@@ -103,16 +105,25 @@ precision highp float;
 const float NEAR = 0.05;
 uniform sampler2D u_image;
 uniform bool u_paint;
+uniform bool u_shade;
 uniform vec4 u_source;
 in float v_depth;
 in vec3 v_at;
+in vec3 v_point;
 out vec4 color;
 void main() {
   if (v_depth < NEAR) discard;
   // 同じ面を 2 回描いたときの丸めの差で欠けないよう、映像はわずかに手前へ置く。
   gl_FragDepth = 1.0 - NEAR / (v_depth * (u_paint ? 0.9995 : 1.0));
   color = vec4(0.0, 0.0, 0.0, 1.0);
-  if (!u_paint) return;
+  if (!u_paint) {
+    // 隣り合う面を見分けられるだけの、向きで決まる暗い灰色。
+    if (u_shade) {
+      vec3 n = normalize(cross(dFdx(v_point), dFdy(v_point)));
+      color.rgb = vec3(0.09 + 0.1 * abs(dot(n, vec3(0.36, 0.48, 0.8))));
+    }
+    return;
+  }
   vec2 uv = v_at.xy / v_at.z;
   if (v_at.z <= 0.0 || uv != clamp(uv, u_source.xy, u_source.xy + u_source.zw))
     discard;
@@ -200,7 +211,7 @@ class VenuePass {
   }
 
   draw(
-    { mesh, matrix, depth, alone, draws, clip }: Venue,
+    { mesh, matrix, depth, alone, draws, clip, shade }: Venue,
     output: { readonly width: number; readonly height: number }
   ): void {
     const gl = this.#gl;
@@ -226,6 +237,7 @@ class VenuePass {
       Math.round(clip.y + clip.height) - top
     );
     const paint = at("u_paint");
+    gl.uniform1i(at("u_shade"), shade ? 1 : 0);
 
     if (alone === null) {
       gl.enable(gl.DEPTH_TEST);
@@ -234,12 +246,17 @@ class VenuePass {
       gl.frontFace(turnOf(matrix) < 0 ? gl.CW : gl.CCW);
       gl.uniform1i(paint, 0);
       for (const { start, count, oneSided } of parts) {
-        if (oneSided) gl.enable(gl.CULL_FACE);
+        // 編集の絵では、部屋の外からも中が見えるよう、裏を向いた面を抜く。
+        if (oneSided || shade) gl.enable(gl.CULL_FACE);
         else gl.disable(gl.CULL_FACE);
         gl.drawArrays(gl.TRIANGLES, start, count);
       }
       // 映像は、どの面でも表にだけ映る。
       gl.enable(gl.CULL_FACE);
+    } else if (shade) {
+      const part = parts[alone];
+      gl.uniform1i(paint, 0);
+      if (part) gl.drawArrays(gl.TRIANGLES, part.start, part.count);
     }
 
     gl.uniform1i(paint, 1);

@@ -6,7 +6,10 @@
  */
 
 import {
+  CAST_MAPPING_VERSION,
   CAST_OUTPUT_OVERSHOOT,
+  CAST_PLACED_VERSION,
+  MAX_CAST_PLACEMENTS,
   MIN_CAST_MASK_POINTS,
   QUAD_CORNERS,
   constrainQuadCorner,
@@ -19,14 +22,20 @@ import {
   type CastMapping,
   type CastMask,
   type CastOutput,
+  type CastPlacement,
   type OutputLayout,
   type Point,
+  type Quad,
   type Rect,
   type OutputView,
   type Size,
 } from "@p5stage/shared";
 
-import { outputView, type Venue } from "../../lib/stages/venue-view";
+import {
+  outputView,
+  placedWhole,
+  type Venue,
+} from "../../lib/stages/venue-view";
 
 /** 映す先。`code` はステージの機器の識別子で、ステージを選んでいなければ無い。 */
 export interface OutputTarget extends Size {
@@ -50,6 +59,9 @@ const DARK: OutputView = {
 };
 
 const FIRST_FACE = { kind: "face", index: 0, point: 0 } as const;
+
+/** 元に戻せる回数。 */
+const MAX_UNDO = 100;
 
 /** 足した面とマスクを置く、出力の中央の矩形。`ratio` は出力に対する大きさ。 */
 function centered({ width, height }: Size, ratio: number): Rect {
@@ -82,6 +94,13 @@ export class MappingEditor {
   #mapping: CastMapping;
   #venue: Venue | null = null;
   #selection: MappingSelection = { output: 0, ...FIRST_FACE };
+  /** 選んでいる投影面と、その上の配置。配置は、置いていない面を選んだときと、選んでいないときは無い。 */
+  #surface: string | null = null;
+  #placed: number | null = null;
+  #past: CastMapping[] = [];
+  #future: CastMapping[] = [];
+  /** 1 つのドラッグの間の変更を、1 回で戻せるようにまとめているか。 */
+  #gesture: "none" | "started" | "changed" = "none";
 
   constructor(canvas: Size, sizes: readonly Size[], onChange: () => void) {
     this.#mapping = defaultCastMapping(canvas, sizes);
@@ -98,7 +117,42 @@ export class MappingEditor {
 
   /** 選んでいる出力。 */
   get output(): CastOutput {
-    return this.#mapping.outputs[this.#selection.output]!;
+    const output = this.#mapping.outputs[this.#selection.output]!;
+    if (!this.onSurfaces) return output;
+    // 計算した絵の全体を 1 枚の面とみなし、四隅を現場の補正として動かす。
+    const { size, correction } = output;
+    const quad = correction ?? rectQuad({ x: 0, y: 0, ...size });
+    const source = { x: 0, y: 0, ...this.#mapping.canvas };
+    return { ...output, faces: [{ source, quad }] };
+  }
+
+  /** 投影面ごとに配る形か。違えば、出力の上に四隅を手で置く形。 */
+  get onSurfaces(): boolean {
+    return this.#mapping.placements !== undefined;
+  }
+
+  /** 選んでいる投影面の識別子。模型に無い面のこともある。 */
+  get surface(): string | null {
+    return this.#surface;
+  }
+
+  /** 選んでいる配置の番号。 */
+  get placed(): number | null {
+    return this.#placed;
+  }
+
+  get placement(): CastPlacement | null {
+    return this.#placed === null
+      ? null
+      : (this.#mapping.placements?.[this.#placed] ?? null);
+  }
+
+  get canUndo(): boolean {
+    return this.#past.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.#future.length > 0;
   }
 
   /** 選んでいる面。マスクを選んでいれば null。 */
@@ -154,6 +208,8 @@ export class MappingEditor {
   }
 
   #fitTo(mapping: CastMapping, targets: readonly OutputTarget[]): number {
+    this.#surface = null;
+    this.#placed = null;
     let reset = 0;
     // 識別子を持たない前の形は、並び順で対応させる。
     const coded = mapping.outputs.some(({ code }) => code !== undefined);
@@ -172,8 +228,135 @@ export class MappingEditor {
         code,
       };
     });
-    this.#commit({ ...mapping, outputs }, { output: 0, ...FIRST_FACE });
+    // 開いたものに無い値を、前の設定から持ち込まない。
+    this.#commit(
+      { placements: undefined, ...mapping, outputs },
+      { output: 0, ...FIRST_FACE }
+    );
+    this.#past = [];
+    this.#future = [];
+    this.#onChange();
     return reset;
+  }
+
+  /** 投影面ごとに配る形と、出力の上に手で置く形を切り替える。手で置いた面は、配る間も残る。 */
+  useSurfaces(on: boolean): void {
+    if (on === this.onSurfaces) return;
+    this.#surface = null;
+    this.#placed = null;
+    this.#commit(
+      { placements: on ? [] : undefined },
+      {
+        output: this.#selection.output,
+        ...FIRST_FACE,
+      }
+    );
+  }
+
+  /** 投影面を選ぶ。作品を置いてあれば、いちばん手前の配置も選ぶ。 */
+  selectSurface(surface: string | null): void {
+    const at =
+      this.#mapping.placements?.findLastIndex(
+        (placement) => placement.surface === surface
+      ) ?? -1;
+    this.#surface = surface;
+    this.#placed = at < 0 ? null : at;
+    this.#onChange();
+  }
+
+  selectPlacement(index: number): void {
+    const placement = this.#mapping.placements?.[index];
+    if (placement === undefined) return;
+    this.#surface = placement.surface;
+    this.#placed = index;
+    this.#onChange();
+  }
+
+  /** 選んでいる投影面に、作品の全体を置く。 */
+  place(): void {
+    const face = this.#surface && this.#venue?.surfaces.get(this.#surface);
+    if (!face || this.#surface === null) return;
+    const { canvas } = this.#mapping;
+    this.#addPlacement(
+      placedWhole(this.#surface, face, { x: 0, y: 0, ...canvas })
+    );
+  }
+
+  duplicatePlacement(): void {
+    const { placement } = this;
+    if (placement !== null) this.#addPlacement(placement);
+  }
+
+  removePlacement(): void {
+    const { placements } = this.#mapping;
+    if (placements === undefined || this.#placed === null) return;
+    const index = this.#placed;
+    this.#placed = null;
+    this.#commit({ placements: without(placements, index) });
+  }
+
+  /** 選んでいる配置の、作品の範囲か面の上の四隅を変える。 */
+  changePlacement({
+    source,
+    area,
+  }: {
+    readonly source?: Partial<Rect>;
+    readonly area?: Quad;
+  }): void {
+    const { placements } = this.#mapping;
+    const { placement } = this;
+    if (placements === undefined || placement === null) return;
+    this.#commit({
+      placements: replaced(placements, this.#placed!, {
+        ...placement,
+        ...(source && { source: this.#within(placement.source, source) }),
+        ...(area && { area }),
+      }),
+    });
+  }
+
+  #addPlacement(placement: CastPlacement): void {
+    const { placements = [] } = this.#mapping;
+    if (placements.length >= MAX_CAST_PLACEMENTS) return;
+    this.#placed = placements.length;
+    this.#commit({ placements: [...placements, placement] });
+  }
+
+  undo(): void {
+    this.#travel(this.#past, this.#future);
+  }
+
+  redo(): void {
+    this.#travel(this.#future, this.#past);
+  }
+
+  #travel(from: CastMapping[], to: CastMapping[]): void {
+    const mapping = from.pop();
+    if (mapping === undefined) return;
+    to.push(this.#mapping);
+    this.#mapping = mapping;
+    // 選んでいたものが無くなっていたら、選び直す。
+    if (this.placement === null) this.#placed = null;
+    const { output, kind, index } = this.#selection;
+    const { faces, masks } = this.output;
+    const kept = (kind === "face" ? faces : masks)[index] !== undefined;
+    this.#select(
+      kept
+        ? {
+            ...this.#selection,
+            point: Math.min(this.#selection.point, this.points.length - 1),
+          }
+        : { output, ...FIRST_FACE }
+    );
+  }
+
+  /** ドラッグの始めと終わり。間の変更は、まとめて 1 回で戻る。 */
+  startGesture(): void {
+    this.#gesture = "started";
+  }
+
+  endGesture(): void {
+    this.#gesture = "none";
   }
 
   selectOutput(output: number): void {
@@ -197,6 +380,7 @@ export class MappingEditor {
   }
 
   addFace(): void {
+    if (this.onSurfaces) return;
     const { canvas } = this.#mapping;
     const { size, faces } = this.output;
     const face: CastFace = {
@@ -221,6 +405,7 @@ export class MappingEditor {
   removeItem(): void {
     const { kind, index } = this.#selection;
     const { faces, masks } = this.output;
+    if (kind === "face" && this.onSurfaces) return;
     this.#change(
       kind === "face"
         ? { faces: without(faces, index) }
@@ -232,8 +417,10 @@ export class MappingEditor {
   /** 選んでいる面の四隅を、出力の全体に戻す。 */
   resetQuad(): void {
     if (this.face === null) return;
-    const { quad } = defaultCastOutput(this.output.size, this.#mapping.canvas)
-      .faces[0]!;
+    const { size } = this.output;
+    const { quad } = this.onSurfaces
+      ? { quad: rectQuad({ x: 0, y: 0, ...size }) }
+      : defaultCastOutput(size, this.#mapping.canvas).faces[0]!;
     this.#replaceFace({ ...this.face, quad });
   }
 
@@ -241,19 +428,20 @@ export class MappingEditor {
   setSource(change: Partial<Rect>): void {
     const { face } = this;
     if (face === null) return;
+    this.#replaceFace({ ...face, source: this.#within(face.source, change) });
+  }
+
+  #within(source: Rect, change: Partial<Rect>): Rect {
     const { canvas } = this.#mapping;
-    const wanted = { ...face.source, ...change };
+    const wanted = { ...source, ...change };
     const x = clamp(wanted.x, 0, canvas.width - 1);
     const y = clamp(wanted.y, 0, canvas.height - 1);
-    this.#replaceFace({
-      ...face,
-      source: {
-        x,
-        y,
-        width: clamp(wanted.width, 1, canvas.width - x),
-        height: clamp(wanted.height, 1, canvas.height - y),
-      },
-    });
+    return {
+      x,
+      y,
+      width: clamp(wanted.width, 1, canvas.width - x),
+      height: clamp(wanted.height, 1, canvas.height - y),
+    };
   }
 
   /**
@@ -333,11 +521,19 @@ export class MappingEditor {
     selection?: Omit<MappingSelection, "output">
   ): void {
     const { output } = this.#selection;
+    const { faces, ...rest } = change;
+    const { size } = this.output;
+    const quad = faces?.[0]?.quad;
+    // 元の四隅に戻したら、補正を持たない形に戻す。
+    const whole = JSON.stringify(rectQuad({ x: 0, y: 0, ...size }));
+    const correction = JSON.stringify(quad) === whole ? undefined : quad;
     this.#commit(
       {
         outputs: replaced(this.#mapping.outputs, output, {
-          ...this.output,
-          ...change,
+          ...this.#mapping.outputs[output]!,
+          ...(this.onSurfaces
+            ? { ...rest, ...(faces && { correction }) }
+            : change),
         }),
       },
       selection && { output, ...selection }
@@ -345,8 +541,19 @@ export class MappingEditor {
   }
 
   #commit(change: Partial<CastMapping>, selection = this.#selection): void {
-    const next = parseCastMapping({ ...this.#mapping, ...change });
+    const changed = { ...this.#mapping, ...change };
+    const next = parseCastMapping({
+      ...changed,
+      version:
+        changed.placements === undefined
+          ? CAST_MAPPING_VERSION
+          : CAST_PLACED_VERSION,
+    });
     if (next === null) return;
+    if (this.#gesture !== "changed")
+      this.#past = [...this.#past.slice(1 - MAX_UNDO), this.#mapping];
+    if (this.#gesture === "started") this.#gesture = "changed";
+    this.#future = [];
     this.#mapping = next;
     this.#select(selection);
   }

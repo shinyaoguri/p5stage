@@ -1,0 +1,271 @@
+---
+/**
+ * 作品を投影面ごとに配る道具 (#1398)。面と配置の一覧、作品のどこを・面のどこに、の 2 枚の絵、数値。
+ * 動きは `scripts/cast/surface-panel.ts`、会場を見回す絵は `VenueMap.astro`。
+ */
+import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
+
+const t = castSurfaceMessages(Astro.locals.locale);
+const NUMBERS = [
+  {
+    kind: "source",
+    title: t.source,
+    step: 1,
+    fields: { x: "X", y: "Y", width: t.width, height: t.height },
+  },
+  {
+    kind: "area",
+    title: t.area,
+    step: 0.01,
+    fields: {
+      x: t.right,
+      y: t.down,
+      width: t.width,
+      height: t.height,
+      angle: t.angle,
+    },
+  },
+];
+---
+
+<div class="surface-tools" data-surface="tools" hidden>
+  <p class="surface-note" data-surface="loading" role="status">
+    {t.loading}
+  </p>
+  <label class="surface-row">
+    {t.surface}
+    <select class="field field-dense" data-surface="surface"></select>
+  </label>
+  <button
+    type="button"
+    class="button button-primary button-dense"
+    data-surface="place"
+  >
+    {t.place}
+  </button>
+  <div
+    class="surface-items"
+    role="group"
+    aria-label={t.placements}
+    data-surface="items"
+  ></div>
+
+  <div class="surface-chosen" data-surface="chosen" hidden>
+    {(["art", "front"] as const).map((name) => (
+      <figure>
+        <figcaption>{t[name]}</figcaption>
+        <div class="surface-frame">
+          <div class="surface-map" data-surface={name}>
+            <div class="surface-picture" data-surface={`${name}-picture`} />
+            <svg preserveAspectRatio="none" data-surface={`${name}-lines`} />
+            <div data-surface={`${name}-handles`} />
+          </div>
+        </div>
+      </figure>
+    ))}
+    <label class="surface-check">
+      <input type="checkbox" data-surface="free" />
+      {t.freeCorners}
+    </label>
+    {NUMBERS.map(({ kind, title, step, fields }) => (
+      <fieldset class="surface-fields">
+        <legend>{title}</legend>
+        {Object.entries(fields).map(([key, label]) => (
+          <label>
+            {label}
+            <input
+              type="number"
+              class="field field-dense"
+              step={key === "angle" ? 1 : step}
+              data-number={kind}
+              data-key={key}
+            />
+          </label>
+        ))}
+      </fieldset>
+    ))}
+    <div class="surface-buttons">
+      <button type="button" class="button button-dense" data-surface="fill">
+        {t.fill}
+      </button>
+      <button type="button" class="button button-dense" data-surface="ratio">
+        {t.ratio}
+      </button>
+      <button
+        type="button"
+        class="button button-dense"
+        data-surface="duplicate"
+      >
+        {t.duplicate}
+      </button>
+      <button
+        type="button"
+        class="button button-dense button-danger"
+        data-surface="remove"
+      >
+        {t.remove}
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .surface-tools,
+  .surface-chosen {
+    display: grid;
+    gap: calc(var(--unit) * 1.5);
+    min-width: 0;
+  }
+
+  .surface-tools[hidden],
+  .surface-chosen[hidden] {
+    display: none;
+  }
+
+  .surface-row {
+    display: flex;
+    gap: var(--unit);
+    justify-content: space-between;
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  .surface-row select {
+    min-width: 0;
+  }
+
+  .surface-note,
+  .surface-tools figcaption {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .surface-items,
+  .surface-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .surface-items :global(button[aria-pressed="true"]) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .surface-items :global(svg) {
+    width: 24px;
+    height: 8px;
+    margin-right: calc(var(--unit) / 2);
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+  }
+
+  .surface-tools figure {
+    min-width: 0;
+    margin: 0;
+  }
+
+  /* 縦長の面でも、下の道具を画面の外へ押し出さない */
+  .surface-frame {
+    display: grid;
+    height: 9.5rem;
+    padding: var(--unit);
+    background: var(--ink);
+    container-type: size;
+    place-items: center;
+  }
+
+  .surface-map {
+    position: relative;
+    width: min(100cqi, 100cqb * var(--ratio, 1.7778));
+    aspect-ratio: var(--ratio, 1.7778);
+    outline: var(--stroke-rule) solid var(--rule);
+    user-select: none;
+  }
+
+  .surface-picture,
+  .surface-picture :global(.cast-receiver),
+  .surface-map svg {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+  }
+
+  :global([data-black]) .surface-picture {
+    visibility: hidden;
+  }
+
+  .surface-map svg {
+    overflow: visible;
+  }
+
+  .surface-map :global(polygon) {
+    fill: transparent;
+    stroke: var(--paper);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+    cursor: move;
+    touch-action: none;
+  }
+
+  .surface-map :global([data-selected]) {
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+
+  .surface-map :global(.surface-handle) {
+    position: absolute;
+    width: calc(var(--unit) * 2);
+    height: calc(var(--unit) * 2);
+    padding: 0;
+    border: var(--stroke) solid var(--accent);
+    border-radius: 0;
+    background: color-mix(in srgb, var(--ink) 60%, transparent);
+    cursor: move;
+    transform: translate(-50%, -50%);
+    touch-action: none;
+  }
+
+  .surface-map :global(.surface-handle:focus-visible) {
+    outline: var(--focus-width) solid var(--fg);
+    outline-offset: 2px;
+  }
+
+  .surface-check {
+    display: flex;
+    gap: var(--unit);
+    align-items: center;
+  }
+
+  .surface-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
+    gap: calc(var(--unit) / 2);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .surface-fields legend {
+    padding: 0 0 calc(var(--unit) / 2);
+    font-weight: 600;
+  }
+
+  .surface-fields label {
+    min-width: 0;
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .surface-fields input {
+    box-sizing: border-box;
+    width: 100%;
+    color: var(--fg);
+  }
+</style>

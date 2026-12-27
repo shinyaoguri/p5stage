@@ -3,7 +3,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { KeyRelay } from "../src/scripts/cast/key-relay";
-import { isSketchKey, mappingNudge } from "../src/scripts/cast/shortcut";
+import {
+  isSketchKey,
+  mappingHistory,
+  mappingNudge,
+} from "../src/scripts/cast/shortcut";
 
 /** `selector` に当たる部品の中。 */
 const within = (part: string) => ({
@@ -92,5 +96,19 @@ describe("作品へ渡すキー", () => {
     relay.release();
     relay.up(press());
     expect(sent()).toEqual(["down g", "down h", "up g", "up h"]);
+  });
+});
+
+describe("マッピングの元に戻す・やり直す (#1398)", () => {
+  it("⌘Z・⇧⌘Z と、Ctrl+Z・Ctrl+Y を読む", () => {
+    const history = (key: string, change = {}) =>
+      mappingHistory(press({ key, ...change }));
+    expect(history("z", { metaKey: true })).toBe("undo");
+    expect(history("Z", { metaKey: true, shiftKey: true })).toBe("redo");
+    expect(history("z", { ctrlKey: true })).toBe("undo");
+    expect(history("y", { ctrlKey: true })).toBe("redo");
+    expect(history("y", { metaKey: true })).toBeNull();
+    expect(history("z")).toBeNull();
+    expect(history("z", { ctrlKey: true, altKey: true })).toBeNull();
   });
 });

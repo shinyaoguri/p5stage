@@ -120,6 +120,7 @@ export const castMessages = defineMessages(
     stretch: "Stretch",
     items: "Surfaces and masks",
     face: (n: number) => `Surface ${n}`,
+    whole: "Whole picture",
     mask: (n: number) => `Mask ${n}`,
     addFace: "Add surface",
     addMask: "Add mask",
@@ -152,7 +153,7 @@ export const castMessages = defineMessages(
     outputsReset: (count: number) =>
       `The stage's outputs changed, so ${outputs(count)} went back to the default. Adjust, then save`,
     stageMoved: (from: number, to: number) =>
-      `The stage changed from revision ${from} to ${to}. Check the corners, then save`,
+      `The stage changed from revision ${from} to ${to}. Check the picture, then save`,
     map: "Position on the output",
   },
   {
@@ -261,6 +262,7 @@ export const castMessages = defineMessages(
     stretch: "引き伸ばす",
     items: "面とマスク",
     face: (n) => `面 ${n}`,
+    whole: "絵の全体",
     mask: (n) => `マスク ${n}`,
     addFace: "面を足す",
     addMask: "マスクを足す",
@@ -291,7 +293,7 @@ export const castMessages = defineMessages(
     outputsReset: (count) =>
       `ステージの出力が変わったため、${count} 台の出力を元の形に戻しました。合わせてから保存してください`,
     stageMoved: (from, to) =>
-      `合わせた後に、ステージが版 ${from} から ${to} に変わっています。四隅を確かめて保存してください`,
+      `合わせた後に、ステージが版 ${from} から ${to} に変わっています。映り方を確かめて保存してください`,
     map: "出力の上の位置",
   }
 );

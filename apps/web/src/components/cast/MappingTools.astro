@@ -5,8 +5,11 @@
  */
 import { MAPPING_NAME_MAX_LENGTH } from "../../lib/cast/mappings";
 import { castMessages } from "../../lib/i18n/cast";
+import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
+import SurfaceTools from "./SurfaceTools.astro";
 
 const t = castMessages(Astro.locals.locale);
+const surface = castSurfaceMessages(Astro.locals.locale);
 const POINT_FIELDS = [
   { name: "point-x", label: "X" },
   { name: "point-y", label: "Y" },
@@ -59,9 +62,22 @@ const SOURCE_FIELDS = [
     {t.needsStage}
   </p>
 
-  <label class="mapping-row" data-map="output-row" hidden>
-    {t.outputOf}
-    <select class="field field-dense" data-map="output"></select>
+  <label class="mapping-row">
+    {surface.way}
+    <select class="field field-dense" data-map="way">
+      <option value="hand">{surface.byHand}</option>
+      <option value="surface">{surface.bySurface}</option>
+    </select>
+  </label>
+  <p class="mapping-note" data-map="way-note">
+    {surface.needsStage}
+  </p>
+  <label class="mapping-row" data-map="look-row" hidden>
+    {surface.look}
+    <select class="field field-dense" data-map="look">
+      <option value="venue">{surface.venue}</option>
+      <option value="output">{surface.output}</option>
+    </select>
   </label>
   <label class="mapping-row">
     {t.fit}
@@ -71,65 +87,82 @@ const SOURCE_FIELDS = [
       <option value="stretch">{t.stretch}</option>
     </select>
   </label>
-
-  <div
-    class="mapping-items"
-    role="group"
-    aria-label={t.items}
-    data-map="items"
-  ></div>
   <div class="mapping-buttons">
-    <button type="button" class="button button-dense" data-map="add-face">
-      {t.addFace}
+    <button type="button" class="button button-dense" data-map="undo">
+      {surface.undo}
     </button>
-    <button type="button" class="button button-dense" data-map="add-mask">
-      {t.addMask}
+    <button type="button" class="button button-dense" data-map="redo">
+      {surface.redo}
     </button>
   </div>
 
-  <fieldset class="mapping-fields">
-    <legend data-map="point-name">{t.corner(0)}</legend>
-    {POINT_FIELDS.map(({ name, label }) => (
-      <label class="mapping-row">
-        {label}
-        <input type="number" class="field field-dense" data-map={name} />
-      </label>
-    ))}
-    <p class="mapping-note">{t.dragNote}</p>
-  </fieldset>
+  <SurfaceTools />
 
-  <fieldset class="mapping-fields" data-map="source">
-    <legend>{t.source}</legend>
-    {SOURCE_FIELDS.map(({ name, label, min }) => (
-      <label class="mapping-row">
-        {label}
-        <input
-          type="number"
-          class="field field-dense"
-          data-map={name}
-          min={min}
-        />
-      </label>
-    ))}
-  </fieldset>
+  <div class="mapping-tools" data-map="output-tools">
+    <label class="mapping-row" data-map="output-row" hidden>
+      {t.outputOf}
+      <select class="field field-dense" data-map="output"></select>
+    </label>
 
-  <div class="mapping-buttons">
-    <button type="button" class="button button-dense" data-map="reset">
-      {t.reset}
-    </button>
-    <button type="button" class="button button-dense" data-map="add-point">
-      {t.addPoint}
-    </button>
-    <button type="button" class="button button-dense" data-map="remove-point">
-      {t.removePoint}
-    </button>
-    <button
-      type="button"
-      class="button button-dense button-danger"
-      data-map="remove"
-    >
-      {t.removeFace}
-    </button>
+    <div
+      class="mapping-items"
+      role="group"
+      aria-label={t.items}
+      data-map="items"
+    ></div>
+    <div class="mapping-buttons">
+      <button type="button" class="button button-dense" data-map="add-face">
+        {t.addFace}
+      </button>
+      <button type="button" class="button button-dense" data-map="add-mask">
+        {t.addMask}
+      </button>
+    </div>
+
+    <fieldset class="mapping-fields">
+      <legend data-map="point-name">{t.corner(0)}</legend>
+      {POINT_FIELDS.map(({ name, label }) => (
+        <label class="mapping-row">
+          {label}
+          <input type="number" class="field field-dense" data-map={name} />
+        </label>
+      ))}
+      <p class="mapping-note">{t.dragNote}</p>
+    </fieldset>
+
+    <fieldset class="mapping-fields" data-map="source">
+      <legend>{t.source}</legend>
+      {SOURCE_FIELDS.map(({ name, label, min }) => (
+        <label class="mapping-row">
+          {label}
+          <input
+            type="number"
+            class="field field-dense"
+            data-map={name}
+            min={min}
+          />
+        </label>
+      ))}
+    </fieldset>
+
+    <div class="mapping-buttons">
+      <button type="button" class="button button-dense" data-map="reset">
+        {t.reset}
+      </button>
+      <button type="button" class="button button-dense" data-map="add-point">
+        {t.addPoint}
+      </button>
+      <button type="button" class="button button-dense" data-map="remove-point">
+        {t.removePoint}
+      </button>
+      <button
+        type="button"
+        class="button button-dense button-danger"
+        data-map="remove"
+      >
+        {t.removeFace}
+      </button>
+    </div>
   </div>
 </div>
 
@@ -193,6 +226,7 @@ const SOURCE_FIELDS = [
   }
 
   /* `display` を指定した所は、`hidden` だけでは隠れない。 */
+  .mapping-tools[hidden],
   .mapping-row[hidden],
   .mapping-fields[hidden] {
     display: none;
