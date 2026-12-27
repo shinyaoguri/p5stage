@@ -26,6 +26,7 @@
 
 import { expect, test } from "@playwright/test";
 
+import { offlineLaunch } from "./browser";
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   consolePanel,
@@ -40,16 +41,14 @@ import {
 import { WEB_ORIGIN } from "./origins";
 
 test.use({
-  launchOptions: {
-    args: [
-      // 実機のデスクトップ Chrome と同じ autoplay policy。
-      "--autoplay-policy=document-user-activation-required",
-      // 実デバイスの代わり。許可の可否は Permissions Policy が決めるので、
-      // 「委譲が切れていれば失敗する」という検証はこの下でも成立する。
-      "--use-fake-device-for-media-stream",
-      "--use-fake-ui-for-media-stream",
-    ],
-  },
+  launchOptions: offlineLaunch([
+    // 実機のデスクトップ Chrome と同じ autoplay policy。
+    "--autoplay-policy=document-user-activation-required",
+    // 実デバイスの代わり。許可の可否は Permissions Policy が決めるので、
+    // 「委譲が切れていれば失敗する」という検証はこの下でも成立する。
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+  ]),
   permissions: ["camera", "microphone"],
 });
 

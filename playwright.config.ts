@@ -21,13 +21,13 @@ import {
   WEB_ORIGIN,
   WEB_PORT,
 } from "./e2e/origins";
+import { chromiumExecutable, offlineLaunch } from "./e2e/browser";
 import {
   FAKE_ACCOUNT_ID,
   FAKE_ANALYTICS_TOKEN,
 } from "./e2e/fake-cloudflare/analytics";
 import { FAKE_PUSH_VIEWERS, FAKE_VIEWER } from "./e2e/fake-github/viewer";
 import { E2E_PRIVACY_VERSION, E2E_TERMS_VERSION } from "./e2e/legal";
-import { P5_CDN_URL } from "./e2e/p5";
 import { E2E_WEB_ANALYTICS_TOKEN } from "./e2e/web-analytics";
 import { assertE2ePortsAvailable } from "./e2e/port-occupancy";
 import { acquireE2eLock, shouldGuardE2eRun } from "./e2e/run-lock";
@@ -334,16 +334,6 @@ function excludedTags(): RegExp | undefined {
  */
 const E2E_RESULTS_JSON = "e2e-results/results.json";
 
-/**
- * 版の合わないブラウザしか無い環境 (Claude Code のクラウド環境など。#1004) のために、
- * `PW_CHROMIUM_EXECUTABLE` で Chromium の実行ファイルを指せるようにする。
- * 未設定 (CI・手元) では何も足さず、`npx playwright install chromium` で入れたものを使う。
- */
-const chromiumExecutable: { executablePath?: string } = process.env
-  .PW_CHROMIUM_EXECUTABLE
-  ? { executablePath: process.env.PW_CHROMIUM_EXECUTABLE }
-  : {};
-
 /** p5.js の CDN を振り向けずに確かめる spec (#787)。専用の project `p5-cdn` だけが回す。 */
 const P5_CDN_SPEC = "**/p5-cdn.spec.ts";
 
@@ -395,33 +385,8 @@ export default defineConfig({
       testIgnore: P5_CDN_SPEC,
       use: {
         ...devices["Desktop Chrome"],
-        // **外部の名前はどれも引けなくする** (#787)。E2E のオリジンは `localhost`・`*.localhost`・
-        // `127.0.0.1` だけで、外へ出る理由が無い。CDN に届かない環境と同じ条件を CI でも常に作り、
-        // 外部に頼るテストが入ればどこでも同じように落ちるようにする。
-        //
-        // - 既定のスケッチが読む p5.js の CDN だけは、名前を偽 CDN (`e2e/fake-cdn/server.ts`) へ
-        //   振り向け、npm の p5 で答える。偽 CDN の自己署名の証明書を受け入れさせる
-        // - 運営用の Web Analytics (#828) は E2E でもトークンを入れて `/` と `/explore` に載るが、
-        //   これでビーコンの配信元と送信先にも届かず、どのテストからも Cloudflare へ出ない。中身を
-        //   確かめる `web-analytics.spec.ts` は `page.route` でテストの中で差し替える (route は
-        //   名前を引く前に答えるので、この規則に関わらず届く)
-        launchOptions: {
-          ...chromiumExecutable,
-          args: [
-            `--host-resolver-rules=${[
-              `MAP ${new URL(P5_CDN_URL).hostname} 127.0.0.1:${FAKE_CDN_PORT}`,
-              "MAP * ~NOTFOUND",
-              "EXCLUDE localhost",
-              "EXCLUDE *.localhost",
-              "EXCLUDE 127.0.0.1",
-            ].join(", ")}`,
-            "--ignore-certificate-errors",
-            // 環境が `https_proxy` を持っていると、ブラウザは外への要求をそのプロキシへ送り、
-            // 上の `--host-resolver-rules` の振り向けが効かない (#1004)。E2E のオリジンは
-            // ローカルだけなので、プロキシを通さず直に出す。プロキシの無い環境では何も変えない
-            "--proxy-server=direct://",
-          ],
-        },
+        // 外部の名前を引けなくし、p5.js の CDN だけを偽 CDN へ振り向ける (e2e/browser.ts)。
+        launchOptions: offlineLaunch(),
       },
     },
     {

@@ -17,6 +17,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { offlineLaunch } from "./browser";
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   expectGeneration,
@@ -30,13 +31,11 @@ import {
 import { WEB_ORIGIN } from "./origins";
 
 test.use({
-  launchOptions: {
+  launchOptions: offlineLaunch([
     // 実デバイスの代わり。カメラの映像が実際に描かれる状態で確かめる。
-    args: [
-      "--use-fake-device-for-media-stream",
-      "--use-fake-ui-for-media-stream",
-    ],
-  },
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+  ]),
   permissions: ["camera", "microphone"],
 });
 
