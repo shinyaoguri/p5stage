@@ -183,8 +183,9 @@ export function mountArt(canvas: HTMLCanvasElement) {
   }
 
   const resize = new ResizeObserver(refresh);
-  const observer = new IntersectionObserver(([entry]) => {
-    visible = entry?.isIntersecting === true;
+  const observer = new IntersectionObserver((entries) => {
+    // 重いときは出入りがまとめて届く。今の状態は最後の 1 件。
+    visible = entries.at(-1)?.isIntersecting === true;
     refresh();
   });
   resize.observe(canvas);
