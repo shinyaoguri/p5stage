@@ -33,7 +33,7 @@ const DATE_TIME_FORMATS = {
 export function formatDateTime(
   epochMs: number,
   timeZone: string,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   const { tag, month } = DATE_TIME_FORMATS[locale];
   return new Date(epochMs).toLocaleString(tag, {
@@ -64,7 +64,7 @@ export function formatMonth(epochMs: number, locale: Locale): string {
 export function localizeDateTime(
   datetime: string,
   timeZone: string,
-  locale: Locale = "ja"
+  locale: Locale
 ): string | null {
   const epochMs = Date.parse(datetime);
   if (Number.isNaN(epochMs)) return null;

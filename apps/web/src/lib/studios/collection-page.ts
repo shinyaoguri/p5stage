@@ -113,7 +113,7 @@ export function receivingChip(
   },
   archived: boolean,
   now: number,
-  locale: Locale = "ja"
+  locale: Locale
 ): ReceivingChip | null {
   const t = collectionMessages(locale);
   const receiving = receivingState(collection, now);

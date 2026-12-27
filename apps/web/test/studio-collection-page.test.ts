@@ -210,24 +210,28 @@ describe("receivingChip (受付の札)", () => {
   };
 
   it("締切も開始も無ければ出さない", () => {
-    expect(receivingChip(base, false, 100)).toBeNull();
+    expect(receivingChip(base, false, 100, "ja")).toBeNull();
   });
 
   it("締切の前は受付中 (いまの状態)", () => {
-    expect(receivingChip({ ...base, deadlineAt: 200 }, false, 100)).toEqual({
+    expect(
+      receivingChip({ ...base, deadlineAt: 200 }, false, 100, "ja")
+    ).toEqual({
       label: "受付中",
       now: true,
     });
   });
 
   it("締切ちょうどはまだ過ぎていない", () => {
-    expect(receivingChip({ ...base, deadlineAt: 100 }, false, 100)?.label).toBe(
-      "受付中"
-    );
+    expect(
+      receivingChip({ ...base, deadlineAt: 100 }, false, 100, "ja")?.label
+    ).toBe("受付中");
   });
 
   it("締切を過ぎ、止めない指定なら「締切を過ぎました」", () => {
-    expect(receivingChip({ ...base, deadlineAt: 100 }, false, 101)).toEqual({
+    expect(
+      receivingChip({ ...base, deadlineAt: 100 }, false, 101, "ja")
+    ).toEqual({
       label: "締切を過ぎました",
       now: false,
     });
@@ -238,21 +242,24 @@ describe("receivingChip (受付の札)", () => {
       receivingChip(
         { ...base, deadlineAt: 100, closeAtDeadline: true },
         false,
-        101
+        101,
+        "ja"
       )?.label
     ).toBe("受付を終えました");
   });
 
   it("開始の前は「受付前」。受付を閉じたスタジオでは出さない", () => {
     const before = { ...base, opensAt: 200 };
-    expect(receivingChip(before, false, 100)?.label).toBe("受付前");
-    expect(receivingChip(before, true, 100)).toBeNull();
+    expect(receivingChip(before, false, 100, "ja")?.label).toBe("受付前");
+    expect(receivingChip(before, true, 100, "ja")).toBeNull();
   });
 
   it("準備中や受付を閉じたスタジオでは「受付中」を出さない", () => {
     expect(
-      receivingChip({ ...base, deadlineAt: 200, draft: true }, false, 100)
+      receivingChip({ ...base, deadlineAt: 200, draft: true }, false, 100, "ja")
     ).toBeNull();
-    expect(receivingChip({ ...base, deadlineAt: 200 }, true, 100)).toBeNull();
+    expect(
+      receivingChip({ ...base, deadlineAt: 200 }, true, 100, "ja")
+    ).toBeNull();
   });
 });

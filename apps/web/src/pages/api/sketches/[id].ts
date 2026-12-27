@@ -111,7 +111,7 @@ export const PATCH: APIRoute = async ({ request, url, params }) => {
     // タグは別の表なので `SketchPatch` には混ぜず、ここで分けて読む (Phase 5)。
     // **タグだけを送る PATCH も通す** — エディタのタグ編集はそれしか送らない。
     const tags = hasKey(parsed.body, "tags")
-      ? parseTags((parsed.body as Record<string, unknown>).tags)
+      ? parseTags((parsed.body as Record<string, unknown>).tags, "ja")
       : null;
     const patch = COLUMN_FIELDS.some((field) => hasKey(parsed.body, field))
       ? parseSketchPatch(parsed.body)

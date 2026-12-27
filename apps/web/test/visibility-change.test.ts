@@ -84,10 +84,10 @@ describe("一覧に載らない理由を持ち主に知らせる (#551)", () => 
   });
 
   it("公開範囲の下の注意は理由と載せ方を言う", () => {
-    expect(listingHoldNote("template")).toBe(
+    expect(listingHoldNote("template", "ja")).toBe(
       "このままでは一覧に載りません (雛形から変えていません)。書き換えて保存すると載ります"
     );
-    expect(listingHoldNote("unchanged_fork")).toContain(
+    expect(listingHoldNote("unchanged_fork", "ja")).toContain(
       "派生元から変えていません"
     );
   });

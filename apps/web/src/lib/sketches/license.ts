@@ -161,7 +161,7 @@ function sortedAssetNames(names: readonly string[]): string[] {
  * (`checkManifest`) ので、ここで理由を言い直さない。
  */
 export function licenseAssetNames(files: SketchFiles): readonly string[] {
-  const manifest = readAssetManifest(files);
+  const manifest = readAssetManifest(files, "ja");
   if (manifest === null || !manifest.ok) return [];
   return sortedAssetNames(Object.keys(manifest.manifest.assets));
 }
@@ -173,10 +173,7 @@ export function licenseAssetNames(files: SketchFiles): readonly string[] {
  * 分からない。p5stage は `assets.json` でアセットを把握しているので、使っている作品にだけ
  * 数と、することを具体的に言う。
  */
-export function licenseAssetNote(
-  count: number,
-  locale: Locale = "ja"
-): string | null {
+export function licenseAssetNote(count: number, locale: Locale): string | null {
   if (!Number.isSafeInteger(count) || count <= 0) return null;
   return savingMessages(locale).licenseAssets(count);
 }

@@ -47,7 +47,7 @@ export function isReactionKind(value: unknown): value is ReactionKind {
 /** 種類の見せ方 (絵文字と名前)。 */
 export function reactionKindView(
   kind: ReactionKind,
-  locale: Locale = "ja"
+  locale: Locale
 ): {
   readonly emoji: string;
   readonly label: string;

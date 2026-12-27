@@ -51,7 +51,7 @@ function withAssets(assets: Record<string, AssetEntry>): SketchFiles {
 
 /** 書き戻した中身を読み直す (書いたものが必ず読めることも一緒に確かめる)。 */
 function parse(content: string): Record<string, AssetEntry> {
-  const result = parseAssetManifest(content);
+  const result = parseAssetManifest(content, "ja");
   if (!result.ok) throw new Error(result.message);
   return result.manifest.assets;
 }

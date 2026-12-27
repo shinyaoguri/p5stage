@@ -55,7 +55,7 @@ const [reported, hidden] = await Promise.all([
 /** 理由ごとの数 (並びは REPORT_REASONS の順、0 件の理由は出さない)。 */
 function reasonCounts(reports: readonly { readonly reason: string }[]) {
   return REPORT_REASONS.map((reason) => ({
-    label: reportReasonLabel(reason),
+    label: reportReasonLabel(reason, "ja"),
     count: reports.filter((report) => report.reason === reason).length,
   })).filter((entry) => entry.count > 0);
 }
@@ -164,9 +164,13 @@ function visibilityLabel(target: ReportTarget, visibility: string): string {
                   {entry.reports.map((report) => (
                     <li>
                       <span class="note">
-                        {formatDateTime(report.createdAt, SERVER_TIME_ZONE)} @
-                        {report.reporterLogin} ・
-                        {reportReasonLabel(report.reason)}
+                        {formatDateTime(
+                          report.createdAt,
+                          SERVER_TIME_ZONE,
+                          "ja"
+                        )}{" "}
+                        @{report.reporterLogin} ・
+                        {reportReasonLabel(report.reason, "ja")}
                       </span>
                       {report.note !== null && (
                         <p class="report-note">{report.note}</p>

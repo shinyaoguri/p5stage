@@ -42,7 +42,7 @@ export interface ViewerCountView {
 export function viewerCountView(
   count: number | null,
   audience: ViewerAudience,
-  locale: Locale = "ja"
+  locale: Locale
 ): ViewerCountView | null {
   if (count === null || !Number.isFinite(count) || count <= 0) return null;
 

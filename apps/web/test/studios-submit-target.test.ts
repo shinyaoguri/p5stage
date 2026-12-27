@@ -214,43 +214,45 @@ describe("groupSubmitTargets", () => {
 
 describe("submitStateNote と submitActionLabel", () => {
   it("出していなければ何も添えず、出していれば置かれ方に合わせて言う", () => {
-    expect(submitStateNote("entry", "none")).toBe("");
-    expect(submitStateNote("entry", "submitted")).toBe("提出済み");
-    expect(submitStateNote("pick", "submitted")).toBe("置いています");
-    expect(submitStateNote("entry", "stale")).toBe(
+    expect(submitStateNote("entry", "none", "ja")).toBe("");
+    expect(submitStateNote("entry", "submitted", "ja")).toBe("提出済み");
+    expect(submitStateNote("pick", "submitted", "ja")).toBe("置いています");
+    expect(submitStateNote("entry", "stale", "ja")).toBe(
       "提出済み (出した版より新しい保存があります)"
     );
   });
 
   it("種類が違えば、なぜ出せないかを言う", () => {
-    expect(submitStateNote("entry", "conflict")).toMatch(/主催のピック/);
-    expect(submitStateNote("pick", "conflict")).toMatch(/メンバーとして/);
+    expect(submitStateNote("entry", "conflict", "ja")).toMatch(/主催のピック/);
+    expect(submitStateNote("pick", "conflict", "ja")).toMatch(/メンバーとして/);
   });
 
   it("送るボタンは操作を、押せなければ今の状態を言う", () => {
-    expect(submitActionLabel("entry", "submit")).toBe("出す");
-    expect(submitActionLabel("entry", "resubmit")).toBe("出し直す");
-    expect(submitActionLabel("entry", null)).toBe("提出済み");
-    expect(submitActionLabel("pick", "submit")).toBe("置く");
-    expect(submitActionLabel("pick", "resubmit")).toBe("置き直す");
-    expect(submitActionLabel("pick", null)).toBe("置いています");
+    expect(submitActionLabel("entry", "submit", "ja")).toBe("出す");
+    expect(submitActionLabel("entry", "resubmit", "ja")).toBe("出し直す");
+    expect(submitActionLabel("entry", null, "ja")).toBe("提出済み");
+    expect(submitActionLabel("pick", "submit", "ja")).toBe("置く");
+    expect(submitActionLabel("pick", "resubmit", "ja")).toBe("置き直す");
+    expect(submitActionLabel("pick", null, "ja")).toBe("置いています");
   });
 });
 
 describe("receivingNote (#530)", () => {
   it("メンバーには、受付前と締切で受付を終えたことを言う", () => {
-    expect(receivingNote("entry", "before_open", NOW, "Asia/Tokyo")).toBe(
+    expect(receivingNote("entry", "before_open", NOW, "Asia/Tokyo", "ja")).toBe(
       "受付前 (2027/1/15 17:00 から)"
     );
-    expect(receivingNote("entry", "closed", null, "Asia/Tokyo")).toBe(
+    expect(receivingNote("entry", "closed", null, "Asia/Tokyo", "ja")).toBe(
       "締切で受付を終えました"
     );
-    expect(receivingNote("entry", "open", null, "Asia/Tokyo")).toBe("");
+    expect(receivingNote("entry", "open", null, "Asia/Tokyo", "ja")).toBe("");
   });
 
   it("主催のピックは時期に縛られないので何も言わない", () => {
-    expect(receivingNote("pick", "before_open", NOW, "Asia/Tokyo")).toBe("");
-    expect(receivingNote("pick", "closed", null, "Asia/Tokyo")).toBe("");
+    expect(receivingNote("pick", "before_open", NOW, "Asia/Tokyo", "ja")).toBe(
+      ""
+    );
+    expect(receivingNote("pick", "closed", null, "Asia/Tokyo", "ja")).toBe("");
   });
 });
 
@@ -284,19 +286,19 @@ describe("上限 (#531)", () => {
   });
 
   it("上限に達したメンバーが新しく出すときだけ、取り下げてから出すよう言う", () => {
-    expect(limitNote("entry", "none", 1, true)).toBe(
+    expect(limitNote("entry", "none", 1, true, "ja")).toBe(
       "1 人 1 作品までの上限に達しています (出した作品を取り下げてから出せます)"
     );
     // 出し直しは数えない。
-    expect(limitNote("entry", "stale", 1, true)).toBe("");
-    expect(limitNote("entry", "submitted", 1, true)).toBe("");
+    expect(limitNote("entry", "stale", 1, true, "ja")).toBe("");
+    expect(limitNote("entry", "submitted", 1, true, "ja")).toBe("");
     // 達していなければ、上限だけを言う。
-    expect(limitNote("entry", "none", 3, false)).toBe("1 人 3 作品まで");
-    expect(limitNote("entry", "none", null, false)).toBe("");
+    expect(limitNote("entry", "none", 3, false, "ja")).toBe("1 人 3 作品まで");
+    expect(limitNote("entry", "none", null, false, "ja")).toBe("");
   });
 
   it("主催のピックは数えないので何も言わない", () => {
-    expect(limitNote("pick", "none", 1, true)).toBe("");
+    expect(limitNote("pick", "none", 1, true, "ja")).toBe("");
   });
 });
 
@@ -311,12 +313,12 @@ describe("公開作品だけ (#532)", () => {
   });
 
   it("メンバーには条件を、限定公開の作品なら切り替えるよう言う。ピックには言わない", () => {
-    expect(publicOnlyNote("entry", true, "public")).toBe("公開作品だけ");
-    expect(publicOnlyNote("entry", true, "unlisted")).toBe(
+    expect(publicOnlyNote("entry", true, "public", "ja")).toBe("公開作品だけ");
+    expect(publicOnlyNote("entry", true, "unlisted", "ja")).toBe(
       "公開作品だけを受け付けます (公開に切り替えると出せます)"
     );
-    expect(publicOnlyNote("entry", false, "unlisted")).toBe("");
-    expect(publicOnlyNote("pick", true, "unlisted")).toBe("");
+    expect(publicOnlyNote("entry", false, "unlisted", "ja")).toBe("");
+    expect(publicOnlyNote("pick", true, "unlisted", "ja")).toBe("");
   });
 });
 

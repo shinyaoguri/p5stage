@@ -149,6 +149,7 @@ type Selection =
 const PROJECTOR_COLOR_VARS = ["--accent", "--info", "--warn", "--ok"];
 
 export function newScene(): StageScene {
+  // eslint-disable-next-line p5stage/both-languages -- 保存する識別子と既定の名前。見せるときに stage-names.ts で訳す
   const { room, solids } = newRoom("部屋");
   return {
     seat: [0.3, 0, 2.2],
@@ -161,6 +162,7 @@ export function newScene(): StageScene {
         width: 1920,
         height: 1080,
         throwRatio: 1.3,
+        // eslint-disable-next-line p5stage/both-languages -- 保存する識別子と既定の名前。見せるときに stage-names.ts で訳す
         mount: "天井・正面",
       },
     ],
@@ -2751,6 +2753,7 @@ export function mountStageEditor(
         width: 1920,
         height: 1080,
         throwRatio: 1.4,
+        // eslint-disable-next-line p5stage/both-languages -- 保存する識別子と既定の名前。見せるときに stage-names.ts で訳す
         mount: "新しい置き場所",
       });
       markDirty("projection");
@@ -2766,6 +2769,7 @@ export function mountStageEditor(
       }
       const point = addPoint({
         code: nextPointCode(issued),
+        // eslint-disable-next-line p5stage/both-languages -- 保存する識別子と既定の名前。見せるときに stage-names.ts で訳す
         name: "基準点",
         pos: points.length
           ? [Math.max(...points.map((p) => p.group.position.x)) + 1, 0, 0]
@@ -2798,6 +2802,7 @@ export function mountStageEditor(
       return;
     }
     const code = nextCode();
+    /* eslint-disable p5stage/both-languages -- 保存する識別子と既定の名前。見せるときに stage-names.ts で訳す */
     const defs: Record<string, SolidDef> = {
       box: solid(
         code,
@@ -2823,6 +2828,7 @@ export function mountStageEditor(
         [0, -35, 0]
       ),
     };
+    /* eslint-enable p5stage/both-languages */
     const def = kind ? defs[kind] : undefined;
     if (!def) return;
     const s = addSolid(def);

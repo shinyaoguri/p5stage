@@ -27,18 +27,18 @@ const BASE: SketchAbout = {
 };
 
 const byKey = (about: SketchAbout) =>
-  new Map(sketchFacts(about).map((fact) => [fact.key, fact]));
+  new Map(sketchFacts(about, "ja").map((fact) => [fact.key, fact]));
 
 describe("sketchByline", () => {
   it("作者は作者のページへリンクする", () => {
-    expect(sketchByline(BASE).owner).toMatchObject({
+    expect(sketchByline(BASE, "ja").owner).toMatchObject({
       text: "alice",
       href: "/@alice",
     });
   });
 
   it("更新は時刻で、サーバでの姿は JST で書く", () => {
-    const { updated } = sketchByline(BASE);
+    const { updated } = sketchByline(BASE, "ja");
     expect(updated.time).toBe(BASE.updatedAt);
     expect(updated.text).toContain("12:04");
   });
@@ -46,7 +46,7 @@ describe("sketchByline", () => {
 
 describe("sketchFacts", () => {
   it("公開範囲・ライセンス・AI の関与の順に並べ、派生でなければ派生元を出さない", () => {
-    expect(sketchFacts(BASE).map((fact) => fact.label)).toEqual([
+    expect(sketchFacts(BASE, "ja").map((fact) => fact.label)).toEqual([
       "公開範囲",
       "ライセンス",
       "AI の関与",
@@ -54,13 +54,13 @@ describe("sketchFacts", () => {
   });
 
   it("派生元は最後に足す", () => {
-    const facts = sketchFacts({ ...BASE, parent: { kind: "deleted" } });
+    const facts = sketchFacts({ ...BASE, parent: { kind: "deleted" } }, "ja");
     expect(facts.at(-1)?.key).toBe("parent");
     expect(facts).toHaveLength(4);
   });
 
   it("作者と更新は行に並べない (題の下の sketchByline が持つ)", () => {
-    const keys = sketchFacts(BASE).map((fact) => fact.key);
+    const keys = sketchFacts(BASE, "ja").map((fact) => fact.key);
     expect(keys).not.toContain("owner");
     expect(keys).not.toContain("updated");
   });
@@ -71,9 +71,9 @@ describe("sketchFacts", () => {
       byKey({ ...BASE, visibility: "unlisted" }).get("visibility")
     ).toMatchObject({
       text: "限定公開",
-      title: visibilityDescription("unlisted"),
+      title: visibilityDescription("unlisted", "ja"),
     });
-    expect(visibilityLabel("unlisted")).toBe("限定公開");
+    expect(visibilityLabel("unlisted", "ja")).toBe("限定公開");
   });
 
   it("ライセンスはどの作品でも CC BY 4.0 で、略称で外へリンクし正式名を説明に置く", () => {

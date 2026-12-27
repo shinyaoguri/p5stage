@@ -5,6 +5,8 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 import { readFileSync } from "node:fs";
 
+import { bothLanguages } from "./scripts/eslint-both-languages.mjs";
+
 /** p5.js のグローバルモードで使える名前 (同梱の `types/global.d.ts` の宣言)。 */
 function p5Globals() {
   const source = readFileSync(
@@ -14,6 +16,32 @@ function p5Globals() {
   const names = source.matchAll(/^\s*(?:function|const|let|var) (\w+)/gm);
   return Object.fromEntries([...names].map(([, name]) => [name, "writable"]));
 }
+
+/** 片方の言語だけで書いてよいファイル (scripts/eslint-both-languages.mjs)。足すときは理由の組に入れる。 */
+const ONE_LANGUAGE = [
+  // 運営者と開発者だけが見る画面。日本語だけで書く
+  "apps/web/src/pages/admin/**",
+  "apps/web/src/lib/admin/**",
+  "apps/web/src/lib/release/dev-gate.ts",
+  "apps/web/src/pages/design.astro",
+  "apps/web/src/pages/design.astro/**",
+  "apps/web/src/components/design-trials/**",
+  "apps/web/src/components/{DesignTrial,DesignTrialOption,EditorToolsSpecimen}.astro",
+  // 言語ごとに 1 ファイルずつ書く長い文書
+  "apps/web/src/components/legal/*{Ja,En}.astro",
+  // 1 つのファイルに両方の言語を並べて書き出すもの (Gist に置く LICENSE)
+  "apps/web/src/lib/sketches/license.ts",
+  // ステージに保存する識別子。日本語のまま保存し、stage-names.ts で訳して見せる
+  "apps/web/src/lib/i18n/stage-names.ts",
+  "apps/web/src/lib/stages/room.ts",
+  "apps/web/src/components/stages/shapes.ts",
+  // API の応答の message だけを組むもの。英語は lib/i18n/api-errors.ts が符号から出す
+  "apps/web/src/pages/api/**",
+  "apps/web/src/lib/assets/{asset,manifest-check,sniff}.ts",
+  "apps/web/src/lib/limits/{creation,response}.ts",
+  "apps/web/src/lib/sketches/{delivery,older-revisions}.ts",
+  "apps/web/src/lib/studios/{input,template}.ts",
+];
 
 // ADR 0161。静的な import・再 export と、import() のパスから分かる依存先に同じ境界を適用する。
 function uiImports(directory, blocked, message) {
@@ -94,6 +122,22 @@ export default tseslint.config(
         },
       ],
     },
+  },
+  // 画面の文言は英語と日本語の両方を書く (#1328 / ADR 0971)。
+  { plugins: { p5stage: { rules: { "both-languages": bothLanguages } } } },
+  {
+    files: ["apps/web/src/**/*.{ts,astro}", "packages/shared/src/**/*.ts"],
+    ignores: ONE_LANGUAGE,
+    rules: { "p5stage/both-languages": "error" },
+  },
+  // API の応答を組む側。符号と並べた message は日本語だけでよい
+  {
+    files: [
+      "apps/web/src/{lib,pages/api}/**/*.ts",
+      "packages/shared/src/**/*.ts",
+    ],
+    ignores: ONE_LANGUAGE,
+    rules: { "p5stage/both-languages": ["error", { server: true }] },
   },
   uiImports(
     "scripts/ui",

@@ -5,10 +5,7 @@ import type { Locale } from "../../lib/i18n/locale";
 import { pageLocale } from "../ui/page-locale";
 
 /** 表示専用。実際の宛先は Worker が決める (ADR 1148)。 */
-export function storageEnvironment(
-  origin: string,
-  locale: Locale = "ja"
-): string {
+export function storageEnvironment(origin: string, locale: Locale): string {
   const t = accountMessages(locale);
   for (const [name, label] of [
     ["dev", t.dev],
@@ -32,7 +29,7 @@ const isBeta = (origin: string) =>
 /** 保存先の説明。Beta だけ別に保存されると読める文を使わない (ADR 1214)。 */
 export function storageNoticeText(
   origin: string,
-  locale: Locale = "ja"
+  locale: Locale
 ): readonly string[] {
   const t = accountMessages(locale);
   return isBeta(origin)
@@ -41,7 +38,7 @@ export function storageNoticeText(
 }
 
 /** p5stage が操作する Gist の範囲。GitHub の認可画面へ進む前に示す。 */
-export function gistPolicyText(origin: string, locale: Locale = "ja"): string {
+export function gistPolicyText(origin: string, locale: Locale): string {
   const t = accountMessages(locale);
   return isBeta(origin) ? t.sharedPolicy : t.ownPolicy;
 }

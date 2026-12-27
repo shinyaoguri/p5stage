@@ -46,7 +46,7 @@ const AI_INVOLVEMENT_MESSAGES = {
 /** 短い名前 (`補助` など)。 */
 export function aiInvolvementLabel(
   value: AiInvolvement,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   return sketchMessages(locale)[AI_INVOLVEMENT_MESSAGES[value].label];
 }
@@ -54,7 +54,7 @@ export function aiInvolvementLabel(
 /** どういうときに選ぶか。 */
 export function aiInvolvementDescription(
   value: AiInvolvement,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   return sketchMessages(locale)[AI_INVOLVEMENT_MESSAGES[value].description];
 }
@@ -71,6 +71,7 @@ export function aiInvolvementTitleLine(
   if (value === null) return null;
   return (
     `AI use: ${aiInvolvementLabel(value, "en")} (stated by the author)` +
+    // eslint-disable-next-line p5stage/both-languages -- 上の英語と続けて、両方の言語を 1 行に書く
     ` / AI の関与: ${aiInvolvementLabel(value, "ja")} (作者の申告)`
   );
 }

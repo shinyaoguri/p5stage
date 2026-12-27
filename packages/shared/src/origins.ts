@@ -178,6 +178,7 @@ export function resolveSketchOriginTemplate(
   template: string | null | undefined,
   origins: Origins
 ): SketchOriginTemplate | null {
+  // eslint-disable-next-line p5stage/both-languages -- 設定の誤りを開発者に知らせる例外の中で使う
   return resolveKeyedTemplate(template, "作品の実行オリジン", [
     origins.web,
     origins.preview,
@@ -219,6 +220,7 @@ export function resolveCastRunOriginTemplate(
   origins: Origins & { readonly cast: string },
   sketchTemplate: SketchOriginTemplate | null
 ): SketchOriginTemplate | null {
+  // eslint-disable-next-line p5stage/both-languages -- 設定の誤りを開発者に知らせる例外の中で使う
   const resolved = resolveKeyedTemplate(template, "cast の実行オリジン", [
     origins.web,
     origins.preview,

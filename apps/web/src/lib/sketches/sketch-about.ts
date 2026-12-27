@@ -25,10 +25,7 @@ import { formatDateTime, SERVER_TIME_ZONE } from "../time/date-time";
 type Messages = ReturnType<typeof sketchMessages>;
 
 /** 一覧に載らない理由を、作者に向けて言う短い句 (#551 / ADR 0084)。 */
-export function listingHoldReason(
-  hold: ListingHold,
-  locale: Locale = "ja"
-): string {
+export function listingHoldReason(hold: ListingHold, locale: Locale): string {
   const t = sketchMessages(locale);
   return hold === "template" ? t.holdTemplate : t.holdFork;
 }
@@ -37,10 +34,7 @@ export function listingHoldReason(
  * 公開なのに一覧に載らない作品の、公開範囲の行に添える注意 (#551)。限定公開の注意
  * (`unlistedNote`) と同じ形で出す。持ち主にしか出さない (判定は持ち主にだけ返る)。
  */
-export function listingHoldNote(
-  hold: ListingHold,
-  locale: Locale = "ja"
-): string {
+export function listingHoldNote(hold: ListingHold, locale: Locale): string {
   return sketchMessages(locale).holdNote(listingHoldReason(hold, locale));
 }
 
@@ -123,7 +117,7 @@ export interface SketchFact {
 /** 公開範囲の名前。 */
 export function visibilityLabel(
   visibility: Visibility,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   return sketchMessages(locale)[visibility];
 }
@@ -131,7 +125,7 @@ export function visibilityLabel(
 /** 公開範囲の説明 (乗せたときに出す)。 */
 export function visibilityDescription(
   visibility: Visibility,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   const t = sketchMessages(locale);
   return visibility === "public" ? t.publicNote : t.unlistedNote;
@@ -205,10 +199,7 @@ export interface SketchByline {
  * 題の下に添える作者と更新 (#549)。行として並べず、題と一緒に「誰がいつ」を 1 行で言う
  * (設定ドロワーと同じ行の形にそろえたとき、作品そのものの名乗りは頭に寄せた)。
  */
-export function sketchByline(
-  about: SketchAbout,
-  locale: Locale = "ja"
-): SketchByline {
+export function sketchByline(about: SketchAbout, locale: Locale): SketchByline {
   const t = sketchMessages(locale);
   return {
     owner: {
@@ -234,10 +225,7 @@ export function sketchByline(
  * 公開範囲を足し、#549 で作者と更新を題の下の `sketchByline` へ移した)。派生でない作品には
  * 派生元の行を出さない。
  */
-export function sketchFacts(
-  about: SketchAbout,
-  locale: Locale = "ja"
-): SketchFact[] {
+export function sketchFacts(about: SketchAbout, locale: Locale): SketchFact[] {
   const t = sketchMessages(locale);
   const facts: SketchFact[] = [
     {

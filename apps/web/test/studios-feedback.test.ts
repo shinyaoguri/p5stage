@@ -159,7 +159,7 @@ describe("消す・通報する", () => {
 
 describe("feedbackButtonLabel", () => {
   it("件数を添え、0 件は書くことを促す", () => {
-    expect(feedbackButtonLabel(0)).toBe("感想を書く");
-    expect(feedbackButtonLabel(3)).toBe("感想 3");
+    expect(feedbackButtonLabel(0, "ja")).toBe("感想を書く");
+    expect(feedbackButtonLabel(3, "ja")).toBe("感想 3");
   });
 });

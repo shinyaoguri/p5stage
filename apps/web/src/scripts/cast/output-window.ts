@@ -60,6 +60,7 @@ export class OutputWindow {
       return true;
     }
     this.#window = window.open(
+      // eslint-disable-next-line p5stage/both-languages -- 出力窓は、どちらの言語でも同じ文書
       OUTPUT_PATH,
       "_blank",
       "popup,width=960,height=540"

@@ -121,10 +121,7 @@ export function isFeedbackShown(
 }
 
 /** カードの「感想」ボタンの文言。件数を添える (ページと、書いた後のダイアログが使う)。 */
-export function feedbackButtonLabel(
-  count: number,
-  locale: Locale = "ja"
-): string {
+export function feedbackButtonLabel(count: number, locale: Locale): string {
   const t = submitMessages(locale);
   return count === 0 ? t.feedbackWrite : t.feedbackCount(count);
 }

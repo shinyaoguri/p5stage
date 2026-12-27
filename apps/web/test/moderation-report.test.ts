@@ -68,7 +68,7 @@ describe("parseReportInput", () => {
     );
     const values = REPORT_REASONS.map((reason) => `'${reason}'`).join(", ");
     expect(sql).toContain(`reason IN (${values})`);
-    expect(reportReasonLabel("rights")).toBe("権利の侵害");
+    expect(reportReasonLabel("rights", "ja")).toBe("権利の侵害");
   });
 });
 
@@ -106,10 +106,10 @@ describe("処分", () => {
   });
 
   it("作者への知らせに理由・数を出さない", () => {
-    const note = moderationHoldNote();
+    const note = moderationHoldNote("ja");
     expect(note).toContain("一覧から外しています");
     for (const reason of REPORT_REASONS) {
-      expect(note).not.toContain(reportReasonLabel(reason));
+      expect(note).not.toContain(reportReasonLabel(reason, "ja"));
     }
     expect(note).not.toMatch(/\d/);
   });
@@ -143,10 +143,10 @@ describe("planStudioReport (#529)", () => {
 
 describe("スタジオの処分の表示 (#529)", () => {
   it("所属者への帯に理由・数を出さない", () => {
-    const note = studioRestrictedNote();
+    const note = studioRestrictedNote("ja");
     expect(note).toContain("運営により制限中");
     for (const reason of REPORT_REASONS) {
-      expect(note).not.toContain(reportReasonLabel(reason));
+      expect(note).not.toContain(reportReasonLabel(reason, "ja"));
     }
     expect(note).not.toMatch(/\d/);
   });

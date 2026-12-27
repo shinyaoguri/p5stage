@@ -64,7 +64,7 @@ export type RotationState = "off" | "running" | "paused";
 /** 回す / 止めるボタンの札。押したときに起きることを書く。 */
 export function rotationToggleLabel(
   state: RotationState,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   const t = collectionPageMessages(locale);
   switch (state) {

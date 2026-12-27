@@ -76,20 +76,20 @@ describe("タイトル", () => {
 
 describe("説明", () => {
   it("改行は残す (意味を持つため)", () => {
-    expect(normalizeDescription("1 行目\n2 行目")).toBe("1 行目\n2 行目");
+    expect(normalizeDescription("1 行目\n2 行目", "ja")).toBe("1 行目\n2 行目");
   });
 
   it("前後の空白は落とす", () => {
-    expect(normalizeDescription("\n 説明 \n")).toBe("説明");
+    expect(normalizeDescription("\n 説明 \n", "ja")).toBe("説明");
   });
 
   it("無ければ空文字", () => {
-    expect(normalizeDescription(undefined)).toBe("");
+    expect(normalizeDescription(undefined, "ja")).toBe("");
   });
 
   it("長すぎるものは弾く", () => {
     expect(() =>
-      normalizeDescription("あ".repeat(DESCRIPTION_MAX_LENGTH + 1))
+      normalizeDescription("あ".repeat(DESCRIPTION_MAX_LENGTH + 1), "ja")
     ).toThrow(SketchInputError);
   });
 });

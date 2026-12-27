@@ -16,11 +16,13 @@ export function isReportTarget(value: unknown): value is ReportTarget {
   return value === "sketch" || value === "studio" || value === "feedback";
 }
 
+/* eslint-disable p5stage/both-languages -- 管理画面だけに出す */
 const TARGET_LABELS: Record<ReportTarget, string> = {
   sketch: "作品",
   studio: "スタジオ",
   feedback: "感想",
 };
+/* eslint-enable p5stage/both-languages */
 
 /** 管理画面に出す種類の表示名。 */
 export function reportTargetLabel(target: ReportTarget): string {
@@ -78,7 +80,7 @@ export function isReportReason(value: unknown): value is ReportReason {
 /** 理由の表示名。 */
 export function reportReasonLabel(
   reason: ReportReason,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   return sketchMessages(locale)[REASON_MESSAGES[reason]];
 }
@@ -237,7 +239,7 @@ export function planFeedbackReport(
  * スタジオの所属者と主催に見せる帯 (#529)。運営が制限した (`hidden`) 間だけ出す。
  * 理由・通報の数・通報者は出さない (決定 5 と同じく通報者を守るため)。
  */
-export function studioRestrictedNote(locale: Locale = "ja"): string {
+export function studioRestrictedNote(locale: Locale): string {
   return studioMessages(locale).restricted;
 }
 
@@ -245,7 +247,7 @@ export function studioRestrictedNote(locale: Locale = "ja"): string {
  * 通報がたまって仮に外している (`pending`) 公開のスタジオの主催に見せる知らせ (ADR 0116 の
  * 決定 5)。作品の作者への知らせ (`moderationHoldNote`) と同じく、理由・数・通報者は出さない。
  */
-export function studioListingHoldNote(locale: Locale = "ja"): string {
+export function studioListingHoldNote(locale: Locale): string {
   return studioMessages(locale).listingHeld;
 }
 
@@ -253,7 +255,7 @@ export function studioListingHoldNote(locale: Locale = "ja"): string {
  * 作者に見せる知らせ (決定 5)。理由・通報の数・通報者は出さない。仮に外しているのか
  * 外すと決めたのかも分けない (分けると、通報がたまったことが作者に分かる)。
  */
-export function moderationHoldNote(locale: Locale = "ja"): string {
+export function moderationHoldNote(locale: Locale): string {
   return sketchMessages(locale).moderationHold;
 }
 
@@ -270,6 +272,8 @@ export function moderationHoldFor(
 ): ModerationHold | null {
   return action === "hide" ? "hidden" : null;
 }
+
+/* eslint-disable p5stage/both-languages -- ここから下は、管理画面だけに出す */
 
 /**
  * 管理画面に出す処分の表示名。スタジオの `hidden` は一覧から外すのに加えて説明文と

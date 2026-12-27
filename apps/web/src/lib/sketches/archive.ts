@@ -142,7 +142,7 @@ export async function prepareArchive(
   );
   if (files === null) return { ok: false, reason: "unknown_revision" };
 
-  const manifest = readAssetManifest(files);
+  const manifest = readAssetManifest(files, "ja");
   if (manifest !== null && !manifest.ok) {
     return { ok: false, reason: "broken_manifest" };
   }

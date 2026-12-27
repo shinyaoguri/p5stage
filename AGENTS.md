@@ -100,6 +100,9 @@ WebP (#297)、手で触っての確認は手元の `npm run dev`。
 - 外形監視 (`shinyaoguri/p5stage-status`) は本番の URL・応答・本文の文字列で障害を判定する。
   `e2e/monitoring.spec.ts` が落ちたら、テストを緩めず、監視の側も直す。順番は `docs/operations.md` の
   「外形監視と食い違う変更をする」
+- **画面の文言は英語と日本語の両方を書く** (既定は英語、`/ja/` が日本語。ADR 0971)。文言の修正も新しい機能も、
+  片方だけでは終わりにしない。辞書の書き方は `docs/development.md`、漏れは `npm run lint` が落とす (#1328)。
+  説明は 1 文を目安に短くする
 - `worker-configuration.d.ts` は `wrangler types` の生成物。コミットしない・手で編集しない
 - 設計判断 (技術選定・アーキテクチャ・運用方針) は `docs/decisions/` の ADR に残す。番号は連番ではなく
   **その決定を扱う Issue の番号** (4 桁) にする (並行する PR と重ならない。ADR 0000 の追記)。新しい ADR には

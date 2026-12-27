@@ -38,7 +38,7 @@ export type ManifestCheck =
  * どちらが返るか決まらない。
  */
 export function checkManifest(files: SketchFiles): ManifestCheck {
-  const result = readAssetManifest(files);
+  const result = readAssetManifest(files, "ja");
   if (result === null) return { kind: "absent" };
   if (!result.ok) return { kind: "invalid", message: result.message };
 

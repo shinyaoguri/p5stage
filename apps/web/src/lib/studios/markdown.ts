@@ -83,7 +83,7 @@ export function embedOf(href: string): Embed | null {
   if (youtube !== null && YOUTUBE_ID.test(youtube)) {
     return {
       src: `https://www.youtube-nocookie.com/embed/${youtube}`,
-      title: "YouTube の動画",
+      title: "YouTube",
     };
   }
 
@@ -92,7 +92,7 @@ export function embedOf(href: string): Embed | null {
     if (VIMEO_ID.test(id)) {
       return {
         src: `https://player.vimeo.com/video/${id}?dnt=1`,
-        title: "Vimeo の動画",
+        title: "Vimeo",
       };
     }
   }

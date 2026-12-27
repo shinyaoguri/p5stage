@@ -296,7 +296,8 @@ it("不正な環境設定で本番の保存先に切り替わらない", () => {
   expect(
     ["dev", "beta", "production"].map((name) =>
       storageEnvironment(
-        environmentOrigins(name as Environment).PUBLIC_WEB_ORIGIN
+        environmentOrigins(name as Environment).PUBLIC_WEB_ORIGIN,
+        "ja"
       )
     )
   ).toEqual(["Dev", "本番と共通", "本番"]);
@@ -304,7 +305,9 @@ it("不正な環境設定で本番の保存先に切り替わらない", () => {
 
 it("Beta の案内は本番と同じ作品を扱うと伝え、別の環境への移し替えを勧めない", () => {
   const text = (name: Environment) =>
-    storageNoticeText(environmentOrigins(name).PUBLIC_WEB_ORIGIN).join("");
+    storageNoticeText(environmentOrigins(name).PUBLIC_WEB_ORIGIN, "ja").join(
+      ""
+    );
   expect(text("beta")).toContain("本番と同じ作品");
   expect(text("beta")).not.toMatch(/この環境|別の環境/);
   for (const name of ["dev", "production"] as const) {

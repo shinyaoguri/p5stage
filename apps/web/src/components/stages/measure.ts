@@ -48,10 +48,12 @@ export function spotsOf(s: Pick<SolidDef, "kind" | "params">): Spot[] {
   const found = new Map<string, Spot>();
   for (const [, points] of polygons(s))
     for (const p of points) {
+      /* eslint-disable p5stage/both-languages -- 測る点を見分ける識別子。画面には name を出す */
       const key =
         (s.kind === "plane" ? "" : p.z > 0 ? "手前の" : "奥の") +
         (p.x < 0 ? "左" : "右") +
         (p.y < 0 ? "下" : "上");
+      /* eslint-enable p5stage/both-languages */
       found.set(key, {
         key,
         name: t.corner(s.kind === "plane" ? null : p.z > 0, p.x < 0, p.y < 0),

@@ -112,7 +112,7 @@ export function pendingFolderName(
   sketch: Pick<Sketch, "id" | "title">,
   part: PendingPart,
   total: number,
-  locale: Locale = "ja"
+  locale: Locale
 ): string {
   const range =
     total > PENDING_ARCHIVE_REVISIONS ? ` ${part.from}-${part.to}` : "";
@@ -132,14 +132,14 @@ export interface PendingArchiveInput {
   readonly part: PendingPart;
   readonly folder: string;
   /** 中に入れる説明の言語。 */
-  readonly locale?: Locale;
+  readonly locale: Locale;
 }
 
 /** ZIP の項目を、版を 1 つずつ読みながら順に出す。 */
 export async function* pendingArchiveEntries(
   input: PendingArchiveInput
 ): AsyncGenerator<ZipEntry, void, undefined> {
-  const { source, gistId, revisions, part, folder, locale = "ja" } = input;
+  const { source, gistId, revisions, part, folder, locale } = input;
   const text = TEXT[locale];
   const encoder = new TextEncoder();
   const reader = new RevisionReader(source, gistId);
