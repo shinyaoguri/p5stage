@@ -271,7 +271,7 @@ Claude Code のクラウド環境のように、入っている Chromium の版�
 手元の Chromium の実行ファイルを指す (#1004)。未設定なら何も変わらない。
 
 ```bash
-PW_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium-1243/chrome-linux/chrome npx playwright test
+PW_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium npx playwright test
 ```
 
 実行ファイルの版が Playwright の想定より古いと、細かな挙動がずれることがある。落ちたときは、

@@ -49,6 +49,7 @@ shinyaoguri のリポジトリに共通する最低限の規約。**食い違う
 ここには写さない。required check は集約ジョブ `ci-gate` 1 本。可逆な変更の PR は
 `gh pr merge <番号> --auto --squash` で CI green を待って自動マージする。
 CI の完了を `gh run watch` で待たない (期限が無い)。
+`gh issue`・`gh pr` が 403 になるクラウドのセッションでは、`docs/cloud-sessions.md` の `gh api` で読み替える。
 本番へ出たものは、日次の `release.yml` が本番の SHA に版のタグと Release を打つ
 (ADR 0049。タグは手で打たない。急ぐときは PR に `release:now`)。
 
