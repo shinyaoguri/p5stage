@@ -157,7 +157,7 @@ export const studioMessages = defineMessages(
     close: "Close submissions",
     duplicate: "Copy for the next session",
     duplicateNote: (count: number) =>
-      `Copies ${people(count, "collection", "collections")} and who can view and join. Sketches, members, and the invite URL aren't copied.`,
+      `Copies ${people(count, "collection", "collections")}, the hosts' picks, and who can view and join. Members, their sketches, and the invite URL aren't copied.`,
     duplicateShift: (weeks: number) =>
       `Opening times and deadlines move ${people(weeks, "week", "weeks")} later. You can change them.`,
     duplicateSame:
@@ -363,7 +363,7 @@ export const studioMessages = defineMessages(
     close: "受付を閉じる",
     duplicate: "次の回のために複製",
     duplicateNote: (count) =>
-      `コレクション (${count} 個) と、見える範囲・参加の仕方を引き継ぎます。作品・メンバー・招待 URL は引き継ぎません。`,
+      `コレクション (${count} 個) と主催のピック、見える範囲・参加の仕方を引き継ぎます。メンバーとその作品・招待 URL は引き継ぎません。`,
     duplicateShift: (weeks) =>
       `締切と受付の開始は ${weeks} 週あとにずらします。後から直せます。`,
     duplicateSame: "締切と受付の開始はそのまま引き継ぎます。後から直せます。",

@@ -298,8 +298,13 @@ export async function createStudio(
  * 次の回のために複製する (#272)。主催でなければ何も作らず null。
  *
  * 写すのは設定 (見える範囲・参加の仕方・既定のライセンス) とコレクションの形
- * (`duplicateCollections` — 締切は週単位でずらす) だけ。作品・メンバー・招待の鍵は
- * 持ち越さず、受付は開いた状態で始める。複製した人が作成者・主催になる。
+ * (`duplicateCollections` — 締切は週単位でずらす)、主催のピック (#1430 / ADR 1430) だけ。
+ * メンバーの作品・メンバー・招待の鍵は持ち越さず、受付は開いた状態で始める。複製した人が
+ * 作成者・主催になる。
+ *
+ * ピックは、複製した人が今の版で置き直したものとして写す。並び順は、並べ替えた番号に加えて
+ * 置いた順も保つ (番号の無い行は置いた時刻の順に並ぶので、1 ミリ秒ずつずらす)。外に出して
+ * いなかった限定公開の作品 (`exposed`) は、複製でも出さない。
  *
  * 新しいスタジオの行は `INSERT … SELECT … WHERE 主催` で入れる。読んでから書くまでに
  * 主催でなくなっていれば 0 行になり、続く所属とコレクションの INSERT が外部キーで
@@ -330,7 +335,7 @@ export async function duplicateStudio(
   const copies = duplicateCollections(
     (collections.results ?? []).map(toCollection),
     duplicateOffset(source.created_at, now)
-  );
+  ).map((copy) => ({ ...copy, id: generateStudioId() }));
 
   const id = generateStudioId();
   const inviteToken = generateInviteToken();
@@ -371,7 +376,7 @@ export async function duplicateStudio(
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
-          generateStudioId(),
+          copy.id,
           id,
           copy.title,
           copy.description,
@@ -388,6 +393,22 @@ export async function duplicateStudio(
           now,
           now
         )
+    ),
+    ...copies.map((copy) =>
+      db
+        .prepare(
+          `INSERT INTO studio_entries
+             (collection_id, sketch_id, added_by, added_at, added_revision, kind,
+              exposed, hide_code, position)
+           SELECT ?, e.sketch_id, ?,
+                  ? + ROW_NUMBER() OVER (ORDER BY e.added_at, e.sketch_id),
+                  s.current_revision, 'pick', e.exposed, e.hide_code, e.position
+             FROM studio_entries e
+             JOIN sketches s ON s.id = e.sketch_id
+            WHERE e.collection_id = ? AND e.kind = 'pick'
+              AND s.deleted_at IS NULL AND s.current_revision IS NOT NULL`
+        )
+        .bind(copy.id, hostId, now, copy.sourceId)
     ),
   ]);
 
