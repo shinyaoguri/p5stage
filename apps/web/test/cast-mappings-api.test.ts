@@ -241,7 +241,10 @@ describe("断る要求", () => {
   it("ログインしていない人と、Cast を提供していない環境", async () => {
     const { id } = await saved();
     viewer = 0;
-    for (const { status } of await everything(id)) expect(status).toBe(401);
+    // 開くだけなら、ログインは要らない (#1114)。
+    expect((await everything(id)).map(({ status }) => status)).toEqual([
+      401, 200, 401, 401,
+    ]);
     viewer = ALICE;
     vi.spyOn(phases, "phaseOf").mockImplementation((feature) =>
       feature === "castPerforming" ? "dev" : "production"

@@ -143,12 +143,18 @@ describe("映せる作品", () => {
 });
 
 describe("上演してよい要求", () => {
-  it("ログインが要る", async () => {
+  it("ログインしていない人には、公開の作品の、ほかの人に見せる版だけを渡す (#1114)", async () => {
     viewer = 0;
-    expect(await both(OPEN)).toEqual([
-      [401, "unauthorized"],
-      [401, "unauthorized"],
+    expect((await call(OPEN, "GET")).status).toBe(200);
+    expect(await (await call(OPEN, "POST")).json()).toMatchObject({
+      revision: SEALED,
+      work: { own: false },
+    });
+    expect(await both(HIDDEN)).toEqual([
+      [404, "work_unavailable"],
+      [404, "work_unavailable"],
     ]);
+    expect((await call(DRAFT, "POST")).status).toBe(409);
   });
 
   it("段階を戻した環境では、自作でも断る", async () => {

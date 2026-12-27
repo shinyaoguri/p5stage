@@ -139,7 +139,7 @@ const PANELS = [
     )}
     <button
       type="button"
-      class="button button-dense cast-blackout"
+      class="button button-dense cast-blackout cast-operator"
       data-control="blackout"
       aria-keyshortcuts="B"
     >
@@ -179,7 +179,10 @@ const PANELS = [
       {PANELS.map(({ name, label, icon, title }) => (
         <button
           type="button"
-          class="toolbar-btn cast-rail-btn"
+          class:list={[
+            "toolbar-btn cast-rail-btn",
+            { "cast-operator": name !== "works" },
+          ]}
           data-panel-toggle={name}
           aria-expanded={name === "works" ? "true" : "false"}
           aria-controls="cast-surface"
@@ -229,7 +232,7 @@ const PANELS = [
           <p class="cast-meta" id="cast-session" aria-live="polite">
             {t.checkingLogin}
           </p>
-          <form class="cast-find" data-part="find">
+          <form class="cast-find cast-operator" data-part="find">
             <label for="cast-work">{t.reference}</label>
             <input
               class="field field-dense"
@@ -256,7 +259,7 @@ const PANELS = [
             >
               {t.start}
             </button>
-            <p class="cast-meta">{t.keysNote}</p>
+            <p class="cast-meta cast-operator">{t.keysNote}</p>
             {collection !== null && (
               <div class="cast-showing" data-part="showing" hidden>
                 <label>
@@ -318,7 +321,7 @@ const PANELS = [
               hidden
             ></p>
           </div>
-          <details class="cast-fold">
+          <details class="cast-fold cast-operator">
             <summary>
               {t.cue}
               <small data-part="cue-name">{t.cueOff}</small>
@@ -360,9 +363,9 @@ const PANELS = [
               </p>
             </Fragment>
           )}
-          <h3 class="cast-cap">{t.ownWorks}</h3>
-          <ul class="cast-works" data-part="works"></ul>
-          <p class="cast-meta" data-part="works-note">
+          <h3 class="cast-cap cast-operator">{t.ownWorks}</h3>
+          <ul class="cast-works cast-operator" data-part="works"></ul>
+          <p class="cast-meta cast-operator" data-part="works-note">
             {t.loadingWorks}
           </p>
           <p class="cast-meta">
@@ -471,7 +474,9 @@ const PANELS = [
     margin: 0;
   }
 
-  .cast-console [hidden] {
+  /* ログインせずに見るだけの人 (#1114) には、上演の操作を出さない */
+  .cast-console [hidden],
+  .cast-console[data-visitor] .cast-operator {
     display: none;
   }
 

@@ -30,11 +30,12 @@ export type StudioOperation =
 export type LiveOperation = "live.view" | "live.broadcast";
 
 /**
- * Cast の上演の操作 (#1203)。開始・作品の差し替え・設定の保存。Cast の画面を出すかは、本人を
+ * Cast の操作。`cast.view` は会場の模型に映った様子を見る (未ログインでも。#1114)。`cast.perform` は
+ * 上演 (#1203) — 開始・作品の差し替え・設定の保存。Cast の画面を出すかは、本人を
  * 確かめられないホストなので `castOffered` が決める。終了と暗転は、段階によらず通すので
  * 種類を持たない (ADR 0081 の追記)。
  */
-export type CastOperation = "cast.perform";
+export type CastOperation = "cast.view" | "cast.perform";
 
 /** 判定に使う利用者。確かめ終えたセッションの一部で、`ActiveSession` をそのまま渡せる。 */
 export type ReleaseSession = { readonly user: { readonly id: number } };
@@ -142,6 +143,8 @@ export function canUseOperation(
         offered(environment, phaseOf("liveViewing")) &&
         offered(environment, phaseOf("liveBroadcasting"))
       );
+    case "cast.view":
+      return offered(environment, phaseOf("castPerforming"));
     case "cast.perform":
       return (
         id !== undefined && offered(environment, phaseOf("castPerforming"))

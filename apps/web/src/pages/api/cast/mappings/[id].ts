@@ -1,4 +1,7 @@
-/** 保存したマッピングを開く・上書きする (#1349)。上書きできるのは持ち主だけ。 */
+/**
+ * 保存したマッピングを開く・上書きする (#1349)。開くのはログインしていない人にもできる (#1114)。
+ * 上書きできるのは持ち主だけ。
+ */
 
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
@@ -13,13 +16,14 @@ import {
   parseMappingInput,
   updateMapping,
 } from "../../../../lib/cast/mappings";
+import { requireCastViewer } from "../../../../lib/cast/work-access";
 import { jsonError, readJsonBody } from "../../../../lib/http/api";
 
 export const prerender = false;
 
-export const GET: APIRoute = async ({ params, request, url }) => {
-  const user = await requireCastUser(request, url);
-  if ("response" in user) return user.response;
+export const GET: APIRoute = async ({ params, request }) => {
+  const viewer = await requireCastViewer(request);
+  if ("response" in viewer) return viewer.response;
   const found = await requireReadableMapping(request, params.id ?? "");
   return "response" in found ? found.response : mappingResponse(found.stored);
 };

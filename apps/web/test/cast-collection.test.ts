@@ -175,10 +175,20 @@ describe("コレクションの作品の一覧", () => {
     expect(await errorOf(await open())).toEqual([404, "not_found"]);
   });
 
-  it("ログインと、Cast を提供していることが要る", async () => {
+  it("ログインしていない人には、公開の作品だけを渡す (#1114)", async () => {
     viewer = 0;
-    expect((await open()).status).toBe(401);
-    viewer = HOST;
+    const text = await (await open()).text();
+    expect(text).toContain(PUBLIC);
+    expect(text).not.toContain(UNLISTED);
+    expect((await play(PUBLIC)).status).toBe(200);
+    expect((await play(UNLISTED)).status).toBe(404);
+    expect((await open(`${STUDIO}.${DRAFT}`)).status).toBe(404);
+    sql.exec("UPDATE studios SET visibility='members'");
+    expect((await open()).status).toBe(404);
+    expect((await play(PUBLIC)).status).toBe(404);
+  });
+
+  it("Cast を提供していることが要る", async () => {
     vi.spyOn(phases, "phaseOf").mockReturnValue("dev");
     expect((await open()).status).toBe(403);
   });

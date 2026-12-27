@@ -37,7 +37,7 @@ interface OpenedCollection {
 /** `<スタジオ>.<コレクション>` の指すコレクション。見えなければ null。 */
 export async function openCastCollection(
   request: Request,
-  session: ActiveSession,
+  session: ActiveSession | null,
   ref: string
 ): Promise<OpenedCollection | null> {
   const [studioId = "", collectionId = "", ...rest] = ref.split(".");
@@ -45,7 +45,7 @@ export async function openCastCollection(
     return null;
   }
   if (!canUseOperation(request, session, { kind: "studio.view" })) return null;
-  const page = await loadStudioPage(env.DB, studioId, session.user.id);
+  const page = await loadStudioPage(env.DB, studioId, session?.user.id ?? null);
   const found = page?.collections.find(
     ({ collection }) => collection.id === collectionId
   );
@@ -90,7 +90,7 @@ function programOrder(
 /** 開いたコレクションから、映す作品の行を引く。映す対象でなければ、断る応答を返す。 */
 export async function requireCollectionEntry(
   request: Request,
-  session: ActiveSession,
+  session: ActiveSession | null,
   ref: string,
   sketchId: string
 ): Promise<{ entry: StudioPageEntry["entry"] } | { response: Response }> {
@@ -124,7 +124,7 @@ export const currentEntry = ({
 
 export async function castCollection(
   opened: OpenedCollection,
-  viewerId: number
+  viewerId: number | null
 ): Promise<CastCollection> {
   const stage = await loadCollectionStage(env.DB, opened.stageId, opened.role);
   const stageId = stage?.kind === "stage" ? stage.id : null;

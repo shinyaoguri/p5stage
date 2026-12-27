@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 
 import { jsonError, requireSession } from "../http/api";
 import { canUseOperation } from "../release/access";
+import { currentSession } from "../session/context";
 import type { ActiveSession } from "../session/store";
 import { isSketchId } from "../sketches/id";
 import type { Sketch, SketchWithOwner } from "../sketches/sketch";
@@ -15,7 +16,7 @@ import { getSketchWithOwner } from "../sketches/store";
 /** 自作は公開・限定公開のどちらでも、他人の作品は公開中だけ。 */
 export function canPerformWork(
   sketch: Pick<Sketch, "ownerId" | "visibility">,
-  viewerId: number
+  viewerId: number | null
 ): boolean {
   return sketch.ownerId === viewerId || sketch.visibility === "public";
 }
@@ -38,17 +39,27 @@ export async function requireCastSession(
   if ("response" in auth) return auth;
   return canUseOperation(request, auth.session, { kind: "cast.perform" })
     ? { session: auth.session }
-    : {
-        response: jsonError(
-          403,
-          "cast_unavailable",
-          "この環境では Cast を使えません"
-        ),
-      };
+    : { response: unavailable() };
 }
 
 /**
- * 上演してよい作品を引く。だめなら断る応答を返す。
+ * この環境で Cast を見られる人 (#1114)。ログインしていなければ `session` は null で、公開の作品だけを
+ * 見られる。だめなら断る応答を返す。
+ */
+export async function requireCastViewer(
+  request: Request
+): Promise<{ session: ActiveSession | null } | { response: Response }> {
+  const session = await currentSession(request, Date.now());
+  return canUseOperation(request, session, { kind: "cast.view" })
+    ? { session }
+    : { response: unavailable() };
+}
+
+const unavailable = () =>
+  jsonError(403, "cast_unavailable", "この環境では Cast を使えません");
+
+/**
+ * 映してよい作品を引く。だめなら断る応答を返す。
  *
  * 無い作品と、他人の限定公開の作品は同じ答えにする (限定公開の作品があることを漏らさない)。
  */
@@ -56,13 +67,13 @@ export async function requirePerformableWork(
   request: Request,
   id: string
 ): Promise<
-  | { session: ActiveSession; sketch: SketchWithOwner; work: CastWork }
+  | { session: ActiveSession | null; sketch: SketchWithOwner; work: CastWork }
   | { response: Response }
 > {
-  const auth = await requireCastSession(request);
+  const auth = await requireCastViewer(request);
   if ("response" in auth) return auth;
 
-  const viewerId = auth.session.user.id;
+  const viewerId = auth.session?.user.id ?? null;
   const sketch = isSketchId(id) ? await getSketchWithOwner(env.DB, id) : null;
   if (sketch === null || !canPerformWork(sketch, viewerId)) {
     return {
