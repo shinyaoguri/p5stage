@@ -20,6 +20,10 @@ Milestone の並びとその理由・原則は `docs/roadmap.md` (ADR 0074)。
 にまとめてある。複数のアカウントのエージェントが並行して進めているので、作業を選ぶ前に読み、そこに書かれた
 状態を変えたら該当する行を直す。#1304 自体は着手する Issue ではない。
 
+持ち主が Dev・Beta・本番で手で確かめることは [#1381](https://github.com/shinyaoguri/p5stage/issues/1381) だけに集める。
+持ち主が見ないと分からない変更 (見た目・操作感・本番のデータでの動き) をマージしたら、そこに 1 行足す。
+自動の検査で足りるものは足さない。書き方は #1381 の末尾にある。
+
 <!-- repo-core:begin sha256=db4c0334333a 生成物。直すのは shinyaoguri/claude-plugins の plugins/repo-standards/core/core.md -->
 ## 共通の核
 

@@ -241,6 +241,8 @@ export interface SketchLineage {
   readonly digest: string;
   /** 写した中身を開くのに要る機能 (#1237)。元の作品の印を引き継ぐ。 */
   readonly requiredFeature?: string | null;
+  /** 同じ作者が同じ版から作った作品があれば、作らない (#1230)。 */
+  readonly once?: boolean;
 }
 
 /** 作品と、その作者の見せる情報。作品ページが要るのはこの形。 */

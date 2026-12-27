@@ -2,7 +2,7 @@
 
 ## 状態
 
-試行 (2026-12-19)。[面の Issue #1096](https://github.com/shinyaoguri/p5stage/issues/1096) で一覧 A・詳細 B を選び、#1101 で本体に反映する。
+採用 (2026-12-27)。2026-12-19 から試行した。[面の Issue #1096](https://github.com/shinyaoguri/p5stage/issues/1096) で一覧 A・詳細 B を選び、#1101 で本体に反映した。
 
 ## 文脈
 

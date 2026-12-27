@@ -26,6 +26,7 @@
 import {
   LICENSE_FILE,
   MAX_FILE_COUNT,
+  MAX_USER_FILE_COUNT,
   referencedDigests,
   type SketchFiles,
 } from "@p5stage/shared";
@@ -302,6 +303,48 @@ export async function inspectStoppedSync(
     files,
     keptNames,
   };
+}
+
+/** 止まった同期の、GitHub の側の中身。 */
+export type GithubSide =
+  | {
+      readonly kind: "ready";
+      readonly files: SketchFiles;
+      readonly digests: readonly string[];
+    }
+  /** 画面を開いた後に Gist が動いた・もう止まっていない。 */
+  | { readonly kind: "moved" }
+  /** 中身を読めないファイルがある (1MB 超・テキストでない)。 */
+  | { readonly kind: "unreadable"; readonly names: readonly string[] }
+  /** このままでは作品として成り立たない。作者が持たない素材の参照も含む。 */
+  | { readonly kind: "invalid"; readonly message: string }
+  | { readonly kind: "blocked"; readonly reason: ResolveBlock };
+
+/**
+ * 画面が見せた先端 `tip` の、GitHub の側の中身を、別の作品として保存できるか確かめて返す (#1230)。
+ * 何も書かない。GitHub の失敗は `GistError` で投げる。
+ */
+export async function readGithubSide(
+  input: ResolveInput,
+  tip: string
+): Promise<GithubSide> {
+  const found = await examine(input);
+  if (found.kind === "blocked") return found;
+  if (found.kind !== "choose" || found.of.tip !== tip) return { kind: "moved" };
+  const { remote, unreadable } = found.of;
+  // 欠けた作品を黙って作らない (派生と同じ — #1192)。
+  const names = Object.keys(unreadable);
+  if (names.length > 0) return { kind: "unreadable", names };
+  const message = await unacceptableReason(input, remote, null);
+  if (message !== null) return { kind: "invalid", message };
+  const count = Object.keys(remote).length;
+  if (count > MAX_USER_FILE_COUNT) {
+    return {
+      kind: "invalid",
+      message: `ファイル数が上限 (${MAX_USER_FILE_COUNT}) を超えています: ${count}`,
+    };
+  }
+  return { kind: "ready", files: remote, digests: referencedDigests(remote) };
 }
 
 /** 作者が選んだもの。`tip`・`revision` は画面を開いたときに見せた値。 */
