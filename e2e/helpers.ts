@@ -1067,6 +1067,14 @@ export async function openEditDrawer(page: Page): Promise<void> {
     .evaluate((el) => el.scrollIntoView({ block: "start" }));
 }
 
+/** 作品情報の変更が、自動で保存されるまで待つ (ADR 1461)。 */
+export async function infoSaved(page: Page): Promise<void> {
+  await expect(page.locator("#sketch-edit [data-save-state]")).toHaveAttribute(
+    "data-save-state",
+    "saved"
+  );
+}
+
 export async function closeEditDrawer(page: Page): Promise<void> {
   await page.locator("#inspect-close").click();
   await expect(page.locator("#sketch-edit")).toBeHidden();

@@ -348,11 +348,26 @@ html[data-layout="split"] #editor-root {
   min-height: 44px;
   resize: vertical;
 }
-#sketch-edit .app-dialog-error {
-  margin: 0;
+.sketch-edit-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: center;
 }
-#sketch-edit .app-dialog-error:empty {
-  display: none;
+.sketch-edit-head h3 {
+  margin: 0;
+  font-size: var(--text-label);
+}
+.sketch-edit-head .save-state {
+  font-size: var(--text-label);
+}
+/* 理由は欄の列にそろえる。 */
+#sketch-edit .field-error {
+  grid-column: 2;
+  color: var(--danger);
+}
+#sketch-edit [aria-invalid="true"] {
+  border-color: var(--danger);
 }
 #sketch-edit .app-field-hint {
   margin: 0;

@@ -17,13 +17,13 @@ export type SaveFailure =
   /** ログインが切れた。ログインし直して戻るとやり直す。 */
   | { readonly kind: "loggedOut" }
   /**
-   * 断られた。`message` は API の理由。中身が受け取れない (`fixable`) なら、同じものを
-   * 送り直しても通らない。
+   * 断られた。`message` は API の理由。同じものを送り直しても通らない (`final`) なら、
+   * やり直す操作を出さない。
    */
   | {
       readonly kind: "rejected";
       readonly message: string | null;
-      readonly fixable: boolean;
+      readonly final: boolean;
     };
 
 export type SaveResult =
@@ -69,7 +69,8 @@ export async function saveRequest(
   return failed({
     kind: "rejected",
     message,
-    fixable: response.status === 400,
+    // 受け取れない中身 (400) と、作品の凍結など今の状態との食い違い (409)。
+    final: response.status === 400 || response.status === 409,
   });
 }
 

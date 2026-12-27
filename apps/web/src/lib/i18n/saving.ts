@@ -167,11 +167,7 @@ export const savingMessages = defineMessages(
     aiUndeclared: "Not stated",
     aiUndeclaredHint: "Shown as “Not stated” if you don't choose",
     aiFrozen: "Its Gist was deleted, so AI use can't be changed",
-    saveInfo: "Save details",
     fieldRules: "About these fields",
-    infoSaved: "Saved",
-    infoFailed: "Couldn't save the details",
-    infoOffline: "Couldn't save the details. Check your connection",
     infoRules: (description: number, tags: number, tag: number) =>
       `Up to ${description} characters, and ${tags} tags of ${tag} characters each.`,
     licenseNote:
@@ -370,11 +366,7 @@ export const savingMessages = defineMessages(
     aiUndeclaredHint: "選ばなければ「未申告」と出ます",
     aiFrozen:
       "GitHub 上で Gist が削除されたため、AI の関与の申告は変えられません",
-    saveInfo: "作品情報を保存",
     fieldRules: "入力の決まり",
-    infoSaved: "保存しました",
-    infoFailed: "作品の情報を保存できませんでした",
-    infoOffline: "作品の情報を保存できませんでした。接続を確認してください",
     infoRules: (description, tags, tag) =>
       `説明は ${description} 文字まで。タグは ${tags} 個まで、1 つ ${tag} 文字まで。`,
     licenseNote:

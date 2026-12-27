@@ -1269,19 +1269,27 @@ const presencePingMs = presenceTiming(
         thumbnailNote: thumbnailNoteHost,
       },
       {
-        onSave: async (info, previous) => {
+        onSave: async (changed) => {
           const current = saver.state.sketchId;
-          if (current === null) return savingText.infoFailed;
-          if (saver.frozen) return FROZEN_MESSAGE;
-          const failure = await saveSketchInfo(current, info, previous);
-          if (failure !== null) return failure;
+          if (current === null || saver.frozen) {
+            return {
+              ok: false,
+              failure: {
+                kind: "rejected",
+                message: current === null ? null : FROZEN_MESSAGE,
+                final: true,
+              },
+            };
+          }
+          const result = await saveSketchInfo(current, changed);
+          if (!result.ok) return result;
           // AI の関与の申告は Gist のタイトルファイルにも 1 行で出る (#458 / ADR 0071)。
           // 作品名と同じく D1 を書いた後で見出しを揃える。失敗はトーストで伝え、次の保存が
           // 見出しを書き直す。
-          if (info.aiInvolvement !== previous.aiInvolvement) {
+          if (changed.aiInvolvement !== undefined) {
             await titleSaver.writeGistTitle(current);
           }
-          return null;
+          return result;
         },
         getDefaultVisibility: firstVisibility,
         // ライセンス欄のアセットの断り (#395)。開くたびに今のファイルから数える。
@@ -2442,6 +2450,7 @@ const presencePingMs = presenceTiming(
         const written = Promise.all([
           settingsSaver.flush(),
           draftSaver.flush(),
+          infoPanel.flush(),
           also(),
         ]);
         const deadline = new Promise((resolve) =>

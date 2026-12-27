@@ -61,9 +61,9 @@ function editor(options: { hold?: boolean } = {}) {
       held.shift()?.(result);
       await vi.advanceTimersByTimeAsync(0);
     },
-    type: (next: string) => {
+    type: (next: string, idle?: number) => {
       value = next;
-      saver.touch();
+      saver.touch(idle);
     },
     choose: async (next: string) => {
       value = next;
@@ -191,7 +191,7 @@ describe("AutoSaver", () => {
 
   it("断られたら自分では送り直さず、直したら送る", async () => {
     const e = editor();
-    e.fail({ kind: "rejected", message: "長すぎます", fixable: true });
+    e.fail({ kind: "rejected", message: "長すぎます", final: true });
     await e.choose("b");
     e.saver.wake();
     await wait(10 * 60_000);
@@ -219,6 +219,41 @@ describe("AutoSaver", () => {
   });
 });
 
+describe("AutoSaver の区切り", () => {
+  it("flush は、返事を待つ間の変更まで送り切る", async () => {
+    const e = editor({ hold: true });
+    await e.choose("b");
+    e.type("c");
+    const done = vi.fn();
+    void e.saver.flush().then(done);
+    await e.reply({ ok: true });
+    expect(e.sent).toEqual(["b", "c"]);
+    expect(done).not.toHaveBeenCalled();
+    await e.reply({ ok: true });
+    expect(done).toHaveBeenCalled();
+    expect(e.saver.state.status).toBe("saved");
+  });
+
+  it("対象が替わったら、前の返事も残りの予約も引き継がない", async () => {
+    const e = editor({ hold: true });
+    await e.choose("b");
+    e.saver.reset();
+    await e.reply({ ok: false, failure: { kind: "server" } });
+    await wait(SLOW_MS + RETRY_MS[0]);
+    expect(e.sent).toEqual(["b"]);
+    expect(e.saver.state).toEqual({ status: "saved", at: null });
+  });
+
+  it("待つ長さは欄ごとに変えられる", async () => {
+    const e = editor();
+    e.type("b", 5_000);
+    await wait(4_999);
+    expect(e.sent).toEqual([]);
+    await wait(1);
+    expect(e.sent).toEqual(["b"]);
+  });
+});
+
 describe("saveRequest", () => {
   const respond = (status: number, body: unknown = {}, headers = {}) =>
     vi.stubGlobal("fetch", () =>
@@ -242,10 +277,10 @@ describe("saveRequest", () => {
     expect(await failure()).toEqual({
       kind: "rejected",
       message: "長すぎます",
-      fixable: true,
+      final: true,
     });
     respond(404, { error: "not_found", message: "見つかりません" });
-    expect(await failure()).toMatchObject({ kind: "rejected", fixable: false });
+    expect(await failure()).toMatchObject({ kind: "rejected", final: false });
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
     expect(await failure()).toEqual({ kind: "offline" });
   });

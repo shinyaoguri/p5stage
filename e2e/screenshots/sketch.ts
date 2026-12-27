@@ -6,6 +6,7 @@ import { FAKE_POINTS_PATH } from "../fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "../fake-github/viewer";
 import {
   addOlderGistRevisions,
+  infoSaved,
   login,
   openEditor,
   openShareMenu,
@@ -389,12 +390,10 @@ function scenes(): void {
       .locator("#description-input")
       .fill("ゆらぐ格子の習作。\nクリックで色が変わります。");
     await page.locator("#tags-input").fill("generative, 格子");
+    await page.keyboard.press("Tab");
+    await infoSaved(page);
     await settle(page);
     await page.screenshot({ path: shotPath("sketch-info.png") });
-    await page.locator("#sketch-info-confirm").click();
-    await expect(page.locator("#sketch-info-confirm")).toHaveText(
-      "保存しました"
-    );
     await openInfoPanel(page);
     await settle(page);
     await page.screenshot({ path: shotPath("sketch-info-panel.png") });

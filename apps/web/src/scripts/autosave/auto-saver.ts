@@ -17,16 +17,16 @@ export type SaveState =
   /** 保存できない。直るまでこのまま。 */
   | { readonly status: "failed"; readonly failure: SaveFailure };
 
+interface Ready {
+  readonly kind: "ready";
+  readonly send: () => Promise<SaveResult>;
+  /** 送れた値を「保存済み」と覚える。 */
+  readonly settled: () => void;
+}
+
 /** 送る瞬間の中身。 */
 export type Collected =
-  | { readonly kind: "clean" }
-  | { readonly kind: "invalid" }
-  | {
-      readonly kind: "ready";
-      readonly send: () => Promise<SaveResult>;
-      /** 送れた値を「保存済み」と覚える。 */
-      readonly settled: () => void;
-    };
+  { readonly kind: "clean" } | { readonly kind: "invalid" } | Ready;
 
 export interface AutoSaverOptions {
   readonly collect: () => Collected;
@@ -54,6 +54,10 @@ export class AutoSaver {
   #again = false;
   #failures = 0;
   #savedAt: number | null = null;
+  /** 送っている 1 件。返事が来たら null に戻る。 */
+  #flight: Promise<void> | null = null;
+  /** `reset` のたびに進む。前の対象への返事を、今の対象の状態にしない。 */
+  #generation = 0;
 
   constructor(options: AutoSaverOptions) {
     this.#collect = options.collect;
@@ -64,8 +68,11 @@ export class AutoSaver {
     return this.#state;
   }
 
-  /** 打っている途中の変更。手が止まってから送る。 */
-  touch(): void {
+  /**
+   * 打っている途中の変更。手が止まってから送る。`idle` は、途中の形を残したくない欄
+   * (タグ) で長くする。
+   */
+  touch(idle = IDLE_MS): void {
     if (this.#sending) {
       this.#again = true;
       return;
@@ -76,7 +83,7 @@ export class AutoSaver {
     }
     // 上限が明けるまでは、手が止まっても送らない。
     if (this.#limited()) return;
-    this.#schedule(IDLE_MS);
+    this.#schedule(idle);
   }
 
   /** 一区切りついた変更 (欄を離れた・選んだ・並べ替えた)。すぐ送る。 */
@@ -110,6 +117,24 @@ export class AutoSaver {
     return collected.kind === "invalid";
   }
 
+  /** 残りをいま送り、返事を待つ。自前の出口で移る前に使う。投げない。 */
+  async flush(): Promise<void> {
+    while (this.#flight !== null) await this.#flight;
+    if (this.#state.status === "dirty") await this.#run(true);
+  }
+
+  /** 編集の対象が替わった。残りの予約を捨て、保存済みから始める。 */
+  reset(): void {
+    this.#clear();
+    this.#generation += 1;
+    this.#flight = null;
+    this.#sending = false;
+    this.#again = false;
+    this.#failures = 0;
+    this.#savedAt = null;
+    this.#set({ status: "saved", at: null });
+  }
+
   #limited(): boolean {
     return (
       this.#state.status === "failed" &&
@@ -128,11 +153,11 @@ export class AutoSaver {
     );
   }
 
-  async #run(visible: boolean): Promise<void> {
+  #run(visible: boolean): Promise<void> {
     this.#clear();
     if (this.#sending) {
       this.#again = true;
-      return;
+      return Promise.resolve();
     }
     const collected = this.#collect();
     if (collected.kind === "clean") {
@@ -140,25 +165,36 @@ export class AutoSaver {
         this.#failures = 0;
         this.#set({ status: "saved", at: this.#savedAt });
       }
-      return;
+      return Promise.resolve();
     }
     if (collected.kind === "invalid") {
       this.#set({ status: "dirty", invalid: true });
-      return;
+      return Promise.resolve();
     }
+    const flight = this.#send(collected, visible).finally(() => {
+      if (this.#flight === flight) this.#flight = null;
+    });
+    this.#flight = flight;
+    return flight;
+  }
+
+  async #send(collected: Ready, visible: boolean): Promise<void> {
+    const generation = this.#generation;
 
     this.#sending = true;
     this.#again = false;
     let slow: Timer | null = null;
     if (visible) {
       this.#set({ status: "saving", slow: false });
-      slow = setTimeout(
-        () => this.#set({ status: "saving", slow: true }),
-        SLOW_MS
-      );
+      slow = setTimeout(() => {
+        if (generation === this.#generation) {
+          this.#set({ status: "saving", slow: true });
+        }
+      }, SLOW_MS);
     }
     const result = await collected.send();
     if (slow !== null) clearTimeout(slow);
+    if (generation !== this.#generation) return;
     this.#sending = false;
 
     if (!result.ok) {

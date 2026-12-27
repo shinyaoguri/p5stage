@@ -95,7 +95,7 @@ export class EditorInfoPanel {
     this.#options = options;
     this.#panel = elements.panel;
     this.#drawer = new SketchEditDrawer(elements.drawer, {
-      onSave: (info, previous) => options.onSave(info, previous),
+      onSave: (changed) => options.onSave(changed),
       getAssetCount: () => options.getAssetCount(),
     });
 
@@ -157,6 +157,11 @@ export class EditorInfoPanel {
   /** 説明・タグ・AI の関与。作品を開いたとき・別の作品に切り替えたときに渡される。 */
   setInfo(info: SketchInfo): void {
     this.#drawer.setInfo({ ...info, tags: [...info.tags] });
+  }
+
+  /** 作品の情報の残りを送り、返事を待つ。 */
+  flush(): Promise<void> {
+    return this.#drawer.flush();
   }
 
   refreshAssets(): void {
