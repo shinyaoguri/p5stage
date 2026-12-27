@@ -22,6 +22,7 @@ import {
   addCollection,
   callApi,
   collection,
+  collectionMenu,
   createStudioAsHost,
 } from "./studio-helpers";
 
@@ -212,6 +213,81 @@ test("作品ごとに選んだマッピングが、作品と一緒に替わる (
   await expect.poll(sides, { timeout: 15_000 }).toEqual([RED, BLACK]);
   await page.reload();
   await expect(programs.first()).toContainText("左半分 · 600 秒");
+});
+
+test("今回映す作品だけを選ぶと、手でも自動でもそれだけが映る (#1112)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await createStudioAsHost(page, { title: `E2E 上演 ${Date.now()}` });
+  const stage = await createStage(page, "教室の壁", exhibition);
+  await addCollection(page, {
+    title: "公募",
+    playSeconds: 5,
+    stage: `${WEB_ORIGIN}/stages/${stage}`,
+  });
+  for (const [title, color] of [
+    ["赤", "rgb(255,0,0)"],
+    ["緑", "rgb(0,255,0)"],
+    ["青", "rgb(0,0,255)"],
+  ] as const) {
+    await enter(page, await createWork(page, title, "public", paint(color)));
+  }
+  await page.reload();
+  const dialog = page.locator("dialog[data-entry-order]");
+  const choose = dialog.getByLabel("Cast で映す作品を選ぶ");
+  const green = dialog.getByLabel("「緑」を映す");
+  const openDialog = () =>
+    collectionMenu(collection(page, "公募"), "作品の並びと長さ");
+  const save = async () => {
+    const saved = page.waitForEvent("load");
+    await dialog.getByRole("button", { name: "保存" }).click();
+    await saved;
+  };
+  await openDialog();
+  await expect(choose).not.toBeChecked();
+  await expect(green).toBeHidden();
+  await choose.check();
+  await green.uncheck();
+  await expect(dialog.locator("[data-program-count]")).toHaveText("2 / 3");
+  await save();
+  await openDialog();
+  await expect(choose).toBeChecked();
+  await expect(green).not.toBeChecked();
+  await dialog.getByRole("button", { name: "やめる" }).click();
+  // 応募は残っている。
+  await expect(page.locator("[data-entries] [data-tile]")).toHaveCount(3);
+
+  await relayCastApi(page);
+  const back = page.url();
+  const openCast = () =>
+    collection(page, "公募").getByRole("link", { name: "Cast で開く" }).click();
+  await openCast();
+  const programs = page.locator('[data-part="programs"] li');
+  await expect(programs).toHaveText([/^赤/, /^青/]);
+  await expect(page.locator('[data-part="programs-note"]')).toHaveText(
+    "3 作のうち、選んだ 2 作を並べています。"
+  );
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "順に映す" }).click();
+  const output = await popup;
+  for (const color of [RED, BLUE, RED]) await expectColor(output, color);
+  await page.getByRole("button", { name: "一時停止" }).click();
+  await page.getByRole("button", { name: "前へ" }).click();
+  await expectColor(output, BLUE);
+  await page.locator('[data-control="end"]').click();
+
+  // すべて外すと、全部ではなく、何も映らない。
+  await page.goto(back);
+  await openDialog();
+  await dialog.getByRole("button", { name: "すべて外す" }).click();
+  await save();
+  await openCast();
+  await expect(page.locator('[data-part="programs-note"]')).toContainText(
+    "映す作品が選ばれていません。"
+  );
+  await expect(programs).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "順に映す" })).toBeDisabled();
 });
 
 test("出力窓を開かずに、会場の模型に映した様子を順に見る (#1441)", async ({

@@ -801,6 +801,8 @@ export function startOrderList(root: HTMLElement, url: string): void {
   const changedLengths = (): HTMLInputElement[] =>
     lengths.filter((field) => field.value !== field.defaultValue);
 
+  const program = programChooser(root);
+
   /** 端の行のボタンを止め、並びが変わったときだけ保存を押せるようにする。 */
   const refresh = (): void => {
     items().forEach((item, index, all) => {
@@ -813,9 +815,15 @@ export function startOrderList(root: HTMLElement, url: string): void {
       order().join(" ") === initial &&
       // 読めない字は値が空になるので、変わったものとして保存を押せるようにし、押したら知らせる。
       !lengths.some((field) => field.validity.badInput) &&
-      changedLengths().length === 0;
+      changedLengths().length === 0 &&
+      program?.changed() !== true;
+    program?.refresh();
   };
-  list.addEventListener("input", refresh);
+  root.addEventListener("input", refresh);
+  root.querySelector("[data-program-all]")?.addEventListener("click", () => {
+    program?.toggleAll();
+    refresh();
+  });
 
   list.addEventListener("click", (event) => {
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>(
@@ -862,6 +870,7 @@ export function startOrderList(root: HTMLElement, url: string): void {
     send(save, {
       ...(order().join(" ") === initial ? {} : { order: order() }),
       ...(seconds.length === 0 ? {} : { seconds: Object.fromEntries(seconds) }),
+      ...(program?.changed() ? { program: program.value() } : {}),
     });
   });
   const reset = root.querySelector<HTMLButtonElement>("[data-order-reset]");
@@ -871,11 +880,54 @@ export function startOrderList(root: HTMLElement, url: string): void {
   root.addEventListener("close", () => {
     for (const row of rows) list.appendChild(row);
     for (const field of lengths) field.value = field.defaultValue;
+    program?.reset();
     setStatus(root, "", "info");
     refresh();
   });
 
   refresh();
+}
+
+/** 今回映す作品の欄 (#1112)。並べ替えの一覧の中に、Cast で開けるコレクションだけが持つ。 */
+function programChooser(root: HTMLElement) {
+  const choose = root.querySelector<HTMLInputElement>("[data-program-choose]");
+  const all = root.querySelector<HTMLButtonElement>("[data-program-all]");
+  const count = root.querySelector("[data-program-count]");
+  if (choose === null || all === null || count === null) return null;
+  const works = [
+    ...root.querySelectorAll<HTMLInputElement>("input[data-in-program]"),
+  ];
+  const chosen = () => works.filter(({ checked }) => checked);
+  return {
+    /** 送る値。選ばないなら null (全部)。 */
+    value: () =>
+      choose.checked
+        ? chosen().map(({ dataset }) => dataset.inProgram ?? "")
+        : null,
+    changed: () =>
+      choose.checked !== choose.defaultChecked ||
+      (choose.checked &&
+        works.some((work) => work.checked !== work.defaultChecked)),
+    toggleAll(): void {
+      const checked = chosen().length === 0;
+      for (const work of works) work.checked = checked;
+    },
+    reset(): void {
+      for (const box of [choose, ...works]) box.checked = box.defaultChecked;
+    },
+    refresh(): void {
+      for (const part of [
+        ...root.querySelectorAll<HTMLElement>("[data-program-tools]"),
+        ...works,
+      ])
+        part.hidden = !choose.checked;
+      count.textContent = `${chosen().length} / ${works.length}`;
+      all.textContent =
+        (chosen().length === 0
+          ? all.dataset.programAll
+          : all.dataset.programNone) ?? "";
+    },
+  };
 }
 
 /** 出した作品を外すボタン (`[data-withdraw]`)。`root` の中の全てを受け持つ。 */

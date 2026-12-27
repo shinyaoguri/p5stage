@@ -876,13 +876,18 @@ export function setUpConsole(root: HTMLElement): void {
       () => performance.state.from !== null,
       () => render()
     );
+    const { chosenFrom } = answer.value;
     setText(
       part("programs-note"),
       works.length === 0
-        ? t.noPrograms
-        : playlist.playable
-          ? ""
-          : t.nothingPerformable
+        ? chosenFrom
+          ? t.nothingChosen
+          : t.noPrograms
+        : !playlist.playable
+          ? t.nothingPerformable
+          : chosenFrom === null
+            ? ""
+            : t.chosenOf(works.length, chosenFrom)
     );
     part("transport").hidden = false;
     render();

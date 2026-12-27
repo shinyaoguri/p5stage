@@ -84,6 +84,10 @@ export const castMessages = defineMessages(
     useForAll: "Use for all sketches",
     noPrograms: "This collection has no sketches yet.",
     nothingPerformable: "None of these sketches can be projected.",
+    nothingChosen:
+      "No sketches are chosen. Choose them in “Order and timing” on the collection page.",
+    chosenOf: (chosen: number, total: number) =>
+      `Showing the ${chosen} chosen of ${total} sketches.`,
     ownWorks: "Your sketches",
     loadingWorks: "Loading…",
     noWorks: "You haven't saved any sketches yet.",
@@ -268,6 +272,10 @@ export const castMessages = defineMessages(
     useForAll: "全部の作品に使う",
     noPrograms: "このコレクションには、まだ作品がありません。",
     nothingPerformable: "映せる作品がありません。",
+    nothingChosen:
+      "映す作品が選ばれていません。コレクションのページの「作品の並びと長さ」で選べます。",
+    chosenOf: (chosen, total) =>
+      `${total} 作のうち、選んだ ${chosen} 作を並べています。`,
     ownWorks: "自分の作品",
     loadingWorks: "読み込んでいます…",
     noWorks: "保存した作品がまだありません。",

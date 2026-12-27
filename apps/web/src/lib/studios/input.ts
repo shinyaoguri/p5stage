@@ -354,29 +354,39 @@ function parsePlaySeconds(raw: unknown): number | null {
   return raw;
 }
 
-/** コレクションの中の作品の並びと長さの変更 (#1417・#1435)。 */
+/** コレクションの中の作品の並びと長さ、今回映す作品の変更 (#1417・#1435・#1112)。 */
 export interface EntryArrangement {
   /** 並べる作品の ID。空なら元の並びに戻す。null は並びを変えない。 */
   readonly order: readonly string[] | null;
   /** 長さを変える作品だけの、作品の ID と秒数 (null は外す)。 */
   readonly seconds: Readonly<Record<string, number | null>>;
+  /** 今回映す作品の ID。null は全部、undefined は変えない。 */
+  readonly program?: readonly string[] | null | undefined;
 }
 
 /** 1 つのコレクションの作品の数として十分に大きい上限。並べ替えの本文の足切り。 */
 const MAX_ENTRIES = 2000;
 
+function isSketchIdList(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_ENTRIES &&
+    value.every((item) => typeof item === "string" && isSketchId(item)) &&
+    new Set(value).size === value.length
+  );
+}
+
 export function parseEntryArrangement(body: unknown): EntryArrangement {
-  const { order, seconds } = asObject(body);
-  if (order === undefined && seconds === undefined) {
-    throw new StudioInputError("並びか長さを指定してください");
+  const { order, seconds, program } = asObject(body);
+  if (order === undefined && seconds === undefined && program === undefined) {
+    throw new StudioInputError("並びか長さ、映す作品を指定してください");
   }
-  if (
-    order !== undefined &&
-    (!Array.isArray(order) ||
-      order.length > MAX_ENTRIES ||
-      !order.every((item) => typeof item === "string" && isSketchId(item)) ||
-      new Set(order).size !== order.length)
-  ) {
+  if (program !== undefined && program !== null && !isSketchIdList(program)) {
+    throw new StudioInputError(
+      "映す作品は ID の重ならない配列で指定してください"
+    );
+  }
+  if (order !== undefined && !isSketchIdList(order)) {
     throw new StudioInputError(
       "並び順は作品の ID の重ならない配列で指定してください"
     );
@@ -390,7 +400,8 @@ export function parseEntryArrangement(body: unknown): EntryArrangement {
     throw new StudioInputError("長さは作品の ID ごとに指定してください");
   }
   return {
-    order: order === undefined ? null : (order as string[]),
+    order: order ?? null,
+    program,
     seconds: Object.fromEntries(
       lengths.map(([id, value]) => [id, parsePlaySeconds(value)])
     ),

@@ -289,6 +289,75 @@ describe("作品の並べ替え (arrangeEntries)", () => {
   });
 });
 
+describe("今回映す作品 (#1112)", () => {
+  beforeEach(() => {
+    sqlite.exec("UPDATE studio_collections SET hosts_only = 0");
+  });
+  const choose = (program: readonly string[] | null, by = HOST) =>
+    arrangeEntries(db, STUDIO, COLLECTION, by, {
+      order: null,
+      seconds: {},
+      program,
+    });
+  /** 選んであるか (`programChosen`) と、映す作品。 */
+  const program = async (viewer = HOST) => {
+    const found = (await loadStudioPage(db, STUDIO, viewer))?.collections[0];
+    return [
+      found?.programChosen,
+      found?.entries
+        .filter(({ inProgram }) => inProgram)
+        .map(({ sketch }) => sketch.id),
+    ];
+  };
+
+  it("全部・選んだものだけ・1 つも無い、を区別し、応募は残す", async () => {
+    const before = records();
+    expect(await program()).toEqual([false, DEFAULT]);
+    expect(await choose([B_FIRST, PICK])).toBe(true);
+    expect(await program()).toEqual([true, [PICK, B_FIRST]]);
+    await choose([]);
+    expect(await program()).toEqual([true, []]);
+    await choose(null);
+    expect(await program()).toEqual([false, DEFAULT]);
+    expect(records()).toEqual(before);
+  });
+
+  it("並びや長さだけを変えても、選んだものは変わらない", async () => {
+    await choose([B_FIRST]);
+    await reorder([B_FIRST]);
+    await setSeconds({ [A_FIRST]: 40 });
+    expect(await program()).toEqual([true, [B_FIRST]]);
+  });
+
+  it("取り下げて出し直した作品は加わらず、出し直しだけなら残る", async () => {
+    await choose([A_FIRST, B_FIRST]);
+    sqlite.exec(`DELETE FROM studio_entries WHERE sketch_id='${B_FIRST}'`);
+    for (const sketchId of [A_FIRST, B_FIRST])
+      await upsertEntry(
+        db,
+        {
+          collectionId: COLLECTION,
+          sketchId,
+          addedBy: sketchId === A_FIRST ? MEMBER_A : MEMBER_B,
+          revision: "rev2",
+          kind: "entry",
+          hideCode: false,
+          gistCloneNotice: true,
+        },
+        NOW
+      );
+    expect(await program()).toEqual([true, [A_FIRST]]);
+  });
+
+  it("主催だけが選べ、選んだものは主催にだけ見える", async () => {
+    expect(await choose([B_FIRST], MEMBER_A)).toBe(false);
+    expect(await program()).toEqual([false, DEFAULT]);
+    await choose([B_FIRST]);
+    expect(await program(MEMBER_A)).toEqual([false, DEFAULT]);
+    expect(await program(OUTSIDER)).toEqual([false, DEFAULT]);
+  });
+});
+
 describe("並びと長さの本文 (parseEntryArrangement)", () => {
   it("片方だけでも読める", () => {
     expect(parseEntryArrangement({ order: [PICK] })).toEqual({
@@ -298,12 +367,16 @@ describe("並びと長さの本文 (parseEntryArrangement)", () => {
     expect(
       parseEntryArrangement({ seconds: { [PICK]: 5, [A_FIRST]: null } })
     ).toEqual({ order: null, seconds: { [PICK]: 5, [A_FIRST]: null } });
+    for (const program of [null, [], [PICK]])
+      expect(parseEntryArrangement({ program }).program).toEqual(program);
   });
 
   it.each([
     {},
     { order: [PICK, PICK] },
     { order: "x" },
+    { program: [PICK, PICK] },
+    { program: "x" },
     { seconds: { [PICK]: 4 } },
     { seconds: { [PICK]: 3601 } },
     { seconds: { [PICK]: 1.5 } },

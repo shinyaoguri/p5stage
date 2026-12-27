@@ -103,6 +103,7 @@ interface CollectionRow {
   readonly share_work: number;
   readonly stage_id: string | null;
   readonly play_seconds: number | null;
+  readonly program_chosen: number;
   readonly results_published_at: number | null;
   readonly created_at: number;
   readonly updated_at: number;
@@ -131,6 +132,7 @@ interface EntryRow extends SketchWithOwnerRow {
   readonly entry_play_seconds: number | null;
   readonly entry_mapping_id: string | null;
   readonly entry_fit: string | null;
+  readonly entry_in_program: number;
 }
 
 /** 招待の鍵は含めない (`Studio` の約束 — studio.ts)。 */
@@ -138,7 +140,7 @@ const STUDIO_COLUMNS =
   "st.id, st.owner_id, st.title, st.description, st.archived_at, st.visibility, st.join_policy, st.name_hint, st.gist_clone, st.moderation_hold, st.created_at, st.updated_at";
 
 const COLLECTION_COLUMNS =
-  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work, stage_id, play_seconds, results_published_at, created_at, updated_at";
+  "id, studio_id, title, description, position, deadline_at, draft, hosts_only, template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work, stage_id, play_seconds, program_chosen, results_published_at, created_at, updated_at";
 
 /**
  * 「? の利用者が ? のスタジオの主催である」。bind は (studioId, userId) の順。
@@ -1371,21 +1373,23 @@ export async function reorderCollections(
 /**
  * コレクションの中の作品の並び (#1417) と長さ (#1435) を変える。`order` の順に position を
  * 0 から振り、含まれない行の position は外す (後ろへ、今までの並びで付く)。空の配列なら元の並びに
- * 戻り、null なら並びに触らない。長さは `seconds` にある作品だけを変える。
+ * 戻り、null なら並びに触らない。長さは `seconds` にある作品だけを変える。`program` (#1112) は
+ * 今回映す作品で、null なら全部、undefined なら今のまま。
  * 主催でなければ・そのスタジオのコレクションでなければ・行が 1 つも無ければ false。
  *
- * 出した時刻・版・種類には触らない。1 つの文で書くので、半端な並びは残らない。
+ * 出した時刻・版・種類には触らない。1 度の `batch()` で書くので、半端な並びは残らない。
  */
 export async function arrangeEntries(
   db: D1Database,
   studioId: string,
   collectionId: string,
   hostId: number,
-  { order, seconds }: EntryArrangement
+  { order, seconds, program }: EntryArrangement
 ): Promise<boolean> {
   const orderJson = order === null ? null : JSON.stringify(order);
   const secondsJson = JSON.stringify(seconds);
-  const result = await db
+  const programJson = JSON.stringify(program ?? []);
+  const entries = db
     .prepare(
       `UPDATE studio_entries
           SET position = CASE WHEN ? IS NULL THEN position
@@ -1394,7 +1398,9 @@ export async function arrangeEntries(
               play_seconds = CASE WHEN sketch_id IN (SELECT key FROM json_each(?))
                                   THEN (SELECT j.value FROM json_each(?) j
                                          WHERE j.key = studio_entries.sketch_id)
-                                  ELSE play_seconds END
+                                  ELSE play_seconds END,
+              in_program = CASE WHEN ? THEN in_program
+                                ELSE sketch_id IN (SELECT value FROM json_each(?)) END
         WHERE collection_id = ?
           AND EXISTS (SELECT 1 FROM studio_collections c
                        WHERE c.id = studio_entries.collection_id
@@ -1406,13 +1412,23 @@ export async function arrangeEntries(
       orderJson,
       secondsJson,
       secondsJson,
+      program === undefined ? 1 : 0,
+      programJson,
       collectionId,
       studioId,
       studioId,
       hostId
+    );
+  const collection = db
+    .prepare(
+      `UPDATE studio_collections SET program_chosen = ?
+        WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
-    .run();
-  return result.meta.changes > 0;
+    .bind(program == null ? 0 : 1, collectionId, studioId, studioId, hostId);
+  const [arranged] = await db.batch(
+    program === undefined ? [entries] : [entries, collection]
+  );
+  return (arranged?.meta.changes ?? 0) > 0;
 }
 
 /** 作品 1 つの、ステージに映すときの決め方 (#1439)。null は決めない。 */
@@ -1746,6 +1762,8 @@ export interface StudioPageEntry {
   /** ステージに映すときの、マッピングの ID と大きさの合わせ方 (#1439)。null は決めていない。 */
   readonly mappingId: string | null;
   readonly fit: CastFitMode | null;
+  /** 今回映すか (#1112)。主催でなければいつも true (`programChosen`)。 */
+  readonly inProgram: boolean;
 }
 
 /** スタジオのページに出す雛形 (#276 / ADR 0060)。 */
@@ -1761,6 +1779,11 @@ export interface StudioPageCollection {
   readonly collection: StudioCollection;
   /** 主催が並べ替えた順。並べ替えていない行はその後ろに、ピックを先に、出された古い順。 */
   readonly entries: readonly StudioPageEntry[];
+  /**
+   * 今回映す作品を選んであるか (#1112)。**主催でない人にはいつも false** — 発表前の審査の結果を
+   * 選び方から読み取れないようにするため。
+   */
+  readonly programChosen: boolean;
   /**
    * 雛形。無ければ null。**所属者にだけ返す** — URL を知る人にも見せるスタジオで、
    * 限定公開の雛形を所属の外へ出さないため (`canStartFromTemplate` と同じ考え)。
@@ -1939,7 +1962,8 @@ export async function loadStudioPage(
                 e.position AS entry_position,
                 e.play_seconds AS entry_play_seconds,
                 e.mapping_id AS entry_mapping_id,
-                e.fit AS entry_fit
+                e.fit AS entry_fit,
+                e.in_program AS entry_in_program
            FROM studio_entries e
            JOIN studio_collections c ON c.id = e.collection_id
            JOIN sketches s ON s.id = e.sketch_id
@@ -1964,10 +1988,16 @@ export async function loadStudioPage(
       .bind(studioId),
   ]);
 
+  const rows = (collections?.results ?? []) as CollectionRow[];
   const visible = visibleCollections(
     role,
     studio.visibility,
-    ((collections?.results ?? []) as CollectionRow[]).map(toCollection)
+    rows.map(toCollection)
+  );
+  const chosenPrograms = new Set(
+    role === "host"
+      ? rows.filter((row) => row.program_chosen === 1).map(({ id }) => id)
+      : []
   );
 
   const byCollection = new Map<string, StudioPageEntry[]>(
@@ -2042,6 +2072,9 @@ export async function loadStudioPage(
       playSeconds: row.entry_play_seconds,
       mappingId: row.entry_mapping_id,
       fit: row.entry_fit as CastFitMode | null,
+      inProgram:
+        !chosenPrograms.has(row.entry_collection_id) ||
+        row.entry_in_program === 1,
     });
   }
   // 印の順に先頭へ。印を見せない人のリストは印がどれも null なので、並びは変わらない。
@@ -2083,6 +2116,7 @@ export async function loadStudioPage(
         ? { ...collection, description: "" }
         : collection,
       entries: byCollection.get(collection.id) ?? [],
+      programChosen: chosenPrograms.has(collection.id),
       template: templateOf.get(collection.id) ?? null,
     })),
   };

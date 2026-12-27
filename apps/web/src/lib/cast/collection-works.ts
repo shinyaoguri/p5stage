@@ -30,6 +30,7 @@ interface OpenedCollection {
   readonly stageId: string | null;
   readonly role: StudioRole | null;
   readonly entries: readonly StudioPageEntry[];
+  readonly chosenFrom: number | null;
 }
 
 /** `<スタジオ>.<コレクション>` の指すコレクション。見えなければ null。 */
@@ -55,8 +56,34 @@ export async function openCastCollection(
     stageId: found.collection.stageId,
     role: page?.role ?? null,
     seconds: found.collection.playSeconds ?? DEFAULT_ROTATION_INTERVAL_SECONDS,
-    entries: found.entries,
+    entries: programOrder(
+      found.entries.filter(({ inProgram }) => inProgram),
+      found.collection.resultsPublishedAt !== null
+    ),
+    chosenFrom: found.programChosen ? found.entries.length : null,
   };
+}
+
+/**
+ * 映す順。主催のページは、並べ替えていない作品を受賞の印の順に並べる (ADR 0093)。発表する前に
+ * その順で映すと結果が会場に漏れるので、印を見ない人と同じ順 (ピックが先、あとは出した順) に戻す。
+ */
+function programOrder(
+  entries: readonly StudioPageEntry[],
+  published: boolean
+): readonly StudioPageEntry[] {
+  if (published) return entries;
+  const placed = entries.filter((row) => row.placed);
+  const rest = entries.filter((row) => !row.placed);
+  return [
+    ...placed,
+    ...rest.sort(
+      ({ entry: a }, { entry: b }) =>
+        Number(b.kind === "pick") - Number(a.kind === "pick") ||
+        a.addedAt - b.addedAt ||
+        (a.sketchId < b.sketchId ? -1 : 1)
+    ),
+  ];
 }
 
 export async function castCollection(
@@ -74,6 +101,7 @@ export async function castCollection(
     title: opened.title,
     stageId,
     host: opened.role === "host",
+    chosenFrom: opened.chosenFrom,
     works: opened.entries.map((row) => {
       const { entry, sketch, playSeconds, mappingId, fit } = row;
       const own = sketch.ownerId === viewerId;

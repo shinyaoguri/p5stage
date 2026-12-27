@@ -37,7 +37,10 @@ export interface CastCollection {
   readonly stageId: string | null;
   /** 作品ごとの映し方を変えられる人 (主催) か。 */
   readonly host: boolean;
+  /** 映す作品。主催が今回映す作品を選んでいれば、それだけ (#1112)。 */
   readonly works: readonly CastProgram[];
+  /** 主催が選んであるときの、選ぶ前の数。選んでいなければ null。 */
+  readonly chosenFrom: number | null;
 }
 
 export function castCollectionRef(
