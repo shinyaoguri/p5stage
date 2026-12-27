@@ -1,7 +1,7 @@
 ---
 /**
- * 作品を投影面ごとに配る道具 (#1398)。面と配置の一覧、作品のどこを・面のどこに、の 2 枚の絵、数値。
- * 動きは `scripts/cast/surface-panel.ts`、会場を見回す絵は `VenueMap.astro`。
+ * 作品を投影面ごとに配る道具 (#1398)。面と配置の一覧と数値。
+ * 動きは `scripts/cast/surface-panel.ts`、作品・面・会場の絵は `SurfacePanes.astro`。
  */
 import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
 
@@ -89,18 +89,6 @@ const NUMBERS = [
     ></div>
 
     <div class="surface-chosen" data-surface="chosen" hidden>
-      {(["art", "front"] as const).map((name) => (
-        <figure>
-          <figcaption>{t[name]}</figcaption>
-          <div class="surface-frame">
-            <div class="surface-map" data-surface={name}>
-              <div class="surface-picture" data-surface={`${name}-picture`} />
-              <svg preserveAspectRatio="none" data-surface={`${name}-lines`} />
-              <div data-surface={`${name}-handles`} />
-            </div>
-          </div>
-        </figure>
-      ))}
       <label class="surface-check">
         <input type="checkbox" data-surface="free" />
         {t.freeCorners}
@@ -173,8 +161,7 @@ const NUMBERS = [
     min-width: 0;
   }
 
-  .surface-note,
-  .surface-tools figcaption {
+  .surface-note {
     margin: 0;
     color: var(--muted);
     font-size: var(--text-label);
@@ -205,80 +192,6 @@ const NUMBERS = [
     fill: none;
     stroke: currentcolor;
     stroke-width: 2;
-  }
-
-  .surface-tools figure {
-    min-width: 0;
-    margin: 0;
-  }
-
-  /* 縦長の面でも、下の道具を画面の外へ押し出さない */
-  .surface-frame {
-    display: grid;
-    height: 9.5rem;
-    padding: var(--unit);
-    background: var(--ink);
-    container-type: size;
-    place-items: center;
-  }
-
-  .surface-map {
-    position: relative;
-    width: min(100cqi, 100cqb * var(--ratio, 1.7778));
-    aspect-ratio: var(--ratio, 1.7778);
-    outline: var(--stroke-rule) solid var(--rule);
-    user-select: none;
-  }
-
-  .surface-picture,
-  .surface-picture :global(.cast-receiver),
-  .surface-map svg {
-    display: block;
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: none;
-  }
-
-  :global([data-black]) .surface-picture {
-    visibility: hidden;
-  }
-
-  .surface-map svg {
-    overflow: visible;
-  }
-
-  .surface-map :global(polygon) {
-    fill: transparent;
-    stroke: var(--paper);
-    stroke-width: 1.5;
-    vector-effect: non-scaling-stroke;
-    cursor: move;
-    touch-action: none;
-  }
-
-  .surface-map :global([data-selected]) {
-    stroke: var(--accent);
-    stroke-width: 2;
-  }
-
-  .surface-map :global(.surface-handle) {
-    position: absolute;
-    width: calc(var(--unit) * 2);
-    height: calc(var(--unit) * 2);
-    padding: 0;
-    border: var(--stroke) solid var(--accent);
-    border-radius: 0;
-    background: color-mix(in srgb, var(--ink) 60%, transparent);
-    cursor: move;
-    transform: translate(-50%, -50%);
-    touch-action: none;
-  }
-
-  .surface-map :global(.surface-handle:focus-visible) {
-    outline: var(--focus-width) solid var(--fg);
-    outline-offset: 2px;
   }
 
   .surface-check {

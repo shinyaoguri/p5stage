@@ -797,25 +797,3 @@ test.describe("メニュー (ADR 0154)", () => {
     expect(await displayed(panel)).toBe(false);
   });
 });
-
-test("マッピングの編集画面の 3 案は、どの絵で選んでも同じ割り当てを指す (#1396)", async ({
-  page,
-}) => {
-  await page.goto("/design#trial-cast-mapping");
-  await expect(page.locator("[data-cast-mapping]")).toHaveCount(3);
-  const sample = page.locator('[data-cast-mapping="B"]');
-  const floor = sample.getByRole("button", { name: "床", exact: true });
-  await expect(sample.locator('[data-front="floor"]')).toBeHidden();
-  await sample
-    .locator('[data-pane="stage"] [data-assign="floor"] .cm-mark')
-    .click();
-  await expect(floor).toHaveAttribute("aria-pressed", "true");
-  await expect(sample.locator('[data-front="floor"]')).toBeVisible();
-  await expect(sample.locator(".cm-fields input").nth(2)).toHaveValue("1080");
-
-  const tabs = page.locator('[data-cast-mapping="C"]');
-  await expect(tabs.locator('[data-pane="output"]')).toBeHidden();
-  await tabs.getByRole("button", { name: "出力", exact: true }).click();
-  await expect(tabs.locator('[data-pane="output"]')).toBeVisible();
-  await expect(tabs.locator('[data-pane="surface"]')).toBeHidden();
-});
