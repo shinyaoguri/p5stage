@@ -20,6 +20,9 @@ const value = (page: Page, key: string) =>
 const panel = (page: Page, n: number) =>
   setup(page).locator(`[data-open="${n - 1}"]`);
 const status = (page: Page) => setup(page).locator("[data-status]");
+/** 入れたものが残った。 */
+const stored = (page: Page) =>
+  expect(status(page)).toHaveAttribute("data-save-state", "saved");
 const saved = async (page: Page) => {
   const id = new URL(page.url()).pathname.split("/").at(-2)!;
   return (await page.request.get("/api/stages/" + id)).json();
@@ -49,7 +52,7 @@ test("ディスプレイの大きさと間隔を入れると空間ができ、�
     setup(page).locator('[data-kind="display"] [data-count]')
   ).toHaveText("2");
   await next(page).click();
-  await expect(status(page)).toHaveText("保存済み");
+  await stored(page);
   await expect(page).toHaveURL(/\/stages\/[^/]+\/edit\?start=venue$/);
 
   await value(page, "inches").fill("32");
@@ -62,7 +65,7 @@ test("ディスプレイの大きさと間隔を入れると空間ができ、�
   await expect(value(page, "base")).toBeFocused();
   await value(page, "base").fill("120.5");
   await setup(page).locator("[data-name]").fill("入口の展示");
-  await expect(status(page)).toHaveText("保存済み");
+  await stored(page);
 
   const { name, scene } = await saved(page);
   expect(name).toBe("入口の展示");
@@ -106,7 +109,7 @@ test("上に重ねる・縦にする・全部の台に写す操作が、模型�
   await expect(value(page, "base")).toBeDisabled();
   await setup(page).locator('[data-do="turn"]').click();
   await setup(page).locator('[data-do="same"]').click();
-  await expect(status(page)).toHaveText("保存済み");
+  await stored(page);
   const { scene } = await saved(page);
   for (const s of scene.solids) {
     expect(s.pixels).toEqual([1080, 1920]);
@@ -131,7 +134,7 @@ test("上に重ねる・縦にする・全部の台に写す操作が、模型�
   await setup(page).locator('[data-kind="display"] [data-by="-1"]').click();
   await next(page).click();
   await expect(shapes).toHaveCount(2);
-  await expect(status(page)).toHaveText("保存済み");
+  await stored(page);
   expect((await saved(page)).scene.solids).toHaveLength(2);
 
   // 続きはいつものエディタで直せる。
@@ -172,7 +175,7 @@ test("つないだ画面の解像度を、左から順に入れる", async ({ pa
   await expect(value(page, "pixels").locator("option:checked")).toHaveText(
     "左の画面 (3840×2160)"
   );
-  await expect(status(page)).toHaveText("保存済み");
+  await stored(page);
   const { scene } = await saved(page);
   expect(scene.solids.map((s: { pixels: number[] }) => s.pixels)).toEqual([
     [3840, 2160],
@@ -184,17 +187,17 @@ test("保存できないときは理由とやり直しを出し、入れた値�
   page,
 }) => {
   await displays(page, 1);
-  await expect(status(page)).toHaveText("保存済み");
+  await stored(page);
   await page.route("**/api/stages/*", (route) => route.abort());
   await value(page, "base").fill("150");
-  await expect(status(page)).toContainText("保存できていません");
+  await expect(status(page)).toContainText("つながったら自動で保存します");
   // 送れていない間は、ほかの画面へ進まない。
   await setup(page).locator('[data-go="editor"]:visible').click();
-  await expect(status(page)).toContainText("保存できていません");
+  await expect(status(page)).toContainText("つながったら自動で保存します");
   await expect(value(page, "base")).toHaveValue("150");
   await page.unroute("**/api/stages/*");
-  await setup(page).locator("[data-retry]").click();
-  await expect(status(page)).toHaveText("保存済み");
+  await setup(page).getByRole("button", { name: "今すぐやり直す" }).click();
+  await stored(page);
   const { scene } = await saved(page);
   const [s] = scene.solids;
   expect(s.pos[1] - s.params.h / 2).toBeCloseTo(1.5, 6);
@@ -227,7 +230,7 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
 
     await add(page, "wall");
     // 大きさを入れるまで保存できる形にならないことを、隠さない。
-    await expect(status(page)).toContainText("大きさを入れると保存します");
+    await expect(setup(page).locator("[data-waiting]")).toBeVisible();
     for (const n of [0, 1, 2, 3]) await match(page, n, hit(wall, n));
     await expect(result(page)).toContainText("壁 1 の測った大きさ");
     await size(page, "width").fill("330");
@@ -257,7 +260,7 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
     await expect(setup(page).locator("[data-corner][data-set]")).toHaveCount(4);
     await expect(result(page)).toHaveAttribute("data-state", "ok");
     await expect(result(page)).not.toContainText("仮の値");
-    await expect(status(page)).toHaveText("保存済み");
+    await stored(page);
 
     const { scene } = await saved(page);
     expect(scene.solids.map((s: { kind: string }) => s.kind)).toEqual([
@@ -338,7 +341,7 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
     await size(page, "height").fill("150");
     await size(page, "base").fill("30");
     await size(page, "name").fill("奥の壁");
-    await expect(status(page)).toHaveText("保存済み");
+    await stored(page);
     const { scene } = await saved(page);
     expect(scene.projectors.map((p: { rough?: boolean }) => p.rough)).toEqual([
       true,
@@ -359,7 +362,7 @@ test.describe("プロジェクタの光を物の角に合わせる", () => {
     await expect(size(page, "base")).toHaveValue("30");
     await setup(page).locator('[data-do="remove"]').click();
     await expect(setup(page).locator("[data-thing]")).toHaveCount(1);
-    await expect(status(page)).toHaveText("保存済み");
+    await stored(page);
     expect((await saved(page)).scene.solids).toHaveLength(1);
   });
 });
@@ -368,7 +371,7 @@ test("向きを変えたステージは、並べる画面ではなくエディ�
   page,
 }) => {
   await displays(page, 1);
-  await expect(status(page)).toHaveText("保存済み");
+  await stored(page);
   const { id, name, visibility, revision, scene } = await saved(page);
   scene.solids[0].rot = [0, 30, 0];
   const response = await page.request.put("/api/stages/" + id, {

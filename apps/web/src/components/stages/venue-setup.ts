@@ -1,6 +1,5 @@
 /** 出力の数と種類を決め、ディスプレイの大きさと間隔から空間を作る画面 (#1449 / ADR 1449)。 */
 import { stageVenueMessages } from "../../lib/i18n/stage-venue";
-import { venueLightMessages } from "../../lib/i18n/stage-venue-light";
 import {
   inchesOf,
   nextPanel,
@@ -19,18 +18,17 @@ import {
   type ConnectedScreen,
 } from "../../lib/stages/screens";
 import { readVenue, seatOf, solidsWith } from "../../lib/stages/venue-things";
-import { apiMessage, pageLocale, pagePath } from "../../scripts/ui/page-locale";
+import { saveRequest } from "../../scripts/autosave/save-request";
+import { startAutoSave } from "../../scripts/autosave/save-state";
+import { pageLocale, pagePath } from "../../scripts/ui/page-locale";
 import { button, el, group, numberField, row } from "./venue-dom";
 import { startVenueLight, type VenueDraft } from "./venue-light";
 import { venuePicture } from "./venue-picture";
 
 const t = stageVenueMessages(pageLocale());
-const l = venueLightMessages(pageLocale());
 const STEPS = ["outputs", "place", "connect", "align", "check"] as const;
 type Step = (typeof STEPS)[number];
 const SIZES = ["1920x1080", "3840x2160", "2560x1440", "1920x1200", "1280x720"];
-/** 続けて入れている間は送らず、手が止まってから保存する (ms)。 */
-const QUIET = 800;
 
 type Pixels = Panel["pixels"];
 const sizeOf = ([w, h]: readonly [number, number]) => `${w}x${h}`;
@@ -42,7 +40,7 @@ export function startVenueSetup(root: HTMLElement) {
   const max = Number(root.dataset.max);
   const name = find<HTMLInputElement>("[data-name]");
   const status = find("[data-status]");
-  const retry = find<HTMLButtonElement>("[data-retry]");
+  const waiting = find("[data-waiting]");
   const list = find("[data-panels]");
   const space = find("[data-space]");
   const note = find("[data-read-note]");
@@ -59,19 +57,7 @@ export function startVenueSetup(root: HTMLElement) {
   let selected = 0;
   let step: Step = "outputs";
 
-  /* ---------- 自動保存 ---------- */
-  let dirty = false;
-  let timer = 0;
-  let running: Promise<boolean> | null = null;
-
-  function say(
-    state: "" | "saving" | "saved" | "unsaved" | "failed",
-    why = ""
-  ) {
-    status.dataset.state = state;
-    status.textContent = state && (why ? `${t[state]}: ${why}` : t[state]);
-    retry.hidden = state !== "failed";
-  }
+  /* ---------- 自動保存 (ADR 1461) ---------- */
   const scene = (): StageScene => {
     const solids = solidsWith(panels, light.ready());
     return {
@@ -81,74 +67,52 @@ export function startVenueSetup(root: HTMLElement) {
       seat: seatOf(solids),
     };
   };
-  async function send(): Promise<boolean> {
-    while (dirty) {
-      dirty = false;
-      say("saving");
-      try {
-        const response = await fetch(
-          stage ? `/api/stages/${stage.id}` : "/api/stages",
-          {
-            method: stage ? "PUT" : "POST",
-            redirect: "error",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: name.value.trim() || t.newStage,
-              visibility: stage?.visibility ?? "unlisted",
-              scene: scene(),
-              revision: stage?.revision,
-            }),
-          }
-        );
-        const body: unknown = await response.json().catch(() => null);
-        if (!response.ok) {
-          dirty = true;
-          say("failed", apiMessage(body) ?? "");
-          return false;
-        }
-        stage = body as Stage;
-        // 開き直しても、この画面の続きから直せる。
-        history.replaceState(
-          null,
-          "",
-          pagePath(`/stages/${stage.id}/edit`) + "?start=venue"
-        );
-      } catch {
-        dirty = true;
-        say("failed");
-        return false;
-      }
-    }
-    say("saved");
-    return true;
-  }
-  /** 保存していないものを、すぐに送り切る。 */
-  async function flush(): Promise<boolean> {
-    clearTimeout(timer);
-    while (running) await running;
-    if (!dirty) return stage !== null;
-    running = send();
-    const done = await running;
-    running = null;
-    return done;
-  }
-  function changed() {
-    // 映す面がまだ無い間は、保存できる形にならない。
-    if (step === "outputs") return;
-    if (!panels.length && !light.ready().length) {
-      dirty = false;
-      clearTimeout(timer);
-      return say("unsaved", l.unsized);
-    }
-    dirty = true;
-    if (!running) say("unsaved");
-    clearTimeout(timer);
-    timer = window.setTimeout(() => void flush(), QUIET);
-  }
-  window.addEventListener("beforeunload", (e) => {
-    if (dirty || running) e.preventDefault();
+  const content = () => ({
+    name: name.value.trim() || t.newStage,
+    scene: scene(),
   });
-  retry.addEventListener("click", () => void flush());
+  /** 映す面がまだ無い間は、保存できる形にならない。 */
+  const empty = () => !panels.length && !light.ready().length;
+  let saved = "";
+  const saver = startAutoSave(status, () => {
+    if (step === "outputs" || empty()) return { kind: "clean" };
+    const now = content();
+    const text = JSON.stringify(now);
+    if (text === saved) return { kind: "clean" };
+    return {
+      kind: "ready",
+      send: () =>
+        saveRequest(
+          stage ? `/api/stages/${stage.id}` : "/api/stages",
+          stage ? "PUT" : "POST",
+          {
+            ...now,
+            visibility: stage?.visibility ?? "unlisted",
+            revision: stage?.revision,
+          },
+          async (response) => {
+            stage = (await response.json()) as Stage;
+            // 開き直しても、この画面の続きから直せる。
+            history.replaceState(
+              null,
+              "",
+              pagePath(`/stages/${stage.id}/edit`) + "?start=venue"
+            );
+          }
+        ),
+      settled: () => {
+        saved = text;
+      },
+    };
+  });
+  function changed() {
+    if (step === "outputs") return;
+    waiting.hidden = !empty();
+    status.hidden = empty();
+    saver.touch();
+  }
+  // 選んだとき・欄を離れたときは、手が止まるのを待たない。
+  root.addEventListener("change", () => setTimeout(() => saver.commit()));
   name.addEventListener("input", changed);
 
   /* ---------- 1. 出力を決める ---------- */
@@ -530,7 +494,7 @@ export function startVenueSetup(root: HTMLElement) {
   function go(by: 1 | -1) {
     const names = plan();
     // 台数を変え始める前の形を送っておく。
-    if (dirty) void flush();
+    saver.commit();
     const from = step;
     step = names[names.indexOf(step) + by]!;
     show();
@@ -549,7 +513,10 @@ export function startVenueSetup(root: HTMLElement) {
     node.addEventListener("click", async () => {
       const to = node.dataset.go;
       root.inert = true;
-      const done = await flush();
+      // できなかった保存は、進む前にもう一度送る。
+      if (saver.state.status === "failed") saver.retry();
+      await saver.flush();
+      const done = saver.state.status === "saved";
       root.inert = false;
       // まだ何も置いていなければ、台数だけを持ってエディタで始める。
       if (!stage && to === "shapes" && !panels.length)
@@ -568,6 +535,7 @@ export function startVenueSetup(root: HTMLElement) {
   // 続きから開いたときは、大きさを直せる所から始める。
   if (stage) step = panels.length ? "place" : "align";
   show();
-  if (stage) say("saved");
+  if (stage) saved = JSON.stringify(content());
+  status.hidden = !stage;
   root.dataset.ready = "true";
 }
