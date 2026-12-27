@@ -12,6 +12,11 @@ import MenuItemBody from "./MenuItemBody.astro";
 import SketchEditDrawer from "./SketchEditDrawer.astro";
 import { ICONS } from "../scripts/ui/toolbar-button";
 import { SETTING_DEFS } from "../scripts/settings/definitions";
+import {
+  DEFAULT_FONT_NAME,
+  EDITOR_FONTS,
+  familyOf,
+} from "../scripts/settings/fonts";
 import "../styles/segmented-switch.css";
 import "../styles/toolbar-button.css";
 import "../styles/button.css";
@@ -241,22 +246,27 @@ const views = [
       </label>
       <label>
         {t.font}
+        <select id="inspect-font">
+          <option value={SETTING_DEFS.fontFamily.default}>
+            {DEFAULT_FONT_NAME}
+          </option>
+          {EDITOR_FONTS.map((font) => (
+            <option value={familyOf(font)}>{font.name}</option>
+          ))}
+          <option value="">{t.deviceFont}</option>
+        </select>
+      </label>
+      {/* 端末に入れてある書体の名前。一覧で「端末の書体」を選んだときだけ出す。 */}
+      <label id="device-font" hidden>
+        {t.deviceFontName}
         <input
           type="text"
-          id="inspect-font"
+          id="inspect-device-font"
           maxlength="256"
-          list="font-choices"
           spellcheck="false"
           autocomplete="off"
         />
       </label>
-      <datalist id="font-choices">
-        {["M PLUS 1 Code", "Menlo", "Monaco", "Courier New", "monospace"].map(
-          (value) => (
-            <option value={value} />
-          )
-        )}
-      </datalist>
       <div class="inspect-links inspect-code-tools">
         <button
           type="button"

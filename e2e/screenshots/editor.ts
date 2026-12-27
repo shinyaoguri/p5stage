@@ -130,6 +130,11 @@ const SHOTS = [
       "細かい設定を変えたエディタ (行番号・余白・括弧の色分け・折りたたみ・折り返し) #1376",
   },
   {
+    file: "editor-font.png",
+    caption:
+      "書体を一覧から選んだエディタ (JetBrains Mono。日本語は M PLUS 1 Code) #1377",
+  },
+  {
     file: "settings-narrow.png",
     caption:
       "設定ドロワー (375 — 下までスクロール: 「自分の見え方」と「新しい作品の既定」の 2 節に分ける #313)",
@@ -742,6 +747,21 @@ function scenes(): void {
     await (await settingControl(page, "folding")).check();
     await settle(page);
     await page.screenshot({ path: shotPath("settings-custom.png") });
+  });
+
+  test("書体を選んだエディタ @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await replaceEditorContent(
+      page,
+      "// 潮の満ち引き\nfunction draw() {\nbackground(20);\ncircle(mouseX, mouseY, 0.8);"
+    );
+    await openInspector(page, "view");
+    await page
+      .locator("#inspect-font")
+      .selectOption({ label: "JetBrains Mono" });
+    await settle(page);
+    await page.screenshot({ path: shotPath("editor-font.png") });
   });
 
   test("設定ドロワー (狭い画面) @shots", async ({ page }) => {

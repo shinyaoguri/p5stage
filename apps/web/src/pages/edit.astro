@@ -260,6 +260,7 @@ const presencePingMs = presenceTiming(
   import { TitleSaver } from "../scripts/sketch/title-saver";
   import { applyCssVariables } from "../scripts/settings/css-variables";
   import type { EditorSettings } from "../scripts/settings/definitions";
+  import { loadEditorFont } from "../scripts/settings/font-loader";
   import { SettingsPanel } from "../scripts/settings/settings-panel";
   import { withSetting } from "../scripts/settings/settings";
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
@@ -467,6 +468,7 @@ const presencePingMs = presenceTiming(
     }
     let settings = initialSettings;
     applyCssVariables(settings);
+    loadEditorFont(settings.fontFamily);
 
     /**
      * 分割表示 (#182 / ADR 0032)。設定を読んだ直後に写す — 後に回すと、重ね表示が
@@ -2201,6 +2203,8 @@ const presencePingMs = presenceTiming(
      * 切り替え・仕切りのドラッグ — ADR 0032) もここを通る。
      */
     function applySettings(next: EditorSettings): void {
+      if (next.fontFamily !== settings.fontFamily)
+        loadEditorFont(next.fontFamily);
       settings = next;
       applyCssVariables(next);
       editor.applySettings(next);
