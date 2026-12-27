@@ -37,7 +37,7 @@ interface SessionRow {
  * セッションを作り、cookie に載せる生の ID を返す。
  *
  * ユーザーは同時に upsert する。GitHub 側で改名・アイコン変更があっても、
- * ログインのたびに追いつく。
+ * ログインのたびに追いつく。改名していれば、前の名前を `user_former_logins` に残す (#1497)。
  */
 export async function createSession(
   db: D1Database,
@@ -52,6 +52,18 @@ export async function createSession(
   const expiresAt = now + SESSION_MAX_AGE_SECONDS * 1000;
 
   await db.batch([
+    // 前の名前を読むので、users を上書きする前に流す。
+    db
+      .prepare(
+        `INSERT INTO user_former_logins (login, user_id, last_used_at)
+         SELECT login, id, updated_at FROM users
+          WHERE id = ? AND login <> ? COLLATE NOCASE
+         ON CONFLICT(login) DO UPDATE SET
+           user_id = excluded.user_id,
+           last_used_at = excluded.last_used_at
+         WHERE excluded.last_used_at >= user_former_logins.last_used_at`
+      )
+      .bind(user.id, user.login),
     db
       .prepare(
         `INSERT INTO users (id, login, avatar_url, created_at, updated_at)
