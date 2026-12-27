@@ -208,13 +208,18 @@ export function mountSaveView(root: HTMLElement): SaveViewHandle {
 }
 
 /** できないことに添える、次の操作。 */
-function remedy(failure: SaveFailure, onRetry: () => void): HTMLElement | null {
+function remedy(
+  failure: SaveFailure,
+  onRetry: () => void,
+  loginHref?: string
+): HTMLElement | null {
   if (failure.kind === "limited") return null;
   if (failure.kind === "rejected" && failure.final) return null;
   if (failure.kind === "loggedOut") {
     // 書きかけが残るよう、別のタブで。戻ってきたら保存し直す (`startAutoSave`)。
     const link = document.createElement("a");
-    link.href = buildLoginHref(location.pathname + location.search);
+    link.href =
+      loginHref ?? buildLoginHref(location.pathname + location.search);
     link.target = "_blank";
     link.rel = "noopener";
     link.textContent = t.logInAgain;
@@ -226,7 +231,8 @@ function remedy(failure: SaveFailure, onRetry: () => void): HTMLElement | null {
 /** `root` の中に表示を組み立て、`AutoSaver` の状態を描く関数を返す。 */
 export function mountSaveState(
   root: HTMLElement,
-  onRetry: () => void
+  onRetry: () => void,
+  loginHref?: string
 ): (state: SaveState) => void {
   const view = mountSaveView(root);
   const render = (state: SaveState): void => {
@@ -236,12 +242,24 @@ export function mountSaveState(
       status: state.status,
       ...wording,
       at: state.status === "saved" ? state.at : null,
-      action: state.status === "failed" ? remedy(state.failure, onRetry) : null,
+      action:
+        state.status === "failed"
+          ? remedy(state.failure, onRetry, loginHref)
+          : null,
       announce: state.status === "dirty" && state.invalid,
     });
   };
   render({ status: "saved", at: null });
   return render;
+}
+
+export interface AutoSaveOptions {
+  /** 止めると、見張るのをやめる (使い捨てのダイアログ用)。 */
+  readonly signal?: AbortSignal;
+  /** ログインし直す先。本体と別のオリジンの画面 (Cast) が渡す。 */
+  readonly loginHref?: string;
+  /** 状態が変わるたびに、表示を直した後で呼ぶ。 */
+  readonly onState?: (state: SaveState) => void;
 }
 
 /**
@@ -252,12 +270,13 @@ export function mountSaveState(
  */
 export function startAutoSave(
   root: HTMLElement,
-  collect: () => Collected
+  collect: () => Collected,
+  { signal, loginHref, onState }: AutoSaveOptions = {}
 ): AutoSaver {
   const confirmLeave = (event: BeforeUnloadEvent): void => {
     if (saver.leave()) event.preventDefault();
   };
-  const render = mountSaveState(root, () => saver.retry());
+  const render = mountSaveState(root, () => saver.retry(), loginHref);
   const saver = new AutoSaver({
     collect,
     onState: (state) => {
@@ -268,14 +287,22 @@ export function startAutoSave(
       } else {
         window.addEventListener("beforeunload", confirmLeave);
       }
+      onState?.(state);
     },
   });
   const wake = (): void => saver.wake();
-  window.addEventListener("online", wake);
-  window.addEventListener("focus", wake);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") saver.leave();
-    else wake();
+  window.addEventListener("online", wake, { signal });
+  window.addEventListener("focus", wake, { signal });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.visibilityState === "hidden") saver.leave();
+      else wake();
+    },
+    { signal }
+  );
+  signal?.addEventListener("abort", () => {
+    saver.stop();
   });
   return saver;
 }

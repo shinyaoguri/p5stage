@@ -13,13 +13,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
-import {
-  login,
-  openEditor,
-  saveNewSketch,
-  toasts,
-  typeIntoEditor,
-} from "./helpers";
+import { login, openEditor, saveNewSketch, typeIntoEditor } from "./helpers";
 import { PREVIEW_ORIGIN, WEB_ORIGIN } from "./origins";
 
 const OWN_PATH = `/@${FAKE_VIEWER.login}`;
@@ -38,13 +32,16 @@ async function editButton(page: Page) {
   return page.getByRole("button", { name: "見出しの作品を選ぶ" });
 }
 
-/** 選ぶダイアログで `label` の選択肢を選んで保存する。 */
+/** 選ぶダイアログで `label` の選択肢を選ぶ。選ぶだけで残る (ADR 1461)。 */
 async function choose(page: Page, label: string): Promise<void> {
   await (await editButton(page)).click();
   const dialog = page.getByRole("dialog", { name: "見出しの作品を選ぶ" });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel("見出しに置く作品").selectOption({ label });
-  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog.locator("[data-save-state]")).toContainText(
+    "保存しました"
+  );
+  await dialog.getByRole("button", { name: "閉じる" }).click();
   await expect(dialog).toBeHidden();
 }
 
@@ -84,7 +81,7 @@ test.describe("プロフィールの見出しの作品", () => {
           const found = await dialog
             .getByRole("option", { name: title })
             .count();
-          await dialog.getByRole("button", { name: "やめる" }).click();
+          await dialog.getByRole("button", { name: "閉じる" }).click();
           return found;
         },
         { message: "候補に作品が出ません", timeout: 45_000 }
@@ -95,9 +92,6 @@ test.describe("プロフィールの見出しの作品", () => {
     await expect(page.locator("[data-profile-headline]")).toBeHidden();
 
     await choose(page, title);
-    await expect(
-      toasts(page, "success").filter({ hasText: "見出しの作品を保存しました" })
-    ).toBeVisible();
 
     // 本人のページでは、読み直さずにその場で帯が出る。
     const headline = page.locator("a.headline");
@@ -166,9 +160,6 @@ test.describe("プロフィールの見出しの作品", () => {
       // 外すと、その場で帯が消える。
       await choose(page, "置かない");
       await expect(page.locator("[data-profile-headline]")).toBeHidden();
-      await expect(
-        toasts(page, "success").filter({ hasText: "見出しの作品を外しました" })
-      ).toBeVisible();
     }
   });
 

@@ -5,7 +5,8 @@
  *
  * 締切と受付の開始 (#530) の入力欄 (`datetime-local`) は時刻帯を持たないので、値は
  * ブラウザが埋めてブラウザが読む (`lib/studios/deadline.ts`)。ここでは日時のミリ秒を
- * `data-deadline` に置くだけ。送るのは `scripts/studios/studio-forms.ts`。
+ * `data-deadline` に置くだけ。作成は「足す」で送り (`scripts/studios/studio-forms.ts`)、編集は
+ * 変えたら自動で保存する (`scripts/studios/collection-edit.ts`)。
  */
 import { collectionMessages } from "../lib/i18n/collection";
 import type { StudioCollection } from "../lib/studios/studio";
@@ -25,11 +26,9 @@ interface Props {
   templateUrl?: string;
   /** 今指定しているステージのページの URL (#1432)。編集の欄の初期値にする。 */
   stageUrl?: string;
-  /** ダイアログの中に置くとき、「やめる」を添える (#397)。閉じるのは置いた側。 */
-  cancelable?: boolean;
 }
 
-const { collection, templateUrl, stageUrl, cancelable = false } = Astro.props;
+const { collection, templateUrl, stageUrl } = Astro.props;
 const t = collectionMessages(Astro.locals.locale);
 ---
 
@@ -191,14 +190,20 @@ const t = collectionMessages(Astro.locals.locale);
     </span>
   </label>
   <div class="studio-actions">
-    {cancelable && (
-      <button class="button" type="button" data-dialog-cancel>
-        {t.cancel}
+    {collection === undefined ? (
+      <>
+        <button class="button" type="button" data-dialog-cancel>
+          {t.cancel}
+        </button>
+        <button class="button button-primary" type="submit">
+          {t.add}
+        </button>
+        <p class="studio-status" data-form-status role="status" />
+      </>
+    ) : (
+      <button class="button" type="button" data-dialog-close>
+        {t.close}
       </button>
     )}
-    <button class="button button-primary" type="submit">
-      {collection === undefined ? t.add : t.save}
-    </button>
-    <p class="studio-status" data-form-status role="status"></p>
   </div>
 </form>

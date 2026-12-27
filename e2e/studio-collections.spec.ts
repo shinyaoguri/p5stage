@@ -34,6 +34,7 @@ import {
   typeIntoEditor,
 } from "./helpers";
 import {
+  closeSaved,
   autoSaved,
   addCollection,
   addOwn,
@@ -133,7 +134,7 @@ test.describe("コレクション", () => {
     await gotoCollection(page, "第 1 回");
     const edit = await openCollectionEdit(collection(page, "第 1 回"));
     await expect(edit.getByLabel(/^締切 \(/)).toHaveValue(FUTURE_DEADLINE);
-    await edit.getByRole("button", { name: "やめる" }).click();
+    await edit.getByRole("button", { name: "閉じる" }).click();
     await expect(edit).toBeHidden();
 
     // URL のスタジオと違うスタジオの API からは、自分のコレクションでも触れない。
@@ -199,8 +200,16 @@ test.describe("コレクション", () => {
       // 準備中を外すと見える。
       await gotoCollection(page, "来週のお題");
       const edit = await openCollectionEdit(collection(page, "来週のお題"));
-      await edit.getByLabel(/準備中/).uncheck();
-      await edit.getByRole("button", { name: "保存" }).click();
+      await expect(edit.getByRole("button", { name: "保存" })).toHaveCount(0);
+      const draft = edit.getByLabel(/準備中/);
+      const ask = page.getByRole("dialog", { name: /メンバーに見せますか/ });
+      // 見せる前に確かめる。やめたら準備中のまま。
+      await draft.click();
+      await ask.getByRole("button", { name: "やめる" }).click();
+      await expect(draft).toBeChecked();
+      await draft.click();
+      await ask.getByRole("button", { name: "見せる" }).click();
+      await closeSaved(edit);
       await expect(
         collection(page, "来週のお題").locator("[data-draft-mark]")
       ).toHaveCount(0);
@@ -275,14 +284,14 @@ test.describe("作品を出すことと締切", () => {
       await gotoCollection(page, "先のお題");
       const edit = await openCollectionEdit(collection(page, "先のお題"));
       await edit.getByLabel(/^締切 \(/).fill(PAST_DEADLINE);
-      await edit.getByRole("button", { name: "保存" }).click();
+      await closeSaved(edit);
       await expect(
         entry(page, "先のお題", "円のお題").locator("[data-after-deadline]")
       ).toBeVisible();
       // 締切を外せば印も外れる。
       const again = await openCollectionEdit(collection(page, "先のお題"));
       await again.getByLabel(/^締切 \(/).fill("");
-      await again.getByRole("button", { name: "保存" }).click();
+      await closeSaved(again);
       await expect(
         collection(page, "先のお題").locator("[data-deadline-line]")
       ).toHaveCount(0);
@@ -510,13 +519,13 @@ test.describe("受付の開始と、締切で受付を止める (#530)", () => {
     await gotoCollection(page, "締切で止める回");
     const edit = await openCollectionEdit(collection(page, "締切で止める回"));
     await expect(edit.getByLabel(/^締切で受付を止める/)).toBeChecked();
-    await edit.getByRole("button", { name: "やめる" }).click();
+    await edit.getByRole("button", { name: "閉じる" }).click();
     await gotoCollection(page, "これからの回");
     const later = await openCollectionEdit(collection(page, "これからの回"));
     await expect(later.getByLabel(/^受付の開始/)).toHaveValue(
       "2099-01-01T00:00"
     );
-    await later.getByRole("button", { name: "やめる" }).click();
+    await later.getByRole("button", { name: "閉じる" }).click();
 
     // 締切の無いコレクションで「止める」を選ぶと、理由を出して断る。
     const invalid = await openCollectionCreate(page);
@@ -570,7 +579,7 @@ test.describe("受付の開始と、締切で受付を止める (#530)", () => {
       await gotoCollection(page, "締切で止める回");
       const move = await openCollectionEdit(collection(page, "締切で止める回"));
       await move.getByLabel(/^締切 \(/).fill(PAST_DEADLINE);
-      await move.getByRole("button", { name: "保存" }).click();
+      await closeSaved(move);
       await expect(
         collection(page, "締切で止める回").locator("[data-deadline-chip]")
       ).toHaveText("受付を終えました");
@@ -640,7 +649,7 @@ test.describe("1 人が出せる作品の数 (#531)", () => {
     ).toHaveText("1 人 1 作品まで");
     const edit = await openCollectionEdit(collection(page, "1 人 1 作品"));
     await expect(edit.getByLabel(/^1 人が出せる作品の数/)).toHaveValue("1");
-    await edit.getByRole("button", { name: "やめる" }).click();
+    await edit.getByRole("button", { name: "閉じる" }).click();
     const cid = await collection(page, "1 人 1 作品").getAttribute(
       "data-collection-id"
     );
@@ -716,7 +725,7 @@ test.describe("公開作品だけを受け付ける (#532)", () => {
     ).toBeVisible();
     const edit = await openCollectionEdit(collection(page, "公開作品の回"));
     await expect(edit.getByLabel(/^公開作品だけを受け付ける/)).toBeChecked();
-    await edit.getByRole("button", { name: "やめる" }).click();
+    await edit.getByRole("button", { name: "閉じる" }).click();
     const cid = await collection(page, "公開作品の回").getAttribute(
       "data-collection-id"
     );

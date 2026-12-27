@@ -58,6 +58,7 @@ export class AutoSaver {
   #flight: Promise<void> | null = null;
   /** `reset` のたびに進む。前の対象への返事を、今の対象の状態にしない。 */
   #generation = 0;
+  #stopped = false;
 
   constructor(options: AutoSaverOptions) {
     this.#collect = options.collect;
@@ -109,6 +110,7 @@ export class AutoSaver {
    * 変更) があれば true。
    */
   leave(): boolean {
+    if (this.#stopped) return false;
     const { status } = this.#state;
     if (status === "failed" || (this.#sending && this.#again)) return true;
     if (this.#sending) return false;
@@ -135,6 +137,12 @@ export class AutoSaver {
     this.#set({ status: "saved", at: null });
   }
 
+  /** これより後は何も送らない。残りを捨てて閉じるときに使う。 */
+  stop(): void {
+    this.reset();
+    this.#stopped = true;
+  }
+
   #limited(): boolean {
     return (
       this.#state.status === "failed" &&
@@ -155,6 +163,7 @@ export class AutoSaver {
 
   #run(visible: boolean): Promise<void> {
     this.#clear();
+    if (this.#stopped) return Promise.resolve();
     if (this.#sending) {
       this.#again = true;
       return Promise.resolve();
@@ -203,6 +212,7 @@ export class AutoSaver {
     }
     this.#failures = 0;
     collected.settled();
+    this.#savedAt = Date.now();
     if (this.#again) {
       // 返事を待つ間に変えた分。打っている途中かもしれないので、手が止まるのを待つ。
       this.#again = false;
@@ -210,7 +220,6 @@ export class AutoSaver {
       this.#schedule(IDLE_MS);
       return;
     }
-    this.#savedAt = Date.now();
     this.#set({ status: "saved", at: this.#savedAt });
   }
 

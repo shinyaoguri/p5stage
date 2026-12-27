@@ -14,6 +14,7 @@ import {
   startInNewOutput,
 } from "../cast-stage";
 import {
+  closeSaved,
   addCollection,
   callApi,
   collection,
@@ -390,7 +391,9 @@ function scenes(): void {
     await order.getByLabel("「small-harbor」を映す").uncheck();
     await settle(page);
     await order.screenshot({ path: shotPath("cast-collection-program.png") });
-    await order.getByRole("button", { name: "やめる" }).click();
+    // 選んだものは自動で残る。後の画面に響かないよう、元に戻して閉じる。
+    await order.getByLabel("Cast で映す作品を選ぶ").uncheck();
+    await closeSaved(order);
     await collectionMenu(collection(page, "第 3 回 波"), "上演の案内");
     const show = page.locator("dialog[data-show-dialog]");
     await show.getByLabel(/^会場/).fill("旧校舎 1 階 展示室");
@@ -400,7 +403,7 @@ function scenes(): void {
     await show.getByLabel(/small-harbor/).uncheck();
     await settle(page);
     await show.screenshot({ path: shotPath("collection-show-dialog.png") });
-    await show.getByRole("button", { name: "保存" }).click();
+    await show.getByRole("button", { name: "載せる" }).click();
     await expect(page.locator("[data-show='held']")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: shotPath("collection-show.png") });

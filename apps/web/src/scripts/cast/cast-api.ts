@@ -18,6 +18,7 @@ import { castMessages } from "../../lib/i18n/cast";
 import { splitLocale } from "../../lib/i18n/locale";
 import { isSketchId } from "../../lib/sketches/id";
 import type { Sketch } from "../../lib/sketches/sketch";
+import { fitsKeepalive } from "../autosave/save-request";
 import { apiMessage, pageLocale } from "../ui/page-locale";
 
 export type { CastWork };
@@ -29,13 +30,14 @@ export type { CastWork };
  * - `closed` この環境では Cast を使えない (公開段階)
  * - `work` 作品を映せない (見つからない・公開されていない・中身が無い)
  * - `mapping` マッピングを開けない・保存できない
+ * - `conflict` マッピングが、別の画面で先に変わっている
  * - `offline` 通信できず分からない
  */
-export type RefusalKind = "login" | "closed" | "work" | "mapping" | "offline";
+export type RefusalKind =
+  "login" | "closed" | "work" | "mapping" | "conflict" | "offline";
 
 /** マッピングの API が断る符号 (#1349)。 */
 const MAPPING_ERRORS: ReadonlySet<unknown> = new Set([
-  "conflict",
   "creation_limit",
   "daily_create_limit",
   "invalid_input",
@@ -80,9 +82,11 @@ function refusalOf(status: number, body: unknown): Refusal {
         ? "closed"
         : error === "work_unavailable" || error === "work_not_ready"
           ? "work"
-          : MAPPING_ERRORS.has(error)
-            ? "mapping"
-            : null;
+          : error === "conflict"
+            ? "conflict"
+            : MAPPING_ERRORS.has(error)
+              ? "mapping"
+              : null;
   return kind === null || message === null ? OFFLINE : { kind, message };
 }
 
@@ -212,10 +216,12 @@ export class CastApi {
   }
 
   #send<T>(method: string, path: string, body: unknown): Promise<Answer<T>> {
+    const text = JSON.stringify(body);
     return this.#call(path, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: text,
+      keepalive: fitsKeepalive(text),
     });
   }
 

@@ -956,10 +956,12 @@ const awarded = entry.entries.some((item) => item.award !== null);
           data-collection-edit
           aria-label={t.editOf(collection.title)}
         >
-          <h2>{t.edit}</h2>
+          <div class="save-head">
+            <h2>{t.edit}</h2>
+            <span data-save-state-root></span>
+          </div>
           <CollectionForm
             collection={collection}
-            cancelable={true}
             stageUrl={
               collection.stageId === null
                 ? undefined
@@ -1010,7 +1012,10 @@ const awarded = entry.entries.some((item) => item.award !== null);
           data-entry-order
           aria-labelledby="entry-order-title"
         >
-          <h2 id="entry-order-title">{t.reorder}</h2>
+          <div class="save-head">
+            <h2 id="entry-order-title">{t.reorder}</h2>
+            <span data-save-state-root></span>
+          </div>
           <p class="note">{t.orderNote}</p>
           {/* 今回映す作品 (#1112)。Cast で開けるコレクションにだけ出す。 */}
           {castHref !== null && (
@@ -1088,23 +1093,14 @@ const awarded = entry.entries.some((item) => item.award !== null);
             ))}
           </ol>
           <div class="studio-actions">
-            <button class="button" type="button" data-dialog-cancel>
-              {t.cancel}
+            <button class="button" type="button" data-dialog-close>
+              {t.close}
             </button>
             {entry.entries.some(({ placed }) => placed) && (
               <button class="button" type="button" data-order-reset>
                 {t.resetOrder}
               </button>
             )}
-            <button
-              class="button button-primary"
-              type="button"
-              data-order-save
-              disabled
-            >
-              {t.saveOrder}
-            </button>
-            <p class="studio-status" data-form-status role="status"></p>
           </div>
         </dialog>
       )}
@@ -1123,12 +1119,11 @@ const awarded = entry.entries.some((item) => item.award !== null);
   } from "../../../../../scripts/studios/entry-dialog";
   import {
     entriesUrl,
-    resetCollectionForm,
     showUrl,
-    startCollectionForm,
-    startOrderList,
     startWithdrawButtons,
   } from "../../../../../scripts/studios/studio-forms";
+  import { startCollectionEdit } from "../../../../../scripts/studios/collection-edit";
+  import { startEntryOrder } from "../../../../../scripts/studios/entry-order";
   import { startShowDialog } from "../../../../../scripts/studios/show-dialog";
   import { startCollectionTiles } from "../../../../../scripts/studios/collection-tiles";
   import { startWorkingRefresh } from "../../../../../scripts/studios/working-refresh";
@@ -1152,7 +1147,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
   }
 
   if (studioId !== "" && main && section) {
-    // コレクションの編集と、作品の並べ替えのダイアログ (主催)。「やめる」で閉じ、打ちかけの値を捨てる。
+    // 主催のダイアログ。編集と作品の並びは変えたら自動で保存し、上演の案内は押して載せる。
     for (const dialog of section.querySelectorAll<HTMLDialogElement>(
       "dialog.collection-dialog"
     )) {
@@ -1161,12 +1156,8 @@ const awarded = entry.entries.some((item) => item.award !== null);
       )) {
         cancel.addEventListener("click", () => dialog.close());
       }
-      const form = dialog.querySelector<HTMLFormElement>(
-        "form[data-collection-form]"
-      );
-      if (form) {
-        startCollectionForm(form, studioId);
-        dialog.addEventListener("close", () => resetCollectionForm(form));
+      if (dialog.matches("[data-collection-edit]")) {
+        startCollectionEdit(dialog, studioId);
       }
       if (
         dialog.matches("[data-show-dialog]") &&
@@ -1181,7 +1172,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
         dialog.matches("[data-entry-order]") &&
         section.dataset.collectionId
       ) {
-        startOrderList(
+        startEntryOrder(
           dialog,
           entriesUrl(studioId, section.dataset.collectionId)
         );
@@ -1326,6 +1317,7 @@ const awarded = entry.entries.some((item) => item.award !== null);
 
   .order-seconds {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
     align-items: center;
     color: var(--muted);
@@ -1334,6 +1326,14 @@ const awarded = entry.entries.some((item) => item.award !== null);
 
   .order-seconds input {
     width: 4.5rem;
+  }
+
+  /* 欄の列がずれないよう、理由の長さで幅を広げない。 */
+  .order-seconds :global(.field-error) {
+    contain: inline-size;
+    flex-basis: 100%;
+    order: 1;
+    color: var(--danger);
   }
 
   .order-owner {

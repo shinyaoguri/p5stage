@@ -10,7 +10,6 @@ const people = (count: number, one: string, many: string): string =>
 export const studioMessages = defineMessages(
   {
     studios: "Studios",
-    save: "Save",
     copy: "Copy",
     host: "Host",
     members: "Members",
@@ -224,7 +223,6 @@ export const studioMessages = defineMessages(
   },
   {
     studios: "スタジオ",
-    save: "保存",
     copy: "コピー",
     host: "主催",
     members: "メンバー",

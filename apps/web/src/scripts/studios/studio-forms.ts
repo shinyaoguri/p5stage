@@ -434,41 +434,13 @@ export function startJoinButton(
   });
 }
 
-// --- スタジオの中だけの名前 (#538 / ADR 0082) ----------------------------------
-
-/**
- * スタジオのページの「あなたの名前」。名乗る・変える・消す (空にして保存) を
- * `PUT /api/studios/:id/name` で送り、読み直して名簿などに映す。
- */
-export function startMemberNameForm(
-  form: HTMLFormElement,
-  studioId: string
-): void {
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const value = new FormData(form).get("memberName");
-    void whileBusy(submitButton(form), async () => {
-      const result = await sendJson(
-        `/api/studios/${encodeURIComponent(studioId)}/name`,
-        "PUT",
-        { name: typeof value === "string" ? value : "" }
-      );
-      if (!result.ok) {
-        setStatus(form, result.message, "error");
-        return;
-      }
-      location.reload();
-    });
-  });
-}
-
 // --- コレクションと作品を出すこと ---------------------------------------------
 
 export function collectionsUrl(studioId: string): string {
   return `/api/studios/${encodeURIComponent(studioId)}/collections`;
 }
 
-function collectionUrl(studioId: string, collectionId: string): string {
+export function collectionUrl(studioId: string, collectionId: string): string {
   return `${collectionsUrl(studioId)}/${encodeURIComponent(collectionId)}`;
 }
 
@@ -485,7 +457,7 @@ export function entriesUrl(studioId: string, collectionId: string): string {
  * 締切と受付の開始 (#530) の欄を、ページが描いた値 (`data-deadline` のミリ秒) から
  * このブラウザの時刻帯で埋める。
  */
-function fillDeadline(form: HTMLFormElement): void {
+export function fillDeadline(form: HTMLFormElement): void {
   for (const input of form.querySelectorAll<HTMLInputElement>(
     "input[data-deadline]"
   )) {
@@ -506,71 +478,73 @@ export function resetCollectionForm(form: HTMLFormElement): void {
   setStatus(form, "", "info");
 }
 
+export interface CollectionPayload {
+  readonly title: string;
+  readonly description: string;
+  /** 読めない値なら undefined。受付の開始も同じ。 */
+  readonly deadlineAt: number | null | undefined;
+  /** 受付の開始と、締切で受付を止めるか (#530)。 */
+  readonly opensAt: number | null | undefined;
+  readonly closeAtDeadline: boolean;
+  /** 公開作品だけを受け付けるか (#532)。 */
+  readonly publicOnly: boolean;
+  /** 作業中を見せ合うか (#859)。 */
+  readonly shareWork: boolean;
+  /** 順に見せるときの間隔 (#1435)。null なら決めない。 */
+  readonly playSeconds: number | null;
+  /** 1 人が出せる作品の数 (#531)。null なら無制限。 */
+  readonly entryLimit: number | null;
+  readonly draft: boolean;
+  readonly hostsOnly: boolean;
+  /** 雛形 (#276)。空なら雛形なし。作品にできるかはサーバが確かめる。 */
+  readonly template: string;
+  /** 映すステージ (#1432)。欄が無い (ステージを提供していない) ときは送らず、指定を保つ。 */
+  readonly stage?: string;
+}
+
 /**
- * コレクションの作成・編集のフォーム (`CollectionForm.astro`)。
- * `data-collection-id` があれば編集、無ければ作成。
- *
- * 締切は**このブラウザの時刻帯で**読み書きする。サーバへはミリ秒で送る
- * (`lib/studios/deadline.ts`)。
+ * コレクションのフォーム (`CollectionForm.astro`) の値。締切は**このブラウザの時刻帯で**
+ * 読み、ミリ秒にする (`lib/studios/deadline.ts`)。範囲はサーバが確かめる。
  */
+export function readCollectionForm(form: HTMLFormElement): CollectionPayload {
+  const data = new FormData(form);
+  const text = (name: string): string => {
+    const value = data.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  const number = (name: string): number | null =>
+    text(name).trim() === "" ? null : Number(text(name));
+  return {
+    title: text("title"),
+    description: text("description"),
+    deadlineAt: deadlineFromLocalValue(text("deadline")),
+    opensAt: deadlineFromLocalValue(text("opens")),
+    closeAtDeadline: data.has("closeAtDeadline"),
+    publicOnly: data.has("publicOnly"),
+    shareWork: data.has("shareWork"),
+    playSeconds: number("playSeconds"),
+    entryLimit: number("entryLimit"),
+    draft: data.has("draft"),
+    hostsOnly: data.has("hostsOnly"),
+    template: text("template"),
+    ...(data.has("stage") ? { stage: text("stage") } : {}),
+  };
+}
+
+/** コレクションを足すフォーム。編集は、変えたら自動で保存する (`collection-edit.ts`)。 */
 export function startCollectionForm(
   form: HTMLFormElement,
   studioId: string
 ): void {
-  fillDeadline(form);
-
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const data = new FormData(form);
-    const text = (name: string): string => {
-      const value = data.get(name);
-      return typeof value === "string" ? value : "";
-    };
-    const deadlineAt = deadlineFromLocalValue(text("deadline"));
-    if (deadlineAt === undefined) {
-      setStatus(form, c.badDeadline, "error");
+    const payload = readCollectionForm(form);
+    if (payload.deadlineAt === undefined || payload.opensAt === undefined) {
+      setStatus(form, c.badDate, "error");
       return;
     }
-    const opensAt = deadlineFromLocalValue(text("opens"));
-    if (opensAt === undefined) {
-      setStatus(form, c.badOpens, "error");
-      return;
-    }
-    const payload = {
-      title: text("title"),
-      description: text("description"),
-      deadlineAt,
-      // 受付の開始と、締切で受付を止めるか (#530)。締切との整合はサーバが確かめる。
-      opensAt,
-      closeAtDeadline: data.get("closeAtDeadline") !== null,
-      // 公開作品だけを受け付けるか (#532)。
-      publicOnly: data.get("publicOnly") !== null,
-      // 作業中を見せ合うか (#859)。
-      shareWork: data.get("shareWork") !== null,
-      // 順に見せるときの間隔 (#1435)。空なら決めない。範囲はサーバが確かめる。
-      playSeconds:
-        text("playSeconds").trim() === "" ? null : Number(text("playSeconds")),
-      // 1 人が出せる作品の数 (#531)。空なら無制限。範囲はサーバが確かめる。
-      entryLimit:
-        text("entryLimit").trim() === "" ? null : Number(text("entryLimit")),
-      draft: data.get("draft") !== null,
-      hostsOnly: data.get("hostsOnly") !== null,
-      // 雛形 (#276)。空なら雛形なし。作品にできるかはサーバが確かめる。
-      template: text("template"),
-      // 映すステージ (#1432)。欄が無い (ステージを提供していない) ときは送らず、指定を保つ。
-      ...(data.has("stage") ? { stage: text("stage") } : {}),
-    };
-    const collectionId = form.dataset.collectionId;
-
     void whileBusy(submitButton(form), async () => {
-      const result =
-        collectionId === undefined
-          ? await sendJson(collectionsUrl(studioId), "POST", payload)
-          : await sendJson(
-              collectionUrl(studioId, collectionId),
-              "PATCH",
-              payload
-            );
+      const result = await sendJson(collectionsUrl(studioId), "POST", payload);
       if (!result.ok) {
         setStatus(form, result.message, "error");
         return;
@@ -578,11 +552,8 @@ export function startCollectionForm(
       // 足したら、できたコレクションのページへ移る (#917。スタジオのページはフォルダの一覧で、
       // 中身はコレクションのページで見る)。id が読めなければ読み直すだけにする。
       const created = createdCollectionId(result.body);
-      if (collectionId === undefined && created !== null) {
-        location.assign(pagePath(studioCollectionPath(studioId, created)));
-        return;
-      }
-      location.reload();
+      if (created === null) location.reload();
+      else location.assign(pagePath(studioCollectionPath(studioId, created)));
     });
   });
 }
@@ -745,134 +716,6 @@ export function startRowMoves(list: HTMLElement, moved: () => void): void {
     }
     moved();
   });
-}
-
-/**
- * コレクションの中の作品の並べ替え (#1417)。設定ページの「コレクションの並び」は、動かすたびに
- * 送る (`settings-autosave.ts`)。
- *
- * 「上へ / 下へ」は画面の中で並びを入れ替えるだけで、送るのは「並びを保存」を押したとき
- * 1 回 (`url` へ `PUT { order }`)。押すたびに読み直していた頃の、回が多いと何度も
- * 待たされる手間を無くす。`root` の中の `[data-order-item]` (`data-order-id` を持つ) が
- * 並びの行。`[data-order-reset]` があれば、空の並びを送って元の並びに戻す。
- */
-export function startOrderList(root: HTMLElement, url: string): void {
-  const list = root.querySelector<HTMLElement>("[data-order-list]");
-  const save = root.querySelector<HTMLButtonElement>("[data-order-save]");
-  if (list === null || save === null) return;
-
-  const order = (): string[] => readOrder(list);
-  const rows = orderRows(list);
-  const initial = order().join(" ");
-  // 作品ごとの長さ (#1435)。コレクションの中の作品の一覧にだけある。
-  const lengths = [
-    ...list.querySelectorAll<HTMLInputElement>("input[data-play-seconds]"),
-  ];
-  const changedLengths = (): HTMLInputElement[] =>
-    lengths.filter((field) => field.value !== field.defaultValue);
-
-  const program = programChooser(root);
-
-  /** 端の行のボタンを止め、並びが変わったときだけ保存を押せるようにする。 */
-  const refresh = (): void => {
-    refreshMoveButtons(list);
-    save.disabled =
-      order().join(" ") === initial &&
-      // 読めない字は値が空になるので、変わったものとして保存を押せるようにし、押したら知らせる。
-      !lengths.some((field) => field.validity.badInput) &&
-      changedLengths().length === 0 &&
-      program?.changed() !== true;
-    program?.refresh();
-  };
-  root.addEventListener("input", refresh);
-  root.querySelector("[data-program-all]")?.addEventListener("click", () => {
-    program?.toggleAll();
-    refresh();
-  });
-
-  startRowMoves(list, () => {
-    refresh();
-    setStatus(root, "", "info");
-  });
-
-  const send = (button: HTMLButtonElement, payload: object): void => {
-    void whileBusy(button, async () => {
-      const result = await sendJson(url, "PUT", payload);
-      if (!result.ok) {
-        setStatus(root, result.message, "error");
-        return;
-      }
-      location.reload();
-    });
-  };
-  save.addEventListener("click", () => {
-    if (!lengths.every((field) => field.reportValidity())) return;
-    const seconds = changedLengths().map((field) => [
-      field.dataset.playSeconds,
-      field.value === "" ? null : Number(field.value),
-    ]);
-    // 変えたものだけを送る。長さだけを変えて、並べ替えたことにしない。
-    send(save, {
-      ...(order().join(" ") === initial ? {} : { order: order() }),
-      ...(seconds.length === 0 ? {} : { seconds: Object.fromEntries(seconds) }),
-      ...(program?.changed() ? { program: program.value() } : {}),
-    });
-  });
-  const reset = root.querySelector<HTMLButtonElement>("[data-order-reset]");
-  reset?.addEventListener("click", () => send(reset, { order: [] }));
-
-  // ダイアログの中なら、保存せずに閉じたら動かす前の並びへ戻す。
-  root.addEventListener("close", () => {
-    for (const row of rows) list.appendChild(row);
-    for (const field of lengths) field.value = field.defaultValue;
-    program?.reset();
-    setStatus(root, "", "info");
-    refresh();
-  });
-
-  refresh();
-}
-
-/** 今回映す作品の欄 (#1112)。並べ替えの一覧の中に、Cast で開けるコレクションだけが持つ。 */
-function programChooser(root: HTMLElement) {
-  const choose = root.querySelector<HTMLInputElement>("[data-program-choose]");
-  const all = root.querySelector<HTMLButtonElement>("[data-program-all]");
-  const count = root.querySelector("[data-program-count]");
-  if (choose === null || all === null || count === null) return null;
-  const works = [
-    ...root.querySelectorAll<HTMLInputElement>("input[data-in-program]"),
-  ];
-  const chosen = () => works.filter(({ checked }) => checked);
-  return {
-    /** 送る値。選ばないなら null (全部)。 */
-    value: () =>
-      choose.checked
-        ? chosen().map(({ dataset }) => dataset.inProgram ?? "")
-        : null,
-    changed: () =>
-      choose.checked !== choose.defaultChecked ||
-      (choose.checked &&
-        works.some((work) => work.checked !== work.defaultChecked)),
-    toggleAll(): void {
-      const checked = chosen().length === 0;
-      for (const work of works) work.checked = checked;
-    },
-    reset(): void {
-      for (const box of [choose, ...works]) box.checked = box.defaultChecked;
-    },
-    refresh(): void {
-      for (const part of [
-        ...root.querySelectorAll<HTMLElement>("[data-program-tools]"),
-        ...works,
-      ])
-        part.hidden = !choose.checked;
-      count.textContent = `${chosen().length} / ${works.length}`;
-      all.textContent =
-        (chosen().length === 0
-          ? all.dataset.programAll
-          : all.dataset.programNone) ?? "";
-    },
-  };
 }
 
 /** 出した作品を外すボタン (`[data-withdraw]`)。`root` の中の全てを受け持つ。 */

@@ -326,7 +326,7 @@ test.describe("アセットの受け口", () => {
 });
 
 /**
- * 種として置いてあるアセット (playwright.config.ts の SEED_BLOB)。
+ * 種として置いてあるアセット (e2e/seed-state.ts の BLOBS)。
  *
  * 中身は `e2e/fixtures/dot.png` (2x1 の PNG)。幅と高さを違えてあるので、
  * 取り違えたら数で分かる。
@@ -334,7 +334,7 @@ test.describe("アセットの受け口", () => {
 const SEED_ASSET_NAME = "cat.png";
 const SEED_ASSET_SKETCH = "E2EAssetSketch01";
 const SEED_AUTHOR = "e2e-author";
-/** 種の実体の sha256 (playwright.config.ts が同じ値で R2 へ置く)。 */
+/** 種の実体の sha256 (e2e/seed-state.ts が同じ値で R2 へ置く)。 */
 const SEED_BLOB_SHA256 =
   "7c12c1f9323964065d6b659ec1fe67544707644bf1ce287b9b1c195250adfdfe";
 

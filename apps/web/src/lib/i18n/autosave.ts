@@ -27,6 +27,10 @@ export const autosaveMessages = defineMessages(
     failedBecause: (reason: string) => `Couldn't save. ${reason}`,
     retry: "Retry",
     blank: "Can't be empty",
+    close: "Close",
+    discardAsk: "Close without saving?",
+    discardNote: "Some changes couldn't be saved. They'll be lost.",
+    discard: "Discard and close",
   },
   {
     allSaved: "保存済み",
@@ -47,5 +51,9 @@ export const autosaveMessages = defineMessages(
     failedBecause: (reason) => `保存できません。${reason}`,
     retry: "再試行",
     blank: "空にはできません",
+    close: "閉じる",
+    discardAsk: "保存せずに閉じますか",
+    discardNote: "保存できていない変更は失われます。",
+    discard: "捨てて閉じる",
   }
 );

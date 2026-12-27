@@ -271,7 +271,7 @@ Claude Code のクラウド環境のように、入っている Chromium の版�
 手元の Chromium の実行ファイルを指す (#1004)。未設定なら何も変わらない。
 
 ```bash
-PW_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium-1243/chrome-linux/chrome npx playwright test
+PW_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium npx playwright test
 ```
 
 実行ファイルの版が Playwright の想定より古いと、細かな挙動がずれることがある。落ちたときは、
@@ -288,9 +288,12 @@ E2E の D1・R2・Durable Object は開発サーバとは別の置き場 (`apps/
 `apps/stats/.wrangler/e2e`) に持ち、**サーバを立てるたびに消して空から作る** (#864。
 `e2e/reset-persist.ts`)。持ち越すと、別のブランチで別の番号で当てたマイグレーションが残り、
 名前違いの同じマイグレーションが `duplicate column name` で落ちてサーバが起動しない。
-CI と同じく毎回すべてのマイグレーションと種を当てるので、手元の起動は持ち越していた頃より
-8 秒ほど長い (1 件だけ回して 23 秒 → 31 秒。ほぼマイグレーションを空から当て直す分)。立っているサーバを使い回すとき (`test:e2e:ui` を開いたまま回すなど) と、
-同じ worktree の別の実行が回している最中は消さない。
+立っているサーバを使い回すとき (`test:e2e:ui` を開いたまま回すなど) と、同じ worktree の別の実行が
+回している最中は消さない。
+
+本体のスキーマと種は `e2e/seed-state.ts` がまとめて置く (3 秒ほど。#1501)。`wrangler` を 1 件ずつ起こすと
+CI の 1 台ごとに 1 分かかるので、空の D1 には全部のマイグレーションと種を 1 本の SQL で当てる。本番と同じ
+`wrangler d1 migrations apply` で空から全部当たることは、CI の verify が確かめる。
 
 E2E のブラウザは**外部の名前をどれも引けない** (#787。`localhost`・`*.localhost`・`127.0.0.1` だけに届く)。
 CDN に届かない環境でも同じ結果になるよう、既定のスケッチが読む p5.js の CDN (`cdn.jsdelivr.net`) の名前だけを
