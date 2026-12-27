@@ -106,7 +106,7 @@ test("募集から作り始め、会場の模型で確かめて、その回に�
     await expect(maker.locator("#logout:not([hidden])")).toBeAttached();
     await expect(banner).toBeVisible();
     await expect(maker.locator(".view-lines").first()).toContainText(
-      "background(255,0,0)"
+      /background\(\s*255,0,0\)/
     );
 
     const popup = maker.waitForEvent("popup");
