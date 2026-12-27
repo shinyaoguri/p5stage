@@ -74,6 +74,10 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
     <div class="focus-nav">
       {/* 重ねる・分ける・コードを隠す。中身はスクリプトが組む。 */}
       <div class="focus-group" data-focus-view-mode></div>
+      {/* 左に解説を置いたまま、エディタで書き換える (#1425)。 */}
+      <a class="button button-dense" data-focus-edit hidden>
+        {t.editLesson}
+      </a>
       <div class="focus-group" role="group" aria-label={t.neighbors}>
         <button
           class="button button-dense"
@@ -282,7 +286,8 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
     height: 1em;
   }
 
-  .focus-group[hidden] {
+  .focus-group[hidden],
+  .focus-nav > [hidden] {
     display: none;
   }
 

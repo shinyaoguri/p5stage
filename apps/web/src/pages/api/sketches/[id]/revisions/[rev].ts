@@ -17,21 +17,10 @@ import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
 import { jsonError } from "../../../../../lib/http/api";
-import { liveSeenBy } from "../../../../../lib/live/release";
-import {
-  resolveRevisionContent,
-  type RevisionContent,
-} from "../../../../../lib/sketches/delivery";
-import { viewerSeesLatest } from "../../../../../lib/sketches/edit-visibility";
-import { viewerIdOf } from "../../../../../lib/session/context";
 import { isSketchId } from "../../../../../lib/sketches/id";
-import {
-  isRevisionSha,
-  listableGistId,
-} from "../../../../../lib/sketches/revision-view";
-import { historySubject } from "../../../../../lib/sketches/older-revisions";
-import { isSealedAt } from "../../../../../lib/sketches/sketch";
+import { isRevisionSha } from "../../../../../lib/sketches/revision-view";
 import { getSketch } from "../../../../../lib/sketches/store";
+import { viewableRevision } from "../../../../../lib/sketches/viewable-revision";
 
 export const prerender = false;
 
@@ -55,46 +44,14 @@ export const GET: APIRoute = async ({ params, request }) => {
   const unsupported = refuseUnsupported(sketch.requiredFeature, "sketch");
   if (unsupported !== null) return unsupported;
 
-  // 履歴を持てない状態 (Gist が付いていない) では過去の版も出さない。凍結した作品
-  // (tombstone) の過去の版は出す (ADR 0026)。
-  // 判断は作品ページと同じ 1 か所に寄せてある (ADR 0016)。
-  const gistId = listableGistId(sketch);
-  if (gistId === null) return notFound();
-
-  const content: RevisionContent = await resolveRevisionContent(
-    gistId,
-    revision,
-    undefined,
-    // 台帳に無い (N より古い) 版は作者の Gist から取る (#701 / ADR 0109 決定 3)。
-    historySubject(sketch),
-    sketch
-  );
+  const content = await viewableRevision(request, sketch, revision);
   // Gist から取る版が今は取れない。404 ではなく 503 で返し、閲覧側が「今は開けない」と
   // 言えるようにする。最新の中身を代わりに返さない (ADR 0016)。
   if (content.kind === "unavailable") {
     return jsonError(503, "revision_unavailable", "今はこの版を開けません");
   }
-  // 台帳にあるのにコピーが読めない (`gone`) も 404 に倒す。呼び出し側の次の一手は
-  // 「無い」ときと同じ — その版は出せないので、今の表示のままにする。
-  if (content.kind !== "ready") return notFound();
-
-  // 編集の回の途中の版 (#679 / ADR 0108) は、作者本人とライブ中の閲覧者にだけ返す。
-  // 他の人には台帳に無い版と同じ 404 (版の存在を漏らさない)。返すときも共有キャッシュに
-  // 載せない — 載せると区切りの前に作者以外へ届く。セッションを引くのは伏せた版のときだけ
-  // (区切り済みの版の要求は今までどおり D1 の作品 1 行で済む)。
-  // Gist から取った版は作品の顔より古い位置にあるものだけなので、区切り済み。
-  const sealed =
-    content.source === "gist" || isSealedAt(sketch, content.createdAt);
-  if (
-    !sealed &&
-    !(await viewerSeesLatest(
-      env.DB,
-      await liveSeenBy(request, sketch),
-      await viewerIdOf(request)
-    ))
-  ) {
-    return notFound();
-  }
+  // 伏せた版も、台帳に無い版と同じ 404 (版の存在を漏らさない)。
+  if (content.kind === "missing") return notFound();
 
   return Response.json(
     { revision: content.revision, files: content.files },
@@ -104,7 +61,7 @@ export const GET: APIRoute = async ({ params, request }) => {
         // HTML と違ってタイトルも作者名も入らない — ADR 0016 で分けた話の続き)。
         // 限定公開だけは共有キャッシュに載せない (ADR 0011)。
         "Cache-Control":
-          sketch.visibility === "public" && sealed
+          sketch.visibility === "public" && content.sealed
             ? "public, max-age=31536000, immutable"
             : "private, no-store",
       },

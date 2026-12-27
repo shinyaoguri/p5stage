@@ -6,6 +6,7 @@
  */
 
 import { splitLocale } from "../i18n/locale";
+import { LESSON_PARAM, lessonFromUrl, lessonParam } from "../studios/lesson";
 import { SKETCH_PARAM } from "./content";
 import { isSketchId } from "./id";
 import { REOPEN_PATH } from "./reopen-wait";
@@ -16,7 +17,10 @@ export const DRAFT_PARAM = "draft";
 /** 置き場の ID として受け付ける形 (`crypto.randomUUID()` が振る形を含む)。 */
 export const DRAFT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
-/** エディタの URL の検索部から、どの作品・下書きかを示す欄だけを、形を確かめて採る。 */
+/**
+ * エディタの URL の検索部から、どの作品・下書きか、どの教材を開いているか (#1425) を示す欄だけを、
+ * 形を確かめて採る。
+ */
 function slotQuery(search: string): string {
   const from = new URLSearchParams(search);
   const to = new URLSearchParams();
@@ -27,6 +31,8 @@ function slotQuery(search: string): string {
   } else if (draftId !== null && DRAFT_ID_PATTERN.test(draftId)) {
     to.set(DRAFT_PARAM, draftId);
   }
+  const lesson = lessonFromUrl(search);
+  if (lesson !== null) to.set(LESSON_PARAM, lessonParam(lesson));
   const query = to.toString();
   return query === "" ? "" : `?${query}`;
 }

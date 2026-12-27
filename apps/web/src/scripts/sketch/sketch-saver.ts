@@ -37,6 +37,7 @@ import { savingMessages } from "../../lib/i18n/saving";
 import { pageLocale } from "../ui/page-locale";
 import { fileByteLength, type SketchFiles } from "@p5stage/shared";
 
+import type { DerivedFrom } from "../draft/draft";
 import { enqueueRun, type QueuedRun } from "./run-queue";
 import type { RunLane } from "./run-journal";
 import { sameSketchFiles } from "./same-files";
@@ -283,6 +284,8 @@ export interface SketchSaverOptions {
   onState(state: SaveState): void;
   /** 既に開いている作品の ID (URL の `?sketch=`)。 */
   sketchId?: string | null;
+  /** 初めて保存する作品が、教材を書き換えたものなら元の作品 (#1425)。派生として作る。 */
+  getDerivedFrom?(): DerivedFrom | null;
   /**
    * 器ができた。URL に載せ直すために使う。
    *
@@ -343,6 +346,7 @@ export const UNCONFIRMED_SAVE_MESSAGE = t.saveUnconfirmed;
 export class SketchSaver {
   readonly #getFiles: SketchSaverOptions["getFiles"];
   readonly #onState: SketchSaverOptions["onState"];
+  readonly #getDerivedFrom: SketchSaverOptions["getDerivedFrom"];
   readonly #onCreated: SketchSaverOptions["onCreated"];
   readonly #onFrozen: SketchSaverOptions["onFrozen"];
   readonly #onListingHold: SketchSaverOptions["onListingHold"];
@@ -466,6 +470,7 @@ export class SketchSaver {
   constructor(options: SketchSaverOptions) {
     this.#getFiles = options.getFiles;
     this.#onState = options.onState;
+    this.#getDerivedFrom = options.getDerivedFrom;
     this.#onCreated = options.onCreated;
     this.#onFrozen = options.onFrozen;
     this.#onListingHold = options.onListingHold;
@@ -1301,7 +1306,10 @@ export class SketchSaver {
     const response = await fetch("/api/sketches", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(meta ?? {}),
+      body: JSON.stringify({
+        ...meta,
+        derivedFrom: this.#getDerivedFrom?.() ?? undefined,
+      }),
     });
 
     if (!response.ok) {

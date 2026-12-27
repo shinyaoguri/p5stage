@@ -112,6 +112,19 @@ const SHOTS = [
     caption: "同じものの狭い画面 (作品を上に残して読み進める #1419)",
   },
   {
+    file: "studio-lesson.png",
+    caption:
+      "教材を読みながら書き換える (左に解説、右はエディタそのもの。コードを作品に重ねた形 #1425)",
+  },
+  {
+    file: "studio-lesson-split.png",
+    caption: "同じもので、コードと作品を分けた形 (#1425)",
+  },
+  {
+    file: "studio-lesson-narrow.png",
+    caption: "同じものの狭い画面 (解説を全面に重ね、隠すと書ける #1425)",
+  },
+  {
     file: "editor-live-frame-notice-light.png",
     caption:
       "エディタで作業中の画像を初めて見せるときの案内と、帯のカメラボタン (#919。明)",
@@ -1051,6 +1064,26 @@ function scenes(): void {
       });
       await focus.locator("#view-split").click();
     }
+
+    // 同じ作品を、読みながら書き換える (#1425)。
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await gotoStudio(page, id);
+    await gotoCollection(page, "第 3 回 色と座標");
+    await formsReady(page);
+    await page.locator("[data-entries] .card").first().click();
+    await page.locator("[data-focus-edit]").click();
+    await expect(page.locator("#lesson h3").first()).toBeVisible();
+    await expect(page.locator("#editor .view-lines")).toContainText("shade");
+    await settle(page);
+    await page.screenshot({ path: shotPath("studio-lesson.png") });
+    await page.keyboard.press("ControlOrMeta+Shift+Backslash");
+    await settle(page);
+    await page.screenshot({ path: shotPath("studio-lesson-split.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await page.screenshot({ path: shotPath("studio-lesson-narrow.png") });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.keyboard.press("ControlOrMeta+Shift+Backslash");
   });
 
   test("授業の人数の名簿 @shots", async ({ page }) => {

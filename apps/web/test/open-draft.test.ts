@@ -16,6 +16,7 @@ function draft(text: string, savedAt = 1): SketchDraft {
     sketchId: null,
     title: null,
     baseRevision: null,
+    derivedFrom: null,
   };
 }
 

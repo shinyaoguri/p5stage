@@ -130,6 +130,7 @@ describe("parseFocusItems", () => {
     author: "名前 @shinyaoguri",
     href: "/@shinyaoguri/AbCdEfGhIjKlMnOp",
     revision: FACE,
+    edit: null,
     runOrigin: "https://s-abc.preview.example",
     working: true,
     codeHidden: false,

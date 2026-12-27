@@ -1735,6 +1735,29 @@ export interface StudioPage {
 }
 
 /**
+ * コレクションの作品を元に、その人が保存してある作品 (元の作品の ID → 自分の作品の ID)。
+ * 同じ作品から複数作っていれば、最後に触ったもの (#1425)。
+ */
+export async function ownSketchesFromCollection(
+  db: D1Database,
+  ownerId: number,
+  collectionId: string
+): Promise<Map<string, string>> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, forked_from_sketch_id AS source FROM sketches
+        WHERE owner_id = ? AND deleted_at IS NULL AND gist_deleted_at IS NULL
+          AND gist_id IS NOT NULL
+          AND forked_from_sketch_id IN
+              (SELECT sketch_id FROM studio_entries WHERE collection_id = ?)
+        ORDER BY updated_at`
+    )
+    .bind(ownerId, collectionId)
+    .all<{ id: string; source: string }>();
+  return new Map(results.map(({ id, source }) => [source, id]));
+}
+
+/**
  * スタジオページを読む。見られなければ null — 呼び出し側は 404 に倒す。
  *
  * 立場と見える範囲を確かめてから (`canViewStudio`) 中身を読む。members のスタジオは

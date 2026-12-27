@@ -61,23 +61,26 @@ export type DeriveResult =
   /** `once` のときだけ。先に作ってあった作品。 */
   | { readonly kind: "exists"; readonly id: string };
 
-const refused = (response: Response): DeriveResult => ({
+type Refused = Extract<DeriveResult, { readonly kind: "refused" }>;
+
+const refused = (response: Response): Refused => ({
   kind: "refused",
   response,
 });
 
-export async function createDerivedSketch(
-  input: DeriveInput
-): Promise<DeriveResult> {
-  const { author, token, parent, files, digests, title, visibility } = input;
-
-  /*
-   * アセットを引き受けられるかを、GitHub に何かを作る前に決める。
-   *
-   * フォークは**他人の blob を自分に計上する**唯一の経路 (ADR 0003 の補足が
-   * Phase 4 に預けたもの)。台帳に実体が無いものは計上しようがないので断り、
-   * 既に自分が持っている分は二重に数えない。
-   */
+/**
+ * 派生する作品のアセットを引き受けられるかを、GitHub や D1 に何かを作る前に決める。
+ *
+ * 派生は**他人の blob を自分に計上する**唯一の経路 (ADR 0003 の補足が
+ * Phase 4 に預けたもの)。台帳に実体が無いものは計上しようがないので断り、
+ * 既に自分が持っている分は二重に数えない。計上 (`claimBlobs`) は呼び出し側。
+ */
+export async function planAssetClaim(
+  authorId: number,
+  digests: readonly string[]
+): Promise<
+  { readonly kind: "ok"; readonly unclaimed: readonly string[] } | Refused
+> {
   const sizes = await blobSizes(env.DB, digests);
   const missing = digests.filter((digest) => !sizes.has(digest));
   if (missing.length > 0) {
@@ -90,17 +93,27 @@ export async function createDerivedSketch(
     );
   }
 
-  const newDigests = await unclaimedDigests(env.DB, author.id, digests);
-  const addedBytes = newDigests.reduce(
+  const unclaimed = await unclaimedDigests(env.DB, authorId, digests);
+  const addedBytes = unclaimed.reduce(
     (total, digest) => total + (sizes.get(digest) ?? 0),
     0
   );
   if (addedBytes > 0) {
-    const over = quotaError(addedBytes, await assetUsage(env.DB, author.id));
+    const over = quotaError(addedBytes, await assetUsage(env.DB, authorId));
     if (over !== null) {
       return refused(jsonError(409, "quota_exceeded", over));
     }
   }
+  return { kind: "ok", unclaimed };
+}
+
+export async function createDerivedSketch(
+  input: DeriveInput
+): Promise<DeriveResult> {
+  const { author, token, parent, files, digests, title, visibility } = input;
+
+  const assets = await planAssetClaim(author.id, digests);
+  if (assets.kind === "refused") return assets;
 
   // Gist を作ってからでは戻せないので、上限 (ADR 1283) は先に確かめる。
   const limited = await checkDailyLimit(
@@ -178,7 +191,7 @@ export async function createDerivedSketch(
 
   // 作品より先に計上する。途中で落ちたときに残るのが「余計な計上」(手放せる) か
   // 「保存できない作品」(直せない) かの違い。
-  await claimBlobs(env.DB, author.id, newDigests, Date.now());
+  await claimBlobs(env.DB, author.id, assets.unclaimed, Date.now());
 
   const lineage = {
     sketchId: parent.id,
