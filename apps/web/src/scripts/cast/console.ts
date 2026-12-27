@@ -49,7 +49,7 @@ import { castShortcut, mappingHistory, mappingNudge } from "./shortcut";
 const t = castMessages(pageLocale());
 const names = stageNames(pageLocale());
 
-const PANELS = ["works", "output", "mapping"] as const;
+const PANELS = ["works", "mapping", "output", "check"] as const;
 /** 選んだ幕間の演出を覚える所。このブラウザの中だけで、ステージには入れない。 */
 const CUE_KEY = "p5stage:cast-cue";
 
@@ -60,9 +60,13 @@ type Panel = (typeof PANELS)[number];
 
 const PANEL_TITLES: Record<Panel, string> = {
   works: t.works,
-  output: t.output,
   mapping: t.mapping,
+  output: t.output,
+  check: t.check,
 };
+/** 幕間の演出の、選ぶ欄に出る名前。 */
+const optionText = (select: HTMLSelectElement): string =>
+  select.selectedOptions[0]?.textContent ?? "";
 
 const RECEIVER_LABELS: Record<ReceiverState, string> = {
   waiting: t.waiting,
@@ -164,6 +168,7 @@ export function setUpConsole(root: HTMLElement): void {
     syncOutputs();
     mapping.render();
     saves.render();
+    renderOutputs();
   });
   const mapping = new SurfacePanel(
     root,
@@ -452,17 +457,20 @@ export function setUpConsole(root: HTMLElement): void {
 
     const count = `${openOutputs().length}/${outputs.length}`;
     part("output-count").textContent = count;
-    root
-      .querySelector('[data-control="simulate"]')
-      ?.setAttribute("aria-pressed", String(simulating));
+    const simulation = root.querySelector<HTMLInputElement>(
+      '[data-control="simulate"]'
+    );
+    if (simulation !== null) simulation.checked = simulating;
     const warnings = renderOutputs();
     part("output-warnings").textContent = `!${warnings}`;
     part("output-warnings").hidden = warnings === 0;
     find('[data-panel-toggle="output"]').setAttribute(
       "aria-label",
-      warnings === 0
-        ? t.outputCount(count)
-        : `${t.outputCount(count)} · ${t.warnings(warnings)}`
+      t.outputCount(count)
+    );
+    find('[data-panel-toggle="check"]').setAttribute(
+      "aria-label",
+      warnings === 0 ? t.check : `${t.check} · ${t.warnings(warnings)}`
     );
   }
 
@@ -623,7 +631,7 @@ export function setUpConsole(root: HTMLElement): void {
   function renderOutputs(): number {
     const { fit } = editor;
     const { canvas } = editor.mapping;
-    let warnings = renderChecks(
+    const warnings = renderChecks(
       part("checks"),
       performanceChecks(
         {
@@ -654,9 +662,21 @@ export function setUpConsole(root: HTMLElement): void {
           if (outputs[index]?.isOpen) outputs[index].close();
           else openOutput(index);
         });
+      list
+        .lastElementChild!.querySelector('[data-control="select-output"]')!
+        .addEventListener("click", () => editor.selectOutput(index));
     }
+    const found: Check[] = [];
     outputs.forEach((output, index) => {
       const item = list.children[index]!;
+      // 投影面に配る形では、選んだ出力の補正とマスクが下に出る。
+      const chosen = editor.onSurfaces && index === editor.selection.output;
+      item.toggleAttribute("data-selected", chosen);
+      const select = item.querySelector<HTMLButtonElement>(
+        '[data-control="select-output"]'
+      )!;
+      select.disabled = !editor.onSurfaces;
+      select.setAttribute("aria-pressed", String(chosen));
       const { size } = editor.mapping.outputs[index]!;
       const name = t.outputName(index + 1);
       item.querySelector('[data-part="output-name"]')!.textContent = name;
@@ -680,12 +700,10 @@ export function setUpConsole(root: HTMLElement): void {
             ? t.opened
             : RECEIVER_LABELS[output.receiverState]
       );
-      warnings += renderChecks(
-        item.querySelector('[data-part="output-checks"]')!,
-        outputChecks(size, output.view, output.metrics, t)
-      );
+      for (const check of outputChecks(size, output.view, output.metrics, t))
+        found.push({ ...check, text: `${name}: ${check.text}` });
     });
-    return warnings;
+    return warnings + renderChecks(part("output-checks"), found);
   }
 
   function openOutput(index: number): void {
@@ -702,7 +720,7 @@ export function setUpConsole(root: HTMLElement): void {
     const inside = part("surface").contains(document.activeElement);
     const opener = panel;
     panel = next;
-    mapping.toggle(next === "mapping");
+    mapping.open(next === "mapping" || next === "output" ? next : null);
     if (next === "works" && collection !== null)
       void refreshPrograms(collection);
     render();
@@ -712,14 +730,14 @@ export function setUpConsole(root: HTMLElement): void {
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    const nudge = panel === "mapping" ? mappingNudge(event) : null;
+    const nudge = mapping.editing ? mappingNudge(event) : null;
     if (nudge !== null) {
       // 点だけは、押しっぱなしで動かし続けられる。
       event.preventDefault();
       mapping.nudge(nudge);
       return;
     }
-    const history = panel === "mapping" ? mappingHistory(event) : null;
+    const history = mapping.editing ? mappingHistory(event) : null;
     if (history !== null) {
       event.preventDefault();
       editor[history]();
@@ -743,7 +761,6 @@ export function setUpConsole(root: HTMLElement): void {
 
   function showSimulation(on: boolean): void {
     simulating = on;
-    root.toggleAttribute("data-simulate", on);
     void loadVenue();
     mapping.simulate(on);
     render();
@@ -778,10 +795,10 @@ export function setUpConsole(root: HTMLElement): void {
   });
   root
     .querySelector('[data-control="simulate"]')
-    ?.addEventListener("click", () => showSimulation(!simulating));
-  control("mark").addEventListener("click", () => {
-    marked = !marked;
-    control("mark").setAttribute("aria-pressed", String(marked));
+    ?.addEventListener("change", () => showSimulation(!simulating));
+  const mark = find<HTMLInputElement>('[data-control="mark"]');
+  mark.addEventListener("change", () => {
+    marked = mark.checked;
     outputs.forEach((output, i) => output.mark(marked ? i + 1 : null));
   });
   const cues = find<HTMLSelectElement>('[data-control="cue"]');
@@ -791,8 +808,10 @@ export function setUpConsole(root: HTMLElement): void {
     // 覚えられない設定のブラウザ。開いている間だけ選べる。
   }
   cues.value = cue ?? "";
+  setText(part("cue-name"), optionText(cues));
   cues.addEventListener("change", () => {
     cue = readCue(cues.value);
+    setText(part("cue-name"), optionText(cues));
     if (cue === null) tryingCue = false;
     try {
       localStorage.setItem(CUE_KEY, cues.value);

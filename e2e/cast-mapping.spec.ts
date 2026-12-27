@@ -16,12 +16,17 @@ import type { StageScene } from "../apps/web/src/lib/stages/model";
 import {
   createStage,
   createWork,
+  mapBy,
   openConsole,
+  openMappingSettings,
+  openPanel,
   paint,
+  pickSurface,
   relayCastApi,
   selectWork,
   shownColors,
   startInNewOutput,
+  surfaceRow,
   type Spot,
 } from "./cast-stage";
 import { login, loginAsSecondViewer } from "./helpers";
@@ -243,6 +248,7 @@ test("作品の大きさが違っても、選んだ合わせ方で映す", async
     [0.95, 0.75],
   ];
   await expectColors(output, edges, [BLACK, RED, YELLOW, BLACK]);
+  await openMappingSettings(page);
   await tool(page, "fit").selectOption("cover");
   await expectColors(output, edges, [RED, RED, YELLOW, YELLOW]);
   // 埋めるは上下が切れるので、上端は作品の途中になる。引き伸ばすと全体が出る。どちらも 4 色。
@@ -485,13 +491,17 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
   await relayCastApi(page);
   await openConsole(page, stage);
   await page.locator('[data-panel-toggle="mapping"]').click();
-  await expect(tool(page, "save-state")).toHaveText("まだ保存していません");
-  await expect(tool(page, "save-name")).toHaveValue("展示室");
+  await expect(tool(page, "save-state")).toHaveText("未保存");
+  await expect(tool(page, "save-title")).toHaveText("展示室");
 
   await shrinkToRight(page);
-  await expect(tool(page, "save-state")).toHaveText(
-    "保存していない変更があります"
-  );
+  await expect(tool(page, "save-state")).toHaveText("変更あり");
+  await openMappingSettings(page);
+  // 名前を空にしたまま保存はできない。
+  await tool(page, "save-name").fill("");
+  await tool(page, "settings").click();
+  await tool(page, "save").click();
+  await expect(tool(page, "save-name")).toBeVisible();
   await tool(page, "save-name").fill("正面の壁");
   await tool(page, "save").click();
   await expect(tool(page, "save-state")).toHaveText("保存済み");
@@ -506,7 +516,7 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
   // ステージだけを指して開き直すと、最後に保存した形が開く。
   await openConsole(page, stage);
   await page.locator('[data-panel-toggle="mapping"]').click();
-  await expect(tool(page, "save-name")).toHaveValue("正面の壁");
+  await expect(tool(page, "save-title")).toHaveText("正面の壁");
   await page.locator('[data-panel-toggle="works"]').click();
   await selectWork(page, work);
   const output = await startInNewOutput(page);
@@ -532,6 +542,7 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
     await relayCastApi(other);
     await other.goto(shared);
     await other.locator('[data-panel-toggle="mapping"]').click();
+    await openMappingSettings(other);
     await expect(tool(other, "save-name")).toHaveValue("正面の壁");
     await point(other, "左上").focus();
     await expect(tool(other, "point-x")).toHaveValue("960");
@@ -607,9 +618,9 @@ test("作品を映さなくても、出力の番号と上向きの矢印を映�
   await page.getByRole("button", { name: "出力 2を開く" }).click();
   const output = await popup;
   await output.setViewportSize({ width: 540, height: 960 });
-  const mark = page.locator('[data-control="mark"]');
-  await mark.click();
-  await expect(mark).toHaveAttribute("aria-pressed", "true");
+  await openPanel(page, "check");
+  const mark = page.getByLabel("出力の番号を映す");
+  await mark.check();
   await expect(output.locator(".cast-mark")).toHaveAttribute("width", "1080");
   // 四隅は明るく、辺の中ほどは暗い。矢印は上半分にだけある。
   const near: Spot[] = [
@@ -630,7 +641,7 @@ test("作品を映さなくても、出力の番号と上向きの矢印を映�
   await expectColors(output, near, Array(4).fill(BLACK));
   await page.keyboard.press("b");
   await expectColors(output, near, Array(4).fill("255,255,255"));
-  await mark.click();
+  await mark.uncheck();
   await expect(output.locator(".cast-mark")).toHaveCount(0);
   await expectColors(output, near, Array(4).fill(BLACK));
 });
@@ -888,7 +899,7 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
   await expectColors(output, CORNERS, WHOLE);
 
   await page.locator('[data-panel-toggle="mapping"]').click();
-  await tool(page, "way").selectOption({ label: "投影面に配る" });
+  await mapBy(page, "surface");
   const part = (name: string) => page.locator(`[data-surface="${name}"]`);
   // 配るまでは、会場に何も映さない。
   await expectColors(output, CORNERS, Array(4).fill(BLACK));
@@ -896,10 +907,11 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
 
   // 絵の中央には壁がある。
   await part("venue-lines").click();
-  await expect(part("surface")).toHaveValue("W");
+  await expect(part("name")).toHaveText("壁");
   await part("place").click();
   await expectColors(output, CORNERS, WHOLE);
-  await expect(part("items").getByRole("button")).toHaveText(["壁"]);
+  const wall = surfaceRow(page, "壁");
+  await expect(wall).toHaveAttribute("data-selected", "");
   // 操作画面の 3 つの絵にも、同じ作品が出る。
   for (const name of ["venue", "art", "front"]) {
     await part(`${name}-picture`).scrollIntoViewIfNeeded();
@@ -936,6 +948,7 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
     await number(kind, key).press("Enter");
   };
   // 右半分だけを切り出す。面の上の位置は変わらない。
+  await page.locator("summary", { hasText: "作品の範囲" }).click();
   await set("source", "x", "960");
   await expect(number("source", "width")).toHaveValue("960");
   await expect(number("area", "width")).toHaveValue("4");
@@ -962,13 +975,14 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
   await tool(page, "undo").click();
 
   // 隠すと、位置を残したまま出力窓から消える。ロックすると、引いても矢印キーでも動かない (#1427)。
-  const items = part("items").getByRole("button");
-  await part("hidden").check();
-  await expect(items).toHaveText(["壁 · 非表示"]);
+  const hide = page.getByRole("button", { name: "壁を隠す" });
+  const lock = page.getByRole("button", { name: "壁をロック" });
+  await hide.click();
+  await expect(hide).toHaveAttribute("aria-pressed", "true");
   await expectColors(output, CORNERS, Array(4).fill(BLACK));
-  await part("hidden").uncheck();
-  await part("locked").check();
-  await expect(items).toHaveText(["壁 · ロック中"]);
+  await hide.click();
+  await lock.click();
+  await expect(part("lock-note")).toBeVisible();
   await expect(part("front-handles")).toBeHidden();
   await expect(number("area", "x")).toBeDisabled();
   await page.mouse.move(at(0.75), middle);
@@ -988,11 +1002,11 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
   await page.mouse.move(venue.x + 220, venue.y + 140, { steps: 5 });
   await page.mouse.up();
   await expect(lines).not.toHaveAttribute("points", before!);
-  await expect(part("surface")).toHaveValue("W");
+  await expect(part("name")).toHaveText("壁");
   await expectColors(output, CORNERS, [BLACK, GREEN, BLACK, YELLOW]);
 
   // 出力の補正は、計算した絵の全体を動かす。
-  await tool(page, "look").selectOption({ label: "出力の補正" });
+  await openPanel(page, "output");
   await expect(tool(page, "add-face")).toBeHidden();
   await movePoint(page, "左下", 0, 540);
   await movePoint(page, "右下", 1920, 540);
@@ -1008,10 +1022,13 @@ test("会場の絵で壁を選んで作品を配り、切り出し・移動・�
   const again = await startInNewOutput(page);
   await expectColors(again, CORNERS, [BLACK, GREEN, BLACK, YELLOW]);
   await page.locator('[data-panel-toggle="mapping"]').click();
-  await expect(tool(page, "way")).toHaveValue("surface");
-  await expect(items).toHaveText(["壁 · ロック中"]);
+  await expect(page.locator('[data-way="surface"]')).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
   // 手で置く形に戻すと、配る前の絵に戻る。
-  await tool(page, "way").selectOption({ label: "四隅を手で置く" });
+  await mapBy(page, "hand");
   await expectColors(again, CORNERS, WHOLE);
 });
 
@@ -1057,7 +1074,7 @@ test("視点を決めて壁と箱へまとめて配ると、視点から見て�
   await selectWork(page, work);
   const output = await startInNewOutput(page);
   await page.locator('[data-panel-toggle="mapping"]').click();
-  await tool(page, "way").selectOption({ label: "投影面に配る" });
+  await mapBy(page, "surface");
   const part = (name: string) => page.locator(`[data-surface="${name}"]`);
   await expectColors(output, CORNERS, Array(4).fill(BLACK));
 
@@ -1136,7 +1153,7 @@ test("作品・面・会場のパネルは大きさを変えて最小化でき�
     await selectWork(page, work);
     await startInNewOutput(page);
     await page.locator('[data-panel-toggle="mapping"]').click();
-    await tool(page, "way").selectOption({ label: "投影面に配る" });
+    await mapBy(page, "surface");
   };
   await open();
   const pane = (name: string) => page.locator(`[data-pane="${name}"]`);
@@ -1144,7 +1161,7 @@ test("作品・面・会場のパネルは大きさを変えて最小化でき�
   const part = (name: string) => page.locator(`[data-surface="${name}"]`);
   const width = async (name: string) =>
     Math.round((await pane(name).boundingBox())!.width);
-  const gap = (index: number) => page.getByRole("separator").nth(index);
+  const gap = (index: number) => page.locator("[data-gap]").nth(index);
 
   // 横に 3 枚、同じ大きさで並ぶ。
   await expect(part("loading")).toBeHidden();
@@ -1174,7 +1191,7 @@ test("作品・面・会場のパネルは大きさを変えて最小化でき�
   await expect(part("venue-picture").locator("iframe")).toHaveCount(0);
   await expect.poll(() => width("venue")).toBeLessThan(50);
   // 会場が見えなくても、面を一覧で選んで置ける。
-  await part("surface").selectOption({ label: "奥の壁" });
+  await pickSurface(page, "奥の壁");
   await part("place").click();
   await expect(part("front-picture").locator("iframe")).toHaveCount(1);
   // 最後の 1 枚は残る。
@@ -1243,10 +1260,10 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
   await selectWork(page, work);
   const output = await startInNewOutput(page);
   await page.locator('[data-panel-toggle="mapping"]').click();
-  await tool(page, "way").selectOption({ label: "投影面に配る" });
+  await mapBy(page, "surface");
   const part = (name: string) => page.locator(`[data-surface="${name}"]`);
   await expect(part("loading")).toBeHidden();
-  await part("surface").selectOption({ label: "壁" });
+  await pickSurface(page, "壁");
   await part("place").click();
   await part("fill").click();
   await onlyVenue(page);
@@ -1307,7 +1324,7 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
     .toEqual(["赤", "緑", "青", "黄", "なし", "なし", "なし", "なし"]);
 
   // 出力の左上を覆うマスクは、出力にも模擬投影にも同じ所に出る。
-  await tool(page, "look").selectOption({ label: "出力の補正" });
+  await openPanel(page, "output");
   await tool(page, "add-mask").click();
   for (const [name, x, y] of [
     ["頂点 1", 0, 0],
@@ -1317,7 +1334,7 @@ test("模擬投影では、光の届く所にだけ、補正とマスクを掛�
   ] as const)
     await movePoint(page, name, x, y);
   await expectColors(output, CORNERS, [BLACK, GREEN, BLUE, YELLOW]);
-  await tool(page, "look").selectOption({ label: "面ごとの配置" });
+  await openPanel(page, "mapping");
   await expect.poll(() => onWall(lit)).toEqual(["なし", "緑", "青", "黄"]);
 
   // 見回しても、当たる所と出力の絵は変わらない。
@@ -1390,14 +1407,19 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   const second = await popup;
 
   await page.locator('[data-panel-toggle="mapping"]').click();
-  await tool(page, "way").selectOption({ label: "投影面に配る" });
+  await mapBy(page, "surface");
   const part = (name: string) => page.locator(`[data-surface="${name}"]`);
   await expect(part("loading")).toBeHidden();
-  await part("surface").selectOption({ label: "壁" });
+  await pickSurface(page, "壁");
   await part("place").click();
   await part("fill").click();
   await onlyVenue(page);
-  await expect(part("overlap")).toHaveValue("blend");
+  /** 重なりの分け方は「出力」にある。選んだら、会場の絵へ戻る。 */
+  const overlap = async (label: string) => {
+    await openPanel(page, "output");
+    await part("overlap").selectOption({ label });
+    await openPanel(page, "mapping");
+  };
 
   /** 壁の上の点 (中央から右と下へ m) に、2 台がそれぞれ当てる光の量。作品の色を 1 とする。 */
   const lightOn = async (points: readonly [number, number][]) => {
@@ -1463,7 +1485,7 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   await expectLight([...middle, ...shadows], [...blended, ...filled]);
 
   await page.bringToFront();
-  await part("overlap").selectOption({ label: "境目で分ける" });
+  await overlap("境目で分ける");
   await expectLight(
     [[-0.8, 0], [-0.1, 0], [0.1, 0], [0.8, 0], ...shadows],
     [[1, 0], [1, 0], [0, 1], [0, 1], ...filled]
@@ -1501,12 +1523,14 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   await expect(async () => {
     for (const gap of await brightness()) expect(Math.abs(gap)).toBeLessThan(5);
   }).toPass();
-  await part("overlap").selectOption({ label: "ぼかして入れ替わる" });
+  await overlap("ぼかして入れ替わる");
+  await openPanel(page, "output");
   await expect(part("overlap-width")).toHaveValue("100");
+  await openPanel(page, "mapping");
   await expect(async () => {
     for (const gap of await brightness()) expect(Math.abs(gap)).toBeLessThan(5);
   }).toPass();
-  await part("overlap").selectOption({ label: "そのまま重ねる" });
+  await overlap("そのまま重ねる");
   await expect(async () => {
     for (const gap of await brightness()) expect(gap).toBeGreaterThan(25);
   }).toPass();
@@ -1514,7 +1538,8 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
 
   // 壁に映さない機器を外すと、残りが全量で受け持つ。保存して開き直しても同じ。
   await page.bringToFront();
-  await part("overlap").selectOption({ label: "ぼかして入れ替わる" });
+  await overlap("ぼかして入れ替わる");
+  await part("lit-by-row").locator("summary").click();
   const lit = part("lit-by").getByRole("button");
   await expect(lit).toHaveText([/左/, /右/]);
   await lit.first().click();
@@ -1536,11 +1561,14 @@ test("2 台が重なる所は光を分け合い、影と外した面はもう 1 
   await tool(page, "save").click();
   await expect(tool(page, "save-state")).toHaveText("保存済み");
   await lit.first().click();
-  await part("overlap").selectOption({ label: "そのまま重ねる" });
+  await overlap("そのまま重ねる");
+  await openMappingSettings(page);
   await tool(page, "revert").click();
   await expect(tool(page, "save-state")).toHaveText("保存済み");
+  await openPanel(page, "output");
   await expect(part("overlap")).toHaveValue("blend");
-  await part("surface").selectOption({ label: "壁" });
+  await openPanel(page, "mapping");
+  await pickSurface(page, "壁");
   await expect(lit.first()).toHaveAttribute("aria-pressed", "false");
 });
 
@@ -1580,13 +1608,13 @@ test("出力の補正には機器から見た面の形が下絵に出て、出�
   await selectWork(page, work);
   const output = await startInNewOutput(page);
   await page.locator('[data-panel-toggle="mapping"]').click();
-  await tool(page, "way").selectOption({ label: "投影面に配る" });
+  await mapBy(page, "surface");
   await expect(page.locator('[data-surface="loading"]')).toBeHidden();
-  await tool(page, "look").selectOption({ label: "出力の補正" });
-  await expect(tool(page, "output").locator("option")).toHaveText([
-    "1 (正面 · 1920×1080)",
-    "2 (右 · 1920×1080)",
-  ]);
+  await openPanel(page, "output");
+  // 出力の一覧で選んだ機器の絵が出る。
+  const devices = page.locator('[data-control="select-output"]');
+  await expect(devices.first()).toHaveAttribute("aria-pressed", "true");
+  await expect(tool(page, "output-row")).toBeHidden();
 
   /** 補正の絵の、出力の中の位置の明るさ。灰色なら true。 */
   const shaded = async (spots: readonly Spot[]) => {

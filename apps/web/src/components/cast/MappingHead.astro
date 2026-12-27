@@ -1,0 +1,197 @@
+---
+/**
+ * マッピングと出力のパネルの見出し (#1448)。何を開いているか・元に戻す・保存を 1 行に置き、名前や
+ * 保存した形の選び直しは、名前を押すと開く。
+ * 動きは `scripts/cast/mapping-saves.ts` (保存) と `scripts/cast/surface-panel.ts` (元に戻す・大きさ)。
+ */
+import { MAPPING_NAME_MAX_LENGTH } from "../../lib/cast/mappings";
+import { castMessages } from "../../lib/i18n/cast";
+import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
+import { ICONS } from "../../lib/ui/icons";
+import { PAGE_ICONS } from "../../lib/ui/page-icons";
+
+const t = castMessages(Astro.locals.locale);
+const surface = castSurfaceMessages(Astro.locals.locale);
+---
+
+<form class="mapping-head" data-map="saves">
+  <div class="mapping-bar">
+    <button
+      type="button"
+      class="mapping-title"
+      data-map="settings"
+      aria-expanded="false"
+      aria-controls="cast-mapping-settings"
+      title={t.mappingSettings}
+    >
+      <span class="mapping-title-text" data-map="save-title">
+        {t.mapping}
+      </span>
+      <Fragment set:html={ICONS.expand} />
+    </button>
+    <span class="mapping-state" data-map="save-state" role="status"></span>
+    <button
+      type="button"
+      class="toolbar-btn"
+      data-map="undo"
+      aria-label={surface.undo}
+      title={surface.undo}
+      set:html={PAGE_ICONS.undo}
+    />
+    <button
+      type="button"
+      class="toolbar-btn"
+      data-map="redo"
+      aria-label={surface.redo}
+      title={surface.redo}
+      set:html={PAGE_ICONS.redo}
+    />
+    <button
+      type="submit"
+      class="button button-primary button-dense"
+      data-map="save"
+      hidden
+    >
+      {t.save}
+    </button>
+  </div>
+  <div
+    class="mapping-settings"
+    id="cast-mapping-settings"
+    data-map="settings-body"
+    hidden
+  >
+    <label class="mapping-field" data-map="name-row" hidden>
+      {t.mappingName}
+      <input
+        type="text"
+        class="field field-dense"
+        data-map="save-name"
+        autocomplete="off"
+        maxlength={MAPPING_NAME_MAX_LENGTH}
+        pattern=".*\S.*"
+        required
+      />
+    </label>
+    <label class="mapping-field" data-map="list-row" hidden>
+      {t.savedMappings}
+      <select class="field field-dense" data-map="save-list"></select>
+    </label>
+    <p class="mapping-note" data-map="no-stage">
+      {t.needsStage}
+    </p>
+    <label class="mapping-field">
+      {t.fit}
+      <select class="field field-dense" data-map="fit">
+        <option value="contain">{t.contain}</option>
+        <option value="cover">{t.cover}</option>
+        <option value="stretch">{t.stretch}</option>
+      </select>
+    </label>
+    <p class="mapping-note" data-map="fit-note" hidden>
+      {t.ownFitNote}
+    </p>
+    <div class="mapping-actions">
+      <button type="button" class="button button-dense" data-map="save-new">
+        {t.saveNew}
+      </button>
+      <button type="button" class="button button-dense" data-map="revert">
+        {t.revert}
+      </button>
+    </div>
+  </div>
+  <p class="mapping-notice" data-map="save-notice" role="alert" hidden></p>
+</form>
+
+<style>
+  .mapping-head {
+    flex: none;
+    border-bottom: var(--stroke-rule) solid var(--rule);
+  }
+
+  .mapping-bar {
+    --toolbar-btn-size: 28px;
+
+    display: flex;
+    gap: calc(var(--unit) / 2);
+    align-items: center;
+    min-height: var(--bar-height);
+    padding: 0 var(--unit) 0 calc(var(--unit) * 1.5);
+  }
+
+  .mapping-title {
+    display: flex;
+    gap: calc(var(--unit) / 2);
+    align-items: center;
+    min-width: 0;
+    min-height: var(--control-dense);
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .mapping-title:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+  }
+
+  .mapping-title :global(svg) {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+
+  .mapping-title[aria-expanded="true"] :global(svg) {
+    transform: rotate(180deg);
+  }
+
+  .mapping-title-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mapping-state {
+    flex: 1 0 auto;
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .mapping-settings {
+    display: grid;
+    gap: var(--unit);
+    padding: var(--unit) calc(var(--unit) * 1.5) calc(var(--unit) * 1.5);
+    border-top: var(--stroke-rule) solid var(--rule);
+  }
+
+  .mapping-settings[hidden],
+  .mapping-field[hidden] {
+    display: none;
+  }
+
+  .mapping-field {
+    display: grid;
+    grid-template-columns: 6rem minmax(0, 1fr);
+    gap: var(--unit);
+    align-items: center;
+  }
+
+  .mapping-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--unit) / 2);
+  }
+
+  .mapping-note {
+    color: var(--muted);
+    font-size: var(--text-label);
+  }
+
+  .mapping-notice {
+    padding: 0 calc(var(--unit) * 1.5) var(--unit);
+    color: var(--warn);
+  }
+</style>

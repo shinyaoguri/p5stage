@@ -54,7 +54,7 @@ async function perform(page: Page, code: string): Promise<Page> {
   await openConsole(page);
   await selectWork(page, id);
   const output = await startInNewOutput(page);
-  await page.locator('[data-panel-toggle="output"]').click();
+  await page.locator('[data-panel-toggle="check"]').click();
   await expect.poll(() => shownColor(output), { timeout: 15_000 }).toBe(RED);
   return output;
 }

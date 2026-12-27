@@ -168,17 +168,17 @@ const PANES = [
   }
 
   /* 会場に映した様子だけを見せる間は、ほかのパネルと見出しを出さない */
-  :global([data-simulate]:not([data-panel="mapping"]))
+  :global([data-main="venue"])
     :is(.pane-gap, .pane-head, .pane:not([data-pane="venue"])) {
     display: none;
   }
 
-  :global([data-simulate]:not([data-panel="mapping"])) .pane {
+  :global([data-main="venue"]) .pane {
     flex: 1;
     grid-template-rows: 1fr;
   }
 
-  :global([data-simulate]:not([data-panel="mapping"])) .pane .pane-body {
+  :global([data-main="venue"]) .pane .pane-body {
     display: grid;
   }
 

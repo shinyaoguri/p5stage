@@ -1,6 +1,6 @@
 /**
- * マッピングの編集面 (#1225)。`MappingEditor` の状態を画面に出し、つまみ・数値・ボタンをつなぐ。
- * 骨格は `components/cast/MappingTools.astro` と `OutputMap.astro`。
+ * 四隅を手で置く形の道具 (#1225)。`MappingEditor` の状態を画面に出し、つまみ・数値・ボタンをつなぐ。
+ * 骨格は `components/cast/OutputTools.astro` と `OutputMap.astro`。
  *
  * 枠の中の絵は、開いている間だけ動く受け側で、出力窓と同じ並びを映す。取り込みが 1 つ増えるので、
  * 閉じたら外す。
@@ -89,7 +89,9 @@ export class MappingPanel {
     const { width, height } = output.size;
     const select = (name: string) => this.#part<HTMLSelectElement>(name);
 
-    this.#part("output-row").hidden = mapping.outputs.length < 2;
+    // 投影面に配る形では、出力の一覧から選ぶ。
+    this.#part("output-row").hidden =
+      editor.onSurfaces || mapping.outputs.length < 2;
     const options = resize(select("output"), mapping.outputs.length, () =>
       document.createElement("option")
     );
@@ -100,26 +102,34 @@ export class MappingPanel {
     });
     select("output").value = String(selection.output);
 
+    this.#part("items-title").textContent = editor.onSurfaces
+      ? t.fixes
+      : t.items;
     const items = [
       ...output.faces.map((_, index) => ({ kind: "face", index }) as const),
       ...output.masks.map((_, index) => ({ kind: "mask", index }) as const),
     ];
     const selected = (item: Pick<MappingSelection, "kind" | "index">) =>
       item.kind === selection.kind && item.index === selection.index;
-    const buttons = resize(this.#part("items"), items.length, () => {
+    const rows = resize(this.#part("items"), items.length, () => {
+      const row = document.createElement("div");
+      row.className = "cast-row";
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "button button-dense";
+      button.className = "cast-row-name";
       button.addEventListener("click", () =>
         editor.selectItem(
           button.dataset.kind as MappingSelection["kind"],
           Number(button.dataset.index)
         )
       );
-      return button;
+      row.appendChild(button);
+      return row;
     });
     items.forEach((item, at) => {
-      const button = buttons[at]!;
+      const row = rows[at]!;
+      row.toggleAttribute("data-selected", selected(item));
+      const button = row.querySelector("button")!;
       button.dataset.kind = item.kind;
       button.dataset.index = String(item.index);
       button.textContent =

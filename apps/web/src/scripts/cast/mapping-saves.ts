@@ -1,6 +1,6 @@
 /**
  * マッピングの保存と読み込み (#1349)。何を開いていて、保存していない変更があるかを持ち、
- * 「マッピング」の編集面の保存の欄 (`MappingTools.astro`) に出す。
+ * パネルの見出し (`MappingHead.astro`) に出す。
  *
  * 開いているマッピングの ID は URL (`mapping`) に出す。他の人のマッピングも ID で開けて、保存すると
  * 自分の新しいマッピングになる (ADR 0118 決定 6)。
@@ -53,6 +53,13 @@ export class MappingSaves {
     this.#saved = { mapping: editor.mapping, name: "" };
     this.#base = { id: null, mapping: editor.mapping };
     this.#name.addEventListener("input", () => this.render());
+    this.#part("settings").addEventListener("click", () =>
+      this.#showSettings(
+        this.#part("settings").getAttribute("aria-expanded") !== "true"
+      )
+    );
+    // 名前が空のまま保存しようとしたら、直す欄を見せる。
+    this.#name.addEventListener("invalid", () => this.#showSettings(true));
     this.#form.addEventListener("submit", (event) => {
       event.preventDefault();
       void this.#save(this.#opened?.own === true ? this.#opened : null);
@@ -177,8 +184,11 @@ export class MappingSaves {
   render(): void {
     const { dirty } = this;
     const own = this.#opened?.own === true;
-    this.#form.hidden = this.#stage === null;
-    this.#part("no-stage").hidden = this.#stage !== null;
+    const staged = this.#stage !== null;
+    this.#part("no-stage").hidden = staged;
+    this.#part("name-row").hidden = !staged;
+    this.#button("save").hidden = !staged;
+    if (staged) this.#setText("save-title", this.#name.value.trim() || "–");
     this.#part("list-row").hidden = this.#own.length === 0;
     const options = this.#own.map(({ id, name }) => new Option(name, id));
     if (!own) {
@@ -202,8 +212,16 @@ export class MappingSaves {
     this.#button("save-new").hidden = !own;
     this.#button("revert").hidden = !dirty;
     this.#button("revert").disabled = this.#busy;
-    this.#setText("save-state", this.#busy ? t.saving : this.#state(dirty));
+    this.#setText(
+      "save-state",
+      !staged ? "" : this.#busy ? t.saving : this.#state(dirty)
+    );
     this.#setText("save-notice", this.#notice);
+  }
+
+  #showSettings(open: boolean): void {
+    this.#part("settings-body").hidden = !open;
+    this.#part("settings").setAttribute("aria-expanded", String(open));
   }
 
   #state(dirty: boolean): string {

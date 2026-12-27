@@ -103,7 +103,7 @@ const t = castSurfaceMessages(Astro.locals.locale);
   }
 
   /* 会場に映した様子だけを見せる間は、切り替えるものが無い */
-  :global([data-simulate]:not([data-panel="mapping"])) .venue-simulate {
+  :global([data-main="venue"]) .venue-simulate {
     display: none;
   }
 

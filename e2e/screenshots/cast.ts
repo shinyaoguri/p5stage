@@ -6,7 +6,9 @@ import sharp from "sharp";
 import {
   createStage,
   createWork,
+  mapBy,
   openConsole,
+  pickSurface,
   relayCastApi,
   selectWork,
   startInNewOutput,
@@ -35,7 +37,7 @@ const SHOTS = [
   },
   {
     file: "cast-checks.png",
-    caption: "Cast — 出力の編集面の環境チェック。バーに警告の数が出る #1334",
+    caption: "Cast — 「確認」の環境チェック。左端の列に警告の数が出る #1334",
   },
   {
     file: "cast-cue-panel.png",
@@ -98,7 +100,8 @@ const SHOTS = [
   },
   {
     file: "cast-surfaces.png",
-    caption: "Cast — 作品・面・会場を並べて、面ごとに配る #1398 #1402",
+    caption:
+      "Cast — 面を上の一覧で選び、下で調整する。作品・面・会場を並べて見る #1398 #1448",
   },
   {
     file: "cast-spread.png",
@@ -116,6 +119,10 @@ const SHOTS = [
     file: "cast-simulate.png",
     caption:
       "Cast — 模擬投影。届かない所と影には映らず、重なる所は分け合う #1404 #1410",
+  },
+  {
+    file: "cast-surface-output.png",
+    caption: "Cast — 「出力」。出力を選び、四隅の補正とマスクを直す #1448",
   },
   {
     file: "cast-surfaces-narrow.png",
@@ -208,7 +215,7 @@ function scenes(): void {
       await page.screenshot({ path: shotPath("cast-playing.png") });
       await output.screenshot({ path: shotPath("cast-output.png") });
 
-      await page.locator('[data-panel-toggle="output"]').click();
+      await page.locator('[data-panel-toggle="check"]').click();
       await expect(page.locator('[data-part="output-checks"]')).toContainText(
         "fps"
       );
@@ -324,13 +331,17 @@ function scenes(): void {
     await openConsole(page);
     await selectWork(page, id);
     const output = await startInNewOutput(page);
-    await page.locator('[data-panel-toggle="output"]').click();
+    await page.locator("summary", { hasText: "幕間の演出" }).click();
 
     const cues: Buffer[] = [];
-    await page.getByLabel("幕間の演出").selectOption("echo");
+    await page
+      .getByRole("combobox", { name: "幕間の演出" })
+      .selectOption("echo");
     await page.locator('[data-control="try-cue"]').click();
     for (const cue of ["echo", "orbit", "iris", "stars", "contours"]) {
-      await page.getByLabel("幕間の演出").selectOption(cue);
+      await page
+        .getByRole("combobox", { name: "幕間の演出" })
+        .selectOption(cue);
       await expect(
         output.locator(`[data-cue="${cue}"]:only-of-type`)
       ).toHaveCSS("opacity", "1");
@@ -405,11 +416,11 @@ function scenes(): void {
     );
     await settle(page);
     await page.screenshot({ path: shotPath("cast-collection.png") });
-    await page.locator('[data-panel-toggle="output"]').click();
-    await page.getByRole("button", { name: "模擬投影" }).click();
+    await page.locator('[data-panel-toggle="check"]').click();
+    await page.getByLabel("模擬投影").check();
     await page.waitForTimeout(2500);
     await page.screenshot({ path: shotPath("cast-collection-simulate.png") });
-    await page.getByRole("button", { name: "模擬投影" }).click();
+    await page.getByLabel("模擬投影").uncheck();
     await page.setViewportSize({ width: 640, height: 800 });
     await page.locator('[data-control="close-surface"]').click();
     await settle(page);
@@ -433,22 +444,20 @@ function scenes(): void {
       await selectWork(page, work);
       await startInNewOutput(page);
       await page.locator('[data-panel-toggle="mapping"]').click();
-      await page.locator('[data-map="way"]').selectOption("surface");
+      await mapBy(page, "surface");
       const part = (name: string) => page.locator(`[data-surface="${name}"]`);
-      const surface = part("surface");
       await expect(part("loading")).toBeHidden();
-      for (const index of [1, 2]) {
-        await surface.selectOption({ index });
+      for (const name of ["奥の壁", "左の壁"]) {
+        await pickSurface(page, name);
         await part("place").click();
       }
       await part("ratio").click();
-      await part("tools").scrollIntoViewIfNeeded();
       await settle(page);
       await page.waitForTimeout(500);
       await page.screenshot({ path: shotPath("cast-surfaces.png") });
       const venue = page.locator('[data-pane="venue"] .pane-head');
       await venue.click();
-      const gap = page.getByRole("separator").first();
+      const gap = page.locator("[data-gap]").first();
       for (let i = 0; i < 3; i += 1) await gap.press("ArrowRight");
       await settle(page);
       await page.waitForTimeout(500);
@@ -463,9 +472,14 @@ function scenes(): void {
       await settle(page);
       await page.waitForTimeout(500);
       await page.screenshot({ path: shotPath("cast-spread-done.png") });
+      await page.locator('[data-panel-toggle="output"]').click();
+      await settle(page);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: shotPath("cast-surface-output.png") });
+      await page.locator('[data-panel-toggle="mapping"]').click();
       await part("simulate").click();
       for (let i = 0; i < 6; i += 1) await gap.press("ArrowLeft");
-      const second = page.getByRole("separator").nth(1);
+      const second = page.locator("[data-gap]").nth(1);
       for (let i = 0; i < 8; i += 1) await second.press("ArrowLeft");
       await settle(page);
       await page.waitForTimeout(2500);

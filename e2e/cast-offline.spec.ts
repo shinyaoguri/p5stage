@@ -142,7 +142,7 @@ test("通信が切れても、描画・暗転・初めて使う素材が続き�
   const network = { down: false };
   const output = await perform(page, network);
 
-  await page.locator('[data-panel-toggle="output"]').click();
+  await page.locator('[data-panel-toggle="check"]').click();
   await expect(part(page, "checks")).toContainText(
     "作品が api.example.test と通信しています"
   );
