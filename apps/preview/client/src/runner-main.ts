@@ -47,6 +47,7 @@ import {
 } from "./file-server";
 import { recordSketch } from "./record";
 import { readParentOrigin } from "./parent-origin";
+import { relayKey } from "./key-relay";
 import { PointerRelay } from "./pointer-relay";
 import { SketchStage } from "./sketch-stage";
 import { buildRuntimeUrlMap } from "./virtual-files";
@@ -387,6 +388,9 @@ function main(): void {
         return;
       case "pointer":
         pointer.move(stage.activeFrame(), message.x, message.y);
+        return;
+      case "key":
+        relayKey(stage.activeFrame(), message.phase, message.key);
         return;
       case "focus": {
         // 本体が渡せるのはこの文書までで、スケッチの文書へは届かない。表示中の

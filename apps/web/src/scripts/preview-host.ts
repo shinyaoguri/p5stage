@@ -22,6 +22,7 @@ import {
   type HostMessage,
   type RunnerShortcut,
   type SketchFiles,
+  type SketchKey,
   type ThumbnailLayout,
   type TransitionRequest,
 } from "@p5stage/shared";
@@ -408,6 +409,15 @@ export class PreviewHost {
       this.#origin
     );
   };
+
+  /** キーを、フォーカスを渡さずに表示中のスケッチへ届ける (cast の上演 — #873)。 */
+  sendKey(phase: "down" | "up", key: SketchKey): void {
+    if (!this.#ready) return;
+    this.#frame.contentWindow?.postMessage(
+      envelope({ type: "key", phase, key } satisfies HostMessage),
+      this.#origin
+    );
+  }
 
   /**
    * 表示中のスケッチへフォーカスを渡す (操作モード — ADR 0031)。

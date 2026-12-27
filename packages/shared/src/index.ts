@@ -112,6 +112,7 @@ export type {
   AssetUrls,
   CaptureMedia,
   FixedCanvasSetting,
+  SketchKey,
   ConsoleLevel,
   Envelope,
   HostMessage,
