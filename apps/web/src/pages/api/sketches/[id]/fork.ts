@@ -18,27 +18,11 @@
  */
 
 import { refuseUnsupported } from "../../../../lib/release/required-feature";
-import {
-  gistScope,
-  discardNewGist,
-  requireGist,
-} from "../../../../lib/sketches/gist-binding";
+import { requireGist } from "../../../../lib/sketches/gist-binding";
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 
-import { quotaError } from "../../../../lib/assets/asset";
-import {
-  assetUsage,
-  blobSizes,
-  claimBlobs,
-  unclaimedDigests,
-} from "../../../../lib/assets/store";
-import {
-  createGist,
-  fetchGist,
-  GistError,
-  type GistContent,
-} from "../../../../lib/github/gist";
+import { fetchGist, GistError } from "../../../../lib/github/gist";
 import { fromGistError } from "../../../../lib/github/gist-http";
 import { showsLiveMark } from "../../../../lib/live/presence";
 import { liveSeenBy } from "../../../../lib/live/release";
@@ -49,13 +33,7 @@ import {
   requireTermsAccepted,
 } from "../../../../lib/http/api";
 import { readBodyLimited } from "../../../../lib/http/body";
-import { assertCreatable } from "../../../../lib/limits/creation";
-import {
-  checkDailyLimit,
-  creationLimitResponse,
-} from "../../../../lib/limits/response";
-import { contentFingerprint } from "../../../../lib/sketches/fingerprint";
-import { generateSketchId } from "../../../../lib/sketches/id";
+import { createDerivedSketch } from "../../../../lib/sketches/derive";
 import { githubOrigins } from "../../../../lib/session/context";
 import {
   parseForkInput,
@@ -64,22 +42,11 @@ import {
   type ForkSource,
   type ForkRejectionReason,
 } from "../../../../lib/sketches/fork";
-import {
-  buildGistFiles,
-  gistDescription,
-  titleFileName,
-} from "../../../../lib/sketches/gist-payload";
 import { isSketchId } from "../../../../lib/sketches/id";
-import { licenseTextFor } from "../../../../lib/sketches/license-sync";
-import { publishRevision } from "../../../../lib/sketches/publish";
 import { syncingKeptNames } from "../../../../lib/sketches/push-save-flow";
 import { getRevision } from "../../../../lib/sketches/revision-store";
-import { SketchInputError, type Sketch } from "../../../../lib/sketches/sketch";
-import {
-  copyTags,
-  createSketchFromGist,
-  getSketchWithOwner,
-} from "../../../../lib/sketches/store";
+import { SketchInputError } from "../../../../lib/sketches/sketch";
+import { getSketchWithOwner } from "../../../../lib/sketches/store";
 
 export const prerender = false;
 
@@ -277,180 +244,21 @@ export const POST: APIRoute = async ({ params, request, url }) => {
     return fromRejection(decision.reason, decision.message);
   }
 
-  /*
-   * アセットを引き受けられるかを、GitHub に何かを作る前に決める。
-   *
-   * フォークは**他人の blob を自分に計上する**唯一の経路 (ADR 0003 の補足が
-   * Phase 4 に預けたもの)。台帳に実体が無いものは計上しようがないので断り、
-   * 既に自分が持っている分は二重に数えない。
-   */
-  const sizes = await blobSizes(env.DB, decision.digests);
-  const missing = decision.digests.filter((digest) => !sizes.has(digest));
-  if (missing.length > 0) {
-    return fromRejection(
-      "unknown_asset",
-      `元の作品が参照しているアセット ${missing.length} 件が見つからないため、派生させられません`
-    );
-  }
-
-  const newDigests = await unclaimedDigests(
-    env.DB,
-    auth.session.user.id,
-    decision.digests
-  );
-  const addedBytes = newDigests.reduce(
-    (total, digest) => total + (sizes.get(digest) ?? 0),
-    0
-  );
-  if (addedBytes > 0) {
-    const over = quotaError(
-      addedBytes,
-      await assetUsage(env.DB, auth.session.user.id)
-    );
-    if (over !== null) return jsonError(409, "quota_exceeded", over);
-  }
-
-  // Gist を作ってからでは戻せないので、上限 (ADR 1283) は先に確かめる。
-  const limited = await checkDailyLimit(
-    env.DB,
-    auth.session.user.id,
-    "create",
-    1,
-    Date.now()
-  );
-  if (limited !== null) return limited;
-  try {
-    await assertCreatable(env.DB, "sketch", auth.session.user.id);
-  } catch (error) {
-    return creationLimitResponse(error);
-  }
-
-  // 作品の ID を先に決める。`LICENSE` に作品の URL (`/s/<id>`) を書くので、Gist に
-  // 書く時点で要る。
-  const sketchId = generateSketchId();
-  // 選んだ公開範囲を最初の版から使う。限定公開なら自身の URL を書かない。中身とアセットは
-  // 親のファイルをそのまま写す (#395)。派生の派生なら、親より上流の作者も書く (#709)。
-  const licenseText = await licenseTextFor(
-    env.DB,
-    url.origin,
-    { id: sketchId, visibility },
-    auth.session.user.login,
-    source.files,
-    { newForkOf: parent.id }
-  );
-
-  // 作品の公開範囲によらず、作る Gist は常に secret (#165)。
-  const isPublic = false;
-
-  let content: GistContent;
-  try {
-    /*
-     * 相手を問わず新しい Gist を作る (#445)。fork API を使うと、派生させた人の Gist に
-     * GitHub が元の Gist へのリンク (`Forked from`) を付け、他人の Gist の場所が渡る。
-     * 自分の Gist は自分で fork できない (#44) ので、自分の作品からの派生は以前から
-     * この形だった。
-     *
-     * 中身は**今読んだ親のもの**をそのまま送る。作成の応答は書き込みの形
-     * (`history` を持つ) なので、読み直す必要はない。
-     *
-     * `source.files` に親の `LICENSE` とタイトルファイルは入っていない
-     * (`parseGistContent` が外す)。子の分はここで足す。
-     */
-    const created = await createGist({
-      ownerId: auth.session.user.id,
-      apiOrigin: githubOrigins().api,
-      token: auth.session.token,
-      files: buildGistFiles(source.files, {
-        title,
-        license: licenseText,
-      }),
-      description: gistDescription(title),
-      isPublic,
-    });
-    content = {
-      ...created,
-      files: source.files,
-      truncated: [],
-      truncatedBlobs: {},
-      fileListIncomplete: false,
-      description: gistDescription(title),
-      ownerId: auth.session.user.id,
-      isPublic,
-      license: licenseText,
-      titleFiles: [titleFileName(title)],
-    };
-  } catch (error) {
-    if (error instanceof GistError) return fromGistError(error);
-    throw error;
-  }
-
-  // 作品より先に計上する。途中で落ちたときに残るのが「余計な計上」(手放せる) か
-  // 「保存できない作品」(直せない) かの違い。
-  await claimBlobs(env.DB, auth.session.user.id, newDigests, Date.now());
-
-  const lineage = {
-    sketchId: parent.id,
+  const made = await createDerivedSketch({
+    author: auth.session.user,
+    token: auth.session.token,
+    origin: url.origin,
+    parent,
     revision: source.revision,
-    // 子の最初の版の指紋。版がこれから動かない間は一覧に載せない (#450 / ADR 0084)。
-    // 比べる相手は親の今の版ではなく、配信する子の版そのもの (`respond` が同じ
-    // `content.files` を `publishRevision` へ渡す)。
-    digest: await contentFingerprint(content.files),
-    requiredFeature: parent.requiredFeature,
-  };
-  let sketch: Sketch;
-  try {
-    sketch = await createSketchFromGist(
-      env.DB,
-      auth.session.user.id,
-      {
-        title,
-        description: parent.description,
-        visibility,
-      },
-      content.id,
-      content.isPublic,
-      Date.now(),
-      lineage,
-      sketchId,
-      gistScope()
-    );
-  } catch (error) {
-    // 誰からも辿れない Gist を利用者のアカウントに残さない (`createAndAttach` と
-    // 同じ後始末)。片付けに失敗しても、伝えるべきは元の失敗の方。
-    await discardNewGist(
-      env.DB,
-      githubOrigins().api,
-      auth.session.token,
-      content.id
-    );
-    return creationLimitResponse(error);
-  }
-
-  // 主題は派生にも引き継ぐ (Phase 5)。要らなければ作者が外せる。失敗しても
-  // フォーク自体は成立しているので、ここで作品を巻き戻さない。
-  await copyTags(env.DB, parent.id, sketch.id);
-
-  return await respond(sketch, content, 201);
-};
-
-/** できた作品の中身を配信側へ渡してから応答する。 */
-async function respond(
-  sketch: Sketch,
-  content: GistContent,
-  status: number
-): Promise<Response> {
-  const published = await publishRevision(
-    sketch.id,
-    content.id,
-    content.revision,
-    content.files,
-    // ETag はこの応答には無い形で来る。次の再検証で埋まる。
-    null,
-    // 派生はエディタの回の外で作る最初の版。その場で区切る (#679)。
-    true,
-    { committedAt: content.committedAt }
-  );
-
+    files: source.files,
+    digests: decision.digests,
+    title,
+    visibility,
+  });
+  if (made.kind === "refused") return made.response;
+  // `once` を渡していないので、既にある作品は返らない。
+  if (made.kind === "exists") throw new Error("派生の結果が不正です");
+  const { sketch, content, published } = made;
   return noStore(
     {
       sketch,
@@ -458,6 +266,6 @@ async function respond(
       files: content.files,
       published,
     },
-    status
+    201
   );
-}
+};

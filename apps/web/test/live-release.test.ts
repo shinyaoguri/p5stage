@@ -353,6 +353,7 @@ const HANDLERS: Record<string, "view" | "broadcast" | "none"> = {
   "POST [id]/stills.ts": "none",
   "GET [id]/sync.ts": "none",
   "POST [id]/sync.ts": "none",
+  "POST [id]/sync/copy.ts": "none",
   "POST [id]/thumbnail.ts": "none",
   "GET [id]/view.ts": "none",
 };

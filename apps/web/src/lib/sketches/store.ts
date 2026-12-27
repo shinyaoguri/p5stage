@@ -272,6 +272,25 @@ export async function createSketch(
   };
 }
 
+/** 作者が、自分の作品の同じ版から作った作品 (消したものは数えない)。 */
+const OWN_COPY = `SELECT id FROM sketches
+  WHERE owner_id = ? AND forked_from_sketch_id = ? AND forked_from_revision = ?
+    AND deleted_at IS NULL`;
+
+/** 競合で止まった Gist の版 `revision` を、別の作品として保存してあればその ID (#1230)。 */
+export async function findOwnCopy(
+  db: D1Database,
+  ownerId: number,
+  sketchId: string,
+  revision: string
+): Promise<string | null> {
+  const row = await db
+    .prepare(`${OWN_COPY} ORDER BY created_at LIMIT 1`)
+    .bind(ownerId, sketchId, revision)
+    .first<{ id: string }>();
+  return row?.id ?? null;
+}
+
 /**
  * 既にある Gist を正本として作品を作る (派生 — Phase 4-3)。
  *
@@ -311,7 +330,8 @@ export async function createSketchFromGist(
           forked_from_sketch_id, forked_from_revision, gist_public,
           license, forked_from_digest, gist_environment, required_feature)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        WHERE ${CREATION_COUNTS.sketch} < ?`
+        WHERE ${CREATION_COUNTS.sketch} < ?
+          AND (? = 0 OR NOT EXISTS (${OWN_COPY}))`
     )
     .bind(
       id,
@@ -330,7 +350,11 @@ export async function createSketchFromGist(
       scope,
       requiredFeature,
       ownerId,
-      CREATION_LIMITS.sketch
+      CREATION_LIMITS.sketch,
+      lineage?.once === true ? 1 : 0,
+      ownerId,
+      forkedFromSketchId,
+      forkedFromRevision
     )
     .run();
   if (!created.meta.changes) throw new CreationLimitError("sketch");

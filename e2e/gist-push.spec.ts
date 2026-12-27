@@ -21,6 +21,7 @@
  *   提出として見え、Gist をまとめて取得するときだけ、まだ届いていないと言う
  * - Gist が外で編集されても、別のファイルなら両方の変更が残る形で続ける (#1183)
  * - 同じファイルを変えて止まったら、作者が残すほうを選んで再開できる。選ばなかったほうも履歴に残る (#1219)
+ * - どちらも捨てたくなければ、GitHub のほうを別の作品として保存し、元の作品を続けられる (#1230)
  * - 止まっている間も、Gist が消えて凍結した後も、届いていない版を途中の版も含めて取り出せる (#1226)
  */
 
@@ -705,6 +706,46 @@ test.describe("止まった同期を、残すほうを選んで再開する (#12
         timeout: 15_000,
       })
       .toBe("// AFTER_RESUME\n");
+    await expectQuiet(page);
+  });
+
+  test("GitHub のほうを別の作品として保存し、元の作品は p5stage のほうで続けられる (#1230)", async ({
+    page,
+  }) => {
+    test.slow();
+    const { id, gistId } = await stopAndOpen(page, "E2E 両方を残す");
+    const edited = (await gitHistory(page.request, gistId))[0]?.sha;
+    await page.locator("#sync-copy-save").click();
+    const open = page.locator("#sync-copy-open");
+    await expect(open).toBeVisible(SETTLE);
+    await expect(page.locator("#sync-copy-save")).toBeHidden();
+    const copyId = new URL(
+      (await open.getAttribute("href")) ?? "",
+      WEB_ORIGIN
+    ).searchParams.get("sketch")!;
+    expect(copyId).not.toBe(id);
+
+    // 開き直しても、もう 1 つは作らせず、p5stage のほうを選んである。
+    await page.reload();
+    await expect(open).toHaveAttribute("href", `/edit?sketch=${copyId}`);
+    await expect(page.locator("#sync-copy-save")).toBeHidden();
+    await page.locator("#sync-submit").click();
+    await page.waitForURL(`${WEB_ORIGIN}/edit?sketch=${id}`);
+    await expect
+      .poll(async () => (await codeHistory(page, gistId))[0], {
+        timeout: 15_000,
+      })
+      .toBe("// ON_P5STAGE\n");
+    expect(
+      (await gitHistory(page.request, gistId)).map(({ sha }) => sha)
+    ).toContain(edited);
+
+    // 新しい作品は GitHub の内容で開け、続けて保存できる。
+    await page.goto(`/edit?sketch=${copyId}`);
+    expect((await openedContent(page, copyId)).files["sketch.js"]).toBe(
+      "// ON_GITHUB\n"
+    );
+    await saveSketchJs(page, "// COPY_CONTINUES\n");
     await expectQuiet(page);
   });
 
