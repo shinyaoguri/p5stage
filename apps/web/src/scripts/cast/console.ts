@@ -1038,10 +1038,16 @@ export function setUpConsole(root: HTMLElement): void {
   void showStage();
   render();
 
+  /** URL で渡されたコレクションと作品を開く。両方あれば、作品はコレクションの中から選ぶ (#1563)。 */
+  function openGiven(): void {
+    const { work } = root.dataset;
+    if (collection !== null) void showCollection(collection, work);
+    else if (work !== undefined) void select(work);
+  }
+
   /** 誰として使っているかと、自分の作品。 */
   async function showSession(): Promise<void> {
     const status = find("#cast-session");
-    const { work } = root.dataset;
     const askLogin = (message: string) => {
       const link = document.createElement("a");
       link.href = root.dataset.loginHref ?? "";
@@ -1064,8 +1070,7 @@ export function setUpConsole(root: HTMLElement): void {
         root.toggleAttribute("data-visitor", true);
         // 狭い画面では、模型を先に見せる。操作は上端のバーに出ている。
         if (collection !== null && root.clientWidth < 640) showPanel(null);
-        if (collection !== null) void showCollection(collection);
-        if (work !== undefined) void select(work);
+        openGiven();
         return;
       }
       status.textContent = t.loggedIn(user.login);
@@ -1074,8 +1079,7 @@ export function setUpConsole(root: HTMLElement): void {
       return;
     }
 
-    if (collection !== null) void showCollection(collection);
-    if (work !== undefined) void select(work);
+    openGiven();
     const works = await api.ownWorks();
     if (!works.ok) {
       setText(part("works-note"), works.refusal.message);
@@ -1113,7 +1117,7 @@ export function setUpConsole(root: HTMLElement): void {
   }
 
   /** 本体から開いたコレクション (#1437)。見てよいかは本体の API が確かめる。 */
-  async function showCollection(ref: string): Promise<void> {
+  async function showCollection(ref: string, first?: string): Promise<void> {
     const answer = await api.collection(ref);
     if (!answer.ok) {
       setText(part("programs-note"), answer.refusal.message);
@@ -1128,6 +1132,14 @@ export function setUpConsole(root: HTMLElement): void {
       () => performance.state.from !== null,
       () => render()
     );
+    const cued = works.find(
+      ({ id, performable }) => performable && id === first
+    );
+    if (cued !== undefined) {
+      playlist.cue(cued.id);
+      // 待つ間に別の作品を選んでいたら、そのままにする。
+      if (selected === null && selecting === null) chooseProgram(cued, ref);
+    }
     const { chosenFrom } = answer.value;
     setText(
       part("programs-note"),
@@ -1172,22 +1184,23 @@ export function setUpConsole(root: HTMLElement): void {
     render();
   }
 
+  function chooseProgram(work: CastProgram, ref: string): void {
+    setText(part("select-error"), "");
+    selected = work;
+    selectedFrom = ref;
+    selecting = null;
+    render();
+  }
+
   /** 演目の一覧を書く。 */
   function showPrograms(ref: string, next: CastCollection): void {
     programs = next;
-    const choose = (work: CastProgram) => () => {
-      setText(part("select-error"), "");
-      selected = work;
-      selectedFrom = ref;
-      selecting = null;
-      render();
-    };
     part("programs").replaceChildren(
       ...next.works.map((work) =>
         workRow(
           `${work.title} · ${work.author}`,
           programNote(work),
-          work.performable ? choose(work) : null
+          work.performable ? () => chooseProgram(work, ref) : null
         )
       )
     );

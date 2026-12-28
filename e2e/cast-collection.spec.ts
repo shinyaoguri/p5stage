@@ -404,6 +404,48 @@ test("出力窓を開かずに、会場の模型に映した様子を順に見�
   await expect(page.locator('[data-surface="venue-lines"]')).toBeHidden();
 });
 
+test("順に読む枠から、その作品を選んで会場の模型に映す (#1563)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await createStudioAsHost(page, { title: `E2E 上演 ${Date.now()}` });
+  const stage = await createStage(page, "教室の壁", exhibition);
+  await addCollection(page, {
+    title: "展示",
+    playSeconds: 600,
+    stage: `${WEB_ORIGIN}/stages/${stage}`,
+  });
+  for (const [title, color] of [
+    ["赤", "rgb(255,0,0)"],
+    ["青", "rgb(0,0,255)"],
+  ] as const) {
+    await enter(page, await createWork(page, title, "public", paint(color)));
+  }
+  await page.reload();
+  await page.locator("[data-entries] .card").filter({ hasText: "赤" }).click();
+  const link = page
+    .locator("dialog[data-focus-view]")
+    .getByRole("link", { name: "模擬投影で見る" });
+  const first = await link.getAttribute("href");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("[data-focus-title]")).toHaveText("青");
+  // 読む場所を残すので、別のタブで開く。
+  await expect(link).toHaveAttribute("target", "_blank");
+  const second = (await link.getAttribute("href"))!;
+  expect(second).not.toBe(first);
+
+  await relayCastApi(page);
+  await page.goto(second);
+  await expect(page.locator('[data-part="selected-title"]')).toHaveText("青");
+  const position = page.locator('[data-part="position"]');
+  await expect(position).toHaveText("–/2");
+  await page.getByRole("button", { name: "順に映す" }).click();
+  await expect(position).toHaveText("2/2");
+  await expect(page.locator('[data-part="state"]')).toHaveText(
+    "会場の模型に映しています"
+  );
+});
+
 test("映して確かめた演目と、その後に変わった演目を見分ける (#1113)", async ({
   page,
 }) => {
