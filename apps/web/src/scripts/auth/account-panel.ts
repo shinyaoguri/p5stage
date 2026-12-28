@@ -21,7 +21,11 @@
 import { siteMessages } from "../../lib/i18n/site";
 import "../../styles/account-panel.css";
 
-import { LIKES_PATH, userPath } from "../../lib/sketches/content";
+import {
+  FOLLOWING_PATH,
+  LIKES_PATH,
+  userPath,
+} from "../../lib/sketches/content";
 import { STUDIOS_PATH } from "../../lib/studios/paths";
 import { buildConsentDialog } from "./consent-dialog";
 import { pageLocale, pagePath } from "../ui/page-locale";
@@ -68,6 +72,7 @@ export class AccountPanel {
   readonly #who: HTMLParagraphElement;
   readonly #mine: HTMLAnchorElement;
   readonly #likes: HTMLAnchorElement;
+  readonly #following: HTMLAnchorElement;
   readonly #studios: HTMLAnchorElement;
   /** 持ち主が足す項目の置き場 (エディタの設定)。 */
   readonly #extras: HTMLElement;
@@ -105,6 +110,7 @@ export class AccountPanel {
     // いいねした作品は本人にだけ見せる (ADR 0033 の決定 6)。行き先は誰でも同じ URL で、
     // 中身をセッションで引く — 入口もログイン中の人にしか出ないここに置く。
     this.#likes = sameTabLink(t.likedSketches, "heart", LIKES_PATH);
+    this.#following = sameTabLink(t.following, "following", FOLLOWING_PATH);
     // 自分のスタジオ (#207 / #282)。中身はセッションの本人で引くので、これも誰でも同じ URL。
     this.#studios = sameTabLink(t.studios, "studio", STUDIOS_PATH);
 
@@ -132,6 +138,7 @@ export class AccountPanel {
       this.#who,
       this.#mine,
       this.#likes,
+      this.#following,
       this.#studios,
       this.#loginItem,
       this.#extras,
@@ -254,6 +261,8 @@ export class AccountPanel {
     if (signedIn) this.#mine.href = pagePath(userPath(viewer.login));
     this.#mine.hidden = !signedIn;
     this.#likes.hidden = !signedIn;
+    this.#following.hidden =
+      !signedIn || this.#host.dataset.hideNotices !== undefined;
     // スタジオを提供していない環境では、帯がこの印を付ける (#1172)。
     this.#studios.hidden =
       !signedIn || this.#host.dataset.hideStudios !== undefined;

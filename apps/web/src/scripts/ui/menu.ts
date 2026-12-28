@@ -83,6 +83,11 @@ export class DropdownMenu {
     });
   }
 
+  /** 外側の箱 (`popover`)。大きさを変える持ち主と、開閉を受ける持ち主が使う。 */
+  get panel(): HTMLElement {
+    return this.#panel;
+  }
+
   /** 項目を入れるパネル。中身の差し替えは持ち主の役目。 */
   get body(): HTMLElement {
     return this.#body;

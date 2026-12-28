@@ -25,7 +25,7 @@
  * 開き** (`site-search.ts` / #396)、今見ているページを離れずに打てる。JS が無ければ
  * リンクのまま検索ページへ行き、そこで本文の入力欄に打つ。狭い幅では 1 段目に残す。
  *
- * **ログイン欄だけは中身を JS で描く** (`site-account.ts`)。ここに並ぶページは
+ * **ログイン欄とお知らせのベルだけは中身を JS で描く** (`site-account.ts`・`notice-bell.ts`)。ここに並ぶページは
  * 共有キャッシュに載るので、HTML に閲覧者ごとの違いを入れられない。
  */
 import { siteMessages } from "../lib/i18n/site";
@@ -98,6 +98,7 @@ const here = Astro.url.pathname;
         id="site-account"
         class="site-account"
         data-hide-studios={Astro.locals.hideStudios ? "" : undefined}
+        data-hide-notices={Astro.locals.hideNotices ? "" : undefined}
       ></div>
     </div>
   </div>
@@ -351,6 +352,7 @@ const here = Astro.url.pathname;
      現れたときに作るボタンが横へ跳ねないようにする。 */
   .site-account {
     display: flex;
+    gap: inherit;
     min-width: 2rem;
     justify-content: flex-end;
   }
