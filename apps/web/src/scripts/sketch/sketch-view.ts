@@ -43,6 +43,7 @@ import {
 import { OLDER_REVISIONS_PAGE_LIMIT } from "../../lib/sketches/revision-view";
 import { PreviewHost } from "../preview-host";
 import type { ArtInk } from "../ui/art-ink";
+import { askConfirm } from "../ui/confirm-dialog";
 
 import { startSketchCodeInk } from "./code-ink";
 import { HistoryList } from "./history-list";
@@ -54,6 +55,7 @@ import {
 } from "./live-client";
 import { ReactionFeed } from "./reaction-feed";
 import { ReactionPicker } from "./reaction-picker";
+import { RestoreError, restoreRevision } from "./restore-revision";
 import {
   formatForViewer,
   RevisionScrubber,
@@ -265,6 +267,64 @@ export class SketchView {
     this.#run();
     this.#mountScrubber();
     this.#subscribe();
+  }
+
+  /**
+   * 「この版に戻す」を、過去の版の札に足す (#1555)。見ているのが作者だと分かってから呼ぶ
+   * (HTML は誰にも同じ — ADR 0011)。凍結した作品と、中身を開けていない版には出さない。
+   */
+  offerRestore(): void {
+    const banner = this.#root.querySelector<HTMLElement>("#sketch-past");
+    if (banner === null || this.#root.dataset.frozen !== undefined) return;
+    if (this.#viewing === null || this.#blocks.length === 0) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "sketch-past-restore";
+    button.textContent = t.restore;
+    button.addEventListener("click", () => void this.#restore(banner));
+    banner.appendChild(button);
+  }
+
+  /** 確かめてから戻す。戻せなければダイアログの中で理由を言い、開いたままにする。 */
+  async #restore(banner: HTMLElement): Promise<void> {
+    const revision = this.#viewing;
+    if (revision === null) return;
+    await askConfirm({
+      title: t.restoreTitle,
+      body: t.restoreBody(banner.querySelector("time")?.textContent ?? ""),
+      confirmLabel: t.restoreConfirm,
+      run: async () => {
+        try {
+          const saved = await restoreRevision(
+            this.#root.dataset.sketchId ?? "",
+            revision
+          );
+          this.#showRestored(saved.revision, saved.files);
+          return null;
+        } catch (error) {
+          return error instanceof RestoreError
+            ? error.message
+            : t.restoreFailed;
+        }
+      },
+    });
+  }
+
+  /** 戻してできた最新の版へ移る。シークバーが無いページでは開き直す。 */
+  #showRestored(revision: string, files: SketchFiles): void {
+    if (this.#scrubber === null) {
+      const latest = this.#root.querySelector<HTMLAnchorElement>(
+        "#sketch-past-latest"
+      );
+      window.location.assign(latest?.href ?? window.location.pathname);
+      return;
+    }
+    this.#cache.seed(revision, files);
+    this.#advanceHead(
+      { revision, createdAt: Date.now(), sessionEnd: true },
+      false
+    );
+    this.#scrubber.goToHead();
   }
 
   /** 購読を止める。 */

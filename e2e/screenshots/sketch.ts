@@ -119,6 +119,15 @@ const SHOTS = [
       "作品ページの版のシークバー — 過去の版へ動かした後。左上に過去の版の札と「最新へ」が出る。ページは遷移していない (#399 / #466)",
   },
   {
+    file: "sketch-page-restore.png",
+    caption:
+      "作品ページで古い版に戻す前の確認 (作者だけ — 左上の札の「この版に戻す」から #1555)",
+  },
+  {
+    file: "sketch-page-restore-narrow.png",
+    caption: "作品ページの過去の版の札 (390・作者 — 「この版に戻す」#1555)",
+  },
+  {
     file: "sketch-page-scrub-older.png",
     caption:
       "作品ページの版のシークバー — 左端まで動かすと、台帳に無い古い版を作者の Gist から左へ並べ足す。つまみは同じ版の上に残り、位置だけ右へずれる (#702 / ADR 0109 決定 6)",
@@ -306,6 +315,34 @@ function scenes(): void {
     await expect(page.locator("#sketch-past")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: shotPath("sketch-page-scrub-past.png") });
+  });
+
+  test("作品ページで古い版に戻す @shots", async ({ page }) => {
+    const rings = (color: string) =>
+      `function setup(){createCanvas(windowWidth,windowHeight);background(12);noFill();stroke("${color}");for(let d=40;d<width;d+=40)circle(width/2,height/2,d)}`;
+    await openEditor(page);
+    await login(page);
+    await replaceEditorContent(page, rings("#7fdbff"));
+    const id = await saveNewSketch(page, "水面の輪", "public");
+    await replaceEditorContent(page, rings("#ff6b6b"));
+    await saveAgain(page);
+    await waitForSeal(page, id);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-actions[data-ready]")).toBeAttached();
+    await holdSketchCards(page);
+    await page.locator(".sketch-scrub-range").focus();
+    await page.keyboard.press("Home");
+    await expect(page.locator("#sketch-past-restore")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-restore-narrow.png") });
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator("#sketch-past-restore").click();
+    await expect(page.locator("dialog.confirm-dialog[open]")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-restore.png") });
   });
 
   test("作品ページの版のシークバー (左端の先) @shots", async ({

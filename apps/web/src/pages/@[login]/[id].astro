@@ -967,7 +967,7 @@ const notice = (() => {
             root,
             collectFiles(root.querySelectorAll<HTMLElement>("pre.sketch-file"))
           );
-    new SketchView(root, {
+    const view = new SketchView(root, {
       onRendered: () => {
         beacon?.rendered();
         stats?.rendered();
@@ -1014,6 +1014,7 @@ const notice = (() => {
         .refresh()
         .then((viewer) => {
           own.resolve(viewer.own);
+          if (viewer.own) view.offerRestore();
           if (!viewer.own) beacon?.allow();
           // エディタで開けるのは作者だけ (帯の「エディタで開く」と「情報」の「編集」)。
           if (viewer.own) process?.available("editor");
