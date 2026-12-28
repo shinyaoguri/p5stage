@@ -22,8 +22,11 @@
  *
  * 両端のボタンは、前後の節目 (編集の回の終わり・提出した版) へ飛ぶ (#915 / ADR 0915)。前の節目が
  * 並んでいる中に無ければ、見つかるまで左へ伸ばしてから飛ぶ。
+ *
+ * 作者のメモ (#1566 / ADR 1566) のある版では、見出しの場所にメモを出し、目盛りの下に点を打つ。
  */
 
+import { NOTE_MAX_LENGTH } from "../../lib/sketches/note-text";
 import { sketchMessages } from "../../lib/i18n/sketch";
 import { pageLocale } from "../ui/page-locale";
 import {
@@ -117,6 +120,8 @@ export class RevisionScrubber {
   /** 前後の節目へ飛ぶボタン。HTML にあるものを使う (絵を JS に載せない — ADR 0149)。 */
   readonly #previous: HTMLButtonElement | null;
   readonly #next: HTMLButtonElement | null;
+  /** メモを書くボタン。HTML にあるのは、メモを付けられる環境だけ。作者だと分かるまで隠しておく。 */
+  readonly #noteButton: HTMLButtonElement | null;
   /** ボタンで飛んだ先の読み上げ。つまみにフォーカスが無いので、値の変化は読まれない。 */
   readonly #announcer: HTMLElement;
   readonly #ticks: HTMLElement;
@@ -145,6 +150,10 @@ export class RevisionScrubber {
   #moves = 0;
   /** 前の節目を探して左へ伸ばせなかった (次に動かすまで見出しで知らせる)。 */
   #backFailed = false;
+  /** 作者が引いた今のメモ。作者でなければ null で、並びに付いてきたものを出す (#1566)。 */
+  #notes: Map<string, string> | null = null;
+  /** 書いている最中のメモの欄。 */
+  #noteForm: HTMLFormElement | null = null;
 
   constructor(host: HTMLElement, options: RevisionScrubberOptions) {
     this.#host = host;
@@ -197,6 +206,7 @@ export class RevisionScrubber {
     this.#next = host.querySelector('button[data-milestone="next"]');
     this.#previous?.addEventListener("click", () => void this.#goBack());
     this.#next?.addEventListener("click", () => this.#goForward());
+    this.#noteButton = host.querySelector("button[data-note-edit]");
     this.#announcer = document.createElement("span");
     this.#announcer.className = "sketch-scrub-announcer";
     this.#announcer.setAttribute("role", "status");
@@ -211,10 +221,15 @@ export class RevisionScrubber {
 
     this.#layout();
     this.#setIndex(this.#indexOf(options.viewing));
-    this.#updateSkips();
+    this.#updateCaption();
     host.hidden = false;
 
     window.addEventListener("popstate", () => this.#onPopState());
+  }
+
+  /** メモを付けられる環境か (#1566)。 */
+  get takesNotes(): boolean {
+    return this.#noteButton !== null;
   }
 
   /** 最新の版 (右端)。 */
@@ -268,6 +283,102 @@ export class RevisionScrubber {
     this.#submissions = byRevision;
     this.#layout();
     this.#describe();
+  }
+
+  /**
+   * 作者がメモを書けるようにする (#1566 / ADR 1566)。`notes` は今のメモのすべて。
+   *
+   * 鉛筆を押すと見出しが入力欄になり、Enter か欄の外へ移ると保存する。Escape でやめる。
+   * `save` は整えた文を返し、だめなら理由を持って投げる。
+   */
+  offerNotes(
+    notes: Map<string, string>,
+    save: (revision: string, note: string) => Promise<string>
+  ): void {
+    const button = this.#noteButton;
+    if (button === null) return;
+    this.#notes = notes;
+    const head = document.createElement("div");
+    head.className = "sketch-scrub-head";
+    this.#host.insertBefore(head, this.#caption);
+    head.appendChild(this.#caption);
+    head.appendChild(button);
+    button.addEventListener("click", () => this.#writeNote(head, save));
+    this.#layout();
+    this.#describe();
+    this.#updateCaption();
+  }
+
+  #writeNote(
+    head: HTMLElement,
+    save: (revision: string, note: string) => Promise<string>
+  ): void {
+    const revision = this.#current();
+    if (revision === null || this.#noteForm !== null) return;
+    const before = this.#noteOf(revision) ?? "";
+    const form = document.createElement("form");
+    form.className = "sketch-note-form";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "field field-dense";
+    input.maxLength = NOTE_MAX_LENGTH;
+    input.enterKeyHint = "done";
+    input.setAttribute("aria-label", t.note);
+    input.value = before;
+    const problem = document.createElement("p");
+    problem.className = "sketch-note-problem";
+    problem.setAttribute("role", "alert");
+    form.appendChild(input);
+    form.appendChild(problem);
+
+    let saving = false;
+    const close = (refocus: boolean): void => {
+      if (this.#noteForm !== form) return;
+      this.#noteForm = null;
+      form.remove();
+      head.hidden = false;
+      this.#layout();
+      this.#describe();
+      this.#updateCaption();
+      if (refocus) this.#noteButton?.focus();
+    };
+    const commit = async (refocus: boolean): Promise<void> => {
+      if (saving || this.#noteForm !== form) return;
+      if (input.value.trim() === before) return close(refocus);
+      saving = true;
+      input.readOnly = true;
+      try {
+        const saved = await save(revision, input.value);
+        if (saved === "") this.#notes?.delete(revision);
+        else this.#notes?.set(revision, saved);
+        close(refocus);
+      } catch (error) {
+        // 書いた文を失わないよう、欄は開いたままにする。
+        problem.textContent = error instanceof Error ? error.message : "";
+      } finally {
+        saving = false;
+        input.readOnly = false;
+      }
+    };
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void commit(true);
+    });
+    input.addEventListener("blur", () => void commit(false));
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || event.isComposing || saving) return;
+      event.stopPropagation();
+      close(true);
+    });
+    this.#noteForm = form;
+    head.hidden = true;
+    this.#host.insertBefore(form, head);
+    input.focus();
+  }
+
+  #noteOf(revision: string): string | null {
+    if (this.#notes !== null) return this.#notes.get(revision) ?? null;
+    return this.entryOf(revision)?.note ?? null;
   }
 
   /** 最新の版へ戻す (帯の「最新の版へ」)。 */
@@ -383,6 +494,17 @@ export class RevisionScrubber {
           String(scrubPosition(index, count))
         );
         return [mark];
+      }),
+      ...this.#timeline.flatMap(({ revision }, index) => {
+        if (this.#noteOf(revision) === null) return [];
+        const mark = document.createElement("span");
+        mark.className = "sketch-scrub-note";
+        mark.dataset.revision = revision;
+        mark.style.setProperty(
+          "--scrub-pos",
+          String(scrubPosition(index, count))
+        );
+        return [mark];
       })
     );
   }
@@ -395,15 +517,34 @@ export class RevisionScrubber {
   /** 見出しを今の様子に合わせる。左端の先の知らせは、つまみが左端にあるときだけ出す。 */
   #updateCaption(): void {
     const atLeft = Number(this.#range.value) === 0;
-    let text: string = CAPTION.idle;
+    const entry = this.#timeline[Number(this.#range.value)];
+    const note = entry === undefined ? null : this.#noteOf(entry.revision);
+    let text: string = note ?? CAPTION.idle;
     if (this.#loadingOlder !== null) text = CAPTION.loading;
     else if (this.#refused) text = CAPTION.unavailable;
     else if (this.#olderFailedAt !== null && (atLeft || this.#backFailed)) {
       text = CAPTION.failed;
-    } else if (atLeft && !this.#more && this.#options.loadOlder !== undefined) {
+    } else if (
+      note === null &&
+      atLeft &&
+      !this.#more &&
+      this.#options.loadOlder !== undefined
+    ) {
       text = CAPTION.end;
     }
     if (this.#caption.textContent !== text) this.#caption.textContent = text;
+    // 長いメモは 2 行に詰める。触れるか、フォーカスを当てると全文が出る。
+    const shown = note !== null && text === note;
+    this.#caption.toggleAttribute("data-note", shown);
+    if (shown) this.#caption.tabIndex = 0;
+    else this.#caption.removeAttribute("tabindex");
+    if (this.#noteButton !== null && this.#notes !== null) {
+      const label = note === null ? t.addNote : t.editNote;
+      this.#noteButton.setAttribute("aria-label", label);
+      this.#noteButton.title = label;
+      // Gist から取る古い版は p5stage が持っていないので、メモを付ける先が無い。
+      this.#noteButton.hidden = entry === undefined || entry.source === "gist";
+    }
     if (this.#loadingOlder !== null) this.#track.dataset.loading = "1";
     else delete this.#track.dataset.loading;
     this.#updateSkips();
@@ -506,7 +647,7 @@ export class RevisionScrubber {
     this.#bubbleSubmission.hidden = submitted === null;
     this.#bubbleSha.hidden = submitted !== null;
     for (const mark of this.#ticks.querySelectorAll<HTMLElement>(
-      ".sketch-scrub-mark"
+      ".sketch-scrub-mark, .sketch-scrub-note"
     )) {
       if (mark.dataset.revision === entry.revision) mark.dataset.current = "1";
       else delete mark.dataset.current;
@@ -518,7 +659,9 @@ export class RevisionScrubber {
     const at = isHead ? t.latestAt(when) : when;
     this.#range.setAttribute(
       "aria-valuetext",
-      submitted === null ? at : `${at} ${submitted}`
+      [at, submitted, this.#noteOf(entry.revision)]
+        .filter((part) => part !== null)
+        .join(" ")
     );
   }
 

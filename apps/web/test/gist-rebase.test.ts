@@ -33,6 +33,7 @@ import {
 import { pushRevisions } from "../src/lib/sketches/push-save";
 import { storeRevisionIn } from "../src/lib/sketches/publish";
 import { findReplacement } from "../src/lib/sketches/revision-aliases";
+import { allNotes, writeNote } from "../src/lib/sketches/revision-notes";
 import { listRevisions } from "../src/lib/sketches/revision-log";
 import { getRevision, revisionKey } from "../src/lib/sketches/revision-store";
 import { sealEdit } from "../src/lib/sketches/seal";
@@ -543,6 +544,22 @@ describe("統合の途中で動いたとき", () => {
       base,
     ]);
     expect(rows("SELECT * FROM gist_revision_aliases")).toHaveLength(1);
+  });
+
+  it("付け直した版に、作者のメモも付いていく (#1566)", async () => {
+    const local = await save(files({ "sketch.js": "// 1\n" }));
+    expect(await writeNote(db, GIST, local, "色を変えた", 1)).toBe(true);
+    gist.edit({ "a.js": "a\n" });
+    expect(await step()).toMatchObject({ kind: "rebased", revisions: 1 });
+    const moved = await replaced(local);
+    expect(await allNotes(db, GIST)).toEqual([
+      { revision: moved, note: "色を変えた" },
+    ]);
+    // 開いたままの画面は、旧い版の ID で送ってくる。
+    expect(await writeNote(db, GIST, local, "色と形を変えた", 2)).toBe(true);
+    expect(await allNotes(db, GIST)).toEqual([
+      { revision: moved, note: "色と形を変えた" },
+    ]);
   });
 
   it("控えの版が全部届いていたら、何も統合しない", async () => {

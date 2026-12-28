@@ -242,3 +242,12 @@ export function editorCustomizationOffered(request: Request): boolean {
     offered(context.environment, context.phaseOf("editorCustomization"))
   );
 }
+
+/** この環境で、版にメモを付けられるか (#1566 / ADR 1566)。見せるのも書くのも、これに従う。 */
+export function revisionNotesOffered(request: Request): boolean {
+  const context = siteContext(request);
+  return (
+    context !== null &&
+    offered(context.environment, context.phaseOf("revisionNotes"))
+  );
+}

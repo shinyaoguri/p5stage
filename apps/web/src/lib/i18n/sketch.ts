@@ -140,6 +140,11 @@ export const sketchMessages = defineMessages(
     nextMilestone: "Next milestone",
     submittedTo: (titles: string) => `Submitted to ${titles}`,
     titleSeparator: ", ",
+    // 版のメモ (#1566)
+    note: "Note on this revision",
+    addNote: "Add a note",
+    editNote: "Edit note",
+    noteFailed: "Couldn't save the note. Try again later",
     // 派生
     forkHeading: "Remix this sketch",
     forkFrom: "From: ",
@@ -392,6 +397,10 @@ export const sketchMessages = defineMessages(
     nextMilestone: "次の節目",
     submittedTo: (titles) => `${titles}に提出`,
     titleSeparator: "・",
+    note: "この版のメモ",
+    addNote: "メモを書く",
+    editNote: "メモを直す",
+    noteFailed: "メモを保存できませんでした。後でもう一度お試しください",
     forkHeading: "この作品から派生させる",
     forkFrom: "派生元　",
     forkName: "作品名",

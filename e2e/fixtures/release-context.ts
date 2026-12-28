@@ -48,6 +48,7 @@ export function releaseContext(
     personalCollections: null,
     followNotices: null,
     editorCustomization: null,
+    revisionNotes: null,
   } as const;
   return {
     environment: name,

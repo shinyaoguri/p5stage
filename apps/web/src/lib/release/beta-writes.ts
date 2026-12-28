@@ -57,6 +57,7 @@ export const API_WRITES: Readonly<Record<string, WritePlace>> = {
   "PUT /api/sketches/[id]/live/reactions": "anywhere",
   "POST /api/sketches/[id]/motion": "anywhere",
   "POST /api/sketches/[id]/report": "anywhere",
+  "PUT /api/sketches/[id]/revisions/[rev]/note": "anywhere",
   "POST /api/sketches/[id]/seal": "anywhere",
   "PUT /api/sketches/[id]/sessions/[seq]": "anywhere",
   "POST /api/sketches/[id]/sync": "anywhere",

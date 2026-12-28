@@ -55,6 +55,7 @@ import {
 } from "./live-client";
 import { ReactionFeed } from "./reaction-feed";
 import { ReactionPicker } from "./reaction-picker";
+import { fetchNotes, saveNote } from "./revision-notes";
 import { RestoreError, restoreRevision } from "./restore-revision";
 import {
   formatForViewer,
@@ -94,6 +95,7 @@ function historyEntries(root: HTMLElement): ScrubEntry[] {
       revision,
       createdAt,
       sessionEnd: link.dataset.sessionEnd !== undefined,
+      note: link.dataset.note,
     });
   }
   return entries;
@@ -148,7 +150,7 @@ async function fetchOlder(
   const entries: ScrubEntry[] = [];
   for (const item of body.revisions as unknown[]) {
     if (typeof item !== "object" || item === null) continue;
-    const { revision, createdAt, source, sessionEnd } = item as Record<
+    const { revision, createdAt, source, sessionEnd, note } = item as Record<
       string,
       unknown
     >;
@@ -158,6 +160,7 @@ async function fetchOlder(
       createdAt,
       source: source === "gist" ? "gist" : "copy",
       sessionEnd: sessionEnd === true,
+      note: typeof note === "string" ? note : undefined,
     });
   }
   return { entries, more: body.more === true };
@@ -317,6 +320,21 @@ export class SketchView {
       this.#root.dataset.sketchId ?? ""
     ).catch(() => []);
     this.#scrubber.setSubmissions(submissions);
+  }
+
+  /**
+   * 版のメモを書けるようにする (#1566)。見ているのが作者だと分かってから呼ぶ。今の文は共有キャッシュを
+   * 通さずに引き直す。引けなければ書かせない (古い文を直させると、新しい文を消す)。
+   */
+  async offerNotes(): Promise<void> {
+    const scrubber = this.#scrubber;
+    if (scrubber?.takesNotes !== true) return;
+    const sketchId = this.#root.dataset.sketchId ?? "";
+    const notes = await fetchNotes(sketchId).catch(() => null);
+    if (notes === null) return;
+    scrubber.offerNotes(notes, (revision, note) =>
+      saveNote(sketchId, revision, note)
+    );
   }
 
   /** 確かめてから戻す。戻せなければダイアログの中で理由を言い、開いたままにする。 */

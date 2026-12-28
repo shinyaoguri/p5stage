@@ -148,6 +148,21 @@ const SHOTS = [
       "作品ページの版のシークバーの節目 (390 — 長い題は詰める #915 / ADR 0915)",
   },
   {
+    file: "sketch-page-note.png",
+    caption:
+      "作品ページの版のシークバー — 作者のメモ。見出しの場所に出し、メモのある版には目盛りの下に点を打つ (1280 — #1566 / ADR 1566)",
+  },
+  {
+    file: "sketch-page-note-edit.png",
+    caption:
+      "作品ページの版のシークバー — 鉛筆を押すと、その場でメモを書ける (作者だけ — #1566)",
+  },
+  {
+    file: "sketch-page-note-narrow.png",
+    caption:
+      "作品ページの版のシークバーのメモ (390 — 長いメモは 2 行に詰める #1566)",
+  },
+  {
     file: "sketch-page-cards-motion.webp",
     caption:
       "作品ページの札の出し入れ (動き) — 開いた直後は版と反応の札が出ていて、しばらく触らないと消える。作品の上でポインタを動かすと出る (#505)",
@@ -403,6 +418,42 @@ function scenes(): void {
     await page.screenshot({
       path: shotPath("sketch-page-milestones-narrow.png"),
     });
+
+    // 同じ作品で、作者のメモ (#1566)。長いメモは 2 行に詰まる。
+    const { revisions } = (await (
+      await page.request.get(`/api/sketches/${id}/revisions`)
+    ).json()) as { revisions: { revision: string }[] };
+    for (const [at, note] of [
+      [0, "棒を 8 本に"],
+      [
+        3,
+        "棒を 1 本ずつ足した。間は 20、幅は 50 にそろえて、画面の幅で数を決める",
+      ],
+    ] as const)
+      await page.request.put(
+        `/api/sketches/${id}/revisions/${revisions[at]?.revision}/note`,
+        { headers: { Origin: WEB_ORIGIN }, data: { note } }
+      );
+    await page.unroute(/\/submissions$/);
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator(".sketch-scrub-note")).toHaveCount(2);
+    await page.locator(".sketch-scrub-range").focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
+    await expect(page.locator(".sketch-scrub-caption")).toContainText(
+      "1 本ずつ"
+    );
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-note-narrow.png") });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("button", { name: "メモを直す" }).click();
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-note-edit.png") });
+    await page.keyboard.press("Escape");
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-note.png") });
   });
 
   test("作品ページの版のシークバー (左端の先) @shots", async ({

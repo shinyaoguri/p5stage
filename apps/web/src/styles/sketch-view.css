@@ -137,6 +137,98 @@
   font-size: var(--text-label);
 }
 
+/* 作者のメモ (#1566 / ADR 1566)。見出しの場所に出し、長ければ 2 行に詰める。 */
+.sketch-scrub-caption[data-note] {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sketch-scrub-caption[data-note]:is(:hover, :focus) {
+  -webkit-line-clamp: none;
+}
+
+.sketch-scrub-caption[data-note]:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+}
+
+.sketch-scrub-head {
+  display: flex;
+  gap: var(--unit);
+  align-items: start;
+}
+
+/* 下の吹き出し (時刻) と詰まらせない。 */
+.sketch-scrub-head:has([data-note]),
+.sketch-note-form {
+  margin-bottom: 4px;
+}
+
+.sketch-scrub-head[hidden] {
+  display: none;
+}
+
+.sketch-scrub-head .sketch-scrub-caption {
+  flex: 1;
+  min-width: 0;
+}
+
+.sketch-note-edit {
+  flex: none;
+  padding: 4px;
+  margin: -4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sketch-note-edit[hidden] {
+  display: none;
+}
+
+.sketch-note-edit svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.sketch-note-edit:hover {
+  color: var(--fg);
+}
+
+.sketch-note-edit:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+/* 指では、見た目を変えずに押せる範囲だけ広げる。 */
+@media (pointer: coarse) {
+  .sketch-note-edit {
+    padding: 12px;
+    margin: -12px;
+  }
+}
+
+.sketch-note-form .field {
+  width: 100%;
+}
+
+.sketch-note-form .field:focus-visible {
+  outline-offset: 0;
+}
+
+.sketch-note-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-label);
+}
+
 /* つまみの列と、両端の「前後の節目へ」(#915 / ADR 0915)。 */
 .sketch-scrub-row {
   display: flex;
@@ -266,6 +358,20 @@
   transform: translateX(-50%);
 }
 
+/* メモのある版。目盛りの下の四角い点。 */
+.sketch-scrub-note {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: calc(
+    var(--scrub-thumb) / 2 + var(--scrub-pos) * (100% - var(--scrub-thumb))
+  );
+  width: 5px;
+  height: 5px;
+  background: var(--fg);
+  transform: translateX(-50%);
+}
+
+.sketch-scrub-note[data-current],
 .sketch-scrub-mark[data-current] {
   background: var(--accent);
 }

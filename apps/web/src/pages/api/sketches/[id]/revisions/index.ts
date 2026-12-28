@@ -4,7 +4,7 @@
  * `GET /api/sketches/:id/revisions?before=<sha>&limit=<n>` →
  * `{ revisions: [{ revision, createdAt, source }], more }` (新しい順、`before` より古いもの。
  * `source` は `copy` (p5stage のコピー) か `gist` (作者の Gist — 時刻はコミット時刻)。編集の回の
- * 終わりの版には `sessionEnd: true` が付く)。
+ * 終わりの版には `sessionEnd: true`、作者のメモのある版には `note` が付く)。
  *
  * 作品ページのシークバーが左端の先を取りに来る (#702)。台帳の窓 (最新 N 版) の中は台帳から、
  * その先は作者の Gist の一覧から並べる (`lib/sketches/older-revisions.ts`)。
@@ -16,6 +16,7 @@ import type { APIRoute } from "astro";
 
 import { jsonError } from "../../../../../lib/http/api";
 import { liveAccess, liveSeenBy } from "../../../../../lib/live/release";
+import { revisionNotesOffered } from "../../../../../lib/release/access";
 import { isSketchId } from "../../../../../lib/sketches/id";
 import {
   defaultOlderRevisionsDeps,
@@ -26,6 +27,7 @@ import {
   listableGistId,
   OLDER_REVISIONS_PAGE_LIMIT,
 } from "../../../../../lib/sketches/revision-view";
+import { notesOf } from "../../../../../lib/sketches/revision-notes";
 import { sessionEnds } from "../../../../../lib/sketches/session-ends";
 import { getSketch } from "../../../../../lib/sketches/store";
 
@@ -73,11 +75,13 @@ export const GET: APIRoute = async ({ params, url, request }) => {
     return jsonError(503, "revision_unavailable", "今はこの版を開けません");
   }
 
-  const ends = await sessionEnds(
-    env.DB,
-    sketch.id,
-    list.entries.map((entry) => entry.revision)
-  );
+  const listed = list.entries.map((entry) => entry.revision);
+  const [ends, notes] = await Promise.all([
+    sessionEnds(env.DB, sketch.id, listed),
+    revisionNotesOffered(request)
+      ? notesOf(env.DB, gistId, listed)
+      : new Map<string, string>(),
+  ]);
   return Response.json(
     {
       revisions: list.entries.map((entry) => ({
@@ -85,6 +89,9 @@ export const GET: APIRoute = async ({ params, url, request }) => {
         createdAt: entry.createdAt,
         source: entry.source,
         ...(ends.has(entry.revision) ? { sessionEnd: true } : {}),
+        ...(notes.has(entry.revision)
+          ? { note: notes.get(entry.revision) }
+          : {}),
       })),
       more: list.more,
     },

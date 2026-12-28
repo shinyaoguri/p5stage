@@ -59,6 +59,7 @@ import {
 } from "./gist-rebase";
 import { mergeSketchFiles } from "./merge-files";
 import { recordRevisionStatements } from "./revision-log";
+import { moveNotes } from "./revision-notes";
 import { putRevision, RevisionReader } from "./revision-store";
 
 /**
@@ -621,6 +622,7 @@ function resolveStatements(
       )
       .bind(gistId, map),
     ...moveEditSessions(db, gistId, map),
+    moveNotes(db, gistId, map),
     ...(added === null
       ? []
       : [
