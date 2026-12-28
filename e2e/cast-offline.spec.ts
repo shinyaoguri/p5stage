@@ -4,7 +4,7 @@
  * 続いていることは、出力窓に実際に出ている画素と、作品の文書に付けた印 (作り直されると消える) で見る。
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -26,10 +26,16 @@ const RED = "255,0,0";
 const BLUE = "0,0,255";
 const BLACK = "0,0,0";
 
-/** 2x1 の PNG。左が赤・右が青。 */
-const DOT_PNG = readFileSync(
-  fileURLToPath(new URL("fixtures/dot.png", import.meta.url))
-);
+/**
+ * 2x1 の PNG。左が赤・右が青。
+ *
+ * 後ろに足すのは、種の `dot.png` と sha256 を分けるため。種の実体をログインする人が持つと、
+ * 「所有していないアセットは配信に載らない」(`delivery-manifest.spec.ts`) が同じサーバで崩れる。
+ */
+const DOT_PNG = Buffer.concat([
+  readFileSync(fileURLToPath(new URL("fixtures/dot.png", import.meta.url))),
+  randomBytes(16),
+]);
 
 /** 赤で始まり、g を押すと初めて素材を読んで、その右半分の青で塗る。外部とも通信する。 */
 const LATE_ASSET = `

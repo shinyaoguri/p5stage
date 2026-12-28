@@ -65,6 +65,7 @@ export function showSketchIdInUrl(id: string): void {
   // 保存前の新規の印は外す。作品の置き場へ移ったので、もう指す先が無い (ADR 0113 決定 1)。
   url.searchParams.delete(DRAFT_PARAM);
   url.searchParams.delete(NEW_PARAM);
+  url.searchParams.delete(BACKSTAGE_PARAM);
   window.history.replaceState(null, "", url.href);
 }
 
@@ -93,6 +94,16 @@ const NEW_PARAM = "new";
  * `/edit` は書きかけを黙って戻す (閉じたタブの書きかけの受け皿 — ADR 0113 決定 5)。
  */
 export const NEW_SKETCH_PATH = `/edit?${NEW_PARAM}`;
+
+/** 保存前の新規が、エディタに当てる初めてのスケッチである印 (#491)。作品にすると外れる。 */
+const BACKSTAGE_PARAM = "backstage";
+
+/** エディタに当てる初めてのスケッチを書き始める URL。 */
+export const NEW_BACKSTAGE_PATH = `/edit?${NEW_PARAM}&${BACKSTAGE_PARAM}`;
+
+export function isNewBackstage(search: string): boolean {
+  return new URLSearchParams(search).has(BACKSTAGE_PARAM);
+}
 
 /**
  * URL が保存前の新規について何を求めているか (ADR 0113)。作品を指していれば (`?sketch=`)

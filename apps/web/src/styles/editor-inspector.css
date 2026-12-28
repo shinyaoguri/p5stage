@@ -270,6 +270,19 @@ html[data-layout="split"] #editor-root {
   padding: 0;
 }
 #share-menu .share-actions,
+.inspect-backstage:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--unit);
+  align-items: center;
+}
+.inspect-backstage p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.inspect-backstage p:empty {
+  display: none;
+}
 .inspect-links:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);

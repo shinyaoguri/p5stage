@@ -69,6 +69,17 @@
   margin-top: 0.25rem;
 }
 
+.confirm-dialog-code {
+  max-height: 40dvh;
+  margin: 0.75rem 0 0;
+  padding: 0.75rem;
+  overflow: auto;
+  border: var(--stroke-rule) solid var(--rule);
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .app-field {
   display: block;
   margin-bottom: 1rem;

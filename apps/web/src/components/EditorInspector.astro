@@ -26,6 +26,12 @@ import "../styles/sketch-info-panel.css";
 import "../styles/editor-inspector.css";
 import "../styles/editor-tools.css";
 
+interface Props {
+  /** エディタに本人のスケッチを当てられる環境か (#491)。 */
+  customizable: boolean;
+}
+
+const { customizable } = Astro.props;
 const { locale } = Astro.locals;
 const t = editorMessages(locale);
 const saving = savingMessages(locale);
@@ -121,6 +127,20 @@ const views = [
     <div id="share-menu">
       <div class="menu-body"></div>
     </div>
+    {/* 作品からエディタに当てるもの (#491)。backstage か、動いていない editor.js があるときだけ出す。 */}
+    {customizable && (
+      <div id="backstage" class="inspect-backstage" hidden>
+        <p id="backstage-state"></p>
+        <button
+          type="button"
+          class="button button-dense"
+          id="backstage-script"
+          hidden
+        >
+          {t.backstageScript}
+        </button>
+      </div>
+    )}
     <SketchEditDrawer />
     <div id="sketch-info" role="group" aria-label={saving.sketchInfo}>
       <div id="sketch-info-unsaved" hidden>
@@ -292,6 +312,12 @@ const views = [
           <span class="menu-item-label">{t.moreSettings}</span>
           <span aria-hidden="true">›</span>
         </button>
+        {customizable && (
+          <button type="button" class="menu-item" id="backstage-open">
+            <span class="menu-item-label">{t.backstage}</span>
+            <span aria-hidden="true">›</span>
+          </button>
+        )}
         <button type="button" class="menu-item" id="format-code">
           <span class="menu-item-label">{t.formatCode}</span>
           <kbd data-shortcut="format"></kbd>
