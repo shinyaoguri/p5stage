@@ -1931,8 +1931,17 @@ export function mountStageEditor(
     window.clearTimeout(noting);
     noting = window.setTimeout(note);
   }
+  // 描画で手一杯だと、数えるより先に次の操作が届く。2 つをまとめて数えないよう、始まる前に数える。
+  for (const start of ["pointerdown", "click", "keydown", "change"]) {
+    const before = () => {
+      if (noting !== 0) note();
+    };
+    root.addEventListener(start, before, true);
+    disposers.push(() => root.removeEventListener(start, before, true));
+  }
   function note() {
     window.clearTimeout(noting);
+    noting = 0;
     // 引いている間は覚えず、離したときに 1 回で覚える。
     if (gizmo?.dragging) return;
     if (!history.note(snapshot())) return;

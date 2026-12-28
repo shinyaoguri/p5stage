@@ -12,7 +12,7 @@ export const COLLECTION_PARAM = "collection";
 /** Cast を、会場の模型に映した様子から開く欄 (#1441)。値は見ない。 */
 export const SIMULATE_PARAM = "simulate";
 
-/** Cast を開いたときに選んでおく作品の欄 (#1110)。値は作品の ID。 */
+/** Cast を開いたときに選んでおく作品の欄 (#1110)。値は作品の ID。コレクションもあれば、その中の作品 (#1563)。 */
 export const WORK_PARAM = "work";
 
 /** 順に映す作品。 */

@@ -9,9 +9,14 @@
  */
 
 import { siteMessages } from "../../lib/i18n/site";
-import { LIKES_PATH, userPath } from "../../lib/sketches/content";
+import {
+  FOLLOWING_PATH,
+  LIKES_PATH,
+  userPath,
+} from "../../lib/sketches/content";
 import { STUDIOS_PATH } from "../../lib/studios/paths";
 import { buildConsentDialog } from "./consent-dialog";
+import { forgetNotices, NoticeBell } from "../notices/notice-bell";
 import { discardVisit } from "../stats/visits";
 import { pageLocale, pagePath } from "../ui/page-locale";
 import { DropdownMenu, makeMenuItem, makeMenuLink } from "../ui/menu";
@@ -40,6 +45,8 @@ export class SiteAccount {
   readonly #host: HTMLElement;
   readonly #t = siteMessages(pageLocale());
 
+  #bell: NoticeBell | null = null;
+
   constructor(host: HTMLElement) {
     this.#host = host;
   }
@@ -47,6 +54,8 @@ export class SiteAccount {
   /** ログイン状態を引いて描く。描き終えたら `data-ready` を立てる (E2E の待ち合わせ)。 */
   async refresh(): Promise<void> {
     const viewer = await currentViewer();
+    this.#bell?.stop();
+    this.#bell = null;
     this.#host.replaceChildren();
     if (viewer === null) this.#renderLogin();
     else if (viewer !== undefined) this.#renderViewer(viewer);
@@ -65,8 +74,18 @@ export class SiteAccount {
     for (const node of [button, consent]) this.#host.appendChild(node);
   }
 
-  /** ログイン中: アバターから開くメニューに、自分のページ・いいねした作品・スタジオ・ログアウト。 */
+  /** ログイン中: お知らせのベルと、アバターから開くメニュー。 */
   #renderViewer(viewer: Viewer): void {
+    // フォローとお知らせを出していない環境では、ヘッダーがこの印を付ける (#1561)。
+    const showNotices = this.#host.dataset.hideNotices === undefined;
+    if (showNotices) {
+      const bellHost = document.createElement("div");
+      this.#host.appendChild(bellHost);
+      this.#bell = new NoticeBell(bellHost, viewer.login);
+    }
+    const menuHost = document.createElement("div");
+    this.#host.appendChild(menuHost);
+
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "site-account-toggle";
@@ -83,7 +102,7 @@ export class SiteAccount {
       toggle.textContent = viewer.login;
     }
 
-    const menu = new DropdownMenu(this.#host, toggle, {
+    const menu = new DropdownMenu(menuHost, toggle, {
       id: "site-account-menu",
       label: this.#t.account,
       labelFor: (open) =>
@@ -108,6 +127,15 @@ export class SiteAccount {
     likes.removeAttribute("target");
     likes.removeAttribute("rel");
 
+    const following = makeMenuLink({
+      label: this.#t.following,
+      icon: "following",
+    });
+    following.href = pagePath(FOLLOWING_PATH);
+    following.removeAttribute("target");
+    following.removeAttribute("rel");
+    following.hidden = !showNotices;
+
     // 自分のスタジオ (#207 / #282)。中身はセッションの本人で引くので、これも誰でも同じ URL。
     const studios = makeMenuLink({ label: this.#t.studios, icon: "studio" });
     studios.href = pagePath(STUDIOS_PATH);
@@ -122,7 +150,7 @@ export class SiteAccount {
 
     // スタジオを提供していない環境では、ヘッダーがこの印を付ける (#1172)。
     studios.hidden = this.#host.dataset.hideStudios !== undefined;
-    for (const node of [who, mine, likes, studios, logout]) {
+    for (const node of [who, mine, likes, following, studios, logout]) {
       menu.body.appendChild(node);
     }
   }
@@ -130,6 +158,7 @@ export class SiteAccount {
   async #logout(): Promise<void> {
     // 研究用の記録の訪問は、次にログインする人へ引き継がない (ADR 0815 決定 5)。
     discardVisit();
+    forgetNotices();
     try {
       // 同一オリジンへの POST。サーバ側は Origin / Sec-Fetch-Site を見る (ADR 0008)。
       await fetch("/api/auth/logout", { method: "POST" });

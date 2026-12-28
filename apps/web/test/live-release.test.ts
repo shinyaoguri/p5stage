@@ -328,6 +328,7 @@ const HANDLERS: Record<string, "view" | "broadcast" | "none"> = {
   "GET [id]/head.ts": "view",
   "GET [id]/revisions/[rev].ts": "view",
   "GET [id]/revisions/index.ts": "view",
+  "GET [id]/submissions.ts": "view",
   "POST [id]/fork.ts": "view",
   "PUT [id]/like.ts": "view",
   "DELETE [id]/like.ts": "view",

@@ -164,7 +164,9 @@
 }
 
 .sketch-page:has(#sketch-scrub:not([hidden])) {
-  --sketch-scrub-height: 4.5rem;
+  /* 前後の節目へ飛ぶボタン (#915) が、つまみの列より下へはみ出す分。 */
+  --sketch-scrub-overhang: calc((var(--toolbar-btn-size) - 12px) / 2);
+  --sketch-scrub-height: calc(4.5rem + var(--sketch-scrub-overhang));
 }
 
 /*

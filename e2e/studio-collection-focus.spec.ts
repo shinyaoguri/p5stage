@@ -26,6 +26,7 @@
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { createStage } from "./cast-stage";
 import {
   openEditor,
   openInspector,
@@ -35,7 +36,9 @@ import {
   typeIntoEditor,
   waitForSeal,
 } from "./helpers";
+import { WEB_ORIGIN } from "./origins";
 import { sketchRunOrigin } from "./sketch-origins";
+import { exhibition } from "./stage-example";
 import {
   closeSaved,
   addCollection,
@@ -173,6 +176,8 @@ test.describe("コレクションのページで 1 本を大きく見る", () =>
     await tile(1).click();
     await expect(focusView(page)).toBeVisible();
     await expect(page).toHaveURL(collectionUrl);
+    // ステージの指定が無いので、模擬投影の入口は無い (#1563)。
+    await expect(part(page, "simulate")).toBeHidden();
     await expect(part(page, "title")).toHaveText("二つ目の見本");
     await expect(part(page, "author")).toHaveText("@e2e-user");
     await expect(part(page, "position")).toHaveText("2 / 3");
@@ -422,7 +427,11 @@ test.describe("コレクションのページで 1 本を大きく見る", () =>
     await gotoStudio(page, id);
     await waitForSeal(page, puzzle);
     await waitForSeal(page, sample);
-    await addCollection(page, { title: "出題" });
+    const stage = await createStage(page, "教室の壁", exhibition);
+    await addCollection(page, {
+      title: "出題",
+      stage: `${WEB_ORIGIN}/stages/${stage}`,
+    });
     const cid =
       (await collection(page, "出題").getAttribute("data-collection-id")) ?? "";
     await pick(page, id, cid, puzzle, true);
@@ -452,6 +461,8 @@ test.describe("コレクションのページで 1 本を大きく見る", () =>
       await expect(part(member, "code")).toBeHidden();
       await expect(part(member, "file")).toHaveText("");
       await expect(part(member, "link")).toBeHidden();
+      // 見る人が映せない作品には、模擬投影の入口を出さない (#1563)。
+      await expect(part(member, "simulate")).toBeHidden();
       await expect(focusView(member)).not.toContainText("background(66)");
       await expect(member.locator(`a[href*="${puzzle}"]`)).toHaveCount(0);
 
@@ -462,6 +473,7 @@ test.describe("コレクションのページで 1 本を大きく見る", () =>
       await expect(part(member, "file")).toContainText("background(77)");
       await expect(part(member, "code-hidden-mark")).toBeHidden();
       await expect(part(member, "link")).toBeVisible();
+      await expect(part(member, "simulate")).toBeVisible();
       // 戻ると、また伏せる (前の作品のコードを残さない)。
       await part(member, "prev").click();
       await expect(part(member, "title")).toHaveText("動きの出題");

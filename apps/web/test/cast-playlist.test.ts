@@ -56,6 +56,17 @@ describe("順に映す", () => {
     expect(list.index).toBe(0);
   });
 
+  it("選んでおいた作品から映し始め、その続きへ進む (#1563)", async () => {
+    const { list, asked, pass } = setUp("abc", { seconds: { b: 30 } });
+    list.cue("b");
+    expect(list.index).toBe(-1);
+    list.play();
+    await pass(29);
+    expect(asked).toEqual(["b"]);
+    await pass(1);
+    expect(asked).toEqual(["b", "c"]);
+  });
+
   it("手で替えたら、その作品から数え直す。一時停止中は替わらない", async () => {
     const { list, pass, shown } = setUp("abc");
     list.play();

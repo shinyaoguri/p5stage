@@ -93,7 +93,7 @@ function refusalOf(status: number, body: unknown): Refusal {
 }
 
 /** 答えを待つ上限。回線が半端に切れると、エラーも返らずに待ち続ける (#835)。 */
-const API_TIMEOUT_MS = 20_000;
+export const API_TIMEOUT_MS = 20_000;
 
 const collectionQuery = (from: string | null): string =>
   from === null ? "" : `?${COLLECTION_PARAM}=${encodeURIComponent(from)}`;

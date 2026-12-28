@@ -19,11 +19,15 @@
  * 最初に並ぶのは SSR の最新 20 件 (ADR 0062)。**つまみが左端に来たら、さらに古い版の一覧を
  * 取りに行って左へ伸ばす** (#702 / ADR 0109 決定 6)。取るのは一覧 (SHA と時刻) だけで、
  * 中身は今までどおり止まった位置の版だけ取る。
+ *
+ * 両端のボタンは、前後の節目 (編集の回の終わり・提出した版) へ飛ぶ (#915 / ADR 0915)。前の節目が
+ * 並んでいる中に無ければ、見つかるまで左へ伸ばしてから飛ぶ。
  */
 
 import { sketchMessages } from "../../lib/i18n/sketch";
 import { pageLocale } from "../ui/page-locale";
 import {
+  neighborMilestone,
   prependOlder,
   revisionFromSearch,
   scrubPosition,
@@ -110,11 +114,17 @@ export class RevisionScrubber {
   readonly #caption: HTMLElement;
   readonly #track: HTMLElement;
   readonly #range: HTMLInputElement;
+  /** 前後の節目へ飛ぶボタン。HTML にあるものを使う (絵を JS に載せない — ADR 0149)。 */
+  readonly #previous: HTMLButtonElement | null;
+  readonly #next: HTMLButtonElement | null;
+  /** ボタンで飛んだ先の読み上げ。つまみにフォーカスが無いので、値の変化は読まれない。 */
+  readonly #announcer: HTMLElement;
   readonly #ticks: HTMLElement;
   readonly #bubble: HTMLElement;
   readonly #bubbleTime: HTMLTimeElement;
   readonly #bubbleSha: HTMLElement;
   readonly #bubbleTag: HTMLElement;
+  readonly #bubbleSubmission: HTMLElement;
 
   #timeline: ScrubEntry[];
   #codeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -123,12 +133,18 @@ export class RevisionScrubber {
   #shown: string;
   /** 左の先にまだ版がありうるか。 */
   #more: boolean;
-  /** 左の先を取っている最中。 */
-  #loadingOlder = false;
+  /** 左の先を取っている最中。取れて左へ伸びたら true になる。 */
+  #loadingOlder: Promise<boolean> | null = null;
   /** 左の先が最後に取れなかった時刻。 */
   #olderFailedAt: number | null = null;
   /** 開けなかった版で止まった (次に動かすまで見出しで知らせる)。 */
   #refused = false;
+  /** 提出した版と、出した先の題。見る人が見られるものだけ (`setSubmissions`)。 */
+  #submissions: ReadonlyMap<string, readonly string[]> = new Map();
+  /** 閲覧者がつまみを動かした回数。前の節目を探している間に動かしたら、飛ぶのをやめる。 */
+  #moves = 0;
+  /** 前の節目を探して左へ伸ばせなかった (次に動かすまで見出しで知らせる)。 */
+  #backFailed = false;
 
   constructor(host: HTMLElement, options: RevisionScrubberOptions) {
     this.#host = host;
@@ -168,17 +184,34 @@ export class RevisionScrubber {
     this.#bubbleTag = document.createElement("span");
     this.#bubbleTag.className = "sketch-scrub-tag";
     this.#bubbleTag.textContent = t.latest;
+    this.#bubbleSubmission = document.createElement("span");
+    this.#bubbleSubmission.className = "sketch-scrub-submission";
     this.#bubble.replaceChildren(
       this.#bubbleTime,
       this.#bubbleSha,
+      this.#bubbleSubmission,
       this.#bubbleTag
     );
 
+    this.#previous = host.querySelector('button[data-milestone="previous"]');
+    this.#next = host.querySelector('button[data-milestone="next"]');
+    this.#previous?.addEventListener("click", () => void this.#goBack());
+    this.#next?.addEventListener("click", () => this.#goForward());
+    this.#announcer = document.createElement("span");
+    this.#announcer.className = "sketch-scrub-announcer";
+    this.#announcer.setAttribute("role", "status");
+
     track.replaceChildren(this.#ticks, this.#range, this.#bubble);
-    host.replaceChildren(caption, track);
+    const row = document.createElement("div");
+    row.className = "sketch-scrub-row";
+    for (const part of [this.#previous, track, this.#next]) {
+      if (part !== null) row.appendChild(part);
+    }
+    host.replaceChildren(caption, row, this.#announcer);
 
     this.#layout();
     this.#setIndex(this.#indexOf(options.viewing));
+    this.#updateSkips();
     host.hidden = false;
 
     window.addEventListener("popstate", () => this.#onPopState());
@@ -187,6 +220,11 @@ export class RevisionScrubber {
   /** 最新の版 (右端)。 */
   get head(): string {
     return this.#timeline[this.#timeline.length - 1]?.revision ?? "";
+  }
+
+  /** つまみが指している版。中身を取っている間は、画面に出ている版と違う。 */
+  get pointed(): string | null {
+    return this.#current();
   }
 
   /** 並んでいるその版 (時刻と出どころ)。並んでいなければ null。 */
@@ -202,12 +240,34 @@ export class RevisionScrubber {
    */
   setTimeline(timeline: readonly ScrubEntry[], follow: boolean): void {
     const viewing = this.#current();
+    // 右へ足した分、左端が溢れて落ちた。落ちた版は、また左へ伸ばせば出る。
+    if (timeline[0]?.revision !== this.#timeline[0]?.revision) {
+      this.#more = this.#options.loadOlder !== undefined;
+    }
     this.#timeline = [...timeline];
     this.#layout();
     this.#setIndex(
       follow ? this.#timeline.length - 1 : this.#indexOf(viewing ?? "")
     );
     this.#updateCaption();
+  }
+
+  /**
+   * 提出した版の印を付ける (#915)。印は見る人によって違うので、HTML には無く後から届く。
+   * 並んでいない (まだ読み込んでいない) 版のものは、左へ伸ばしたときに出る。
+   */
+  setSubmissions(
+    submissions: Iterable<{ readonly revision: string; readonly title: string }>
+  ): void {
+    const byRevision = new Map<string, string[]>();
+    for (const { revision, title } of submissions) {
+      const titles = byRevision.get(revision);
+      if (titles === undefined) byRevision.set(revision, [title]);
+      else titles.push(title);
+    }
+    this.#submissions = byRevision;
+    this.#layout();
+    this.#describe();
   }
 
   /** 最新の版へ戻す (帯の「最新の版へ」)。 */
@@ -217,12 +277,67 @@ export class RevisionScrubber {
 
   /** その版へ動かす (履歴の一覧から選んだ — #712)。並んでいなければ最新へ。 */
   goTo(revision: string): void {
+    this.#moved();
     this.#setIndex(this.#indexOf(revision));
     this.#picked();
-    this.#refused = false;
     this.#maybeLoadOlder();
     this.#updateCaption();
     this.#commit(true);
+  }
+
+  /**
+   * 前の節目へ飛ぶ。並んでいる中に無ければ、見つかるまで左へ伸ばす。いちばん古い版まで
+   * 来ても無ければ、そこ (書き始め) へ飛ぶ。取れなければ動かず、見出しが知らせる。
+   */
+  async #goBack(): Promise<void> {
+    this.#moved();
+    const moves = this.#moves;
+    for (;;) {
+      const at = Number(this.#range.value);
+      const target = neighborMilestone(
+        this.#timeline,
+        this.#submissions,
+        at,
+        -1
+      );
+      if (target !== null) return this.#jump(target);
+      if (!this.#more) {
+        if (at > 0) this.#jump(0);
+        return;
+      }
+      const extended = await this.#loadOlder();
+      if (moves !== this.#moves) return;
+      if (!extended && this.#more) {
+        this.#backFailed = true;
+        this.#updateCaption();
+        return;
+      }
+    }
+  }
+
+  /** 次の節目へ飛ぶ。右端 (最新) はいつも節目なので、並んでいる中に必ずある。 */
+  #goForward(): void {
+    const target = neighborMilestone(
+      this.#timeline,
+      this.#submissions,
+      Number(this.#range.value),
+      1
+    );
+    if (target !== null) this.#jump(target);
+  }
+
+  #jump(index: number): void {
+    const revision = this.#timeline[index]?.revision;
+    if (revision === undefined) return;
+    this.goTo(revision);
+    this.#announcer.textContent = this.#range.getAttribute("aria-valuetext");
+  }
+
+  /** 閲覧者が動かした。前の操作の知らせと、探している途中の節目を片付ける。 */
+  #moved(): void {
+    this.#moves += 1;
+    this.#refused = false;
+    this.#backFailed = false;
   }
 
   /** 閲覧者がつまみの位置の版を選んだ。 */
@@ -257,6 +372,17 @@ export class RevisionScrubber {
         if (sessionEnd) tick.dataset.sessionEnd = "1";
         tick.style.setProperty("--scrub-pos", String(position));
         return tick;
+      }),
+      ...this.#timeline.flatMap(({ revision }, index) => {
+        if (!this.#submissions.has(revision)) return [];
+        const mark = document.createElement("span");
+        mark.className = "sketch-scrub-mark";
+        mark.dataset.revision = revision;
+        mark.style.setProperty(
+          "--scrub-pos",
+          String(scrubPosition(index, count))
+        );
+        return [mark];
       })
     );
   }
@@ -270,59 +396,92 @@ export class RevisionScrubber {
   #updateCaption(): void {
     const atLeft = Number(this.#range.value) === 0;
     let text: string = CAPTION.idle;
-    if (this.#loadingOlder) text = CAPTION.loading;
+    if (this.#loadingOlder !== null) text = CAPTION.loading;
     else if (this.#refused) text = CAPTION.unavailable;
-    else if (atLeft && this.#olderFailedAt !== null) text = CAPTION.failed;
-    else if (atLeft && !this.#more && this.#options.loadOlder !== undefined) {
+    else if (this.#olderFailedAt !== null && (atLeft || this.#backFailed)) {
+      text = CAPTION.failed;
+    } else if (atLeft && !this.#more && this.#options.loadOlder !== undefined) {
       text = CAPTION.end;
     }
     if (this.#caption.textContent !== text) this.#caption.textContent = text;
-    if (this.#loadingOlder) this.#track.dataset.loading = "1";
+    if (this.#loadingOlder !== null) this.#track.dataset.loading = "1";
     else delete this.#track.dataset.loading;
+    this.#updateSkips();
   }
 
   /**
-   * つまみが左端に来た。まだ先がありうるなら、左端の版より古い版の一覧を取って左へ足す。
+   * 行き先の無いボタンを押せない姿にする。`disabled` にはしない — 端に着いたとたんに
+   * フォーカスが外れ、キーボードで戻る操作を続けられなくなる。
+   */
+  #updateSkips(): void {
+    const at = Number(this.#range.value);
+    this.#previous?.setAttribute(
+      "aria-disabled",
+      String(at === 0 && !this.#more)
+    );
+    this.#next?.setAttribute(
+      "aria-disabled",
+      String(at === this.#timeline.length - 1)
+    );
+  }
+
+  /** つまみが左端に来た。まだ先がありうるなら左へ伸ばす。 */
+  #maybeLoadOlder(): void {
+    if (this.#more && Number(this.#range.value) === 0) void this.#loadOlder();
+  }
+
+  /**
+   * 左端の版より古い版の一覧を取って左へ足す。伸びたら true。取っている最中なら、それを待つ。
+   * 取れなかった直後は取り直さない。
    *
    * 取っている間も動かせる。取れたら並べ直し、つまみは**同じ版の上**に残す (位置は右へずれる)。
    */
-  #maybeLoadOlder(): void {
+  #loadOlder(): Promise<boolean> {
+    if (this.#loadingOlder !== null) return this.#loadingOlder;
     const loadOlder = this.#options.loadOlder;
-    if (loadOlder === undefined || !this.#more || this.#loadingOlder) return;
-    if (Number(this.#range.value) !== 0) return;
-    if (
-      this.#olderFailedAt !== null &&
-      Date.now() - this.#olderFailedAt < OLDER_RETRY_MS
-    ) {
-      return;
-    }
     const oldest = this.#timeline[0]?.revision;
-    if (oldest === undefined) return;
+    const failedJustNow =
+      this.#olderFailedAt !== null &&
+      Date.now() - this.#olderFailedAt < OLDER_RETRY_MS;
+    if (loadOlder === undefined || oldest === undefined || failedJustNow) {
+      return Promise.resolve(false);
+    }
 
-    this.#loadingOlder = true;
-    this.#updateCaption();
-    loadOlder(oldest).then(
+    const loading = loadOlder(oldest).then(
       (page) => {
-        this.#loadingOlder = false;
+        this.#loadingOlder = null;
         this.#olderFailedAt = null;
-        const next = prependOlder(this.#timeline, page.entries);
-        // 何も足せなかったのに「まだある」と言われても、同じ左端で取り続けない。
-        this.#more = page.more && next.length > this.#timeline.length;
-        if (next.length > this.#timeline.length) {
-          const viewing = this.#current();
-          this.#timeline = next;
-          this.#layout();
-          this.#setIndex(this.#indexOf(viewing ?? ""));
-          this.#options.onExtend?.(this.#timeline);
-        }
+        const extended = this.#extend(oldest, page);
         this.#updateCaption();
+        return extended;
       },
       () => {
-        this.#loadingOlder = false;
+        this.#loadingOlder = null;
         this.#olderFailedAt = Date.now();
         this.#updateCaption();
+        return false;
       }
     );
+    this.#loadingOlder = loading;
+    this.#updateCaption();
+    return loading;
+  }
+
+  /** `oldest` より古い版を左へ足す。伸びたら true。 */
+  #extend(oldest: string, page: OlderPage): boolean {
+    // 取っている間に作者が保存し、左端が溢れて落ちた。足すと間が抜けるので、今の左端から取り直す。
+    if (this.#timeline[0]?.revision !== oldest) return true;
+    const next = prependOlder(this.#timeline, page.entries);
+    const extended = next.length > this.#timeline.length;
+    // 何も足せなかったのに「まだある」と言われても、同じ左端で取り続けない。
+    this.#more = page.more && extended;
+    if (!extended) return false;
+    const viewing = this.#current();
+    this.#timeline = next;
+    this.#layout();
+    this.#setIndex(this.#indexOf(viewing ?? ""));
+    this.#options.onExtend?.(this.#timeline);
+    return true;
   }
 
   /** 吹き出しと読み上げの値を今のつまみの位置に合わせる。 */
@@ -337,13 +496,29 @@ export class RevisionScrubber {
     this.#bubbleTime.textContent = when;
     this.#bubbleSha.textContent = entry.revision.slice(0, 7);
     this.#bubbleTag.hidden = !isHead;
+    // 提出した版では、SHA の代わりに出した先を言う (狭い幅で 1 行に収める)。
+    const titles = this.#submissions.get(entry.revision);
+    const submitted =
+      titles === undefined
+        ? null
+        : t.submittedTo(titles.join(t.titleSeparator));
+    this.#bubbleSubmission.textContent = submitted;
+    this.#bubbleSubmission.hidden = submitted === null;
+    this.#bubbleSha.hidden = submitted !== null;
+    for (const mark of this.#ticks.querySelectorAll<HTMLElement>(
+      ".sketch-scrub-mark"
+    )) {
+      if (mark.dataset.revision === entry.revision) mark.dataset.current = "1";
+      else delete mark.dataset.current;
+    }
     this.#host.style.setProperty(
       "--scrub-pos",
       String(scrubPosition(index, this.#timeline.length))
     );
+    const at = isHead ? t.latestAt(when) : when;
     this.#range.setAttribute(
       "aria-valuetext",
-      isHead ? t.latestAt(when) : when
+      submitted === null ? at : `${at} ${submitted}`
     );
   }
 
@@ -356,9 +531,9 @@ export class RevisionScrubber {
 
   /** つまみが動いている。吹き出しはすぐ、中身は止まってから。 */
   #onInput(): void {
+    this.#moved();
     this.#describe();
     this.#picked();
-    this.#refused = false;
     this.#maybeLoadOlder();
     this.#updateCaption();
     this.#clearTimers();
@@ -374,9 +549,9 @@ export class RevisionScrubber {
 
   /** 離した (キーボードなら 1 段動かした)。待たずに実行まで済ませる。 */
   #onChange(): void {
+    this.#moved();
     this.#picked();
     this.#clearTimers();
-    this.#refused = false;
     this.#maybeLoadOlder();
     this.#updateCaption();
     this.#commit(true);
@@ -438,7 +613,9 @@ export class RevisionScrubber {
       window.location.reload();
       return;
     }
+    this.#moved();
     this.#setIndex(index);
+    this.#updateCaption();
     this.#commit(false);
   }
 }

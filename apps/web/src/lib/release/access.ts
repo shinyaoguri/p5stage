@@ -41,7 +41,7 @@ export type CastOperation = "cast.view" | "cast.perform";
 export type CollectionOperation = "collection.view" | "collection.edit";
 
 /** フォローする・お知らせを読む (#1558)。どちらも本人の操作。 */
-export type NoticeOperation = "notice.use";
+export type NoticeOperation = "notice.view" | "notice.use";
 
 /** 判定に使う利用者。確かめ終えたセッションの一部で、`ActiveSession` をそのまま渡せる。 */
 export type ReleaseSession = { readonly user: { readonly id: number } };
@@ -157,6 +157,8 @@ export function canUseOperation(
       return (
         id !== undefined && offered(environment, phaseOf("personalCollections"))
       );
+    case "notice.view":
+      return offered(environment, phaseOf("followNotices"));
     case "notice.use":
       return id !== undefined && offered(environment, phaseOf("followNotices"));
     case "cast.view":

@@ -17,6 +17,7 @@ import type { StageScene } from "../apps/web/src/lib/stages/model";
 import {
   createStage,
   createWork,
+  fitsReady,
   mapBy,
   openConsole,
   openMappingSettings,
@@ -654,6 +655,7 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
     await loginAsSecondViewer(other);
     await relayCastApi(other);
     await other.goto(shared);
+    await fitsReady(other);
     await other.locator('[data-panel-toggle="mapping"]').click();
     await openMappingSettings(other);
     await expect(tool(other, "save-name")).toHaveValue("正面の壁");
@@ -695,6 +697,7 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
   });
   expect(updated.ok()).toBe(true);
   await page.reload();
+  await fitsReady(page);
   await page.locator('[data-panel-toggle="mapping"]').click();
   await expect(tool(page, "save-notice")).toContainText(
     "1 台の出力を元の形に戻しました"
@@ -706,6 +709,7 @@ test("保存した形は、開き直しても差し替えても同じ。ほか�
   await expect(tool(page, "save-notice")).toBeHidden();
   await expectKept(page);
   await page.reload();
+  await fitsReady(page);
   await page.locator('[data-panel-toggle="mapping"]').click();
   await expect(tool(page, "save-title")).toHaveText("正面の壁");
   await expect(tool(page, "save-notice")).toBeHidden();
@@ -732,6 +736,7 @@ test("別の画面で変わった形は上書きせず、読み直すか複製�
   const other = await page.context().newPage();
   await relayCastApi(other);
   await other.goto(page.url());
+  await fitsReady(other);
   await other.locator('[data-panel-toggle="mapping"]').click();
   await expect(tool(other, "save-title")).toHaveText("展示室");
   await moveTo(other, 200);
@@ -778,10 +783,49 @@ test("別の画面で変わった形は上書きせず、読み直すか複製�
   await expectKept(page);
   await expect(tool(page, "save-notice")).toBeHidden();
   await page.reload();
+  await fitsReady(page);
   await page.locator('[data-panel-toggle="mapping"]').click();
   await expect(tool(page, "save-title")).toHaveText("展示室");
   await point(page, "左上").focus();
   await expect(tool(page, "point-x")).toHaveValue("700");
+});
+
+test("保存した形を読み終えるまでは触れず、別のマッピングを増やさない (#1557)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const stage = await createStage(page, "展示室", {
+    ...exhibition,
+    projectors: [exhibition.projectors[0]!],
+  });
+  let hold = Promise.resolve();
+  await relayCastApi(page, (request) =>
+    /\/api\/cast\/mappings\?/.test(request.url()) ? hold : Promise.resolve()
+  );
+  await openConsole(page, stage);
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await movePoint(page, "左上", 100, 0);
+  await expectKept(page);
+
+  let release = () => {};
+  hold = new Promise((done) => (release = done));
+  await page.reload();
+  await page.locator('[data-panel-toggle="mapping"]').click();
+  await expect(tool(page, "save-title")).toHaveText("展示室");
+  await expect(tool(page, "output-tools")).toHaveJSProperty("inert", true);
+  await expect(tool(page, "saves")).toHaveJSProperty("inert", true);
+  release();
+  await fitsReady(page);
+  await point(page, "左上").focus();
+  await expect(tool(page, "point-x")).toHaveValue("100");
+  await setNumber(page, "point-x", 200);
+  await expectKept(page);
+  await expect(tool(page, "save-list").locator("option")).toHaveCount(1);
+
+  // ステージを開けなくても、手で合わせられる。
+  await openConsole(page, "none");
+  await expect(page.locator("#cast-stage")).toContainText("見つかりません");
 });
 
 test("開き直した後でも前の状態に戻せて、戻したこともやり直せる (#1535)", async ({

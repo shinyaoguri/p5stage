@@ -41,7 +41,9 @@ import {
   castCollectionRef,
   COLLECTION_PARAM,
   SIMULATE_PARAM,
+  WORK_PARAM,
 } from "../../../../../lib/cast/collection";
+import { canPerformEntry } from "../../../../../lib/cast/collection-works";
 import { castEntryOrigin } from "../../../../../lib/cast/release";
 import {
   stageMakePath,
@@ -331,6 +333,22 @@ const namesByUser = new Map(
     : []
 );
 
+/** 映すステージ (#1432)。限定公開の名前とリンクは所属者にだけ返る。 */
+const stage = Astro.locals.hideStages
+  ? null
+  : await loadCollectionStage(env.DB, collection.stageId, role);
+const cast = castEntryOrigin(Astro.request);
+/** このコレクションを、指定したステージで開いた Cast。 */
+const castHref =
+  cast !== null && stage?.kind === "stage"
+    ? `${cast}${localePath(Astro.locals.localeBase, "/")}?${new URLSearchParams(
+        {
+          stage: stage.id,
+          [COLLECTION_PARAM]: castCollectionRef(id, cid),
+        }
+      ).toString()}`
+    : null;
+
 /**
  * 大きく見る枠 (#918) に渡す値。格子と同じ順。
  *
@@ -379,6 +397,13 @@ try {
                   sketchId: sketch.id,
                 })
               ),
+        simulate:
+          castHref === null ||
+          tile.entry === null ||
+          !tile.entry.inProgram ||
+          !canPerformEntry(tile.entry, viewerId)
+            ? null
+            : `${castHref}&${WORK_PARAM}=${sketch.id}&${SIMULATE_PARAM}=1`,
         working: tile.working !== null,
         codeHidden: tile.entry !== null && codeHidden(tile.entry),
         playSeconds: tile.entry?.playSeconds ?? null,
@@ -388,22 +413,6 @@ try {
 } catch (error) {
   if (!(error instanceof OriginConfigError)) throw error;
 }
-
-/** 映すステージ (#1432)。限定公開の名前とリンクは所属者にだけ返る。 */
-const stage = Astro.locals.hideStages
-  ? null
-  : await loadCollectionStage(env.DB, collection.stageId, role);
-const cast = castEntryOrigin(Astro.request);
-/** このコレクションを、指定したステージで開いた Cast。 */
-const castHref =
-  cast !== null && stage?.kind === "stage"
-    ? `${cast}${localePath(Astro.locals.localeBase, "/")}?${new URLSearchParams(
-        {
-          stage: stage.id,
-          [COLLECTION_PARAM]: castCollectionRef(id, cid),
-        }
-      ).toString()}`
-    : null;
 
 /** このステージで映す作品を作り始めるときに、エディタへ引き継ぐもの (#1110)。 */
 const make: StageMake | null =
