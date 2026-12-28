@@ -75,14 +75,33 @@ function hold({
   }
 
   // 画面に出る時刻。種も操作の記録も「今」から作るので、撮った時刻がそのまま写る。
+  // 場面が決めた日時 (上演の日など) は「今」から離れているので、書き換えずに写す。
+  const DAY = 24 * 60 * 60 * 1000;
+  const recent = (year: string | undefined, monthDay: string): boolean => {
+    const now = Date.now();
+    const thisYear = new Date(now).getFullYear();
+    // 年の無い表記は、いちばん近い年のものとして読む (年末年始に撮ることもある)。
+    const years =
+      year === undefined ? [thisYear - 1, thisYear, thisYear + 1] : [year];
+    return years.some(
+      (each) => Math.abs(Date.parse(`${each}/${monthDay}`) - now) < 30 * DAY
+    );
+  };
   const steady = (text: string): string =>
     text
-      .replace(/\b\d{4}\/\d{1,2}\/\d{1,2}\b/g, "2026/12/10")
-      .replace(/(?<![\d/])\d{1,2}\/\d{1,2} \d{2}:\d{2}/g, "12/10 12:00")
-      .replace(/(?<=\/\d{1,2} )\d{2}:\d{2}/g, "12:00")
       .replace(
-        /\b[A-Z][a-z]{2} \d{1,2}(, \d{4})?, \d{2}:\d{2}/g,
-        "Dec 10$1, 12:00"
+        /(?<![\d/])(?:(\d{4})\/)?(\d{1,2}\/\d{1,2})( \d{2}:\d{2})?(?![\d/:])/g,
+        (found, year?: string, monthDay = "", time?: string) =>
+          (year ?? time) !== undefined && recent(year, monthDay)
+            ? `${year === undefined ? "" : "2026/"}12/10${time === undefined ? "" : " 12:00"}`
+            : found
+      )
+      .replace(
+        /\b([A-Z][a-z]{2} \d{1,2})(?:, (\d{4}))?, \d{2}:\d{2}/g,
+        (found, monthDay: string, year?: string) =>
+          recent(year, monthDay)
+            ? `Dec 10${year === undefined ? "" : ", 2026"}, 12:00`
+            : found
       );
   const visit = (root: Node): void => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

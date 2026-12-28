@@ -405,7 +405,14 @@ export async function saveMemberSketch(
   visibility: "public" | "unlisted" = "unlisted"
 ): Promise<string> {
   await openEditor(member);
+  // 最初のサムネイルは保存の後に送られる。待たずに移ると、送られずにカードが空になる。
+  const thumbnail = member
+    .waitForResponse((response) => /\/thumbnail\?/.test(response.url()), {
+      timeout: 10_000,
+    })
+    .catch(() => null);
   const sketchId = await saveNewSketch(member, title, visibility);
+  await thumbnail;
   await member.goto(`/studios/${studioId}`);
   return sketchId;
 }
