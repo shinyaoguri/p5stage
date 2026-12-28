@@ -411,6 +411,68 @@ test.describe("版のシークバー", () => {
     await expect(panel.locator("#sketch-delete-button")).toBeHidden();
   });
 
+  test("作者は、確かめてから古い版に戻せる。今の版も履歴に残り、ほかの人にも出る (#1555)", async ({
+    page,
+    browser,
+  }) => {
+    const id = await sketchWithHistory(page, "古い版に戻す作品", [
+      "RESTORE_V1",
+      "RESTORE_V2",
+    ]);
+    const path = `/@${FAKE_VIEWER.login}/${id}`;
+    const restore = (of: Page) => of.locator("#sketch-past-restore");
+    const dialog = page.locator("dialog.confirm-dialog");
+    await page.goto(path);
+    await expect(page.locator("#sketch-actions[data-ready]")).toBeAttached();
+    await expect(restore(page)).toBeHidden();
+
+    const sameDocument = await markDocument(page);
+    await scrubber(page).focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(codeOf(page)).toContainText("RESTORE_V1");
+
+    // やめれば何も保存しない。
+    const saves: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "PUT") saves.push(request.url());
+    });
+    await restore(page).click();
+    await dialog.getByRole("button", { name: "やめる" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(saves).toEqual([]);
+    await expect(codeOf(page)).toContainText("RESTORE_V1");
+
+    // 戻すと、その場で最新 (右端) が古い中身になる。
+    await restore(page).click();
+    await dialog.getByRole("button", { name: "戻す", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(`${WEB_ORIGIN}${path}`);
+    await expect(page.locator("#sketch-past")).toBeHidden();
+    await expect(codeOf(page)).toContainText("RESTORE_V1");
+    await expect(scrubber(page)).toHaveAttribute("aria-valuetext", /最新/);
+    expect(await sameDocument()).toBe(true);
+
+    // 戻す前の版は 1 つ左に残っている。
+    await scrubber(page).focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(codeOf(page)).toContainText("RESTORE_V2");
+
+    // ほかの人にも戻した中身が出て、戻すボタンは出ない。
+    const context = await browser.newContext({ baseURL: WEB_ORIGIN });
+    const other = await context.newPage();
+    try {
+      await other.goto(path);
+      await expect(codeOf(other)).toContainText("RESTORE_V1");
+      await expect(other.locator("#sketch-actions[data-ready]")).toBeAttached();
+      await scrubber(other).focus();
+      await other.keyboard.press("ArrowLeft");
+      await expect(codeOf(other)).toContainText("RESTORE_V2");
+      await expect(restore(other)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
   test("JS が動かなければ、今までどおり履歴のリンクで辿る", async ({
     page,
     browser,

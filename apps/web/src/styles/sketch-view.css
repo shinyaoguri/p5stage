@@ -71,8 +71,23 @@
   text-overflow: ellipsis;
 }
 
-.sketch-past > a {
+.sketch-past > :is(a, button) {
   flex: none;
+}
+
+/* 「この版に戻す」(作者だけ — #1555)。隣の「最新へ」と同じ見え方にする。 */
+.sketch-past > button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.sketch-past > button:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
 }
 
 /*
