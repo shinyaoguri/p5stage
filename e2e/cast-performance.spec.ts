@@ -299,6 +299,29 @@ test.describe("途中で事情が変わっても", () => {
     await gone;
   });
 
+  test("選び直した答えを待つ間は差し替えられず、届いてから選んだ作品に替わる (#1557)", async ({
+    page,
+  }) => {
+    await loginAsAuthor(page);
+    const red = await createWork(page, "赤", "public", paint("rgb(255,0,0)"));
+    const blue = await createWork(page, "青", "public", paint("rgb(0,0,255)"));
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await relayCastApi(page, async (request) => {
+      if (request.url().endsWith(`/works/${blue}`)) await held;
+    });
+    await openConsole(page);
+    await selectWork(page, red);
+    const output = await startInNewOutput(page);
+    await expectColor(output, RED);
+
+    await selectWork(page, blue);
+    await expect(start(page)).toBeDisabled();
+    release();
+    await start(page).click();
+    await expectColor(output, BLUE);
+  });
+
   test("答えを待つ間に終了したら、後から届いても始めない", async ({ page }) => {
     await loginAsAuthor(page);
     const id = await createWork(page, "赤", "public", paint("rgb(255,0,0)"));

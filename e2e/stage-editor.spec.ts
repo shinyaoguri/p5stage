@@ -690,6 +690,37 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(field("yaw")).toHaveValue(yaw);
   });
 
+  test("描画に追われて続けて届いた 2 つの変更も、1 つずつ戻る (#1557)", async ({
+    page,
+  }) => {
+    const app = await openEditor(page, false, measuredHall);
+    const { undo, pick } = await historyOf(app, page);
+    await pick("PJ1").click();
+    const field = (key: string) =>
+      part(app, "inspector").locator(`[data-k="${key}"]`);
+    const x = await field("px").inputValue();
+    const yaw = await field("yaw").inputValue();
+    // タイマーが動く前に、次の変更が届く形。
+    await part(app, "inspector").evaluate((panel) => {
+      for (const [key, value] of [
+        ["px", "1"],
+        ["yaw", "10"],
+      ]) {
+        const input = panel.querySelector<HTMLInputElement>(
+          `[data-k="${key}"]`
+        )!;
+        input.value = value!;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    await undo.click();
+    await expect(field("yaw")).toHaveValue(yaw);
+    await expect(field("px")).toHaveValue("1.00");
+    await undo.click();
+    await expect(field("px")).toHaveValue(x);
+    await expect(undo).toBeDisabled();
+  });
+
   test("表示方法を当たり方に切り替えたときだけ凡例が出る", async ({ page }) => {
     const app = await openEditor(page);
     const modes = part(app, "modes");

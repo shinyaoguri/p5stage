@@ -26,6 +26,7 @@ import type {
   ShowingChange,
 } from "../../lib/cast/collection";
 import {
+  API_TIMEOUT_MS,
   CastApi,
   readWorkReference,
   type Answer,
@@ -103,6 +104,8 @@ export function setUpConsole(root: HTMLElement): void {
 
   let panel: Panel | null = "works";
   let selected: CastWork | null = null;
+  /** 選び直した作品の答えを待っている。待つ間に押しても、前に選んだ作品では差し替えない。 */
+  let selecting: symbol | null = null;
   /** 開いたコレクション (#1437) と、その作品。 */
   const collection = root.dataset.collection ?? null;
   let playlist: Playlist | null = null;
@@ -143,6 +146,11 @@ export function setUpConsole(root: HTMLElement): void {
   let tryingCue = false;
   /** 開いたステージが公開か。 */
   let openStage = false;
+  /**
+   * ステージと、そこに保存してある形を読んでいる途中か。はじめの形を動かすと、保存してある形を
+   * 開けなくなり、別のマッピングが増えるので、読み終えるまで触れない (#1557)。
+   */
+  let opening = root.querySelector("#cast-stage") !== null;
 
   const patterns = find<HTMLSelectElement>('[data-control="pattern"]');
   const lines = find<HTMLInputElement>('[data-control="lines"]');
@@ -509,7 +517,9 @@ export function setUpConsole(root: HTMLElement): void {
     part("selected-title").textContent = selected?.title ?? "";
     part("selected-author").textContent = selected?.author ?? "";
     control("start").textContent = playing === null ? t.start : t.replace;
-    control("start").disabled = starting !== null;
+    control("start").disabled = starting !== null || selecting !== null;
+    for (const tools of root.querySelectorAll<HTMLElement>("[data-fits]"))
+      tools.inert = opening;
 
     part("follow").hidden = !(
       (selected?.own && selectedFrom === null) ||
@@ -803,14 +813,15 @@ export function setUpConsole(root: HTMLElement): void {
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    const nudge = mapping.editing ? mappingNudge(event) : null;
+    const editing = mapping.editing && !opening;
+    const nudge = editing ? mappingNudge(event) : null;
     if (nudge !== null) {
       // 点だけは、押しっぱなしで動かし続けられる。
       event.preventDefault();
       mapping.nudge(nudge);
       return;
     }
-    const history = mapping.editing ? mappingHistory(event) : null;
+    const history = editing ? mappingHistory(event) : null;
     if (history !== null) {
       event.preventDefault();
       editor[history]();
@@ -841,7 +852,13 @@ export function setUpConsole(root: HTMLElement): void {
 
   async function select(id: string): Promise<void> {
     setText(part("select-error"), "");
+    const mine = Symbol();
+    selecting = mine;
+    render();
     const answer = await api.select(id);
+    // 待つ間に別の作品を選んでいたら、そちらの答えを待つ。
+    if (selecting !== mine) return;
+    selecting = null;
     if (answer.ok) {
       selected = answer.value;
       selectedFrom = null;
@@ -1162,6 +1179,7 @@ export function setUpConsole(root: HTMLElement): void {
       setText(part("select-error"), "");
       selected = work;
       selectedFrom = ref;
+      selecting = null;
       render();
     };
     part("programs").replaceChildren(
@@ -1202,14 +1220,18 @@ export function setUpConsole(root: HTMLElement): void {
     if (status === null) return;
     const missing = t.stageMissing;
     const id = status.dataset.stage ?? "";
-    if (!/^[a-f0-9-]{36}$/.test(id)) {
-      status.textContent = missing;
-      return;
-    }
     try {
+      if (!/^[a-f0-9-]{36}$/.test(id)) {
+        status.textContent = missing;
+        return;
+      }
       const response = await fetch(
         new URL(`/api/stages/${encodeURIComponent(id)}`, web),
-        { credentials: "include", redirect: "error" }
+        {
+          credentials: "include",
+          redirect: "error",
+          signal: AbortSignal.timeout(API_TIMEOUT_MS),
+        }
       );
       if (response.status === 403 || response.status === 409) {
         // 段階を戻した後の要求 (#1203) と、Beta の機能を使ったステージ (#1237)。「見つからない」と取り違えない言葉で知らせる。
@@ -1230,9 +1252,12 @@ export function setUpConsole(root: HTMLElement): void {
       if (simulating) showSimulation(true);
       render();
       status.textContent = t.stage(stage.name, stage.version, targets.length);
-      void saves.start(stage).then(() => render());
+      await saves.start(stage);
     } catch {
       status.textContent = missing;
+    } finally {
+      opening = false;
+      render();
     }
   }
 }

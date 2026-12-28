@@ -159,7 +159,11 @@ export async function relayCastApi(
   });
 }
 
-/** Cast の操作画面を開き、ログインが確かめられるまで待つ。 */
+/** ステージと、そこに保存してある形を読み終え、マッピングを触れるようになるまで待つ (#1557)。 */
+export const fitsReady = (page: Page): Promise<void> =>
+  expect(page.locator("[data-fits][inert]")).toHaveCount(0);
+
+/** Cast の操作画面を開き、ログインが確かめられ、マッピングを触れるようになるまで待つ。 */
 export async function openConsole(page: Page, stage?: string): Promise<void> {
   await page.goto(
     `${CAST_ORIGIN}/${stage === undefined ? "" : `?stage=${stage}`}`
@@ -167,6 +171,7 @@ export async function openConsole(page: Page, stage?: string): Promise<void> {
   await expect(page.locator("#cast-session")).toContainText(
     "ログインしています"
   );
+  await fitsReady(page);
 }
 
 /** 作品を ID で選ぶ。 */
