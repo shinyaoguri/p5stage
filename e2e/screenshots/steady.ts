@@ -31,8 +31,12 @@ function hold({
 
   // 作品は別オリジンのランナーの中の、さらに srcdoc の iframe で動く。
   if (location.port === sketchPort || location.href === "about:srcdoc") {
-    // 作品は決まったコマで止める。動きを録る場面では止めない。
-    if (!still) return;
+    // 作品は決まったコマで止める。動きを録る場面では止めない。Cast も止めない。作品の canvas を
+    // 映像として受け取るので、描き直されないと会場と出力に何も映らない。
+    const cast = [location.origin, ...location.ancestorOrigins].some((origin) =>
+      /^http:\/\/(c-|cast\.)/.test(origin)
+    );
+    if (!still || cast) return;
     // 数えるのは p5.js のコマ (`frameCount`)。ブラウザのコマで数えると、読み込みが遅いときに
     // 何も描かないまま止まる。p5.js は前のコマからの時間で描くかを決めるので、時計もコマで進める。
     const request = window.requestAnimationFrame.bind(window);

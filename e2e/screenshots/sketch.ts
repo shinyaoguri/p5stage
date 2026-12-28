@@ -6,6 +6,7 @@ import { FAKE_POINTS_PATH } from "../fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "../fake-github/viewer";
 import {
   addOlderGistRevisions,
+  expectGeneration,
   infoSaved,
   login,
   openEditor,
@@ -328,11 +329,15 @@ function scenes(): void {
   }) => {
     const code = (marker: string, shade: number) =>
       `function setup(){ createCanvas(400,400); background(${shade}); fill(255); textSize(48); text('${marker}', 40, 200); noLoop(); }`;
-    // p5stage で 2 版保存した作品の Gist に、台帳に無いもっと古い版を 2 つ積む。
+    // p5stage で 2 版保存した作品の Gist に、台帳に無いもっと古い版を 2 つ積む。新しい作品では
+    // Gist を見に行かない (#914) ので、古くからある種の作品に保存する。
+    const id = "E2EOldHistory001";
     await openEditor(page);
     await login(page);
+    await page.goto(`/edit?sketch=${id}`);
+    await expectGeneration(page, 1);
     await typeIntoEditor(page, code("v3", 90));
-    const id = await saveNewSketch(page, "古い版をたどる作品", "public");
+    await saveAgain(page);
     await typeIntoEditor(page, code("v4", 120));
     await saveAgain(page);
     await waitForSeal(page, id);
