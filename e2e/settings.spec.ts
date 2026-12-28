@@ -25,6 +25,7 @@ import {
   settingControl,
   settingsDrawer,
   useFreshViewer,
+  useSyncedSettings,
 } from "./helpers";
 import { FAKE_GITHUB_ORIGIN } from "./origins";
 import { setTheme } from "./theme";
@@ -413,6 +414,7 @@ test.describe("設定をアカウントで揃える (#1571)", () => {
   }) => {
     test.setTimeout(60_000);
     const name = await useFreshViewer(page);
+    useSyncedSettings(page);
     await openEditor(page);
     await login(page);
     await (await viewSlider(page, "fontSize")).fill("28");
@@ -427,6 +429,7 @@ test.describe("設定をアカウントで揃える (#1571)", () => {
       { name: FAKE_LOGIN_COOKIE, value: name, url: FAKE_GITHUB_ORIGIN },
     ]);
     const other = await context.newPage();
+    useSyncedSettings(other);
     await openEditor(other);
     await login(other);
     const line = other.locator("#editor .view-line").first();
