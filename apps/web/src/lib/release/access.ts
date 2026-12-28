@@ -40,6 +40,9 @@ export type CastOperation = "cast.view" | "cast.perform";
 /** 利用者が持つコレクションの操作 (#1526)。持ち主かどうかは `lib/collections/` が別に確かめる。 */
 export type CollectionOperation = "collection.view" | "collection.edit";
 
+/** フォローする・お知らせを読む (#1558)。どちらも本人の操作。 */
+export type NoticeOperation = "notice.use";
+
 /** 判定に使う利用者。確かめ終えたセッションの一部で、`ActiveSession` をそのまま渡せる。 */
 export type ReleaseSession = { readonly user: { readonly id: number } };
 
@@ -54,7 +57,8 @@ export type Operation =
         | StudioOperation
         | LiveOperation
         | CastOperation
-        | CollectionOperation;
+        | CollectionOperation
+        | NoticeOperation;
     }
   | {
       kind: "stage.edit" | "stage.save" | "own.view" | "own.export";
@@ -153,6 +157,8 @@ export function canUseOperation(
       return (
         id !== undefined && offered(environment, phaseOf("personalCollections"))
       );
+    case "notice.use":
+      return id !== undefined && offered(environment, phaseOf("followNotices"));
     case "cast.view":
       return offered(environment, phaseOf("castPerforming"));
     case "cast.perform":

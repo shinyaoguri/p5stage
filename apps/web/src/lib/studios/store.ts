@@ -1153,8 +1153,8 @@ export async function createCollection(
       `INSERT INTO studio_collections
          (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
           template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work,
-          stage_id, play_seconds, created_at, updated_at)
-       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          stage_id, play_seconds, shown_at, created_at, updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
         WHERE ${IS_HOST} AND ${CREATION_COUNTS.collection} < ?
@@ -1176,6 +1176,7 @@ export async function createCollection(
       input.shareWork ? 1 : 0,
       input.stageId ?? null,
       input.playSeconds ?? null,
+      input.draft ? null : now,
       now,
       now,
       studioId,
@@ -1215,6 +1216,8 @@ export async function updateCollection(
               template_sketch_id = ?, opens_at = ?, close_at_deadline = ?, entry_limit = ?,
               public_only = ?, share_work = ?,
               stage_id = CASE WHEN ? THEN stage_id ELSE ? END,
+              shown_at = CASE WHEN draft = 1 AND ? = 0 THEN COALESCE(shown_at, ?)
+                              ELSE shown_at END,
               play_seconds = ?, updated_at = ?
         WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
@@ -1233,6 +1236,9 @@ export async function updateCollection(
       // 送られていなければ、今の指定を保つ (#1432)。
       input.stageId === undefined ? 1 : 0,
       input.stageId ?? null,
+      // 準備中を外した時刻 (#1558)。見えていたものを直しても、見せ直しても変えない。
+      input.draft ? 1 : 0,
+      now,
       input.playSeconds ?? null,
       now,
       collectionId,

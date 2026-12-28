@@ -20,6 +20,8 @@ const stages = {
   englishDefault: "production",
   // 利用者が持つコレクション (#1526)。題と説明の通報を受けられるまで、本番には出さない。
   personalCollections: "dev",
+  // フォローとお知らせ (#444 / ADR 0444)。
+  followNotices: "dev",
 } as const satisfies Record<string, Environment>;
 
 export type Feature = keyof typeof stages;
