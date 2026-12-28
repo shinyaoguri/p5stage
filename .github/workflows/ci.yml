@@ -412,10 +412,11 @@ jobs:
                 : "画像差分は比較不能です。",
               "",
               // 画像の後ろの指紋は、次の実行が同じ画像を見つけて使い回すための印。
+              // 説明は太字の 1 度だけ書く。代替テキストにも書くと、コメントの上限 (65,536 字) に届く。
               ...shots.flatMap(({ caption, url, hash }) => [
                 `**${caption}**`,
                 "",
-                `![${caption}](${url})<!-- ${hash} -->`,
+                `![](${url})<!-- ${hash} -->`,
                 "",
               ]),
               "**web (本体) には PR プレビュー URL が出せない** (Durable Object を持つ Worker は Cloudflare がプレビュー URL を発行しない — ADR 0017 の申し送り)。動きの証跡は上のアニメーション WebP (`e2e/screenshots.spec.ts` の録画)。手で触って確かめたいときは手元で `npm run dev`。",

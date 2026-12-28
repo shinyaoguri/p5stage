@@ -1,6 +1,6 @@
 /** 画面の証跡: ライブ。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { FAKE_VIEWER } from "../fake-github/viewer";
 import {
@@ -15,6 +15,7 @@ import {
 } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import { captureFor, settle, type ShotArea } from "./capture";
+import { test } from "./steady";
 
 const SHOTS = [
   {

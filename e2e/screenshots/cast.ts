@@ -1,6 +1,6 @@
 /** 画面の証跡: Cast の上演。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import sharp from "sharp";
 
 import {
@@ -25,6 +25,7 @@ import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import { exhibition } from "../stage-example";
 import { MOTION_VIEWPORT, captureFor, settle, type ShotArea } from "./capture";
+import { test } from "./steady";
 
 const SHOTS = [
   { file: "cast-select.png", caption: "Cast — 映す作品を選ぶ #1213" },

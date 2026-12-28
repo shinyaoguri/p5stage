@@ -1,6 +1,6 @@
 /** 画面の証跡: 作品の一覧とプロフィール (トップ・フィード・棚・いいね)。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { hoverGridCard, openGrid } from "../shot-scenes";
 import { FAKE_VIEWER } from "../fake-github/viewer";
@@ -20,6 +20,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { test } from "./steady";
 import { setTheme } from "../theme";
 
 const SHOTS = [
