@@ -64,7 +64,7 @@ const making =
 if (make !== null)
   Astro.response.headers.set("Cache-Control", "private, no-store");
 
-// 自分の CSS とスクリプト (#491)。セーフモードでは CSP も広げないので、スクリプトは読み込めない。
+// 本人のスケッチをエディタに当てる (#491)。セーフモードでは CSP も広げないので、スクリプトは読み込めない。
 const customizable = editorCustomizationOffered(Astro.request);
 if (customizable && !isSafeMode(Astro.url.search))
   Astro.locals.editorScripts = true;
@@ -210,7 +210,11 @@ const presencePingMs = presenceTiming(
   } from "@p5stage/shared";
 
   import { AssetsPanel } from "../scripts/assets/assets-panel";
-  import { sketchPermalink, syncResolvePath } from "../lib/sketches/content";
+  import {
+    editorPath,
+    sketchPermalink,
+    syncResolvePath,
+  } from "../lib/sketches/content";
   import { describeParent } from "../lib/sketches/sketch-about";
   import { lessonFromUrl, lessonPath } from "../lib/studios/lesson";
   import {
@@ -293,6 +297,8 @@ const presencePingMs = presenceTiming(
     keepsUnreadSketchId,
     loadSketch,
     type OpenedSketch,
+    isNewBackstage,
+    NEW_BACKSTAGE_PATH,
     NEW_SKETCH_PATH,
     showDraftIdInUrl,
     showSketchIdInUrl,
@@ -344,9 +350,20 @@ const presencePingMs = presenceTiming(
   import { TitleSaver } from "../scripts/sketch/title-saver";
   import { isSafeMode, safeModeUrl } from "../lib/sketches/safe-mode";
   import { CustomStyle, runCustomScript } from "../scripts/custom/apply-custom";
-  import { EMPTY_CUSTOM, type EditorCustom } from "../scripts/custom/custom";
-  import { CustomPanel } from "../scripts/custom/custom-panel";
-  import { CustomSaver, loadCustom } from "../scripts/custom/custom-store";
+  import { EditorSketch } from "../scripts/custom/editor-sketch";
+  import {
+    chooseEditorSketch,
+    fetchEditorSketch,
+    loadRecord,
+    recordWritten,
+    saveRecord,
+  } from "../scripts/custom/editor-sketch-store";
+  import {
+    EDITOR_CSS_FILE,
+    EDITOR_SKETCH_TEMPLATE,
+    hasEditorFiles,
+    readEditorFiles,
+  } from "../lib/sketches/editor-files";
   import { applyCssVariables } from "../scripts/settings/css-variables";
   import type { EditorSettings } from "../scripts/settings/definitions";
   import { loadEditorFont } from "../scripts/settings/font-loader";
@@ -501,13 +518,13 @@ const presencePingMs = presenceTiming(
       onWritable: (writable) =>
         warnings.set("runs", writable ? null : savingText.runsFailed),
     });
-    /** 自分の CSS とスクリプトを当てられる環境か (#491)。セーフモードでは書けるだけで当てない。 */
+    /** エディタに本人のスケッチを当てられる環境か (#491 / ADR 0491)。セーフモードでは当てない。 */
     const customizable = root.dataset.customizable !== undefined;
     const safeMode = customizable && isSafeMode(window.location.search);
-    const [initialSettings, initialCustom, requestedDraft, opened, leftRuns] =
+    const [initialSettings, editorRecord, requestedDraft, opened, leftRuns] =
       await Promise.all([
         loadSettings(),
-        customizable ? loadCustom() : Promise.resolve(EMPTY_CUSTOM),
+        customizable ? loadRecord() : Promise.resolve(null),
         // 下書きは作品ごとに持つ (#168)。開く作品の分だけ読む。
         requestedId === null
           ? Promise.resolve(null)
@@ -587,9 +604,16 @@ const presencePingMs = presenceTiming(
       if (requestedId === null) showDraftIdInUrl(newDraftId);
     }
     let settings = initialSettings;
-    let custom = initialCustom;
-    const customStyle = customizable && !safeMode ? new CustomStyle() : null;
-    customStyle?.set(custom.css);
+    const editorStyle = customizable && !safeMode ? new CustomStyle() : null;
+    // 前に当てた分を先に当て、開いてから見た目が変わるのを避ける。今の中身は後で引く。
+    editorStyle?.set(editorRecord?.css ?? "");
+    /** エディタに当てる初めてのスケッチを作っているか。人の作品から始めた中身は、開いただけでは当てない。 */
+    const newBackstage =
+      customizable &&
+      sketchId === null &&
+      lessonRef === null &&
+      (draft?.derivedFrom ?? null) === null &&
+      isNewBackstage(window.location.search);
     applyCssVariables(settings);
     loadEditorFont(settings.fontFamily);
 
@@ -607,7 +631,10 @@ const presencePingMs = presenceTiming(
       sketchId,
       draft,
       remoteFiles:
-        opened?.files ?? (sketchId === null ? (lesson?.files ?? null) : null),
+        opened?.files ??
+        (sketchId !== null
+          ? null
+          : (lesson?.files ?? (newBackstage ? EDITOR_SKETCH_TEMPLATE : null))),
       // 送り切れていない列があれば、手元はその続き。先へ進んでいたら、送ったときに分かる。
       remoteRevision: left?.gist.revision ?? opened?.revision ?? null,
     });
@@ -631,7 +658,10 @@ const presencePingMs = presenceTiming(
     /** 開いたときの中身 (テンプレートか、教材の元の作品) から変えていないか。 */
     const isUntouched = (files: SketchFiles): boolean =>
       derivedFrom === null || lesson === null
-        ? derivedFrom === null && isDefaultSketch(files)
+        ? derivedFrom === null &&
+          (newBackstage
+            ? sameSketchFiles(files, EDITOR_SKETCH_TEMPLATE)
+            : isDefaultSketch(files))
         : sameSketchFiles(files, lesson.files);
     /**
      * 初めて保存するときの公開範囲。限定公開の教材から作るなら、設定が公開でも限定公開にする
@@ -1000,7 +1030,7 @@ const presencePingMs = presenceTiming(
       opened?.title ??
       draft?.title ??
       (sketchId === null ? lesson?.position.item.title : null) ??
-      generateProjectName();
+      (newBackstage ? t.backstage : generateProjectName());
 
     const projectBar = new ProjectBar(projectBarHost, {
       onRun: run,
@@ -1155,7 +1185,11 @@ const presencePingMs = presenceTiming(
       inspector.hideOnNarrowScreen();
     };
 
+    /** エディタに当てる本人のスケッチ (#491)。提供していない環境では null のまま。 */
+    let editorSketch: EditorSketch | null = null;
+
     const onEdited = (edited: string | null = null) => {
+      editorSketch?.sync();
       saveDraft();
       saver.markDirty(edited);
       // 動かした後に書き換えた = 画面のスケッチは今の中身ではない。
@@ -1171,7 +1205,10 @@ const presencePingMs = presenceTiming(
     };
     const editor = new CodeEditor(editorHost, {
       files: start.files,
-      activeFile: start.activeFile,
+      activeFile:
+        newBackstage && start.source !== "draft"
+          ? EDITOR_CSS_FILE
+          : start.activeFile,
       settings,
       // 既定の配色の影と構文色はサイトのテーマに従う (ADR 1298)。選び直しは下で受け取る。
       ground: currentGround(),
@@ -1483,6 +1520,7 @@ const presencePingMs = presenceTiming(
         });
         // 保存できた・別の作品に替わった・凍結した。ライブになる作品を決め直す (ADR 0037)。
         syncPresence();
+        editorSketch?.sync();
         // 送れた名前 (`titleSaver.markSent`) はここでは覚えない (#780)。コードの保存は
         // 名前を送らないので、着地した時点の画面の名前は送信待ちの改名かもしれない。
         if (state.sketchId !== null && state.status === "saved") {
@@ -1594,6 +1632,11 @@ const presencePingMs = presenceTiming(
         });
       },
       onCreated: (id, created) => {
+        // エディタに当てる初めてのスケッチは、作品にした時点で使い始める (#491)。
+        if (newBackstage)
+          void editorSketch
+            ?.use(id)
+            .catch(() => showToast(t.backstageFailed, "error"));
         showSketchIdInUrl(id);
         // 作った時に送った名前は正本に載っている (#780)。作っている間に付け替えた名前は
         // 器が無いので下書きにしか書けていない。器ができた今、正本へ送る。
@@ -2373,10 +2416,7 @@ const presencePingMs = presenceTiming(
     });
     // パネルの節を見せるとき (ファイルを落とした・共有・作品) は設定を閉じる。
     // どちらも右端に出るので、開いたままだと見せた節に被さって隠す (#1005)。
-    inspector.onReveal(() => {
-      settingsPanel.close();
-      customPanel?.close();
-    });
+    inspector.onReveal(() => settingsPanel.close());
     inspector.onOpenSettings((opener) => settingsPanel.openFrom(opener));
 
     const safeModeItem = makeMenuItem({
@@ -2385,55 +2425,95 @@ const presencePingMs = presenceTiming(
       label: t.safeMode,
       onClick: () => switchSafeMode(true),
     });
-    const syncSafeModeItem = () => {
-      safeModeItem.hidden =
-        safeMode || (custom.css === "" && custom.script === "");
-    };
-    syncSafeModeItem();
-    /** 自分の CSS とスクリプトが変わった。CSS はその場で当てる (#491)。 */
-    const applyCustom = (next: EditorCustom) => {
-      custom = next;
-      customStyle?.set(next.css);
-      syncSafeModeItem();
-    };
-    const customSaver = customizable
-      ? new CustomSaver({
-          onExternalChange: (next) => {
-            applyCustom(next);
-            customPanel?.setCustom(next);
-          },
-        })
-      : null;
-    /** 開いたときに動かすスクリプト。編集の準備がすべて済んだ最後に動かす。 */
-    const startupScript =
-      customizable && !safeMode && custom.scriptEnabled ? custom.script : null;
-    const customPanel = customizable
-      ? new CustomPanel({
-          custom,
-          settings,
-          safe: safeMode,
-          ran: startupScript,
-          onChange: (patch) => {
-            applyCustom({ ...custom, ...patch });
-            customSaver?.save(patch);
-          },
-          onImport: (imported) => {
-            updateSettings(imported.settings);
-            applyCustom(imported.custom);
-            customSaver?.save(imported.custom);
-          },
-          onRunScript: runCustomScript,
-          onReload: () => leaveAfterFlush(window.location, null),
-          onRunSketch: run,
-          onNotice: (message, kind) => showToast(message, kind),
-        })
-      : null;
-    document
-      .querySelector<HTMLElement>("#custom-open")
-      ?.addEventListener("click", (event) => {
-        settingsPanel.close();
-        customPanel?.openFrom(event.currentTarget as HTMLElement);
+    safeModeItem.hidden = true;
+    if (customizable) {
+      const waitingBanner = new NoticeBanner(frozenHost, {
+        id: "backstage-banner",
+        tone: "info",
+        message: t.backstageScriptWaiting,
+        action: {
+          id: "backstage-review",
+          label: t.backstageReview,
+          run: () => backstage.review(),
+        },
       });
+      const part = (id: string) => document.getElementById(`backstage-${id}`);
+      const change = (run: () => Promise<void>) =>
+        void run().catch(() => showToast(t.backstageFailed, "error"));
+      const backstage = new EditorSketch({
+        safe: safeMode,
+        record: editorRecord,
+        creating: newBackstage,
+        openSketchId: () => saver.state.sketchId,
+        openFiles: () => readEditorFiles(editor.getFiles()),
+        openHasFiles: () => hasEditorFiles(editor.getFiles()),
+        load: fetchEditorSketch,
+        choose: chooseEditorSketch,
+        ask: (script) =>
+          askConfirm({
+            title: t.backstageRunTitle,
+            body: t.backstageRunBody,
+            code: script,
+            confirmLabel: t.backstageRun,
+            cancelLabel: t.backstageDontRun,
+            danger: true,
+          }),
+        setCss: (css) => editorStyle?.set(css),
+        run: runCustomScript,
+        reload: () => leaveAfterFlush(window.location, null),
+        store: saveRecord,
+        onView: ({ open, scriptWaiting, notify }) => {
+          const show = (id: string, shown: boolean) => {
+            const element = part(id);
+            if (element !== null) element.hidden = !shown;
+          };
+          const state = part("state");
+          if (state !== null)
+            state.textContent =
+              open === "using"
+                ? t.backstageUsing
+                : open === "creating"
+                  ? t.backstageCreating
+                  : "";
+          show("use", open === "offer");
+          show("stop", open === "using");
+          show(
+            "script",
+            scriptWaiting && (open === "using" || open === "creating")
+          );
+          const section = document.getElementById("backstage");
+          if (section !== null) section.hidden = open === "other";
+          safeModeItem.hidden =
+            safeMode || (open !== "using" && editorSketch?.sketchId == null);
+          if (notify) waitingBanner.show();
+          else waitingBanner.hide();
+        },
+      });
+      editorSketch = backstage;
+      part("use")?.addEventListener("click", () => {
+        const id = saver.state.sketchId;
+        if (id !== null) change(() => backstage.use(id));
+      });
+      part("stop")?.addEventListener("click", () =>
+        change(() => backstage.stop())
+      );
+      part("script")?.addEventListener("click", () => void backstage.review());
+      part("open")?.addEventListener("click", () => {
+        const id = backstage.sketchId;
+        // もう開いているなら、書く所を見せる。
+        if (newBackstage || (id !== null && id === saver.state.sketchId)) {
+          editor.open(EDITOR_CSS_FILE);
+          interact.exit();
+          editor.focus();
+          return;
+        }
+        const path = id === null ? NEW_BACKSTAGE_PATH : editorPath(id);
+        leaveAfterFlush(
+          { href: new URL(pagePath(path), window.location.href).href },
+          null
+        );
+      });
+    }
 
     /**
      * 設定を画面に反映して残す。パネルからの変更も、パネルの外の操作 (分割表示の
@@ -2448,7 +2528,6 @@ const presencePingMs = presenceTiming(
       // 並べ方はコードを出している間だけ画面に当たる (syncView)。文字の色は Monaco の配色から
       // 読むので、配色を当てた後にする。
       syncView();
-      customPanel?.applySettings(next);
       settingsSaver.save(next);
       infoPanel.refresh();
     }
@@ -2466,7 +2545,6 @@ const presencePingMs = presenceTiming(
       // 上の書き込みは非同期で、ページの破棄が先に来ると着地しない (#26)。
       // 着地していない分だけを localStorage へ同期で逃がし、次の起動で採る。
       settingsSaver.rescue();
-      void customSaver?.flush();
       void draftSaver.flush();
       // 溜めている版を送る (#913)。間に合わなかった分は端末の列に残っていて、戻ったとき
       // (下の `resume`) か次に開いたときに送る (#1228)。
@@ -2509,7 +2587,7 @@ const presencePingMs = presenceTiming(
         if (confirm !== null && !(await askConfirm(confirm))) return;
         const written = Promise.all([
           settingsSaver.flush(),
-          customSaver?.flush(),
+          recordWritten(),
           draftSaver.flush(),
           infoPanel.flush(),
           also(),
@@ -2793,7 +2871,7 @@ const presencePingMs = presenceTiming(
     accountPanel?.addItem(settingsPanel.menuItem);
 
     /*
-     * セーフモード (#491 / ADR 0073 決定 2)。自分の CSS やスクリプトで画面が壊れたときの出口。
+     * セーフモード (#491 / ADR 0073 決定 2)。当てたスケッチで画面が壊れたときの出口。
      * 当てるものが無い間は、メニューに出さない。
      */
     const switchSafeMode = (safe: boolean) =>
@@ -2860,7 +2938,8 @@ const presencePingMs = presenceTiming(
       infoPanel.openEditor();
     }
 
-    if (startupScript !== null) runCustomScript(startupScript);
+    // 編集の準備がすべて済んだ最後に、本人のスクリプトを動かす。
+    void editorSketch?.start();
   };
 
   /**

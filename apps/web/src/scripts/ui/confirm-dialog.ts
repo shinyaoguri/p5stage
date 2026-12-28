@@ -28,6 +28,8 @@ export interface ConfirmOptions {
   readonly body: string | readonly string[];
   /** 本文の後に並べる箇条 (何が起きるか・何が残るか)。 */
   readonly points?: readonly string[];
+  /** 箇条の後に見せるコード。長ければ欄の中を流す。 */
+  readonly code?: string;
   /** 主の答え。動詞で言う (例: 「削除する」)。 */
   readonly confirmLabel: string;
   /** 主でない答え。既定は「やめる」。 */
@@ -74,6 +76,14 @@ export function askConfirm(options: ConfirmOptions): Promise<boolean> {
       list.appendChild(item);
     }
     dialog.appendChild(list);
+  }
+
+  if (options.code !== undefined) {
+    const code = document.createElement("pre");
+    code.className = "confirm-dialog-code";
+    code.tabIndex = 0;
+    code.textContent = options.code;
+    dialog.appendChild(code);
   }
 
   const error = document.createElement("p");

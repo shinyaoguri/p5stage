@@ -27,7 +27,7 @@ import "../styles/editor-inspector.css";
 import "../styles/editor-tools.css";
 
 interface Props {
-  /** 自分の CSS とスクリプトを当てられる環境か (#491)。 */
+  /** エディタに本人のスケッチを当てられる環境か (#491)。 */
   customizable: boolean;
 }
 
@@ -127,6 +127,36 @@ const views = [
     <div id="share-menu">
       <div class="menu-body"></div>
     </div>
+    {/* エディタに当てるスケッチ (#491)。当てるファイルを持つ作品を開いている間だけ出す。 */}
+    {customizable && (
+      <div id="backstage" class="inspect-backstage" hidden>
+        <p id="backstage-state"></p>
+        <button
+          type="button"
+          class="button button-dense button-primary"
+          id="backstage-use"
+          hidden
+        >
+          {t.backstageUse}
+        </button>
+        <button
+          type="button"
+          class="button button-dense"
+          id="backstage-script"
+          hidden
+        >
+          {t.backstageScript}
+        </button>
+        <button
+          type="button"
+          class="button button-dense"
+          id="backstage-stop"
+          hidden
+        >
+          {t.backstageStop}
+        </button>
+      </div>
+    )}
     <SketchEditDrawer />
     <div id="sketch-info" role="group" aria-label={saving.sketchInfo}>
       <div id="sketch-info-unsaved" hidden>
@@ -299,13 +329,8 @@ const views = [
           <span aria-hidden="true">›</span>
         </button>
         {customizable && (
-          <button
-            type="button"
-            class="menu-item"
-            id="custom-open"
-            aria-controls="custom-panel"
-          >
-            <span class="menu-item-label">{t.customOpen}</span>
+          <button type="button" class="menu-item" id="backstage-open">
+            <span class="menu-item-label">{t.backstage}</span>
             <span aria-hidden="true">›</span>
           </button>
         )}

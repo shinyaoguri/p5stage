@@ -232,8 +232,8 @@ export function castOffered(request: Request): boolean {
 }
 
 /**
- * この環境で、エディタに本人の CSS とスクリプトを当てられるか (#491)。書いたものは端末から出ないので、
- * 本人は見ない。
+ * この環境で、エディタに本人の CSS とスクリプトを当てられるか (#491 / ADR 0491)。画面と CSP を
+ * 決めるのに使い、本人は見ない。中身を渡す API は、これとは別にログインを確かめる。
  */
 export function editorCustomizationOffered(request: Request): boolean {
   const context = siteContext(request);

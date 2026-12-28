@@ -5,7 +5,10 @@ import { expect } from "@playwright/test";
 import { FAKE_LOGIN_COOKIE, FAKE_PUSH_VIEWERS } from "../fake-github/viewer";
 import {
   addFile,
+  answerConfirm,
+  confirmDialog,
   draftIndicator,
+  expectGeneration,
   fileTab,
   login,
   openAccountMenu,
@@ -19,9 +22,11 @@ import {
   saveNewSketch,
   setProjectName,
   settingControl,
+  startFreshSketch,
   startLive,
   toasts,
   typeIntoEditor,
+  useFreshViewer,
 } from "../helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "../origins";
 import {
@@ -137,25 +142,29 @@ const SHOTS = [
       "細かい設定を変えたエディタ (行番号・余白・括弧の色分け・折りたたみ・折り返し) #1376",
   },
   {
-    file: "custom-css.png",
-    caption: "自分の CSS を書く面。打つとすぐ左のエディタに効く #491",
+    file: "backstage-new.png",
+    caption: "初めて作る楽屋。書いた CSS がそのままエディタに効く #491",
   },
   {
-    file: "custom-script.png",
+    file: "backstage-using.png",
+    caption: "使っている楽屋を開いた所。「作品」に使用中の印と操作が出る #491",
+  },
+  {
+    file: "backstage-waiting.png",
     caption:
-      "自分のスクリプト。右上で動かし、直した分は読み込み直してから効く #491",
+      "別の作品にも効く。スクリプトはこの端末でまだ動いていないと知らせる #491",
   },
   {
-    file: "custom-script-confirm.png",
-    caption: "スクリプトを初めて動かすときの確認 #491",
+    file: "backstage-confirm.png",
+    caption: "中身を見て、この端末で動かすかを答える #491",
   },
   {
-    file: "custom-narrow.png",
-    caption: "自分の CSS を書く面 (375) #491",
+    file: "backstage-waiting-narrow.png",
+    caption: "同じ知らせ (375) #491",
   },
   {
-    file: "custom-safe.png",
-    caption: "セーフモード (自分の CSS とスクリプトを当てない) #491",
+    file: "backstage-safe.png",
+    caption: "セーフモード (楽屋を当てない) #491",
   },
   {
     file: "editor-font.png",
@@ -769,46 +778,57 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("settings-custom.png") });
   });
 
-  test("自分の CSS とスクリプト @shots", async ({ page }) => {
+  test("楽屋 @shots", async ({ page }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 800 });
+    await useFreshViewer(page);
     await openEditor(page);
+    await login(page);
     await openInspector(page, "view");
-    await page.locator("#custom-open").click();
-    const code = page.locator("#custom-code .native-edit-context");
-    await expect(code).toBeFocused();
-    await page.keyboard.insertText(
-      "/* 自分だけの見た目 */\n#editor .view-line { text-shadow: 0 0 14px #ff78a0; }\n.file-tab { letter-spacing: 0.15em; }"
+    await page.locator("#backstage-open").click();
+    await expect(fileTab(page, "editor.css")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expectGeneration(page, 1);
+    await openInspector(page, "work");
+    await replaceEditorContent(
+      page,
+      "/* 自分だけの見た目 */\n#editor .view-line {\n  text-shadow: 0 0 14px #ff78a0;\n}\n.file-tab {\n  letter-spacing: 0.15em;\n}"
     );
     await settle(page);
-    await page.screenshot({ path: shotPath("custom-css.png") });
+    await page.screenshot({ path: shotPath("backstage-new.png") });
 
-    await page.locator("#custom-tab-script").click();
-    await page.keyboard.insertText(
+    await openFile(page, "editor.js");
+    await replaceEditorContent(
+      page,
       '// 打った数を隅に出す\nconst count = document.createElement("output");\ncount.style = "position:fixed;left:16px;bottom:16px;font-size:28px;color:#ff78a0";\ndocument.body.append(count);\nlet n = 0;\naddEventListener("keydown", () => (count.textContent = ++n));\ncount.textContent = n;'
     );
-    await page.locator("#custom-script-enabled").click();
-    await expect(page.locator(".confirm-dialog")).toBeVisible();
+    await saveNewSketch(page, "ピンクの楽屋", "unlisted");
+    await openInspector(page, "work");
+    await expect(page.locator("#backstage-stop")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: shotPath("custom-script-confirm.png") });
-    await page.locator(".confirm-dialog .app-dialog-proceed").click();
-    await page.locator("#custom-code .view-line").last().click();
-    await page.keyboard.type("//");
-    await expect(page.locator("#custom-reload")).toBeVisible();
-    await settle(page);
-    await page.screenshot({ path: shotPath("custom-script.png") });
+    await page.screenshot({ path: shotPath("backstage-using.png") });
 
+    await startFreshSketch(page);
+    await expect(page.locator("#backstage-banner")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("backstage-waiting.png") });
     await page.setViewportSize({ width: 375, height: 800 });
-    await page.locator("#custom-tab-css").click();
     await settle(page);
-    await page.screenshot({ path: shotPath("custom-narrow.png") });
-
+    await page.screenshot({ path: shotPath("backstage-waiting-narrow.png") });
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.locator(".custom-panel-close").click();
+    await page.locator("#backstage-review").click();
+    await expect(confirmDialog(page)).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("backstage-confirm.png") });
+    await answerConfirm(page, "動かさない");
+
     await openAccountMenu(page);
     await page.locator("#safe-mode").click();
     await expect(page.locator("#safe-mode-banner")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: shotPath("custom-safe.png") });
+    await page.screenshot({ path: shotPath("backstage-safe.png") });
   });
 
   test("書体を選んだエディタ @shots", async ({ page }) => {

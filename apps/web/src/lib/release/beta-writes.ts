@@ -94,6 +94,7 @@ export const API_WRITES: Readonly<Record<string, WritePlace>> = {
   "DELETE /api/studios/[id]/removals/[userId]": "anywhere",
   "POST /api/studios/[id]/report": "anywhere",
   "POST /api/terms/acceptances": "anywhere",
+  "PUT /api/users/me/editor": "anywhere",
   "PUT /api/users/me/headline": "anywhere",
 };
 
