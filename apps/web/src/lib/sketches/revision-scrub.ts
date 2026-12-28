@@ -60,11 +60,13 @@ export function scrubTimeline(
  * 並べる件数は SSR と同じ上限に揃え、溢れた古い方から落とす (開いたままのページで
  * 際限なく伸びない)。ただし**閲覧者が左へ伸ばした後 (#702 — 上限より多く並んでいる) は
  * 落とさない** — たどっている途中の版が保存の知らせで押し出されると、つまみの下から消える。
+ * **見ている版 (`viewing`) も落とさない** — 落とすと、つまみだけが最新へ飛ぶ (#915)。
  * **既に並んでいる版は足さない** — 開いた直後に自分が出している版が流れてくる。
  */
 export function appendHead(
   timeline: readonly ScrubEntry[],
   entry: ScrubEntry,
+  viewing: string | null = null,
   limit: number = timeline.length > REVISION_LIST_LIMIT
     ? timeline.length + 1
     : REVISION_LIST_LIMIT
@@ -73,7 +75,9 @@ export function appendHead(
     return [...timeline];
   }
   const next = [...timeline, entry];
-  return next.slice(Math.max(0, next.length - limit));
+  const overflow = Math.max(0, next.length - limit);
+  const kept = next.findIndex((known) => known.revision === viewing);
+  return next.slice(kept === -1 ? overflow : Math.min(overflow, kept));
 }
 
 /**
@@ -125,6 +129,35 @@ export function revisionFromSearch(search: string): string | null {
 export function scrubPosition(index: number, count: number): number {
   if (count < 2) return 1;
   return Math.min(1, Math.max(0, index / (count - 1)));
+}
+
+/**
+ * `from` から見て、すぐ前 (`-1`) か後 (`1`) の節目の位置。並んでいる中に無ければ null (#915 / ADR 0915)。
+ *
+ * 節目は、編集の回の終わり・提出した版 (`submitted`)・最新 (右端) の 3 つ。
+ */
+export function neighborMilestone(
+  timeline: readonly ScrubEntry[],
+  submitted: { has(revision: string): boolean },
+  from: number,
+  direction: -1 | 1
+): number | null {
+  for (
+    let i = from + direction;
+    i >= 0 && i < timeline.length;
+    i += direction
+  ) {
+    const entry = timeline[i];
+    if (entry === undefined) return null;
+    if (
+      i === timeline.length - 1 ||
+      entry.sessionEnd === true ||
+      submitted.has(entry.revision)
+    ) {
+      return i;
+    }
+  }
+  return null;
 }
 
 /** 描く目盛りの上限。これより詰まると、線がつながって帯に見える。 */

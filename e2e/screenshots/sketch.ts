@@ -138,6 +138,16 @@ const SHOTS = [
       "作品ページの版のシークバー — 伸ばした先の最古 (Gist だけにある版)。札は時刻をコミット時刻として「の版」と言い、見出しは「これより古い版はありません」(#702)",
   },
   {
+    file: "sketch-page-milestones.png",
+    caption:
+      "作品ページの版のシークバー — 両端のボタンで前後の節目へ飛ぶ。▼ は提出した版で、吹き出しに出した先 (1280 — #915 / ADR 0915)",
+  },
+  {
+    file: "sketch-page-milestones-narrow.png",
+    caption:
+      "作品ページの版のシークバーの節目 (390 — 長い題は詰める #915 / ADR 0915)",
+  },
+  {
     file: "sketch-page-cards-motion.webp",
     caption:
       "作品ページの札の出し入れ (動き) — 開いた直後は版と反応の札が出ていて、しばらく触らないと消える。作品の上でポインタを動かすと出る (#505)",
@@ -343,6 +353,56 @@ function scenes(): void {
     await expect(page.locator("dialog.confirm-dialog[open]")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: shotPath("sketch-page-restore.png") });
+  });
+
+  test("作品ページの版のシークバーの節目 @shots", async ({ page }) => {
+    const bars = (count: number) =>
+      `function setup(){createCanvas(windowWidth,windowHeight);background(12);noStroke();fill("#7fdbff");for(let i=0;i<${count};i++)rect(i*70+20,height/3,50,height/3)}`;
+    await openEditor(page);
+    await login(page);
+    await replaceEditorContent(page, bars(1));
+    const id = await saveNewSketch(page, "増える棒", "public");
+    await waitForSeal(page, id);
+    for (const session of [
+      [2, 3, 4, 5],
+      [6, 7, 8],
+    ]) {
+      await page.goto(`/edit?sketch=${id}`);
+      for (const count of session) {
+        await replaceEditorContent(page, bars(count));
+        await saveAgain(page);
+      }
+      await waitForSeal(page, id);
+    }
+    // 提出の印は、見られる人にだけ API が返す。ここでは見た目だけを撮るので、答えを置く。
+    let title = "第 3 回";
+    await page.route(/\/submissions$/, async (route) => {
+      const revision = await page
+        .locator(".sketch-history-item a[data-revision]")
+        .nth(3)
+        .getAttribute("data-revision");
+      await route.fulfill({ json: { submissions: [{ revision, title }] } });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator(".sketch-scrub-mark")).toBeVisible();
+    await holdSketchCards(page);
+    await page.getByRole("button", { name: "前の節目" }).click();
+    await expect(page.locator(".sketch-scrub-submission")).toBeVisible();
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-milestones.png") });
+
+    title = "第 3 回 繰り返しと変数で模様を作る (情報デザイン演習 B)";
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(page.locator(".sketch-scrub-submission")).toBeVisible();
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({
+      path: shotPath("sketch-page-milestones-narrow.png"),
+    });
   });
 
   test("作品ページの版のシークバー (左端の先) @shots", async ({

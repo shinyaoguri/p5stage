@@ -107,9 +107,13 @@ export class SketchActions {
    *
    * 返すのは「見ているのが作者本人か」。閲覧の知らせ (`view-beacon.ts`) が、作者本人の
    * 閲覧を送らないために使う (ADR 0033 の決定 3)。未ログイン・引けなかったときは
-   * `false` (作者だと確かめられた人だけを外す)。
+   * `false` (作者だと確かめられた人だけを外す)。`signedIn` は、ログインしている人にだけ
+   * 引くもの (提出の印 — #915) に使う。
    */
-  async refresh(): Promise<{ readonly own: boolean }> {
+  async refresh(): Promise<{
+    readonly own: boolean;
+    readonly signedIn: boolean;
+  }> {
     const viewer = await currentViewer();
     let own = false;
     if (viewer !== null && this.#sketchId !== "") {
@@ -166,7 +170,7 @@ export class SketchActions {
      * これが無いと「まだ引いていない」と「引いた結果、出ない」を外から区別できない。
      */
     this.#host.dataset.ready = "true";
-    return { own };
+    return { own, signedIn: viewer !== null };
   }
 
   /** 作者への応答を引いて、Gist のリンクと公開範囲の切り替えを出す。 */
