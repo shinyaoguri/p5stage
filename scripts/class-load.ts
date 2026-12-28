@@ -67,7 +67,7 @@ export function percentile(
 
 /**
  * 失敗の理由。`fetch` は応答が返る前の失敗をどれも `fetch failed` にするので、奥にある番号まで読む
- * (繋げない・切られた・送る側の口が足りない、で次に見る場所が違う)。
+ * (繋げない・切られた・送る側の接続が足りない、で次に見る場所が違う)。
  */
 export function reasonOf(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
