@@ -1,6 +1,6 @@
 /** 画面の証跡: 作品ページ。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { FAKE_POINTS_PATH } from "../fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "../fake-github/viewer";
@@ -34,6 +34,7 @@ import {
   holdSketchCards,
   type ShotArea,
 } from "./capture";
+import { test } from "./steady";
 import { setTheme } from "../theme";
 import { sketchWithSessions } from "../timelapse-sketch";
 

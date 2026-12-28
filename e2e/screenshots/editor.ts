@@ -1,6 +1,6 @@
 /** 画面の証跡: エディタ (入力・出力・資料・設定・知らせ)。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { FAKE_LOGIN_COOKIE, FAKE_PUSH_VIEWERS } from "../fake-github/viewer";
 import {
@@ -33,6 +33,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { test } from "./steady";
 import { setTheme } from "../theme";
 
 const SHOTS = [

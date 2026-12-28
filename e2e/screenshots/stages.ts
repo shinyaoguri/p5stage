@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import { exhibition } from "../stage-example";
@@ -16,6 +16,7 @@ import {
 import { project, type Optics } from "../../apps/web/src/lib/stages/calibrate";
 import type { Vec3 } from "../../apps/web/src/lib/stages/model";
 import { captureFor, settle, type ShotArea } from "./capture";
+import { test } from "./steady";
 
 const SHOTS = [
   {

@@ -1,6 +1,6 @@
 /** 画面の証跡: スタジオとコレクション。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import {
   answerConfirm,
@@ -51,6 +51,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { test } from "./steady";
 import { setTheme } from "../theme";
 
 const SHOTS = [
