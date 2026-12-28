@@ -6,6 +6,7 @@ import {
   LOAD_HOST,
   LoadStopped,
   percentile,
+  reasonOf,
   sendControl,
   waitForRoute,
 } from "../class-load.ts";
@@ -65,6 +66,15 @@ it("分位は並べた値の中から選ぶ", () => {
   expect(percentile(values, 0.95)).toBe(95);
   expect(percentile([7], 0.99)).toBe(7);
   expect(percentile([], 0.5)).toBeNull();
+});
+
+it("応答が返る前の失敗は、奥にある番号まで残す", () => {
+  const cause = Object.assign(new Error("x"), { code: "ECONNRESET" });
+  expect(reasonOf(new TypeError("fetch failed", { cause }))).toBe(
+    "fetch failed (ECONNRESET)"
+  );
+  expect(reasonOf(new Error("購読が始まらない"))).toBe("購読が始まらない");
+  expect(reasonOf("最新版に届かない")).toBe("最新版に届かない");
 });
 
 describe("測定用の Worker の設定", () => {

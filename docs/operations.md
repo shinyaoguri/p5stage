@@ -858,6 +858,15 @@ npm run measure:class -- --people 50 --skip-build  # 直しながら試すとき
    `npm run measure:class -- --clean` で消す。R2 に中身が残って消せないときは画面から空にする。
 4. 結果を #801 に、手元の値と分けて書く。
 
+遅い・失敗する場所は、表のこの列で分ける。
+
+| 列 | 長い・多いとき |
+|---|---|
+| 送る側の遅れ | 測る端末の処理が追いついていない。この場面の時間は本体の遅さとして読まない |
+| 要求 p50 が長く、うち Worker が短い | 回線・接続の待ち |
+| うち Worker が長く、D1 往復も長い | D1 との往復。場所は「応答した場所」に出る |
+| 失敗の理由 | `fetch failed` の後ろの番号。`UND_ERR_CONNECT_TIMEOUT` は繋げない、`ECONNRESET` は途中で切られた |
+
 止まる条件は `scripts/class-load.ts` の `DEFAULT_LIMITS` が持つ。要求と接続の合計 20,000 件、15 分、1 つの場面の
 失敗 2 % のどれかで、その先へ進まない。1 回の実測は手元で 13,848 件で、
 [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) の月の込みの量 (Workers 1,000 万件・

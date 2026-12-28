@@ -136,11 +136,11 @@ async function waitFor(origin: string, key: string): Promise<void> {
 
 const table = (results: readonly SceneResult[]) =>
   [
-    "| 場面 | 人数 | p50 (ms) | p95 (ms) | p99 (ms) | 失敗 | 要求 | 接続 | D1 問い合わせ | D1 行 | D1 (ms) | R2 GET |",
-    `|---|${"---:|".repeat(11)}`,
+    "| 場面 | 人数 | p50 (ms) | p95 (ms) | p99 (ms) | 失敗 | 要求 | 接続 | 要求 p50 (ms) | うち Worker | D1 問い合わせ | D1 行 | D1 (ms) | D1 往復 (ms/件) | R2 GET | 送る側の遅れ (ms) |",
+    `|---|${"---:|".repeat(15)}`,
     ...results.map(
       (r) =>
-        `| ${[r.scene, r.people, r.p50 ?? "—", r.p95 ?? "—", r.p99 ?? "—", r.failed, r.requests, r.sockets, r.d1Queries, r.d1Rows, r.d1Ms, r.r2Gets].join(" | ")} |`
+        `| ${[r.scene, r.people, r.p50 ?? "—", r.p95 ?? "—", r.p99 ?? "—", r.failed, r.requests, r.sockets, r.requestP50 ?? "—", r.workerP50 ?? "—", r.d1Queries, r.d1Rows, r.d1Ms, r.d1Wait ?? "—", r.r2Gets, r.senderLag].join(" | ")} |`
     ),
   ].join("\n");
 
@@ -238,7 +238,7 @@ async function main(): Promise<void> {
     }
     await waitFor(origin, key);
 
-    const { results, stopped, requests } = await runClassLoad({
+    const { results, stopped, requests, places } = await runClassLoad({
       origin,
       key,
       people,
@@ -251,6 +251,7 @@ async function main(): Promise<void> {
     const place = values.cloudflare ? `Cloudflare (${LOAD_HOST})` : "手元";
     console.log(`\n# 授業の一斉アクセス — ${place}\n\n${table(results)}\n`);
     console.log(`送った要求と接続: ${requests}`);
+    console.log(`応答した場所: ${JSON.stringify(places)}`);
     if (cpu.length > 0) {
       console.log(
         `Worker の CPU (読み取れた ${cpu.length} 件): p50 ${percentile(cpu, 0.5)} ms、p95 ${percentile(cpu, 0.95)} ms、p99 ${percentile(cpu, 0.99)} ms`
@@ -263,7 +264,7 @@ async function main(): Promise<void> {
     if (values.json !== undefined) {
       writeFileSync(
         values.json,
-        `${JSON.stringify({ place, people, stopped, requests, cpu: cpu.length, results }, null, 2)}\n`
+        `${JSON.stringify({ place, people, stopped, requests, places, cpu: cpu.length, results }, null, 2)}\n`
       );
     }
   } finally {
