@@ -8,6 +8,6 @@
 ## Claude Code 固有
 
 - コミットメッセージと PR 本文に、Claude のセッションへのリンク (`Claude-Session:` 行・`claude.ai/code/session_…`・
-  「project thread」の `claude.ai/code/project/…`) を入れない。`Co-Authored-By: Claude …` の行と
-  エージェントの署名は入れてよい。`.claude/settings.json` の `attribution.sessionUrl` でも止めているが、
+  「project thread」の `claude.ai/code/project/…`) を入れない。署名と
+  `Co-Authored-By` は共通の核の 11 と 13 に従う。`.claude/settings.json` の `attribution.sessionUrl` でも止めているが、
   Project のスレッドなど、この設定の一部しか読まれないセッションがある
