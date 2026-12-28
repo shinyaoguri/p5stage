@@ -78,6 +78,8 @@ import {
   featureOffered,
   needsBetaMessage,
 } from "../../lib/release/required-feature";
+import { revisionNotesOffered } from "../../lib/release/access";
+import { notesOf } from "../../lib/sketches/revision-notes";
 import { sessionEnds } from "../../lib/sketches/session-ends";
 import {
   getSketchWithOwner,
@@ -390,6 +392,17 @@ const ends = scrubbable
       revisions.map((entry) => entry.revision)
     )
   : new Set<string>();
+
+/** 並べた版の、作者のメモ (#1566)。シークバーが読む。 */
+const notesOffered = scrubbable && revisionNotesOffered(Astro.request);
+const notes =
+  notesOffered && historyGistId !== null
+    ? await notesOf(
+        env.DB,
+        historyGistId,
+        revisions.map((entry) => entry.revision)
+      )
+    : new Map<string, string>();
 
 /**
  * 作品の最新の版 (シークバーの右端 — #399)。最新を見ているなら**実際に配った版**を
@@ -829,6 +842,19 @@ const notice = (() => {
         >
           <Fragment set:html={PAGE_ICONS.skipForward} />
         </button>
+        {/* 作者にだけ出す (HTML は誰にも同じなので、JS が出す)。 */}
+        {notesOffered && (
+          <button
+            type="button"
+            class="sketch-note-edit"
+            data-note-edit
+            aria-label={t.editNote}
+            title={t.editNote}
+            hidden
+          >
+            <Fragment set:html={PAGE_ICONS.rename} />
+          </button>
+        )}
       </div>
     )}
 
@@ -860,6 +886,7 @@ const notice = (() => {
                   data-revision={entry.revision}
                   data-created-at={shownAt(entry)}
                   data-session-end={ends.has(entry.revision) ? "1" : undefined}
+                  data-note={notes.get(entry.revision)}
                 >
                   <LocalTime value={shownAt(entry)} />
                   <code>{entry.revision.slice(0, 7)}</code>
@@ -1034,7 +1061,10 @@ const notice = (() => {
         .refresh()
         .then((viewer) => {
           own.resolve(viewer.own);
-          if (viewer.own) view.offerRestore();
+          if (viewer.own) {
+            view.offerRestore();
+            void view.offerNotes();
+          }
           if (viewer.signedIn) void view.showSubmissions();
           if (!viewer.own) beacon?.allow();
           // エディタで開けるのは作者だけ (帯の「エディタで開く」と「情報」の「編集」)。

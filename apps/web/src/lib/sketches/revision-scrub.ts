@@ -25,6 +25,8 @@ export interface ScrubEntry {
   readonly source?: "copy" | "gist";
   /** 編集の回の終わりの版。次の版との間に境目の印を付ける (ADR 0156 決定 7)。 */
   readonly sessionEnd?: boolean;
+  /** 作者のメモ (#1566)。 */
+  readonly note?: string;
 }
 
 /**
