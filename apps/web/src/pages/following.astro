@@ -1,0 +1,184 @@
+---
+/**
+ * フォロー中の人 (#1561 / ADR 1561)。**本人にだけ見せる**一覧。
+ *
+ * いいねした作品 (`likes.astro`) と同じ作り: 引く鍵はセッションの本人だけで、URL に人の名前を
+ * 持たせず、どの応答も共有キャッシュに載せない。入口はアカウントのメニュー。
+ */
+import { env } from "cloudflare:workers";
+
+import SiteLayout from "../layouts/SiteLayout.astro";
+import { noticeMessages } from "../lib/i18n/notices";
+import { canUseOperation } from "../lib/release/access";
+import { currentSession } from "../lib/session/context";
+import { userPath } from "../lib/sketches/content";
+import { listFollowing } from "../lib/users/follows";
+import { FOLLOW_BUTTON_ATTRIBUTE } from "../lib/users/own-tabs";
+
+export const prerender = false;
+
+const t = noticeMessages(Astro.locals.locale);
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+if (!canUseOperation(Astro.request, null, { kind: "notice.view" })) {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+const session = await currentSession(Astro.request, Date.now());
+if (session === null) {
+  Astro.response.status = 401;
+  Astro.response.statusText = "Unauthorized";
+}
+const people =
+  session === null ? [] : await listFollowing(env.DB, session.user.id);
+---
+
+<SiteLayout title={t.followingTitle} noindex={true}>
+  <main>
+    <h1>{t.following}</h1>
+
+    {session === null ? (
+      <p class="empty" id="following-login-required">
+        {t.followingLogIn}
+      </p>
+    ) : people.length === 0 ? (
+      <p class="empty" id="following-empty">
+        {t.noFollowing} <a href="/explore">{t.findSketches}</a>
+      </p>
+    ) : (
+      <ul class="people">
+        {people.map(({ login, avatarUrl }) => (
+          <li>
+            <a class="person" href={userPath(login)}>
+              {avatarUrl !== null ? (
+                <img
+                  class="avatar"
+                  src={avatarUrl}
+                  alt=""
+                  width="48"
+                  height="48"
+                  loading="lazy"
+                />
+              ) : (
+                <span class="avatar avatar-placeholder" aria-hidden="true">
+                  {login.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span class="login">{login}</span>
+            </a>
+            <button
+              type="button"
+              class="button button-dense follow"
+              hidden
+              {...{ [FOLLOW_BUTTON_ATTRIBUTE]: login }}
+            ></button>
+          </li>
+        ))}
+      </ul>
+    )}
+  </main>
+</SiteLayout>
+
+<script>
+  import { FOLLOW_BUTTON_ATTRIBUTE } from "../lib/users/own-tabs";
+  import { bindFollowButton } from "../scripts/notices/follow-button";
+
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    `[${FOLLOW_BUTTON_ATTRIBUTE}]`
+  ))
+    bindFollowButton(button, true);
+</script>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 4rem;
+  }
+
+  h1 {
+    margin: 0 0 1.5rem;
+    font-size: 1.25rem;
+  }
+
+  .empty {
+    color: var(--muted);
+  }
+
+  .empty a {
+    color: var(--accent);
+  }
+
+  .people {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+    gap: 1rem 2rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .people li {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    min-width: 0;
+    /* ボタンはスクリプトが出すので、出ても行の高さが変わらないようにする。 */
+    min-height: 48px;
+  }
+
+  .person {
+    display: flex;
+    flex: 1;
+    gap: 0.75rem;
+    align-items: center;
+    min-width: 0;
+    color: var(--fg);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .person:hover .login {
+    text-decoration: underline;
+  }
+
+  .person:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  .login {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .avatar {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 0;
+    background: var(--surface);
+  }
+
+  .avatar-placeholder {
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font-size: 1.25rem;
+  }
+
+  .follow {
+    flex: none;
+  }
+
+  /* 絵は follow-button.ts が入れるので、スコープを外して当てる。 */
+  .follow :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+</style>

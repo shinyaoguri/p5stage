@@ -10,10 +10,12 @@
  */
 
 import {
+  FOLLOW_BUTTON_ATTRIBUTE,
   isProfileOwner,
   OWN_TAB_SELECTOR_ATTRIBUTE,
   PROFILE_LOGIN_ATTRIBUTE,
 } from "../../lib/users/own-tabs";
+import { startFollowButton } from "../notices/follow-button";
 
 /** いまログインしている人の login。未ログイン・引けなければ null。 */
 async function currentViewerLogin(): Promise<string | null> {
@@ -32,7 +34,7 @@ async function currentViewerLogin(): Promise<string | null> {
 }
 
 /**
- * 本人にだけ出すタブがあれば、見ている人を引いて出す。
+ * 見ている人を引いて、本人には本人だけのタブを、ほかの人にはフォローのボタン (#1561) を出す。
  *
  * 判定を終えたら、骨格 (`main`) に `data-own-tabs-ready` を立てる。「出なかった」ことは
  * 判定が済むまで分からないので、E2E はこれを待ってから確かめる (`site-account.ts` の
@@ -44,14 +46,14 @@ export async function startOwnTabs(root: ParentNode): Promise<void> {
   const tabs = Array.from(
     frame.querySelectorAll<HTMLElement>(`[${OWN_TAB_SELECTOR_ATTRIBUTE}]`)
   );
-  if (
-    tabs.length > 0 &&
-    isProfileOwner(
-      await currentViewerLogin(),
-      frame.getAttribute(PROFILE_LOGIN_ATTRIBUTE)
-    )
-  ) {
+  const viewer = await currentViewerLogin();
+  if (isProfileOwner(viewer, frame.getAttribute(PROFILE_LOGIN_ATTRIBUTE))) {
     for (const tab of tabs) tab.hidden = false;
+  } else {
+    const follow = frame.querySelector<HTMLButtonElement>(
+      `[${FOLLOW_BUTTON_ATTRIBUTE}]`
+    );
+    if (follow !== null) await startFollowButton(follow, viewer !== null);
   }
   frame.dataset.ownTabsReady = "true";
 }

@@ -22,6 +22,7 @@ import { PAGE_ICONS } from "../lib/ui/page-icons";
 import { userCollectionsPath } from "../lib/collections/collection";
 import type { HeadlineView } from "../lib/users/headline";
 import {
+  FOLLOW_BUTTON_ATTRIBUTE,
   OWN_TAB_SELECTOR_ATTRIBUTE,
   PROFILE_LOGIN_ATTRIBUTE,
 } from "../lib/users/own-tabs";
@@ -66,6 +67,7 @@ const {
 const t = profileMessages(Astro.locals.locale);
 
 const profileLoginAttribute = { [PROFILE_LOGIN_ATTRIBUTE]: user.login };
+const followAttribute = { [FOLLOW_BUTTON_ATTRIBUTE]: user.login };
 const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
 ---
 
@@ -118,6 +120,16 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
       )}
       <h1>{user.login}</h1>
     </div>
+
+    {/* 本人かどうか・もうフォローしているかはスクリプトが引いてから出す (#1561)。 */}
+    {!Astro.locals.hideNotices && (
+      <button
+        type="button"
+        class="button follow"
+        hidden
+        {...followAttribute}
+      ></button>
+    )}
 
     <a
       class="github"
@@ -389,6 +401,12 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
 
   .github:hover {
     background: color-mix(in srgb, var(--muted) 16%, var(--bg));
+  }
+
+  /* 絵は follow-button.ts が入れるので、スコープを外して当てる。 */
+  .follow :global(svg) {
+    width: 16px;
+    height: 16px;
   }
 
   .facts {

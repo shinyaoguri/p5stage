@@ -136,6 +136,7 @@ test.describe("英語を既定にした環境", () => {
       "/search?q=no-such-sketch",
       "/tags/no-such-tag",
       "/likes",
+      "/following",
       "/@e2e-author",
       "/explore/studios",
       "/no-such-page",

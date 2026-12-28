@@ -293,6 +293,9 @@ async function serveWeb(
     locals.hideCollections = !canUseOperation(request, null, {
       kind: "collection.view",
     });
+    locals.hideNotices = !canUseOperation(request, null, {
+      kind: "notice.view",
+    });
     if (restricted) {
       const session = await currentSession(request, Date.now());
       locals.hideStages = !canUseOperation(request, session, {

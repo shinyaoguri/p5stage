@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Notice } from "../src/lib/notices/notice";
 import * as phases from "../src/lib/release/stages";
 import { createCollection, updateCollection } from "../src/lib/studios/store";
-import { FOLLOW_LIMIT } from "../src/lib/users/follows";
+import { FOLLOW_LIMIT, listFollowing } from "../src/lib/users/follows";
 import {
   DELETE as unfollow,
   GET as following,
@@ -426,4 +426,15 @@ it("ライブとスタジオを閉じた環境では、その知らせを出さ�
     feature === "studioParticipation" ? "dev" : "production"
   );
   expect(await kinds(ALICE)).toEqual([["live", true]]);
+});
+
+it("フォロー中の人は、新しくフォローした順に本人の分だけ並ぶ", async () => {
+  await followAs(follow, "PUT", "bob");
+  vi.setSystemTime(START + MINUTE);
+  await followAs(follow, "PUT", "host");
+  expect((await listFollowing(DB, ALICE)).map(({ login }) => login)).toEqual([
+    "host",
+    "bob",
+  ]);
+  expect(await listFollowing(DB, BOB)).toEqual([]);
 });

@@ -75,6 +75,9 @@ export function searchPath(query: string): string {
  */
 export const LIKES_PATH = "/likes";
 
+/** 「フォロー中」の URL (#1561)。本人にだけ見せるので、いいねと同じく人の名前を持たせない。 */
+export const FOLLOWING_PATH = "/following";
+
 /**
  * login に依存しない恒久リンク。常に正規 URL へ 302 する。
  *

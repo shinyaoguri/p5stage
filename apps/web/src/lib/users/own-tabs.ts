@@ -11,6 +11,9 @@ export const PROFILE_LOGIN_ATTRIBUTE = "data-profile-login";
 /** 本人にだけ出すタブに付ける属性。最初は `hidden` で描く。 */
 export const OWN_TAB_SELECTOR_ATTRIBUTE = "data-own-tab";
 
+/** フォローのボタンに付け、相手の login を載せる属性 (#1561)。最初は `hidden` で描く。 */
+export const FOLLOW_BUTTON_ATTRIBUTE = "data-follow";
+
 /**
  * 見ている人がページの持ち主か。
  *
