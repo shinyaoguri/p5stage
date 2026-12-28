@@ -127,18 +127,10 @@ const views = [
     <div id="share-menu">
       <div class="menu-body"></div>
     </div>
-    {/* エディタに当てるスケッチ (#491)。当てるファイルを持つ作品を開いている間だけ出す。 */}
+    {/* 作品からエディタに当てるもの (#491)。backstage か、動いていない editor.js があるときだけ出す。 */}
     {customizable && (
       <div id="backstage" class="inspect-backstage" hidden>
         <p id="backstage-state"></p>
-        <button
-          type="button"
-          class="button button-dense button-primary"
-          id="backstage-use"
-          hidden
-        >
-          {t.backstageUse}
-        </button>
         <button
           type="button"
           class="button button-dense"
@@ -146,14 +138,6 @@ const views = [
           hidden
         >
           {t.backstageScript}
-        </button>
-        <button
-          type="button"
-          class="button button-dense"
-          id="backstage-stop"
-          hidden
-        >
-          {t.backstageStop}
         </button>
       </div>
     )}

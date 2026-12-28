@@ -1,14 +1,14 @@
 /**
- * 本人のエディタに当てるスケッチ (#491 / ADR 0491) の、当て方と確認。
+ * 作品に書いた CSS とスクリプトをエディタに当てる (#491 / ADR 0491)。
  *
- * 当てるのは、アカウントが選んだ作品の `editor.css` と `editor.js`。その作品を開いている間は、書いて
- * いる中身をそのまま当てる。
+ * 当てるのは 2 つ。本人の「backstage」という名前の作品 (全体) と、いま開いている作品 (個別) の、`editor.css`
+ * と `editor.js`。全体の後に個別を重ねるので、同じ所を変えていれば個別が勝つ。
  *
- * - CSS はすぐ当てる。前に当てた分を端末に残し、次に開いたときはそれを先に出す
+ * - CSS はすぐ当てる。全体の分は端末に残し、次に開いたときはそれを先に出す
  * - スクリプトは、この端末で本人が中身を見て動かすと答えたものだけを動かす。中身が 1 文字でも変われば
- *   尋ね直す。アカウントや Gist が乗っ取られても、知らないコードが全端末で勝手に動かないようにするため
- * - スクリプトは、いまログインしている人の作品だとサーバーに確かめてから動かす。同じ端末を使う別の人の
- *   セッションで動かさない
+ *   尋ね直す。人の作品を派生したり、アカウントや Gist が乗っ取られたりしても、知らないコードが勝手に
+ *   動かないようにするため
+ * - 尋ねている間は CSS を外す。人の書いた CSS が、確かめる画面を別のものに見せられないようにするため
  * - 動かしたものは取り消せないので、直した分は読み込み直してから効く
  */
 
@@ -20,28 +20,35 @@ import {
 /** この端末に残すもの。 */
 export interface EditorSketchRecord {
   readonly userId: number;
+  /** 前に当てた、全体の CSS。 */
   readonly css: string;
-  /** 動かすと答えたスクリプト。 */
-  readonly approved: string | null;
-  /** 動かさないと答えたスクリプト。変わるまで尋ねない。 */
-  readonly declined: string | null;
+  /** 動かすと答えたスクリプト。新しいものほど後ろ。 */
+  readonly approved: readonly string[];
+  /** 動かさないと答えたスクリプト。 */
+  readonly declined: readonly string[];
 }
 
+/** 答えを残す数。あふれた古いものは、また尋ねる。 */
+const ANSWERS_KEPT = 50;
+
 /** サーバーの答え。 */
-export interface EditorSketchAnswer {
+export interface BackstageAnswer {
   readonly userId: number;
   readonly sketchId: string | null;
   /** 今は中身を読めなければ null。 */
   readonly files: EditorFiles | null;
 }
 
+/** どちらのスクリプトか。 */
+export type ScriptSource = "backstage" | "open";
+
 export interface EditorSketchView {
-  /** 開いている作品が、エディタに当てる作品か。`offer` は、当てられるがまだ使っていない。 */
-  readonly open: "other" | "offer" | "creating" | "using";
-  /** 動いていないスクリプトがあるか。 */
-  readonly scriptWaiting: boolean;
-  /** 帯で知らせるか。書いている間と、動かさないと答えた後は知らせない。 */
+  /** 開いている作品のスクリプトが動いていないか。 */
+  readonly openWaiting: boolean;
+  /** まだ答えていないスクリプトがあると知らせるか。書いている間は知らせない。 */
   readonly notify: boolean;
+  /** 当てているものがあるか。 */
+  readonly active: boolean;
 }
 
 export interface EditorSketchOptions {
@@ -50,18 +57,13 @@ export interface EditorSketchOptions {
   readonly record: EditorSketchRecord | null;
   /** 開いている作品。保存前なら null。 */
   openSketchId(): string | null;
+  /** 開いている作品の中身。まだ本人のものになっていなければ空。 */
   openFiles(): EditorFiles;
-  /** 開いている作品がエディタ用のファイルを持つか。 */
-  openHasFiles(): boolean;
-  /** 初めての 1 つを作っている間か。作品にした時点で使い始める。 */
-  readonly creating: boolean;
-  /** 選んでいる作品を引く。ログインしていなければ null、届かなければ投げる。 */
-  load(): Promise<EditorSketchAnswer | null>;
-  /** 使う作品を選ぶ (null でやめる)。断られたら投げる。 */
-  choose(sketchId: string | null): Promise<void>;
+  /** 全体に当てる作品を引く。ログインしていなければ null、届かなければ投げる。 */
+  load(): Promise<BackstageAnswer | null>;
   /** スクリプトを見せて、動かすかを尋ねる。 */
-  ask(script: string): Promise<boolean>;
-  setCss(css: string): void;
+  ask(source: ScriptSource, script: string): Promise<boolean>;
+  setCss(backstage: string, open: string): void;
   run(script: string): void;
   reload(): void;
   store(record: EditorSketchRecord | null): void;
@@ -72,41 +74,46 @@ export interface EditorSketchOptions {
 const isBlank = (script: string) =>
   script.split(/[\r\n\u2028\u2029]/).every((line) => /^\s*(\/\/|$)/.test(line));
 
+const SOURCES: readonly ScriptSource[] = ["backstage", "open"];
+
 export class EditorSketch {
   readonly #options: EditorSketchOptions;
+  /** 開いたときの、開いている作品のスクリプト。書き換えた後は、知らせずに待つ。 */
+  readonly #openedScript: string;
+  readonly #ran = new Map<ScriptSource, string>();
   #record: EditorSketchRecord | null;
-  #answer: EditorSketchAnswer | null = null;
-  #creating: boolean;
-  #ran: string | null = null;
+  #answer: BackstageAnswer | null = null;
+  #asking = false;
 
   constructor(options: EditorSketchOptions) {
     this.#options = options;
     this.#record = options.record;
-    this.#creating = options.creating;
+    this.#openedScript = options.openFiles().script;
     this.sync();
   }
 
-  /** 使っている作品。選んでいないか、まだ分からなければ null。 */
-  get sketchId(): string | null {
+  /** 全体に当てる作品。無いか、まだ分からなければ null。 */
+  get backstageId(): string | null {
     return this.#answer?.sketchId ?? null;
   }
 
-  /** 開いている作品の中身を、書いているそばから当てるか。 */
-  get #live(): boolean {
+  /** 全体に当てる作品を開いているか。 */
+  get backstageOpen(): boolean {
     const open = this.#options.openSketchId();
-    return this.#creating || (open !== null && open === this.sketchId);
+    return open !== null && open === this.backstageId;
   }
 
-  /** いま当てる中身。読めない間は、前に当てた CSS だけを残す。 */
-  get #files(): EditorFiles {
-    if (this.#live) return this.#options.openFiles();
-    if (this.#answer?.sketchId === null) return EMPTY_EDITOR_FILES;
+  #files(source: ScriptSource): EditorFiles {
+    if (source === "open") return this.#options.openFiles();
+    // 開いているなら、書いているそばから個別として当たる。
+    if (this.backstageOpen || this.#answer?.sketchId === null)
+      return EMPTY_EDITOR_FILES;
     return this.#answer?.files ?? { css: this.#record?.css ?? "", script: "" };
   }
 
-  /** 選んでいる作品を引いて当てる。確認の済んだスクリプトは、ここで動かす。 */
+  /** 全体に当てる作品を引き、動かすと答えてあるスクリプトを動かす。 */
   async start(): Promise<void> {
-    let answer: EditorSketchAnswer | null;
+    let answer: BackstageAnswer | null;
     try {
       answer = await this.#options.load();
     } catch {
@@ -116,80 +123,91 @@ export class EditorSketch {
     // 別の人の端末の記録は使わない。
     if (answer === null || answer.userId !== this.#record?.userId)
       this.#setRecord(null);
+    for (const source of SOURCES) {
+      const { script } = this.#files(source);
+      if (this.#record?.approved.includes(script)) this.#run(source, script);
+    }
     this.sync();
-    const { script } = this.#files;
-    if (!isBlank(script) && script === this.#record?.approved)
-      this.#run(script);
   }
 
   /** 当て直す。開いている作品の中身か、開いている作品が変わったら呼ぶ。 */
   sync(): void {
     const { safe } = this.#options;
-    const files = this.#files;
-    if (!safe) this.#options.setCss(files.css);
-    if (this.#answer !== null && this.#record?.css !== files.css)
-      this.#remember({ css: files.css });
+    const backstage = this.#files("backstage");
+    const open = this.#files("open");
+    if (!safe && !this.#asking) this.#options.setCss(backstage.css, open.css);
+    const kept = this.backstageOpen ? open.css : backstage.css;
+    // 今は読めないだけなら、前の分を残す。
+    if (this.#answer !== null && this.#record?.css !== kept)
+      this.#remember({ css: kept });
 
-    const waiting =
-      !safe && !isBlank(files.script) && files.script !== this.#ran;
-    const open = this.#options.openSketchId();
     this.#options.onView({
-      open: this.#live
-        ? this.#creating
-          ? "creating"
-          : "using"
-        : open !== null && this.#answer !== null && this.#options.openHasFiles()
-          ? "offer"
-          : "other",
-      scriptWaiting: waiting,
-      notify: waiting && !this.#live && files.script !== this.#record?.declined,
+      openWaiting: this.#waits("open"),
+      notify: this.#unanswered().length > 0,
+      active: [backstage, open].some(
+        ({ css, script }) => css !== "" || !isBlank(script)
+      ),
     });
   }
 
-  /** 開いている作品を使い始める。 */
-  async use(sketchId: string): Promise<void> {
-    try {
-      await this.#options.choose(sketchId);
-      // 開いた後にログインした間は、誰の端末の記録かがまだ決まっていない。
-      this.#answer ??= await this.#options.load();
-      if (this.#answer !== null)
-        this.#answer = {
-          ...this.#answer,
-          sketchId,
-          files: this.#options.openFiles(),
-        };
-    } finally {
-      this.#creating = false;
-      this.sync();
-    }
-  }
-
-  async stop(): Promise<void> {
-    await this.#options.choose(null);
-    if (this.#answer !== null)
-      this.#answer = { ...this.#answer, sketchId: null, files: null };
-    this.sync();
-    if (this.#ran !== null) this.#options.reload();
-  }
-
-  /** スクリプトを見せて尋ね、答えをこの端末に残す。 */
+  /** まだ答えていないスクリプトを、全体、個別の順に尋ねる。 */
   async review(): Promise<void> {
-    const { script } = this.#files;
-    if (this.#options.safe || isBlank(script)) return;
-    const run = await this.#options.ask(script);
-    this.#remember(
-      run ? { approved: script, declined: null } : { declined: script }
-    );
-    if (!run) this.sync();
-    else if (this.#ran === null) this.#run(script);
-    else this.#options.reload();
+    for (const source of this.#unanswered()) await this.#ask(source);
   }
 
-  #run(script: string): void {
-    if (this.#options.safe || this.#ran !== null) return;
-    this.#ran = script;
-    this.#options.run(script);
+  /** 開いている作品のスクリプトを尋ねる。 */
+  async reviewOpen(): Promise<void> {
+    if (this.#waits("open")) await this.#ask("open");
+  }
+
+  #waits(source: ScriptSource): boolean {
+    const { script } = this.#files(source);
+    return (
+      !this.#options.safe &&
+      !isBlank(script) &&
+      script !== this.#ran.get(source)
+    );
+  }
+
+  #unanswered(): readonly ScriptSource[] {
+    return SOURCES.filter((source) => {
+      const { script } = this.#files(source);
+      return (
+        this.#waits(source) &&
+        !this.#record?.declined.includes(script) &&
+        (source === "backstage" || script === this.#openedScript)
+      );
+    });
+  }
+
+  async #ask(source: ScriptSource): Promise<void> {
+    const { script } = this.#files(source);
+    this.#asking = true;
+    this.#options.setCss("", "");
+    let run: boolean;
+    try {
+      run = await this.#options.ask(source, script);
+    } finally {
+      this.#asking = false;
+    }
+    const without = (answers: readonly string[] = []) =>
+      answers.filter((answer) => answer !== script);
+    const approved = without(this.#record?.approved);
+    const declined = without(this.#record?.declined);
+    (run ? approved : declined).push(script);
+    this.#remember({
+      approved: approved.slice(-ANSWERS_KEPT),
+      declined: declined.slice(-ANSWERS_KEPT),
+    });
+    if (run && this.#ran.has(source)) this.#options.reload();
+    else if (run) this.#run(source, script);
     this.sync();
+  }
+
+  #run(source: ScriptSource, script: string): void {
+    if (this.#options.safe || isBlank(script)) return;
+    this.#ran.set(source, script);
+    this.#options.run(script);
   }
 
   #remember(patch: Partial<EditorSketchRecord>): void {
@@ -197,8 +215,8 @@ export class EditorSketch {
     if (this.#answer === null) return;
     this.#setRecord({
       css: "",
-      approved: null,
-      declined: null,
+      approved: [],
+      declined: [],
       ...this.#record,
       ...patch,
       userId: this.#answer.userId,

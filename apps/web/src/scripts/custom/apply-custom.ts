@@ -7,14 +7,18 @@
  * (Monaco が後から差し込む `<style>` にも負けない)。書きかけの壊れた行は、ブラウザが読み飛ばす。
  */
 export class CustomStyle {
-  readonly #sheet = new CSSStyleSheet();
+  // 分けて持つ。全体の側に閉じ忘れがあっても、個別の側まで巻き込まない。
+  readonly #backstage = new CSSStyleSheet();
+  readonly #open = new CSSStyleSheet();
 
   constructor() {
-    document.adoptedStyleSheets.push(this.#sheet);
+    document.adoptedStyleSheets.push(this.#backstage, this.#open);
   }
 
-  set(css: string): void {
-    this.#sheet.replaceSync(css);
+  /** 全体の分と、開いている作品の分。後者が勝つ。 */
+  set(backstage: string, open: string): void {
+    this.#backstage.replaceSync(backstage);
+    this.#open.replaceSync(open);
   }
 }
 

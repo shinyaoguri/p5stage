@@ -1921,14 +1921,6 @@ export async function deleteSketch(
                 (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
       )
       .bind(id, now),
-    // エディタに当てるのをやめる (#491)。
-    db
-      .prepare(
-        `UPDATE users SET editor_sketch_id = NULL
-          WHERE editor_sketch_id IN
-                (SELECT id FROM sketches WHERE id = ? AND deleted_at = ?)`
-      )
-      .bind(id, now),
     db.prepare(tombstone).bind(id, now),
   ]);
 

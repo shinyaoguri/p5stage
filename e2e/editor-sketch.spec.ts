@@ -1,12 +1,12 @@
 /**
- * 本人のスケッチをエディタに当てる (#491 / ADR 0491)。
+ * 作品に書いた CSS とスクリプトをエディタに当てる (#491 / ADR 0491)。
  *
  * どれを当て、いつ尋ねるかの組み合わせは単体テスト (editor-sketch.test.ts) が持つ。ここで見るのは、実際の
  * ブラウザ・CSP・サーバーを通さないと分からないこと:
  *
- * - 初めての 1 つを作り、作品にすると、別の作品と別の端末のエディタにも効く
+ * - 「backstage」という名前の作品は、別の作品と別の端末のエディタにも効く
+ * - 開いている作品の `editor.css` は、それより優先され、ほかの作品には効かない
  * - スクリプトは、端末ごとに中身を見て答えるまで動かない。CSP がそれを通すのは `/edit` だけ
- * - 派生しただけの作品は効かない
  * - `/edit?safe` は、当てないだけでなく CSP の時点で動かせない
  * - 提供していない環境では、入口も API も CSP の例外も無い
  */
@@ -50,7 +50,7 @@ async function enter(page: Page): Promise<string> {
   return name;
 }
 
-/** 入口から初めての 1 つを作り、作品にする。作品 ID を返す。 */
+/** 入口から backstage を作り、作品にする。作品 ID を返す。 */
 async function makeBackstage(page: Page): Promise<string> {
   await openInspector(page, "view");
   await page.locator("#backstage-open").click();
@@ -62,15 +62,11 @@ async function makeBackstage(page: Page): Promise<string> {
   await replaceEditorContent(page, CSS);
   await openFile(page, "editor.js");
   await replaceEditorContent(page, SCRIPT);
-  const chosen = page.waitForResponse(
-    (response) =>
-      response.request().method() === "PUT" &&
-      response.url().endsWith("/api/users/me/editor")
-  );
-  const id = await saveNewSketch(page, "楽屋", "unlisted");
-  expect((await chosen).status()).toBe(200);
+  const id = await saveNewSketch(page, "backstage", "unlisted");
   await openInspector(page, "work");
-  await expect(page.locator("#backstage-stop")).toBeVisible();
+  await expect(page.locator("#backstage-state")).toHaveText(
+    "すべてのスケッチに効きます"
+  );
   return id;
 }
 
@@ -80,8 +76,8 @@ async function scriptSources(page: Page, path: string): Promise<string> {
   return /script-src ([^;]*)/.exec(header)?.[1] ?? "";
 }
 
-test.describe("本人のスケッチをエディタに当てる", () => {
-  test("作品にすると、別の作品と別の端末にも効き、スクリプトは端末ごとに答えるまで動かない", async ({
+test.describe("作品に書いた CSS とスクリプトをエディタに当てる", () => {
+  test("backstage は別の作品と別の端末にも効き、スクリプトは端末ごとに答えるまで動かない", async ({
     page,
     browser,
   }) => {
@@ -105,7 +101,7 @@ test.describe("本人のスケッチをエディタに当てる", () => {
     await expect(html(page)).toHaveAttribute("data-mine", "1");
     await expect(banner(page)).toBeHidden();
 
-    // 入口は、使っている作品を開く。
+    // 入口は、いまの backstage を開く。
     await openInspector(page, "view");
     await page.locator("#backstage-open").click();
     await expect(page).toHaveURL(new RegExp(`sketch=${id}`));
@@ -129,25 +125,23 @@ test.describe("本人のスケッチをエディタに当てる", () => {
     await context.close();
   });
 
-  test("エディタ用のファイルがあるだけの作品は当てず、使う・やめるを選べる", async ({
+  test("開いている作品の editor.css は backstage より優先され、ほかの作品には効かない", async ({
     page,
   }) => {
+    test.setTimeout(60_000);
     await enter(page);
-    await expect(page.locator("#backstage")).toBeHidden();
+    await makeBackstage(page);
+    await startFreshSketch(page);
     await addFile(page, "editor.css");
-    await replaceEditorContent(page, CSS);
-    await saveNewSketch(page, "人の楽屋の派生", "unlisted");
-    await expect(spacing(page)).toHaveCSS("letter-spacing", "normal");
-
-    await openInspector(page, "work");
-    await page.locator("#backstage-use").click();
-    await expect(spacing(page)).toHaveCSS("letter-spacing", "7px");
-    await page.locator("#backstage-stop").click();
-    await expect(spacing(page)).toHaveCSS("letter-spacing", "normal");
-    await expect(page.locator("#backstage-use")).toBeVisible();
+    await replaceEditorContent(page, ".file-tab { letter-spacing: 3px; }");
+    await expect(spacing(page)).toHaveCSS("letter-spacing", "3px");
+    await saveNewSketch(page, "自分だけの見た目の作品", "unlisted");
     await page.reload();
     await expectGeneration(page, 1);
-    await expect(spacing(page)).toHaveCSS("letter-spacing", "normal");
+    await expect(spacing(page)).toHaveCSS("letter-spacing", "3px");
+
+    await startFreshSketch(page);
+    await expect(spacing(page)).toHaveCSS("letter-spacing", "7px");
   });
 
   test("セーフモードでは当てず、CSP も通さない。抜けると戻る", async ({

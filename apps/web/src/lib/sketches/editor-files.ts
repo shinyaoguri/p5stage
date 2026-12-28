@@ -5,6 +5,12 @@ import { DEFAULT_SKETCH_FILES, type SketchFiles } from "@p5stage/shared";
 export const EDITOR_CSS_FILE = "editor.css";
 export const EDITOR_SCRIPT_FILE = "editor.js";
 
+/** この名前の作品は、本人のエディタ全体に効く。大文字と小文字は区別しない。 */
+export const BACKSTAGE_TITLE = "backstage";
+
+export const isBackstageTitle = (title: string): boolean =>
+  title.trim().toLowerCase() === BACKSTAGE_TITLE;
+
 export interface EditorFiles {
   readonly css: string;
   readonly script: string;
@@ -19,16 +25,8 @@ export function readEditorFiles(files: SketchFiles): EditorFiles {
   };
 }
 
-/** エディタに当てるファイルを持つ作品か。 */
-export function hasEditorFiles(files: SketchFiles): boolean {
-  return (
-    files[EDITOR_CSS_FILE] !== undefined ||
-    files[EDITOR_SCRIPT_FILE] !== undefined
-  );
-}
-
 /** 初めて作るときの中身。ふつうの作品としても動くよう、既定のテンプレートに足す。 */
-export const EDITOR_SKETCH_TEMPLATE: SketchFiles = {
+export const BACKSTAGE_TEMPLATE: SketchFiles = {
   [EDITOR_CSS_FILE]: `#editor .view-line {
   text-shadow: 0 0 12px #ff78a0;
 }

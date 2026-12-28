@@ -352,16 +352,17 @@ const presencePingMs = presenceTiming(
   import { CustomStyle, runCustomScript } from "../scripts/custom/apply-custom";
   import { EditorSketch } from "../scripts/custom/editor-sketch";
   import {
-    chooseEditorSketch,
-    fetchEditorSketch,
+    fetchBackstage,
     loadRecord,
     recordWritten,
     saveRecord,
   } from "../scripts/custom/editor-sketch-store";
   import {
+    BACKSTAGE_TEMPLATE,
+    BACKSTAGE_TITLE,
     EDITOR_CSS_FILE,
-    EDITOR_SKETCH_TEMPLATE,
-    hasEditorFiles,
+    EMPTY_EDITOR_FILES,
+    isBackstageTitle,
     readEditorFiles,
   } from "../lib/sketches/editor-files";
   import { applyCssVariables } from "../scripts/settings/css-variables";
@@ -606,13 +607,11 @@ const presencePingMs = presenceTiming(
     let settings = initialSettings;
     const editorStyle = customizable && !safeMode ? new CustomStyle() : null;
     // 前に当てた分を先に当て、開いてから見た目が変わるのを避ける。今の中身は後で引く。
-    editorStyle?.set(editorRecord?.css ?? "");
-    /** エディタに当てる初めてのスケッチを作っているか。人の作品から始めた中身は、開いただけでは当てない。 */
+    editorStyle?.set(editorRecord?.css ?? "", "");
+    /** 全体に当てる初めてのスケッチを作っているか。 */
     const newBackstage =
       customizable &&
       sketchId === null &&
-      lessonRef === null &&
-      (draft?.derivedFrom ?? null) === null &&
       isNewBackstage(window.location.search);
     applyCssVariables(settings);
     loadEditorFont(settings.fontFamily);
@@ -634,7 +633,7 @@ const presencePingMs = presenceTiming(
         opened?.files ??
         (sketchId !== null
           ? null
-          : (lesson?.files ?? (newBackstage ? EDITOR_SKETCH_TEMPLATE : null))),
+          : (lesson?.files ?? (newBackstage ? BACKSTAGE_TEMPLATE : null))),
       // 送り切れていない列があれば、手元はその続き。先へ進んでいたら、送ったときに分かる。
       remoteRevision: left?.gist.revision ?? opened?.revision ?? null,
     });
@@ -660,7 +659,7 @@ const presencePingMs = presenceTiming(
       derivedFrom === null || lesson === null
         ? derivedFrom === null &&
           (newBackstage
-            ? sameSketchFiles(files, EDITOR_SKETCH_TEMPLATE)
+            ? sameSketchFiles(files, BACKSTAGE_TEMPLATE)
             : isDefaultSketch(files))
         : sameSketchFiles(files, lesson.files);
     /**
@@ -1030,7 +1029,7 @@ const presencePingMs = presenceTiming(
       opened?.title ??
       draft?.title ??
       (sketchId === null ? lesson?.position.item.title : null) ??
-      (newBackstage ? t.backstage : generateProjectName());
+      (newBackstage ? BACKSTAGE_TITLE : generateProjectName());
 
     const projectBar = new ProjectBar(projectBarHost, {
       onRun: run,
@@ -1038,6 +1037,7 @@ const presencePingMs = presenceTiming(
       onRename: (name) => {
         // 保存前の名前は下書きにしか置き場が無い。保存済みなら正本へも書き戻す。
         saveDraft();
+        editorSketch?.sync();
         // 凍結した作品の名前は変えない (ADR 0026)。手元の名前は、持ち出すときの
         // 新しいスケッチの名前の元になる。
         if (saver.frozen) return;
@@ -1632,11 +1632,6 @@ const presencePingMs = presenceTiming(
         });
       },
       onCreated: (id, created) => {
-        // エディタに当てる初めてのスケッチは、作品にした時点で使い始める (#491)。
-        if (newBackstage)
-          void editorSketch
-            ?.use(id)
-            .catch(() => showToast(t.backstageFailed, "error"));
         showSketchIdInUrl(id);
         // 作った時に送った名前は正本に載っている (#780)。作っている間に付け替えた名前は
         // 器が無いので下書きにしか書けていない。器ができた今、正本へ送る。
@@ -2437,82 +2432,81 @@ const presencePingMs = presenceTiming(
           run: () => backstage.review(),
         },
       });
-      const part = (id: string) => document.getElementById(`backstage-${id}`);
-      const change = (run: () => Promise<void>) =>
-        void run().catch(() => showToast(t.backstageFailed, "error"));
+      const section = document.getElementById("backstage");
+      const stateText = document.getElementById("backstage-state");
+      const scriptButton = document.getElementById("backstage-script");
+      /** 開いている作品の、backstage としての立場。backstage でなければ空。 */
+      const backstageState = (): string => {
+        if (!isBackstageTitle(projectBar.name)) return "";
+        const id = saver.state.sketchId;
+        const used = editorSketch?.backstageId ?? null;
+        if (used !== null && used !== id) return t.backstageOther;
+        return id === null ? t.backstageCreating : t.backstageAll;
+      };
       const backstage = new EditorSketch({
         safe: safeMode,
         record: editorRecord,
-        creating: newBackstage,
         openSketchId: () => saver.state.sketchId,
-        openFiles: () => readEditorFiles(editor.getFiles()),
-        openHasFiles: () => hasEditorFiles(editor.getFiles()),
-        load: fetchEditorSketch,
-        choose: chooseEditorSketch,
-        ask: (script) =>
+        // 人の教材から始めた中身は、作品にして自分のものになるまで当てない。リンクを開いただけで
+        // 人の CSS が効いてしまう。
+        openFiles: () =>
+          saver.state.sketchId === null &&
+          (lessonRef !== null || derivedFrom !== null)
+            ? EMPTY_EDITOR_FILES
+            : readEditorFiles(editor.getFiles()),
+        load: fetchBackstage,
+        ask: (source, script) =>
           askConfirm({
-            title: t.backstageRunTitle,
+            title:
+              source === "backstage"
+                ? t.backstageRunTitle
+                : t.openScriptRunTitle,
             body: t.backstageRunBody,
             code: script,
             confirmLabel: t.backstageRun,
             cancelLabel: t.backstageDontRun,
             danger: true,
           }),
-        setCss: (css) => editorStyle?.set(css),
+        setCss: (all, open) => editorStyle?.set(all, open),
         run: runCustomScript,
         reload: () => leaveAfterFlush(window.location, null),
         store: saveRecord,
-        onView: ({ open, scriptWaiting, notify }) => {
-          const show = (id: string, shown: boolean) => {
-            const element = part(id);
-            if (element !== null) element.hidden = !shown;
-          };
-          const state = part("state");
-          if (state !== null)
-            state.textContent =
-              open === "using"
-                ? t.backstageUsing
-                : open === "creating"
-                  ? t.backstageCreating
-                  : "";
-          show("use", open === "offer");
-          show("stop", open === "using");
-          show(
-            "script",
-            scriptWaiting && (open === "using" || open === "creating")
-          );
-          const section = document.getElementById("backstage");
-          if (section !== null) section.hidden = open === "other";
-          safeModeItem.hidden =
-            safeMode || (open !== "using" && editorSketch?.sketchId == null);
+        onView: ({ openWaiting, notify, active }) => {
+          const state = backstageState();
+          if (stateText !== null) stateText.textContent = state;
+          if (scriptButton !== null) scriptButton.hidden = !openWaiting;
+          if (section !== null) section.hidden = state === "" && !openWaiting;
+          safeModeItem.hidden = safeMode || !active;
           if (notify) waitingBanner.show();
           else waitingBanner.hide();
         },
       });
       editorSketch = backstage;
-      part("use")?.addEventListener("click", () => {
-        const id = saver.state.sketchId;
-        if (id !== null) change(() => backstage.use(id));
-      });
-      part("stop")?.addEventListener("click", () =>
-        change(() => backstage.stop())
+      scriptButton?.addEventListener(
+        "click",
+        () => void backstage.reviewOpen()
       );
-      part("script")?.addEventListener("click", () => void backstage.review());
-      part("open")?.addEventListener("click", () => {
-        const id = backstage.sketchId;
-        // もう開いているなら、書く所を見せる。
-        if (newBackstage || (id !== null && id === saver.state.sketchId)) {
-          editor.open(EDITOR_CSS_FILE);
-          interact.exit();
-          editor.focus();
-          return;
-        }
-        const path = id === null ? NEW_BACKSTAGE_PATH : editorPath(id);
-        leaveAfterFlush(
-          { href: new URL(pagePath(path), window.location.href).href },
-          null
-        );
-      });
+      document
+        .getElementById("backstage-open")
+        ?.addEventListener("click", () => {
+          const id = backstage.backstageId;
+          // もう開いているなら、書く所を見せる。
+          if (
+            backstage.backstageOpen ||
+            (id === null && isBackstageTitle(projectBar.name))
+          ) {
+            if (EDITOR_CSS_FILE in editor.getFiles())
+              editor.open(EDITOR_CSS_FILE);
+            interact.exit();
+            editor.focus();
+            return;
+          }
+          const path = id === null ? NEW_BACKSTAGE_PATH : editorPath(id);
+          leaveAfterFlush(
+            { href: new URL(pagePath(path), window.location.href).href },
+            null
+          );
+        });
     }
 
     /**

@@ -143,14 +143,15 @@ const SHOTS = [
   },
   {
     file: "backstage-new.png",
-    caption: "初めて作る楽屋。書いた CSS がそのままエディタに効く #491",
+    caption: "初めて作る backstage。書いた CSS がそのままエディタに効く #491",
   },
   {
-    file: "backstage-using.png",
-    caption: "使っている楽屋を開いた所。「作品」に使用中の印と操作が出る #491",
+    file: "backstage-all.png",
+    caption:
+      "backstage を開いた所。すべてのスケッチに効くことを「作品」に出す #491",
   },
   {
-    file: "backstage-waiting.png",
+    file: "backstage-other.png",
     caption:
       "別の作品にも効く。スクリプトはこの端末でまだ動いていないと知らせる #491",
   },
@@ -159,12 +160,16 @@ const SHOTS = [
     caption: "中身を見て、この端末で動かすかを答える #491",
   },
   {
-    file: "backstage-waiting-narrow.png",
+    file: "backstage-override.png",
+    caption: "作品に editor.css を足すと、その作品ではそちらが優先される #491",
+  },
+  {
+    file: "backstage-other-narrow.png",
     caption: "同じ知らせ (375) #491",
   },
   {
     file: "backstage-safe.png",
-    caption: "セーフモード (楽屋を当てない) #491",
+    caption: "セーフモード (editor.css と editor.js を当てない) #491",
   },
   {
     file: "editor-font.png",
@@ -778,7 +783,7 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("settings-custom.png") });
   });
 
-  test("楽屋 @shots", async ({ page }) => {
+  test("backstage @shots", async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 800 });
     await useFreshViewer(page);
@@ -804,25 +809,33 @@ function scenes(): void {
       page,
       '// 打った数を隅に出す\nconst count = document.createElement("output");\ncount.style = "position:fixed;left:16px;bottom:16px;font-size:28px;color:#ff78a0";\ndocument.body.append(count);\nlet n = 0;\naddEventListener("keydown", () => (count.textContent = ++n));\ncount.textContent = n;'
     );
-    await saveNewSketch(page, "ピンクの楽屋", "unlisted");
+    await saveNewSketch(page, "backstage", "unlisted");
     await openInspector(page, "work");
-    await expect(page.locator("#backstage-stop")).toBeVisible();
+    await expect(page.locator("#backstage-state")).not.toBeEmpty();
     await settle(page);
-    await page.screenshot({ path: shotPath("backstage-using.png") });
+    await page.screenshot({ path: shotPath("backstage-all.png") });
 
     await startFreshSketch(page);
     await expect(page.locator("#backstage-banner")).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: shotPath("backstage-waiting.png") });
+    await page.screenshot({ path: shotPath("backstage-other.png") });
     await page.setViewportSize({ width: 375, height: 800 });
     await settle(page);
-    await page.screenshot({ path: shotPath("backstage-waiting-narrow.png") });
+    await page.screenshot({ path: shotPath("backstage-other-narrow.png") });
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.locator("#backstage-review").click();
     await expect(confirmDialog(page)).toBeVisible();
     await settle(page);
     await page.screenshot({ path: shotPath("backstage-confirm.png") });
     await answerConfirm(page, "動かさない");
+
+    await addFile(page, "editor.css");
+    await replaceEditorContent(
+      page,
+      "/* この作品だけ青く */\n#editor .view-line {\n  text-shadow: 0 0 14px #50b4ff;\n}"
+    );
+    await settle(page);
+    await page.screenshot({ path: shotPath("backstage-override.png") });
 
     await openAccountMenu(page);
     await page.locator("#safe-mode").click();
