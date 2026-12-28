@@ -13,8 +13,10 @@
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { FAKE_LOGIN_COOKIE } from "./fake-github/viewer";
 import {
   accountMenuToggle,
+  login,
   openEditor,
   openInspector,
   openSettings,
@@ -22,7 +24,9 @@ import {
   replaceEditorContent,
   settingControl,
   settingsDrawer,
+  useFreshViewer,
 } from "./helpers";
+import { FAKE_GITHUB_ORIGIN } from "./origins";
 import { setTheme } from "./theme";
 
 /** 右のパネルの「表示」のタブのスライダー。書体まわりはここだけにある (#1275)。 */
@@ -393,5 +397,48 @@ test.describe("エディタ設定", () => {
     await expect(defaults.locator(".settings-section-note")).toContainText(
       "CC BY 4.0"
     );
+  });
+});
+
+/**
+ * どの項目をいつ送り、何を優先するかの組み合わせは settings-sync.test.ts が持つ。ここで見るのは、
+ * 本物のセッションと API を通って 2 台目に届くことと、変えてすぐ離れても届くこと。
+ */
+test.describe("設定をアカウントで揃える (#1571)", () => {
+  const ENDPOINT = "/api/users/me/editor-settings";
+
+  test("1 台目で変えた文字の大きさが、別の端末のエディタにも効く", async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(60_000);
+    const name = await useFreshViewer(page);
+    await openEditor(page);
+    await login(page);
+    await (await viewSlider(page, "fontSize")).fill("28");
+    // 送るのを待たずに離れる。
+    await page.goto("/terms");
+    await expect
+      .poll(async () => (await page.request.get(ENDPOINT)).json())
+      .toMatchObject({ settings: { fontSize: 28 } });
+
+    const context = await browser.newContext();
+    await context.addCookies([
+      { name: FAKE_LOGIN_COOKIE, value: name, url: FAKE_GITHUB_ORIGIN },
+    ]);
+    const other = await context.newPage();
+    await openEditor(other);
+    await login(other);
+    const line = other.locator("#editor .view-line").first();
+    await expect(line).toHaveCSS("font-size", "28px");
+    await expect(await viewSlider(other, "fontSize")).toHaveValue("28");
+    await context.close();
+  });
+
+  test("提供していない環境には API が無い", async ({ page }) => {
+    const api = await page.request.get(ENDPOINT, {
+      headers: { "X-Test-Environment": "production" },
+    });
+    expect(api.status()).toBe(404);
   });
 });

@@ -389,6 +389,7 @@ const presencePingMs = presenceTiming(
     SettingsSaver,
     loadSettings,
   } from "../scripts/settings/settings-store";
+  import { SettingsSync } from "../scripts/settings/settings-sync";
 
   const t = editorMessages(pageLocale());
   const savingText = savingMessages(pageLocale());
@@ -2402,8 +2403,15 @@ const presencePingMs = presenceTiming(
       // 書くのはここから変えた項目だけ。別のタブで変えた項目を戻さない (#738)。
       initial: settings,
       // 別のタブで変えた設定を写す。写した値は保存済みなので、書き直しはしない。
-      onExternalChange: (next) => updateSettings(next),
+      onExternalChange: (next) => {
+        settingsSync?.adopt(next);
+        updateSettings(next);
+      },
     });
+    /** 設定をアカウントで揃える (#1571 / ADR 1571)。始めるのは、写す先が揃った後。 */
+    const settingsSync = customizable
+      ? new SettingsSync({ initial: settings, onApply: updateSettings })
+      : null;
     // 開く項目はアカウントメニューの中 (#87 の段階 5)。パネルそのものは body の直下に
     // 置かれるので、ここに器は要らない。
     const settingsPanel = new SettingsPanel(settings, {
@@ -2523,6 +2531,7 @@ const presencePingMs = presenceTiming(
       // 読むので、配色を当てた後にする。
       syncView();
       settingsSaver.save(next);
+      settingsSync?.save(next);
       infoPanel.refresh();
     }
 
@@ -2531,6 +2540,7 @@ const presencePingMs = presenceTiming(
       applySettings(next);
       settingsPanel.setSettings(next);
     }
+    void settingsSync?.start();
 
     // 間引いた書き込みがページを離れるときに残らないようにする。モバイルでは
     // pagehide が来ないまま破棄されることがあるので、隠れた時点でも書く。
@@ -2539,6 +2549,7 @@ const presencePingMs = presenceTiming(
       // 上の書き込みは非同期で、ページの破棄が先に来ると着地しない (#26)。
       // 着地していない分だけを localStorage へ同期で逃がし、次の起動で採る。
       settingsSaver.rescue();
+      settingsSync?.flush();
       void draftSaver.flush();
       // 溜めている版を送る (#913)。間に合わなかった分は端末の列に残っていて、戻ったとき
       // (下の `resume`) か次に開いたときに送る (#1228)。
