@@ -6,6 +6,8 @@ import {
   LOAD_HOST,
   LoadStopped,
   percentile,
+  sendControl,
+  waitForRoute,
 } from "../class-load.ts";
 import {
   isolatedConfig,
@@ -107,5 +109,54 @@ describe("測定用の Worker の設定", () => {
       GITHUB_TEST_ORIGIN: "http://127.0.0.1:9",
       LOAD_KEY: "secret",
     });
+  });
+});
+
+describe("経路が行き渡るまで", () => {
+  const wait = async () => {};
+
+  it("1 回届いただけでは始めず、全部が届く回が続くまで待つ", async () => {
+    // 1 回目は届き、2 回目は 1 件だけ別の Worker が答える。
+    const answers = [true, true, true, false, true, true, true, true];
+    let sent = 0;
+    const probe = async () => answers[sent++] ?? true;
+    const options = { streak: 2, parallel: 2, wait };
+    expect(await waitForRoute(probe, options)).toBe(true);
+    expect(sent).toBe(8);
+  });
+
+  it("届かない・投げるままなら、決めた回数で諦める", async () => {
+    let sent = 0;
+    const probe = async (): Promise<boolean> => {
+      sent++;
+      throw new Error("ECONNREFUSED");
+    };
+    const options = { tries: 3, parallel: 1, wait };
+    expect(await waitForRoute(probe, options)).toBe(false);
+    expect(sent).toBe(3);
+  });
+
+  it("用意の要求は、別の Worker の 404 なら送り直す", async () => {
+    const answers = [
+      new Response("Not Found", { status: 404 }),
+      Response.json({ works: [] }),
+    ];
+    const response = await sendControl(async () => answers.shift()!, { wait });
+    expect(await response.json()).toEqual({ works: [] });
+  });
+
+  it("用意の途中の失敗は送り直さず、404 のままなら諦める", async () => {
+    for (const [status, times] of [
+      [500, 1],
+      [404, 3],
+    ] as const) {
+      let sent = 0;
+      const send = async () => {
+        sent++;
+        return new Response(null, { status });
+      };
+      expect((await sendControl(send, { tries: 3, wait })).status).toBe(status);
+      expect(sent).toBe(times);
+    }
   });
 });

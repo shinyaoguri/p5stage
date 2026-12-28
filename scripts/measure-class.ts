@@ -23,7 +23,9 @@ import {
   LOAD_HOST,
   percentile,
   runClassLoad,
+  sendControl,
   type SceneResult,
+  waitForRoute,
 } from "./class-load.ts";
 import {
   isolatedConfig,
@@ -121,18 +123,15 @@ function databaseId(): string {
 }
 
 async function waitFor(origin: string, key: string): Promise<void> {
-  for (let i = 0; i < 90; i++) {
-    try {
-      const response = await fetch(`${origin}/robots.txt`, {
-        headers: { "X-Load-Key": key },
-      });
-      if (response.headers.has("x-test-reads")) return;
-    } catch {
-      // まだ立っていない。
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-  throw new Error(`${origin} の計測用 Worker が答えない`);
+  const ready = await waitForRoute(async () => {
+    const response = await fetch(`${origin}/robots.txt`, {
+      headers: { "X-Load-Key": key },
+      signal: AbortSignal.timeout(10_000),
+    });
+    await response.arrayBuffer();
+    return response.headers.has("x-test-reads");
+  });
+  if (!ready) throw new Error(`${origin} の計測用 Worker が答えない`);
 }
 
 const table = (results: readonly SceneResult[]) =>
@@ -271,9 +270,9 @@ async function main(): Promise<void> {
     if (values.cloudflare) {
       stop();
       // R2 は空でないと消せない。
-      await fetch(`${origin}/__load/clear`, {
-        headers: { "X-Load-Key": key },
-      }).catch(() => {});
+      await sendControl(() =>
+        fetch(`${origin}/__load/clear`, { headers: { "X-Load-Key": key } })
+      ).catch(() => {});
       removeCloudflare();
     } else {
       stop();

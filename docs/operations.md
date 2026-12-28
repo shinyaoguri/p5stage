@@ -853,7 +853,7 @@ npm run measure:class -- --people 50 --skip-build  # 直しながら試すとき
 
 1. 授業・上演・配信の作業と重ならない時間にする。`npx wrangler login` を済ませた手元の端末を使う。
 2. `npm run measure:class -- --cloudflare --json class.json` を実行する。作る・測る・消すまで続けて進み、
-   最後に表と Worker の CPU 時間が出る。
+   最後に表と Worker の CPU 時間が出る。経路が行き渡るまでは、測り始めずに最長 2 分ほど待つ。
 3. Cloudflare の画面で、同じ名前の Worker・D1・R2 と経路が残っていないことを見る。途中で落ちて残ったら
    `npm run measure:class -- --clean` で消す。R2 に中身が残って消せないときは画面から空にする。
 4. 結果を #801 に、手元の値と分けて書く。

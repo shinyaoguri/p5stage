@@ -115,6 +115,42 @@ const emptyTally = (): Tally => ({
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * 出したばかりの経路は、場所によって届いたり届かなかったりする。届かない間は `*.p5stage.org/*` を受ける
+ * 実行環境の Worker が 404 を返す。1 回の成功では足りないので、同時に送った全部が届く回が続くまで待つ。
+ */
+export async function waitForRoute(
+  probe: () => Promise<boolean>,
+  { tries = 120, streak = 5, parallel = 10, wait = sleep } = {}
+): Promise<boolean> {
+  let passed = 0;
+  for (let i = 0; i < tries; i++) {
+    const answers = await Promise.all(
+      Array.from({ length: parallel }, () => probe().catch(() => false))
+    );
+    passed = answers.every(Boolean) ? passed + 1 : 0;
+    if (passed === streak) return true;
+    await wait(1000);
+  }
+  return false;
+}
+
+/**
+ * 用意・保存・片付けの要求を、計測用の Worker に届くまで送り直す。404 は届いていない印で (この口は合言葉が
+ * 合えば 404 を返さない)、何も書かれていないので送り直してよい。ほかの失敗は送り直さない。
+ */
+export async function sendControl(
+  send: () => Promise<Response>,
+  { tries = 30, wait = sleep } = {}
+): Promise<Response> {
+  for (let i = 1; ; i++) {
+    const response = await send();
+    if (response.status !== 404 || i >= tries) return response;
+    await response.arrayBuffer();
+    await wait(1000);
+  }
+}
+
 /** 送る要求を数え、決めた上限で止める。 */
 export class Budget {
   #requests = 0;
@@ -257,10 +293,12 @@ export async function runClassLoad(options: LoadOptions): Promise<{
 
   /** 作品の用意・保存。測る値には足さない。 */
   async function control<T>(path: string): Promise<T> {
-    budget.spend();
-    const response = await nativeFetch(new URL(path, origin), {
-      headers,
-      signal: AbortSignal.timeout(120_000),
+    const response = await sendControl(() => {
+      budget.spend();
+      return nativeFetch(new URL(path, origin), {
+        headers,
+        signal: AbortSignal.timeout(120_000),
+      });
     });
     if (!response.ok) {
       throw new Error(`${path}: ${response.status} ${await response.text()}`);
