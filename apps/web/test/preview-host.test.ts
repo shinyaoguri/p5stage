@@ -39,6 +39,7 @@ beforeEach(() => {
           attributes.set(name, value),
         getAttribute: (name: string) => attributes.get(name) ?? null,
         remove: () => undefined,
+        replaceWith: () => undefined,
       };
     },
   });
@@ -135,6 +136,93 @@ describe("PreviewHost の見張り (#586)", () => {
     host.reload("autoplay");
     vi.advanceTimersByTime(60_000);
     expect(onStalled.mock.calls).toEqual([[true], [false]]);
+  });
+});
+
+describe("止まらなくなった作品の動かし直し (#681)", () => {
+  const FRESH = "https://fresh.example";
+  const ready = { type: "ready", protocolVersion: PROTOCOL_VERSION };
+  /** 動かし直した先のランナーから届いた知らせ。 */
+  const fromFresh = (message: object) =>
+    receive?.({
+      origin: FRESH,
+      source: contentWindow,
+      data: envelope(message),
+    });
+
+  function stalledHost(nextOrigin?: () => string) {
+    const onStalled = vi.fn();
+    const container = {
+      appendChild: () => undefined,
+    } as unknown as HTMLElement;
+    const host = new PreviewHost(container, {
+      previewOrigin: ORIGIN,
+      onStalled,
+      ...(nextOrigin && { nextOrigin }),
+    });
+    fromRunner(ready);
+    host.run(FILES);
+    vi.advanceTimersByTime(20_000);
+    expect(onStalled.mock.calls).toEqual([[true]]);
+    sent = [];
+    targets = [];
+    return { host, onStalled };
+  }
+
+  it("次の実行は、新しいオリジンのランナーがつながってから送る", () => {
+    const { host, onStalled } = stalledHost(() => FRESH);
+    host.run(FILES);
+    expect(onStalled.mock.calls).toEqual([[true], [false]]);
+    expect(sent).toEqual([]);
+
+    // 固まっていた前のランナーが今になって応えても、相手にしない。
+    fromRunner(ready);
+    expect(sent).toEqual([]);
+
+    fromFresh(ready);
+    expect(sent).toEqual(["run", "ping"]);
+    expect(new Set(targets)).toEqual(new Set([FRESH]));
+  });
+
+  it("停止でも、固まったランナーを捨てる", () => {
+    const { host } = stalledHost(() => FRESH);
+    host.stop();
+    fromFresh(ready);
+    expect(sent).toEqual(["stop", "ping"]);
+  });
+
+  it("止まっていない間は、同じランナーで実行し直す", () => {
+    const nextOrigin = vi.fn(() => FRESH);
+    const { host } = stalledHost(nextOrigin);
+    fromRunner({ type: "pong" });
+    host.run(FILES);
+    expect(nextOrigin).not.toHaveBeenCalled();
+    expect(new Set(targets)).toEqual(new Set([ORIGIN]));
+  });
+
+  it("動かし直す先を渡さなければ、同じランナーに送り続ける", () => {
+    const { host } = stalledHost();
+    host.run(FILES);
+    expect(sent).toEqual(["run"]);
+    expect(targets).toEqual([ORIGIN]);
+  });
+
+  it("ランナーがつながらないことも知らせる", () => {
+    const onStalled = vi.fn();
+    const container = {
+      appendChild: () => undefined,
+    } as unknown as HTMLElement;
+    const host = new PreviewHost(container, {
+      previewOrigin: ORIGIN,
+      onStalled,
+      nextOrigin: () => FRESH,
+    });
+    host.run(FILES);
+    vi.advanceTimersByTime(20_000);
+    expect(onStalled.mock.calls).toEqual([[true]]);
+    host.run(FILES);
+    fromFresh(ready);
+    expect(sent).toEqual(["run", "ping"]);
   });
 });
 

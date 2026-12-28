@@ -2,7 +2,7 @@
 
 import {
   CAST_PATTERNS,
-  castRunOrigin,
+  disposableOrigin,
   type CastFitMode,
   type CastTest,
   type FixedCanvasSetting,
@@ -266,7 +266,7 @@ export function setUpConsole(root: HTMLElement): void {
     runOrigin =
       next ??
       (editor.test.pattern !== undefined && runTemplate !== null
-        ? castRunOrigin(runTemplate)
+        ? disposableOrigin(runTemplate)
         : null);
     for (const output of outputs) output.show(runOrigin);
     mapping.show(runOrigin);
@@ -290,7 +290,7 @@ export function setUpConsole(root: HTMLElement): void {
         }
         // 読み込むたびに使い捨てのオリジンを替える。前の作品が止まらなくなっていても道連れに
         // ならず、前の作品が置いたデータも読めない (ADR 0081 決定 5)。
-        nextOrigin = castRunOrigin(runTemplate);
+        nextOrigin = disposableOrigin(runTemplate);
         const showing = await prepareShowing(program.work.id, from, signal);
         if (!showing.ok) return showing.refusal;
         applyShowing = showing.value;

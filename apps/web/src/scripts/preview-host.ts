@@ -112,6 +112,14 @@ export interface PreviewHostOptions {
    */
   onStalled?(stalled: boolean): void;
   /**
+   * 止まらなくなった作品を動かし直すオリジンを、呼ぶたびに新しく返す (#681 / ADR 0103 の追記)。
+   *
+   * 固まったプロセスは同じオリジンの iframe を作り直しても使われ続けるので、別のオリジンへ移る。
+   * 渡すと、止まらなくなった後の {@link PreviewHost.run} と {@link PreviewHost.stop} がそこへ移り、
+   * ランナーがつながらないこと (前の固まったプロセスに入った) も `onStalled` で知らせる。
+   */
+  nextOrigin?(): string;
+  /**
    * cast の上演として動かす (#1334)。canvas の画素密度と描画バッファを実行環境が固定する。
    * 古いランナー (版 13 まで) では固定されず、そのまま動く。
    */
@@ -159,13 +167,15 @@ const RECORD_TIMEOUT_MS = MOTION_DURATION_MS + 5000;
 const RENDER_WAIT_MS = 15_000;
 
 export class PreviewHost {
-  readonly #frame: HTMLIFrameElement;
-  readonly #origin: string;
+  #frame: HTMLIFrameElement;
+  #origin: string;
   readonly #options: PreviewHostOptions;
   readonly #abort = new AbortController();
 
   /** 作品が止まらなくなったことの見張り。知らせる先が無ければ null (#586)。 */
   readonly #stallWatch: StallWatch | null;
+  /** 止まらなくなったと知らせている (#681)。 */
+  #stalled = false;
 
   #ready = false;
   /** つながっているランナーが `ping` に答えるか (#586)。 */
@@ -214,20 +224,55 @@ export class PreviewHost {
         ? null
         : new StallWatch({
             ping: () => this.#post({ type: "ping" }),
-            onChange: (stalled) => options.onStalled?.(stalled),
+            onChange: (stalled) => {
+              this.#stalled = stalled;
+              options.onStalled?.(stalled);
+            },
           });
 
-    this.#frame = document.createElement("iframe");
-    this.#frame.className = "preview-frame";
-    this.#frame.title = sketchMessages(pageLocale()).output;
-    this.#frame.setAttribute("sandbox", SKETCH_SANDBOX);
-    this.#frame.setAttribute("allow", options.allow ?? SKETCH_ALLOW);
-    this.#frame.src = runnerUrl(this.#origin);
+    this.#frame = this.#createFrame(options.allow ?? SKETCH_ALLOW);
 
     window.addEventListener("message", this.#onMessage, {
       signal: this.#abort.signal,
     });
     container.appendChild(this.#frame);
+    this.#watchLoading();
+  }
+
+  #createFrame(allow: string): HTMLIFrameElement {
+    const frame = document.createElement("iframe");
+    frame.className = "preview-frame";
+    frame.title = sketchMessages(pageLocale()).output;
+    frame.setAttribute("sandbox", SKETCH_SANDBOX);
+    frame.setAttribute("allow", allow);
+    frame.src = runnerUrl(this.#origin);
+    return frame;
+  }
+
+  #watchLoading(): void {
+    if (this.#options.nextOrigin !== undefined) this.#stallWatch?.loading();
+  }
+
+  /** 止まらなくなっていれば、固まった iframe を捨てて新しいオリジンのランナーに替える (#681)。 */
+  #leaveStalled(): void {
+    const next = this.#stalled ? this.#options.nextOrigin?.() : undefined;
+    if (next === undefined) return;
+    this.#disconnect();
+    this.#origin = new URL(next).origin;
+    const stalled = this.#frame;
+    this.#frame = this.#createFrame(
+      stalled.getAttribute("allow") ?? SKETCH_ALLOW
+    );
+    stalled.replaceWith(this.#frame);
+    this.#watchLoading();
+  }
+
+  /** 今のランナーを相手にしない。消えるランナーからは答えが来ないので、待っている要求も閉じる。 */
+  #disconnect(): void {
+    this.#ready = false;
+    this.#pending = null;
+    this.#stallWatch?.cancel();
+    this.#settleRequests();
   }
 
   /** 今見えている作品の明るさを尋ねる (#1276)。尋ねられなければ false。 */
@@ -251,6 +296,7 @@ export class PreviewHost {
     assets: AssetUrls = {},
     transition: TransitionRequest | null = null
   ): void {
+    this.#leaveStalled();
     this.#generation += 1;
     this.#runGeneration = this.#generation;
     this.#runFiles = files;
@@ -279,18 +325,16 @@ export class PreviewHost {
   reload(allow: string): void {
     if (this.#frame.getAttribute("allow") === allow) return;
     this.#frame.setAttribute("allow", allow);
-    this.#ready = false;
-    this.#pending = null;
-    this.#stallWatch?.cancel();
-    // 消えるランナーからは答えが来ない。待っている要求は閉じる。
-    this.#settleRequests();
+    this.#disconnect();
     this.#frame.src = runnerUrl(this.#origin);
+    this.#watchLoading();
     const files = this.#runFiles;
     if (files !== null) this.run(files, this.#runAssets);
   }
 
   /** 実行中のスケッチを止める。 */
   stop(): void {
+    this.#leaveStalled();
     this.#generation += 1;
     this.#runFiles = null;
     this.#send({ type: "stop", gen: this.#generation });

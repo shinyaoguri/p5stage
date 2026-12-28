@@ -174,14 +174,6 @@ const SHOTS = [
     caption: "同じ帯 (375・ライト)",
   },
   {
-    file: "reopen-failed-banner.png",
-    caption: "エディタ — 開き直しても、ほかのタブが残っていて動かないときの帯",
-  },
-  {
-    file: "reopen-wait-narrow.png",
-    caption: "「開き直す」を押した後に待つページ (375)",
-  },
-  {
     file: "other-tab-banner.png",
     caption: "エディタ — 同じ作品を別のタブでも開いていることの帯 (#737)",
   },
@@ -580,15 +572,6 @@ function scenes(): void {
     });
     await settle(page);
     await page.screenshot({ path: shotPath("stalled-banner.png") });
-    await page.evaluate(() => {
-      document.getElementById("stalled-banner")!.hidden = true;
-      document.getElementById("reopen-failed-banner")!.hidden = false;
-    });
-    await page.screenshot({ path: shotPath("reopen-failed-banner.png") });
-    await page.evaluate(() => {
-      document.getElementById("stalled-banner")!.hidden = false;
-      document.getElementById("reopen-failed-banner")!.hidden = true;
-    });
 
     await setTheme(page, "light");
     await page.setViewportSize({ width: 375, height: 800 });
@@ -596,10 +579,6 @@ function scenes(): void {
     await page.screenshot({
       path: shotPath("stalled-banner-narrow-light.png"),
     });
-
-    await setTheme(page, "dark");
-    await page.goto("/edit/reopen");
-    await page.screenshot({ path: shotPath("reopen-wait-narrow.png") });
   });
 
   test("別のタブでも開いている知らせ @shots", async ({ page, context }) => {
