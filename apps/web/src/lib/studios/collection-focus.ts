@@ -36,6 +36,11 @@ export interface FocusItem {
    * いない作業中の作品・見せる版の無い作品では null。
    */
   readonly edit: string | null;
+  /**
+   * この作品を選んで Cast の模擬投影を開く URL (#1563)。ステージの指定が無いコレクションと、
+   * 見る人が映せない作品では null。
+   */
+  readonly simulate: string | null;
   /** 作業中か。作業中ならライブの書き換えに追従する。 */
   readonly working: boolean;
   /** コードを伏せたピックか (`isCodeHidden`)。伏せていれば動きだけを見せ、コードは出さない。 */
@@ -86,6 +91,7 @@ function isFocusItem(value: unknown): value is FocusItem {
     (item.href === null || typeof item.href === "string") &&
     (item.revision === null || typeof item.revision === "string") &&
     (item.edit === null || typeof item.edit === "string") &&
+    (item.simulate === null || typeof item.simulate === "string") &&
     typeof item.runOrigin === "string" &&
     item.runOrigin !== "" &&
     typeof item.working === "boolean" &&

@@ -25,6 +25,8 @@ export class Playlist {
   readonly #timer: RotationTimer;
   /** 最後に映した作品の位置。まだなら -1。 */
   #index = -1;
+  /** まだ何も映していないときに、映し始める位置。 */
+  #first = 0;
   /** 映そうとしている作品の位置。 */
   #target: number | null = null;
   /** 替える操作の番号。後の操作が来たら、前の操作の続きは捨てる。 */
@@ -63,12 +65,21 @@ export class Playlist {
     return this.works.some(({ performable }) => performable);
   }
 
-  /** 自動で替え始める。映していなければ、前に映していた作品か先頭から。 */
+  /** まだ何も映していないときに、この作品から映し始める (#1563)。 */
+  cue(id: string): void {
+    this.#first = Math.max(
+      this.works.findIndex((work) => work.id === id),
+      0
+    );
+  }
+
+  /** 自動で替え始める。映していなければ、前に映していた作品か、映し始める作品から。 */
   play(): void {
     if (!this.playable) return;
-    this.#timer.setIntervalMs(this.#lengthOf(Math.max(this.#index, 0)));
+    const at = this.#index < 0 ? this.#first : this.#index;
+    this.#timer.setIntervalMs(this.#lengthOf(at));
     this.#timer.start();
-    if (!this.#isShowing()) void this.#go(Math.max(this.#index, 0), 1);
+    if (!this.#isShowing()) void this.#go(at, 1);
   }
 
   /** 自動で替えるのをやめる。映像はそのまま。 */

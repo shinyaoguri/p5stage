@@ -122,6 +122,19 @@ export const currentEntry = ({
   fit,
 });
 
+/**
+ * コレクションに出された作品を、見る人が Cast で映せるか。
+ *
+ * コードを伏せたピックは限定公開の作品だけなので、作者のほかは映せない。作者には見える。
+ */
+export const canPerformEntry = (
+  { entry, sketch }: StudioPageEntry,
+  viewerId: number | null
+): boolean =>
+  canPerformWork(sketch, viewerId) &&
+  (sketch.ownerId === viewerId ||
+    !isCodeHidden(entry.hideCode, sketch.visibility));
+
 export async function castCollection(
   opened: OpenedCollection,
   viewerId: number | null
@@ -148,7 +161,7 @@ export async function castCollection(
     host: opened.role === "host",
     chosenFrom: opened.chosenFrom,
     works: opened.entries.map((row) => {
-      const { entry, sketch, playSeconds, mappingId, fit } = row;
+      const { sketch, playSeconds, mappingId, fit } = row;
       const own = sketch.ownerId === viewerId;
       const mapping = mappings?.get(mappingId ?? "");
       return {
@@ -164,10 +177,7 @@ export async function castCollection(
         mappingLost: stageId !== null && mappingId !== null && !mapping,
         fit,
         rehearsals: rehearsals?.get(sketch.id) ?? [],
-        // コードを伏せたピックは限定公開の作品だけなので、作者のほかは映せない。作者には見える。
-        performable:
-          canPerformWork(sketch, viewerId) &&
-          (own || !isCodeHidden(entry.hideCode, sketch.visibility)),
+        performable: canPerformEntry(row, viewerId),
       };
     }),
   };

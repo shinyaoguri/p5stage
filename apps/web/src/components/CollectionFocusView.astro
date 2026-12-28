@@ -78,6 +78,16 @@ const interval = rotationIntervalDefault(rotationIntervalSeconds);
       <a class="button button-dense" data-focus-edit hidden>
         {t.editLesson}
       </a>
+      {/* ステージを指定したコレクションでは、会場の模型に映した様子を開く (#1563)。読む場所を残すので別のタブ。 */}
+      <a
+        class="button button-dense"
+        target="_blank"
+        rel="noopener"
+        data-focus-simulate
+        hidden
+      >
+        {t.simulate}
+      </a>
       <div class="focus-group" role="group" aria-label={t.neighbors}>
         <button
           class="button button-dense"

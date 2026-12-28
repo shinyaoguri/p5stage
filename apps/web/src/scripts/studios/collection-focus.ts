@@ -296,18 +296,16 @@ export class CollectionFocusView {
     this.#part("[data-focus-author]").textContent = item.author;
     this.#part("[data-focus-working]").hidden = !item.working;
     this.#part("[data-focus-code-hidden-mark]").hidden = !item.codeHidden;
-    const link = this.#part<HTMLAnchorElement>("[data-focus-link]");
-    if (item.href === null) {
-      link.hidden = true;
-      link.removeAttribute("href");
-    } else {
-      link.hidden = false;
-      link.href = item.href;
+    for (const [selector, href] of [
+      ["[data-focus-link]", item.href],
+      ["[data-focus-edit]", item.edit],
+      ["[data-focus-simulate]", item.simulate],
+    ] as const) {
+      const link = this.#part<HTMLAnchorElement>(selector);
+      link.hidden = href === null;
+      if (href === null) link.removeAttribute("href");
+      else link.href = href;
     }
-    const edit = this.#part<HTMLAnchorElement>("[data-focus-edit]");
-    edit.hidden = item.edit === null;
-    if (item.edit === null) edit.removeAttribute("href");
-    else edit.href = item.edit;
     this.#part("[data-focus-position]").textContent = positionLabel(
       position,
       length
