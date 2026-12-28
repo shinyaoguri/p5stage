@@ -135,6 +135,11 @@ export const sketchMessages = defineMessages(
     scrubEnd: "No older revisions",
     scrubUnavailable: "This revision can't be opened now",
     latestAt: (time: string) => `${time} (latest)`,
+    // 節目 (編集の回の終わり・提出した版 — #915)
+    previousMilestone: "Previous milestone",
+    nextMilestone: "Next milestone",
+    submittedTo: (titles: string) => `Submitted to ${titles}`,
+    titleSeparator: ", ",
     // 派生
     forkHeading: "Remix this sketch",
     forkFrom: "From: ",
@@ -383,6 +388,10 @@ export const sketchMessages = defineMessages(
     scrubEnd: "これより古い版はありません",
     scrubUnavailable: "今はこの版を開けません",
     latestAt: (time) => `${time} (最新)`,
+    previousMilestone: "前の節目",
+    nextMilestone: "次の節目",
+    submittedTo: (titles) => `${titles}に提出`,
+    titleSeparator: "・",
     forkHeading: "この作品から派生させる",
     forkFrom: "派生元　",
     forkName: "作品名",

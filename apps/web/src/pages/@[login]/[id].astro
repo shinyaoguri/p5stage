@@ -10,6 +10,7 @@
  * 叩かないので、レート制限が閲覧数に比例しない。
  */
 import { ICONS } from "../../lib/ui/icons";
+import { PAGE_ICONS } from "../../lib/ui/page-icons";
 import {
   OriginConfigError,
   resolveOrigins,
@@ -809,7 +810,26 @@ const notice = (() => {
 
     {/* 版のシークバーの札 (#399 → ADR 0079)。作品の左下。JS が組んで `hidden` を外す */}
     {scrubbable && (
-      <div class="sketch-card sketch-scrub" id="sketch-scrub" hidden />
+      <div class="sketch-card sketch-scrub" id="sketch-scrub" hidden>
+        <button
+          type="button"
+          class="sketch-scrub-skip"
+          data-milestone="previous"
+          aria-label={t.previousMilestone}
+          title={t.previousMilestone}
+        >
+          <Fragment set:html={PAGE_ICONS.skipBack} />
+        </button>
+        <button
+          type="button"
+          class="sketch-scrub-skip"
+          data-milestone="next"
+          aria-label={t.nextMilestone}
+          title={t.nextMilestone}
+        >
+          <Fragment set:html={PAGE_ICONS.skipForward} />
+        </button>
+      </div>
     )}
 
     {/* 履歴と関連作品 (#712 / ADR 0110 決定 3)。どちらも帯の「情報」から開く右のドロワーで、
@@ -1015,6 +1035,7 @@ const notice = (() => {
         .then((viewer) => {
           own.resolve(viewer.own);
           if (viewer.own) view.offerRestore();
+          if (viewer.signedIn) void view.showSubmissions();
           if (!viewer.own) beacon?.allow();
           // エディタで開けるのは作者だけ (帯の「エディタで開く」と「情報」の「編集」)。
           if (viewer.own) process?.available("editor");

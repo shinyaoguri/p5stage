@@ -163,6 +163,28 @@ async function fetchOlder(
   return { entries, more: body.more === true };
 }
 
+/** スタジオに提出した版 (見る人が見られるものだけ — #915)。取れなければ投げる。 */
+async function fetchSubmissions(
+  sketchId: string
+): Promise<{ revision: string; title: string }[]> {
+  const response = await fetch(
+    `/api/sketches/${encodeURIComponent(sketchId)}/submissions`,
+    { cache: "no-store" }
+  );
+  if (!response.ok) {
+    throw new Error(`提出の印を取得できません (${response.status})`);
+  }
+  const body = (await response.json()) as { submissions?: unknown };
+  if (!Array.isArray(body.submissions)) return [];
+  return (body.submissions as unknown[]).flatMap((item) => {
+    if (typeof item !== "object" || item === null) return [];
+    const { revision, title } = item as Record<string, unknown>;
+    return typeof revision === "string" && typeof title === "string"
+      ? [{ revision, title }]
+      : [];
+  });
+}
+
 /** 表示中のファイル。 */
 export function collectFiles(blocks: Iterable<HTMLElement>): SketchFiles {
   const files: Record<string, string> = {};
@@ -283,6 +305,18 @@ export class SketchView {
     button.textContent = t.restore;
     button.addEventListener("click", () => void this.#restore(banner));
     banner.appendChild(button);
+  }
+
+  /**
+   * スタジオに提出した版の印を、シークバーに付ける (#915)。ログインしていると分かってから呼ぶ。
+   * 取れなければ印が出ないだけで、閲覧は変わらない。
+   */
+  async showSubmissions(): Promise<void> {
+    if (this.#scrubber === null) return;
+    const submissions = await fetchSubmissions(
+      this.#root.dataset.sketchId ?? ""
+    ).catch(() => []);
+    this.#scrubber.setSubmissions(submissions);
   }
 
   /** 確かめてから戻す。戻せなければダイアログの中で理由を言い、開いたままにする。 */
@@ -519,7 +553,11 @@ export class SketchView {
     this.#head = entry.revision;
     this.#root.dataset.headRevision = entry.revision;
     if (this.#scrubber !== null) {
-      this.#timeline = appendHead(this.#timeline, entry);
+      this.#timeline = appendHead(
+        this.#timeline,
+        entry,
+        follow ? null : this.#scrubber.pointed
+      );
       this.#scrubber.setTimeline(this.#timeline, follow);
     }
     this.#syncChrome();
