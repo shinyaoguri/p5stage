@@ -31,6 +31,9 @@ export type LiveState =
 export const RECONNECT_BASE_MS = 1000;
 export const RECONNECT_MAX_MS = 30_000;
 
+/** 最新の版を取れなかったときに取り直す回数。待ちは繋ぎ直しと同じで、使い切るまで 30 秒ほど。 */
+export const RETRY_LIMIT = 5;
+
 /**
  * 生存確認を送る間隔。
  *
@@ -96,7 +99,7 @@ export interface LiveClientOptions {
   /**
    * 版を切り替える。**成功したときだけ resolve する**こと — 失敗を捕捉して
    * resolve すると、切り替えられていない版を「出した」と記録してしまい、
-   * 次の通知まで画面が古いまま止まる。
+   * 次の通知まで画面が古いまま止まる。失敗した版は、間を空けて取り直す (`RETRY_LIMIT` 回まで)。
    */
   applyRevision(revision: string): Promise<void>;
   onState?(state: LiveState): void;
@@ -130,6 +133,9 @@ export class LiveClient {
   #attempt = 0;
   #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   #pingTimer: ReturnType<typeof setInterval> | null = null;
+  #retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 続けて取り直した回数。新しい知らせか成功で 0 に戻す。 */
+  #retries = 0;
   /** 自分から閉じた。以降は繋ぎ直さない。 */
   #stopped = false;
   /** 切り替えの最中。着地するまで次を走らせない。 */
@@ -176,6 +182,7 @@ export class LiveClient {
 
     socket.addEventListener("open", () => {
       this.#attempt = 0;
+      this.#retries = 0;
       this.#emit("live");
       this.#startPing();
       // 繋がっていない間に進んだ版を取る。**知らせは取りこぼしても、ここで回復する**。
@@ -185,7 +192,7 @@ export class LiveClient {
     socket.addEventListener("message", (event: MessageEvent) => {
       const message = parseLiveMessage(event.data);
       // 生存確認の応答も、壊れた値もここに来る。どちらも捨てるだけ。
-      if (message?.type === "revision") this.#accept(message.revision);
+      if (message?.type === "revision") this.#notified(message.revision);
       else if (message?.type === "broadcast") {
         this.#options.onBroadcast?.(message.live, message.viewers);
       } else if (message?.type === "reactions") {
@@ -240,6 +247,36 @@ export class LiveClient {
     if (this.#pingTimer !== null) clearInterval(this.#pingTimer);
     this.#reconnectTimer = null;
     this.#pingTimer = null;
+    this.#clearRetry();
+  }
+
+  #clearRetry(): void {
+    if (this.#retryTimer !== null) clearTimeout(this.#retryTimer);
+    this.#retryTimer = null;
+  }
+
+  /**
+   * 取れなかったものを、間を空けて取り直す。
+   *
+   * 購読は繋がったままなので、ここで取り直さないと、次の保存まで古い版のまま残る (#1548)。
+   * 切れている間は要らない — 繋ぎ直したところで追いつく。
+   */
+  #retry(again: () => void): void {
+    if (this.#stopped || this.#socket === null) return;
+    if (this.#retries >= RETRY_LIMIT) return;
+    this.#clearRetry();
+    const delay = reconnectDelay(this.#retries, Math.random());
+    this.#retries += 1;
+    this.#retryTimer = setTimeout(() => {
+      this.#retryTimer = null;
+      again();
+    }, delay);
+  }
+
+  /** 新しい版の知らせ。取り直しの回数を数え直す。 */
+  #notified(revision: string): void {
+    this.#retries = 0;
+    this.#accept(revision);
   }
 
   /**
@@ -251,15 +288,25 @@ export class LiveClient {
    */
   async #catchUp(): Promise<void> {
     const before = this.#revision;
+    // 待つ間に知らせが来ていたら、そちらが新しい。尋ね直さない。
+    const again = () => {
+      if (this.#revision === before && !this.#applying) {
+        this.#retry(() => void this.#catchUp());
+      }
+    };
     try {
       const response = await fetch(headUrl(this.#options.sketchId));
-      if (!response.ok) return;
+      if (!response.ok) {
+        // 作品が無い・見られない (4xx) は、尋ね直しても変わらない。
+        if (response.status >= 500) again();
+        return;
+      }
       const body = (await response.json()) as { revision?: unknown };
       if (typeof body.revision !== "string") return;
       if (this.#revision !== before || this.#applying) return;
       this.#accept(body.revision);
     } catch {
-      // 繋がった直後に引けなかっただけ。次の知らせか次の再接続で追いつく。
+      again();
     }
   }
 
@@ -271,6 +318,8 @@ export class LiveClient {
    * 古い版が後から画面に出る**。
    */
   #accept(revision: string): void {
+    // 待っていた取り直しは古い版のもの。残すと、後から巻き戻る。
+    this.#clearRetry();
     if (revision === this.#revision) return;
 
     if (this.#applying) {
@@ -282,19 +331,24 @@ export class LiveClient {
 
   async #apply(revision: string): Promise<void> {
     this.#applying = true;
+    let failed = false;
     try {
       await this.#options.applyRevision(revision);
       this.#revision = revision;
+      this.#retries = 0;
     } catch {
-      // 出せなかった版は覚えない。次の知らせでもう一度来る。
+      // 出せなかった版は覚えない。
+      failed = true;
     } finally {
       this.#applying = false;
     }
 
     const queued = this.#queued;
     this.#queued = null;
-    if (queued !== null && queued !== this.#revision) {
-      await this.#apply(queued);
+    if (queued !== null) {
+      if (queued !== this.#revision) await this.#apply(queued);
+    } else if (failed) {
+      this.#retry(() => this.#accept(revision));
     }
   }
 

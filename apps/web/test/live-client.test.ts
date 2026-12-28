@@ -24,6 +24,7 @@ import {
 import {
   LiveClient,
   RECONNECT_MAX_MS,
+  RETRY_LIMIT,
   headUrl,
   liveUrl,
   reconnectDelay,
@@ -311,6 +312,129 @@ describe("LiveClient", () => {
     // 覚えていたら「同じ版」として捨てられてしまう。
     socket().receive(revisionNotice(NEXT));
     await vi.waitFor(() => expect(applied).toEqual([NEXT, NEXT]));
+  });
+
+  it("1 回取れなくても、次の知らせを待たずに取り直す", async () => {
+    vi.useFakeTimers();
+    let attempts = 0;
+    const { applied } = start(CURRENT, () => {
+      attempts += 1;
+      return attempts <= 2
+        ? Promise.reject(new Error("回線が途切れた"))
+        : Promise.resolve();
+    });
+    socket().open();
+    socket().receive(revisionNotice(NEXT));
+    await settle();
+    expect(applied).toEqual([NEXT]);
+
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 4);
+    // 取れたら止まる。
+    expect(applied).toEqual([NEXT, NEXT, NEXT]);
+  });
+
+  it("取れないままなら、決めた回数で諦める", async () => {
+    vi.useFakeTimers();
+    const { applied } = start(CURRENT, () =>
+      Promise.reject(new Error("取得できません"))
+    );
+    socket().open();
+    socket().receive(revisionNotice(NEXT));
+
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 20);
+    expect(applied).toHaveLength(1 + RETRY_LIMIT);
+
+    // 新しい知らせが来たら、また初めから試す。
+    socket().receive(revisionNotice(LATER));
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 20);
+    expect(applied.filter((revision) => revision === LATER)).toHaveLength(
+      1 + RETRY_LIMIT
+    );
+  });
+
+  it("取り直しを待つ間に新しい版が来たら、古い方は取り直さない", async () => {
+    vi.useFakeTimers();
+    const { applied } = start(CURRENT, (revision) =>
+      revision === NEXT
+        ? Promise.reject(new Error("回線が途切れた"))
+        : Promise.resolve()
+    );
+    socket().open();
+    socket().receive(revisionNotice(NEXT));
+    await settle();
+    socket().receive(revisionNotice(LATER));
+
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 4);
+    expect(applied).toEqual([NEXT, LATER]);
+  });
+
+  it("元の版に戻す知らせが来たら、取れなかった版は取り直さない", async () => {
+    vi.useFakeTimers();
+    const { applied } = start(CURRENT, () =>
+      Promise.reject(new Error("回線が途切れた"))
+    );
+    socket().open();
+    socket().receive(revisionNotice(NEXT));
+    await settle();
+    socket().receive(revisionNotice(CURRENT));
+
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 4);
+    expect(applied).toEqual([NEXT]);
+  });
+
+  it("取り直しを待つ間に追いついたら、古い版へ巻き戻さない", async () => {
+    vi.useFakeTimers();
+    let answer!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)))
+    );
+    let attempts = 0;
+    const { applied } = start(CURRENT, () => {
+      attempts += 1;
+      return attempts === 1
+        ? Promise.reject(new Error("回線が途切れた"))
+        : Promise.resolve();
+    });
+    socket().open();
+    socket().receive(revisionNotice(NEXT));
+    await settle();
+    answer(jsonResponse({ revision: LATER }));
+
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 4);
+    expect(applied).toEqual([NEXT, LATER]);
+  });
+
+  it("離れたら取り直さない", async () => {
+    vi.useFakeTimers();
+    const pending = deferred();
+    const { client, applied } = start(CURRENT, () => pending.promise);
+    socket().open();
+    socket().receive(revisionNotice(NEXT));
+    client.dispose();
+    pending.reject(new Error("離れた"));
+
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 4);
+    expect(applied).toEqual([NEXT]);
+  });
+
+  it("繋がった直後に今の版を尋ねられなくても、尋ね直して追いつく", async () => {
+    vi.useFakeTimers();
+    const answers = [
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      () => Promise.resolve({ ok: false, status: 503 }),
+      () => Promise.resolve(jsonResponse({ revision: NEXT })),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => answers.shift()!())
+    );
+    const { applied } = start(CURRENT);
+    socket().open();
+
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 4);
+    expect(applied).toEqual([NEXT]);
+    expect(answers).toHaveLength(0);
   });
 
   it("ライブ中かどうかの知らせを伝え、版の切り替えには回さない", async () => {
