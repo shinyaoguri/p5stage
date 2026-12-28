@@ -26,6 +26,12 @@ import "../styles/sketch-info-panel.css";
 import "../styles/editor-inspector.css";
 import "../styles/editor-tools.css";
 
+interface Props {
+  /** 自分の CSS とスクリプトを当てられる環境か (#491)。 */
+  customizable: boolean;
+}
+
+const { customizable } = Astro.props;
 const { locale } = Astro.locals;
 const t = editorMessages(locale);
 const saving = savingMessages(locale);
@@ -292,6 +298,17 @@ const views = [
           <span class="menu-item-label">{t.moreSettings}</span>
           <span aria-hidden="true">›</span>
         </button>
+        {customizable && (
+          <button
+            type="button"
+            class="menu-item"
+            id="custom-open"
+            aria-controls="custom-panel"
+          >
+            <span class="menu-item-label">{t.customOpen}</span>
+            <span aria-hidden="true">›</span>
+          </button>
+        )}
         <button type="button" class="menu-item" id="format-code">
           <span class="menu-item-label">{t.formatCode}</span>
           <kbd data-shortcut="format"></kbd>

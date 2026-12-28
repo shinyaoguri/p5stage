@@ -13,6 +13,8 @@ import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
 import { castEntryOrigin } from "../lib/cast/release";
 import { localePath } from "../lib/i18n/locale";
 import { presenceTiming } from "../lib/live/presence";
+import { editorCustomizationOffered } from "../lib/release/access";
+import { isSafeMode } from "../lib/sketches/safe-mode";
 import { sketchOriginTemplate } from "../lib/preview/run-origin";
 import { readableStage } from "../lib/stages/access";
 import { stageMakeFromUrl } from "../lib/studios/stage-make";
@@ -61,6 +63,11 @@ const making =
     : await readableStage(Astro.request, make.stageId);
 if (make !== null)
   Astro.response.headers.set("Cache-Control", "private, no-store");
+
+// 自分の CSS とスクリプト (#491)。セーフモードでは CSP も広げないので、スクリプトは読み込めない。
+const customizable = editorCustomizationOffered(Astro.request);
+if (customizable && !isSafeMode(Astro.url.search))
+  Astro.locals.editorScripts = true;
 
 // 作者として繋いだ接続が生存確認を送る間隔 (ADR 0037)。**サーバが失効を数える
 // 間隔と同じ設定から導く** — 片方だけ縮めると、生きているエディタが失効する。
@@ -113,6 +120,7 @@ const presencePingMs = presenceTiming(
         data-run-origin-template={runOriginTemplate}
         data-assets-origin={assetsOrigin}
         data-presence-ping-ms={presencePingMs}
+        data-customizable={customizable ? "" : undefined}
         data-stage-name={making?.browse ? making.stage.name : undefined}
         data-cast={
           making?.browse
@@ -179,7 +187,7 @@ const presencePingMs = presenceTiming(
             <BarMenu />
           </div>
         </header>
-        <EditorInspector />
+        <EditorInspector customizable={customizable} />
         {/* Gist が消えて凍結した作品の帯 (ADR 0026)。凍結していない間は何も出ない。 */}
         <div id="frozen-host" />
       </div>
@@ -334,6 +342,11 @@ const presencePingMs = presenceTiming(
   import { captureBlockedReason } from "../scripts/sketch/thumbnail-capture-plan";
   import { ThumbnailUploader } from "../scripts/sketch/thumbnail-uploader";
   import { TitleSaver } from "../scripts/sketch/title-saver";
+  import { isSafeMode, safeModeUrl } from "../lib/sketches/safe-mode";
+  import { CustomStyle, runCustomScript } from "../scripts/custom/apply-custom";
+  import { EMPTY_CUSTOM, type EditorCustom } from "../scripts/custom/custom";
+  import { CustomPanel } from "../scripts/custom/custom-panel";
+  import { CustomSaver, loadCustom } from "../scripts/custom/custom-store";
   import { applyCssVariables } from "../scripts/settings/css-variables";
   import type { EditorSettings } from "../scripts/settings/definitions";
   import { loadEditorFont } from "../scripts/settings/font-loader";
@@ -488,9 +501,13 @@ const presencePingMs = presenceTiming(
       onWritable: (writable) =>
         warnings.set("runs", writable ? null : savingText.runsFailed),
     });
-    const [initialSettings, requestedDraft, opened, leftRuns] =
+    /** 自分の CSS とスクリプトを当てられる環境か (#491)。セーフモードでは書けるだけで当てない。 */
+    const customizable = root.dataset.customizable !== undefined;
+    const safeMode = customizable && isSafeMode(window.location.search);
+    const [initialSettings, initialCustom, requestedDraft, opened, leftRuns] =
       await Promise.all([
         loadSettings(),
+        customizable ? loadCustom() : Promise.resolve(EMPTY_CUSTOM),
         // 下書きは作品ごとに持つ (#168)。開く作品の分だけ読む。
         requestedId === null
           ? Promise.resolve(null)
@@ -570,6 +587,9 @@ const presencePingMs = presenceTiming(
       if (requestedId === null) showDraftIdInUrl(newDraftId);
     }
     let settings = initialSettings;
+    let custom = initialCustom;
+    const customStyle = customizable && !safeMode ? new CustomStyle() : null;
+    customStyle?.set(custom.css);
     applyCssVariables(settings);
     loadEditorFont(settings.fontFamily);
 
@@ -2353,8 +2373,67 @@ const presencePingMs = presenceTiming(
     });
     // パネルの節を見せるとき (ファイルを落とした・共有・作品) は設定を閉じる。
     // どちらも右端に出るので、開いたままだと見せた節に被さって隠す (#1005)。
-    inspector.onReveal(() => settingsPanel.close());
+    inspector.onReveal(() => {
+      settingsPanel.close();
+      customPanel?.close();
+    });
     inspector.onOpenSettings((opener) => settingsPanel.openFrom(opener));
+
+    const safeModeItem = makeMenuItem({
+      id: "safe-mode",
+      icon: "alert",
+      label: t.safeMode,
+      onClick: () => switchSafeMode(true),
+    });
+    const syncSafeModeItem = () => {
+      safeModeItem.hidden =
+        safeMode || (custom.css === "" && custom.script === "");
+    };
+    syncSafeModeItem();
+    /** 自分の CSS とスクリプトが変わった。CSS はその場で当てる (#491)。 */
+    const applyCustom = (next: EditorCustom) => {
+      custom = next;
+      customStyle?.set(next.css);
+      syncSafeModeItem();
+    };
+    const customSaver = customizable
+      ? new CustomSaver({
+          onExternalChange: (next) => {
+            applyCustom(next);
+            customPanel?.setCustom(next);
+          },
+        })
+      : null;
+    /** 開いたときに動かすスクリプト。編集の準備がすべて済んだ最後に動かす。 */
+    const startupScript =
+      customizable && !safeMode && custom.scriptEnabled ? custom.script : null;
+    const customPanel = customizable
+      ? new CustomPanel({
+          custom,
+          settings,
+          safe: safeMode,
+          ran: startupScript,
+          onChange: (patch) => {
+            applyCustom({ ...custom, ...patch });
+            customSaver?.save(patch);
+          },
+          onImport: (imported) => {
+            updateSettings(imported.settings);
+            applyCustom(imported.custom);
+            customSaver?.save(imported.custom);
+          },
+          onRunScript: runCustomScript,
+          onReload: () => leaveAfterFlush(window.location, null),
+          onRunSketch: run,
+          onNotice: (message, kind) => showToast(message, kind),
+        })
+      : null;
+    document
+      .querySelector<HTMLElement>("#custom-open")
+      ?.addEventListener("click", (event) => {
+        settingsPanel.close();
+        customPanel?.openFrom(event.currentTarget as HTMLElement);
+      });
 
     /**
      * 設定を画面に反映して残す。パネルからの変更も、パネルの外の操作 (分割表示の
@@ -2369,6 +2448,7 @@ const presencePingMs = presenceTiming(
       // 並べ方はコードを出している間だけ画面に当たる (syncView)。文字の色は Monaco の配色から
       // 読むので、配色を当てた後にする。
       syncView();
+      customPanel?.applySettings(next);
       settingsSaver.save(next);
       infoPanel.refresh();
     }
@@ -2386,6 +2466,7 @@ const presencePingMs = presenceTiming(
       // 上の書き込みは非同期で、ページの破棄が先に来ると着地しない (#26)。
       // 着地していない分だけを localStorage へ同期で逃がし、次の起動で採る。
       settingsSaver.rescue();
+      void customSaver?.flush();
       void draftSaver.flush();
       // 溜めている版を送る (#913)。間に合わなかった分は端末の列に残っていて、戻ったとき
       // (下の `resume`) か次に開いたときに送る (#1228)。
@@ -2420,7 +2501,7 @@ const presencePingMs = presenceTiming(
     const LEAVE_FLUSH_TIMEOUT_MS = 1000;
     /** 書き終えてから (期限付きで) 移る。確認が要る出口だけ `confirm` を渡す。 */
     const leaveAfterFlush = (
-      link: HTMLAnchorElement,
+      link: { readonly href: string },
       confirm: Parameters<typeof askConfirm>[0] | null,
       also: () => Promise<unknown> = () => Promise.resolve()
     ) => {
@@ -2428,6 +2509,7 @@ const presencePingMs = presenceTiming(
         if (confirm !== null && !(await askConfirm(confirm))) return;
         const written = Promise.all([
           settingsSaver.flush(),
+          customSaver?.flush(),
           draftSaver.flush(),
           infoPanel.flush(),
           also(),
@@ -2710,6 +2792,26 @@ const presencePingMs = presenceTiming(
     // 「ファイル」ではなくアカウントメニューに残る (#307)。
     accountPanel?.addItem(settingsPanel.menuItem);
 
+    /*
+     * セーフモード (#491 / ADR 0073 決定 2)。自分の CSS やスクリプトで画面が壊れたときの出口。
+     * 当てるものが無い間は、メニューに出さない。
+     */
+    const switchSafeMode = (safe: boolean) =>
+      leaveAfterFlush({ href: safeModeUrl(window.location.href, safe) }, null);
+    accountPanel?.addItem(safeModeItem);
+    if (safeMode) {
+      new NoticeBanner(frozenHost, {
+        id: "safe-mode-banner",
+        tone: "info",
+        message: t.safeModeOn,
+        action: {
+          id: "safe-mode-exit",
+          label: t.safeModeExit,
+          run: () => Promise.resolve(switchSafeMode(false)),
+        },
+      }).show();
+    }
+
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。
     // エディタ内の keydown は CodeEditor 側が受け取って伝播を止めるので二重に走らない。
     // 表示モードの「コード」(⌘/Ctrl + \、JIS は ¥ — ADR 0031 / ADR 0099 決定 4)。
@@ -2757,6 +2859,8 @@ const presencePingMs = presenceTiming(
       window.history.replaceState(window.history.state, "", url.href);
       infoPanel.openEditor();
     }
+
+    if (startupScript !== null) runCustomScript(startupScript);
   };
 
   /**

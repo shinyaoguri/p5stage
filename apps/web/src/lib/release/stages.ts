@@ -22,6 +22,8 @@ const stages = {
   personalCollections: "dev",
   // フォローとお知らせ (#444 / ADR 0444)。
   followNotices: "dev",
+  // エディタに本人の CSS とスクリプトを当てること (#491)。閉じている環境では `/edit` の CSP も広げない。
+  editorCustomization: "dev",
 } as const satisfies Record<string, Environment>;
 
 export type Feature = keyof typeof stages;

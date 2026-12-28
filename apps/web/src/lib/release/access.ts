@@ -228,3 +228,15 @@ export function castOffered(request: Request): boolean {
     offered(context.environment, context.phaseOf("castPerforming"))
   );
 }
+
+/**
+ * この環境で、エディタに本人の CSS とスクリプトを当てられるか (#491)。書いたものは端末から出ないので、
+ * 本人は見ない。
+ */
+export function editorCustomizationOffered(request: Request): boolean {
+  const context = siteContext(request);
+  return (
+    context !== null &&
+    offered(context.environment, context.phaseOf("editorCustomization"))
+  );
+}

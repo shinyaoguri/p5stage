@@ -137,6 +137,27 @@ const SHOTS = [
       "細かい設定を変えたエディタ (行番号・余白・括弧の色分け・折りたたみ・折り返し) #1376",
   },
   {
+    file: "custom-css.png",
+    caption: "自分の CSS を書く面。打つとすぐ左のエディタに効く #491",
+  },
+  {
+    file: "custom-script.png",
+    caption:
+      "自分のスクリプト。右上で動かし、直した分は読み込み直してから効く #491",
+  },
+  {
+    file: "custom-script-confirm.png",
+    caption: "スクリプトを初めて動かすときの確認 #491",
+  },
+  {
+    file: "custom-narrow.png",
+    caption: "自分の CSS を書く面 (375) #491",
+  },
+  {
+    file: "custom-safe.png",
+    caption: "セーフモード (自分の CSS とスクリプトを当てない) #491",
+  },
+  {
     file: "editor-font.png",
     caption:
       "書体を一覧から選んだエディタ (JetBrains Mono。日本語は M PLUS 1 Code) #1377",
@@ -746,6 +767,48 @@ function scenes(): void {
     await (await settingControl(page, "folding")).check();
     await settle(page);
     await page.screenshot({ path: shotPath("settings-custom.png") });
+  });
+
+  test("自分の CSS とスクリプト @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await openInspector(page, "view");
+    await page.locator("#custom-open").click();
+    const code = page.locator("#custom-code .native-edit-context");
+    await expect(code).toBeFocused();
+    await page.keyboard.insertText(
+      "/* 自分だけの見た目 */\n#editor .view-line { text-shadow: 0 0 14px #ff78a0; }\n.file-tab { letter-spacing: 0.15em; }"
+    );
+    await settle(page);
+    await page.screenshot({ path: shotPath("custom-css.png") });
+
+    await page.locator("#custom-tab-script").click();
+    await page.keyboard.insertText(
+      '// 打った数を隅に出す\nconst count = document.createElement("output");\ncount.style = "position:fixed;left:16px;bottom:16px;font-size:28px;color:#ff78a0";\ndocument.body.append(count);\nlet n = 0;\naddEventListener("keydown", () => (count.textContent = ++n));\ncount.textContent = n;'
+    );
+    await page.locator("#custom-script-enabled").click();
+    await expect(page.locator(".confirm-dialog")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("custom-script-confirm.png") });
+    await page.locator(".confirm-dialog .app-dialog-proceed").click();
+    await page.locator("#custom-code .view-line").last().click();
+    await page.keyboard.type("//");
+    await expect(page.locator("#custom-reload")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("custom-script.png") });
+
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.locator("#custom-tab-css").click();
+    await settle(page);
+    await page.screenshot({ path: shotPath("custom-narrow.png") });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator(".custom-panel-close").click();
+    await openAccountMenu(page);
+    await page.locator("#safe-mode").click();
+    await expect(page.locator("#safe-mode-banner")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("custom-safe.png") });
   });
 
   test("書体を選んだエディタ @shots", async ({ page }) => {

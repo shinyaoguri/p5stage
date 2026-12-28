@@ -47,6 +47,7 @@ export function releaseContext(
     englishDefault: "X-Test-English",
     personalCollections: null,
     followNotices: null,
+    editorCustomization: null,
   } as const;
   return {
     environment: name,

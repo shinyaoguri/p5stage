@@ -32,6 +32,7 @@ import "monaco-editor/languages/features/json/register";
 export {
   getJavaScriptWorker,
   javascriptDefaults,
+  typescriptDefaults,
 } from "monaco-editor/languages/features/typescript/register";
 
 import "./monaco-env";

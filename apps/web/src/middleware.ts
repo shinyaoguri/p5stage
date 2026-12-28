@@ -185,8 +185,13 @@ function withRuntimeCsp(
               ? [WEB_ANALYTICS_SEND_ORIGIN]
               : []),
           ],
-          scriptSources:
-            locals?.webAnalytics === true ? [WEB_ANALYTICS_SCRIPT_ORIGIN] : [],
+          // エディタで本人のスクリプトを Blob URL から読む (#491)。`/edit` だけが入れる。
+          scriptSources: [
+            ...(locals?.webAnalytics === true
+              ? [WEB_ANALYTICS_SCRIPT_ORIGIN]
+              : []),
+            ...(locals?.editorScripts === true ? ["blob:"] : []),
+          ],
           nonce: createCspNonce(),
         });
   // ページの応答のヘッダーは書き換えられない (immutable) ことがあるので、作り直す。

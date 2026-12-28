@@ -47,5 +47,10 @@ declare namespace App {
      * ビーコンの配信元を、`connect-src` に送信先を足す。
      */
     webAnalytics?: boolean;
+    /**
+     * 本人のスクリプトを動かせるエディタのページか (#491 / ADR 0075)。`/edit` だけが立て、
+     * ミドルウェアがそのページの CSP の `script-src` に `blob:` を足す。
+     */
+    editorScripts?: boolean;
   }
 }
