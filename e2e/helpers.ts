@@ -13,6 +13,7 @@ import {
   request,
   test,
   type APIRequestContext,
+  type BrowserContext,
   type Frame,
   type Locator,
   type Page,
@@ -243,6 +244,31 @@ function isTermsAccept(url: string | URL): boolean {
 /** OAuth のコールバック。ここが返す 302 の行き先で、同意の画面を挟むかが分かる。 */
 const CALLBACK_PATH = "/api/auth/callback";
 
+const settingsSynced = new WeakSet<BrowserContext>();
+
+/** このブラウザでは、エディタの設定をアカウントで揃える。ログインの前に呼び、使い捨ての利用者で使う。 */
+export function useSyncedSettings(page: Page): void {
+  settingsSynced.add(page.context());
+}
+
+/**
+ * エディタの設定をアカウントで揃えない (#1571)。
+ *
+ * ほとんどのテストは同じ利用者で並んで走る。揃えると、1 つのテストが変えた公開範囲の既定や文字の
+ * 大きさが、ほかのテストのエディタにも効く。ログインしていないときの答えを返して止める。
+ * `route` を使わないのは、使うとブラウザのキャッシュが切れるため。
+ */
+async function keepSettingsLocal(page: Page): Promise<void> {
+  if (settingsSynced.has(page.context())) return;
+  await page.context().addInitScript(() => {
+    const original = window.fetch;
+    window.fetch = (input, init) =>
+      input === "/api/users/me/editor-settings"
+        ? Promise.resolve(globalThis.Response.json(null))
+        : original.call(window, input, init);
+  });
+}
+
 /**
  * ログインを始める操作 (`start`) を踏み、認可から戻った先が**利用規約への同意の画面**
  * なら同意して戻り先へ進む (#290 / ADR 0045)。
@@ -268,6 +294,7 @@ export async function completeLogin(
   page: Page,
   start: () => Promise<unknown>
 ): Promise<void> {
+  await keepSettingsLocal(page);
   const callback = page.waitForResponse(
     (response) => new URL(response.url()).pathname === CALLBACK_PATH
   );
