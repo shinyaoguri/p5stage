@@ -1,4 +1,7 @@
-import { castRunOrigin, resolveCastRunOriginTemplate } from "@p5stage/shared";
+import {
+  disposableOrigin,
+  resolveCastRunOriginTemplate,
+} from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
 
 import { buildSecurityHeaders } from "../src/headers";
@@ -40,8 +43,8 @@ describe("embedderFor (#662・#673)", () => {
       null
     );
     if (template === null) throw new Error("テンプレートが null");
-    const a = castRunOrigin(template);
-    const b = castRunOrigin(template);
+    const a = disposableOrigin(template);
+    const b = disposableOrigin(template);
     expect(a).not.toBe(b);
     expect(embedderFor(a, PRODUCTION)).toBe(CAST);
     expect(embedderFor(b, PRODUCTION)).toBe(CAST);

@@ -317,18 +317,6 @@ test.describe("英語を既定にした環境", () => {
     expect(await untranslated(page)).toEqual([]);
   });
 
-  test("開き直す間の画面は英語だけで出て、同じ言語のエディタへ戻る", async ({
-    page,
-  }) => {
-    await page.goto("/edit/reopen");
-    expect(await untranslated(page)).toEqual([]);
-    await page.goto("/ja/edit/reopen");
-    await expect(page.locator("#reopen-back")).toHaveAttribute(
-      "href",
-      "/ja/edit"
-    );
-  });
-
   test("言語を切り替えても、書きかけのコードを失わない", async ({ page }) => {
     await openEditor(page);
     await replaceEditorContent(page, "// kept across languages");

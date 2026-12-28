@@ -8,6 +8,9 @@
  * までの間だけ。画面に出た後で無限ループに入った作品は、次に実行か停止を押したとき —
  * 作者が「効かない」と気付くのと同じとき — に気付く。
  *
+ * ランナーがつながらないことも見る ({@link StallWatch.loading})。止まらなくなった作品の
+ * プロセスが残っていると、同じ実行オリジンのランナーは読み込めない (#681)。
+ *
  * DOM に依らない。送ることと知らせることは {@link PreviewHost} が渡す。
  */
 
@@ -22,6 +25,12 @@ export const PING_INTERVAL_MS = 2_000;
  * 長く計算する作品には早とちりで知らせるが、計算が終われば返事が届いて知らせは消える。
  */
 export const STALLED_AFTER_MS = 8_000;
+
+/**
+ * ランナーがつながらないまま「止まらなくなった」とみなすまでの長さ。回線が遅いだけのことも
+ * あるので長めに取る。つながれば取り下げる。
+ */
+export const LOAD_STALLED_AFTER_MS = 10_000;
 
 /**
  * 1 回の実行で尋ねる回数の上限 (約 1 分)。画面に出ないまま終わる実行 (`index.html` が無い・
@@ -58,12 +67,15 @@ export class StallWatch {
   readonly #clock: StallClock;
   #stalled = false;
   /**
-   * 返事を待っている `ping` に、返事が無いまま過ぎた長さ。待っていなければ null。
+   * 返事を待っている `ping` に (つながるのを待つ間は、つながることに)、返事が無いまま
+   * 過ぎた長さ。待っていなければ null。
    *
    * 待つのは常に 1 通だけ。固まったランナーの受信箱に溜めず、実行を何度押されても
    * 数え直さない (押すたびに数え直すと、急いで押し続ける人にはいつまでも知らせが出ない)。
    */
   #silentMs: number | null = null;
+  /** `#silentMs` がこれを超えたら知らせる。 */
+  #limitMs = STALLED_AFTER_MS;
   /** あと何回尋ねるか。 */
   #pingsLeft = 0;
   #timer: unknown = null;
@@ -72,6 +84,14 @@ export class StallWatch {
   constructor(options: StallWatchOptions) {
     this.#options = options;
     this.#clock = options.clock ?? realClock;
+  }
+
+  /** ランナーを読み込み始めた。つながる ({@link cancel}) まで待つ。 */
+  loading(): void {
+    this.#pingsLeft = 0;
+    this.#silentMs = 0;
+    this.#limitMs = LOAD_STALLED_AFTER_MS;
+    this.#schedule();
   }
 
   /** 実行を送った。画面に出る ({@link rendered}) まで尋ね続ける。 */
@@ -101,7 +121,7 @@ export class StallWatch {
     this.#answered();
   }
 
-  /** 相手のランナーが居なくなった (読み込み直した・閉じた)。知らせも取り下げる。 */
+  /** 相手のランナーが替わった (つながった・読み込み直した・閉じた)。知らせも取り下げる。 */
   cancel(): void {
     this.#pingsLeft = 0;
     this.#answered();
@@ -117,6 +137,7 @@ export class StallWatch {
   #ping(): void {
     this.#pingsLeft -= 1;
     this.#silentMs = 0;
+    this.#limitMs = STALLED_AFTER_MS;
     this.#schedule();
     this.#options.ping();
   }
@@ -136,7 +157,7 @@ export class StallWatch {
     const trustworthy =
       this.#clock.visible() && elapsed <= PING_INTERVAL_MS * 2;
     this.#silentMs = trustworthy ? this.#silentMs + elapsed : 0;
-    if (this.#silentMs < STALLED_AFTER_MS) {
+    if (this.#silentMs < this.#limitMs) {
       this.#schedule();
       return;
     }

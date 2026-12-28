@@ -10,18 +10,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  LOAD_STALLED_AFTER_MS,
   PING_INTERVAL_MS,
   STALLED_AFTER_MS,
 } from "../apps/web/src/scripts/stall-watch";
-import {
-  REOPENED_READY_MS,
-  REOPEN_PATH,
-  REOPEN_WAIT_MS,
-} from "../apps/web/src/lib/sketches/reopen-wait";
 
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
-  confirmDialog,
   consolePanel,
   expectGeneration,
   login,
@@ -34,7 +29,7 @@ import {
   startFreshSketch,
   typeIntoEditor,
 } from "./helpers";
-import { PREVIEW_ORIGIN, WEB_ORIGIN } from "./origins";
+import { PREVIEW_ORIGIN, SKETCH_ORIGIN_TEMPLATE, WEB_ORIGIN } from "./origins";
 import { P5_CDN_URL } from "./p5";
 import { sketchRunOrigin } from "./sketch-origins";
 
@@ -259,29 +254,36 @@ test.describe("作品の無限ループ", () => {
     const banner = stalledBanner(page);
     await expect(banner).toBeVisible({ timeout: STALL_NOTICE_TIMEOUT_MS });
     await expect(page.getByRole("status").filter({ has: banner })).toHaveText(
-      /作品が止まらなくなりました/
+      /作品が応答しません/
     );
 
-    // 次の実行を送っても固まったままなので、知らせは残る。
-    await page.keyboard.press("ControlOrMeta+Enter");
-    await page.waitForTimeout(1_000);
-    await expect(banner).toBeVisible();
+    // 動かし直しても、コードが無限ループのままなら同じ知らせが出る。
+    await page.locator("#stalled-restart").click();
+    await expect(banner).toBeHidden();
+    await expect(banner).toBeVisible({ timeout: STALL_NOTICE_TIMEOUT_MS });
   });
 
-  /** 帯の「開き直す」を押し、待つページを経てエディタへ戻るのを待つ。 */
-  const reopen = async (page: Page, button: string) => {
-    const before = page.url();
-    await page.locator(button).click();
-    await page.waitForURL((url) => url.pathname === REOPEN_PATH);
-    // 待つページに実行 iframe があると、固まったプロセスが片付かない。
-    await expect(page.locator("iframe")).toHaveCount(0);
-    await page.waitForURL(before, { timeout: REOPEN_WAIT_MS + 10_000 });
+  /** 実行 iframe が、共有でも前と同じでもない、使い捨てのオリジンにあること。 */
+  const expectFreshOrigin = async (page: Page, previous = PREVIEW_ORIGIN) => {
+    await expect(previewFrame(page)).toHaveCount(1);
+    const src = await previewFrame(page).getAttribute("src");
+    const { origin } = new URL(src ?? "");
+    expect(origin).toMatch(
+      new RegExp(`^${SKETCH_ORIGIN_TEMPLATE.replace("{key}", "[a-z2-7]{26}")}$`)
+    );
+    expect(origin).not.toBe(previous);
+    return origin;
   };
 
-  test("動き出した後で止まらなくなった作品を直し、「開き直す」を押すと同じタブで続きから動く (#586)", async ({
+  test("動き出した後で止まらなくなった作品を直して実行すると、その場で動く (#681)", async ({
     page,
+    context,
   }) => {
     test.slow();
+    // 共有の実行オリジンを使うほかのタブが残っていても、道連れにならない。
+    const other = await context.newPage();
+    await openEditor(other);
+    await page.bringToFront();
     await openEditor(page);
 
     // 画面に出てしばらく動いてから無限ループに入る。知らせは次に実行を押したときに出る。
@@ -294,106 +296,56 @@ test.describe("作品の無限ループ", () => {
       timeout: STALL_NOTICE_TIMEOUT_MS,
     });
 
-    // 直してすぐ押す。下書きの間引きを待たずに押しても、打った分が残る。
-    const historyLength = await page.evaluate(() => history.length);
+    // 帯のボタンを押さなくても、ふつうの実行で動く。
     await replaceEditorContent(page, 'console.log("e2e-fixed");');
-    await reopen(page, "#stalled-reopen");
+    await page.keyboard.press("ControlOrMeta+Enter");
     await expect(consolePanel(page)).toContainText("e2e-fixed");
     await expect(stalledBanner(page)).toBeHidden();
-    // 待つページは履歴に残らない。
-    expect(await page.evaluate(() => history.length)).toBe(historyLength);
-    await page.waitForTimeout(REOPENED_READY_MS + 1_000);
-    await expect(page.locator("#reopen-failed-banner")).toBeHidden();
-  });
+    const first = await expectFreshOrigin(page);
 
-  test("保存済みの作品も、元の作品へ戻って続きから動く (#586)", async ({
-    page,
-  }) => {
-    test.slow();
-    await openEditor(page);
-    await login(page);
-    await startFreshSketch(page);
-    await saveNewSketch(page, "止まらなくなる作品", "unlisted");
-    const saved = page.url();
-    expect(new URL(saved).searchParams.has("sketch")).toBe(true);
-
+    // もう一度止まらなくなっても、また別のオリジンで動く。
     await replaceEditorContent(page, "while (true) {}");
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(stalledBanner(page)).toBeVisible({
       timeout: STALL_NOTICE_TIMEOUT_MS,
     });
-    await replaceEditorContent(page, 'console.log("e2e-fixed");');
-    await reopen(page, "#stalled-reopen");
-    expect(page.url()).toBe(saved);
-    await expect(consolePanel(page)).toContainText("e2e-fixed");
+    await replaceEditorContent(page, 'console.log("e2e-fixed-again");');
+    await page.locator("#stalled-restart").click();
+    await expect(consolePanel(page)).toContainText("e2e-fixed-again");
+    await expectFreshOrigin(page, first);
   });
 
-  test("p5stage のほかのタブが残っていて動かなければ、閉じるよう案内する (#586)", async ({
+  test("ほかのタブの作品の道連れになって読み込めなくても、動かし直せる (#681)", async ({
     page,
     context,
   }) => {
-    // 知らせと案内を 1 度ずつ、待つページを 2 度待つ。
-    test.setTimeout(180_000);
-    const other = await context.newPage();
-    await openEditor(other);
-    await page.bringToFront();
-    await openEditor(page);
-    await typeIntoEditor(page, "while (true) {}");
-    await page.keyboard.press("ControlOrMeta+Enter");
-    await expect(stalledBanner(page)).toBeVisible({
+    test.slow();
+    const stuck = await context.newPage();
+    await openEditor(stuck);
+    await typeIntoEditor(stuck, "while (true) {}");
+    await stuck.keyboard.press("ControlOrMeta+Enter");
+    await expect(stalledBanner(stuck)).toBeVisible({
       timeout: STALL_NOTICE_TIMEOUT_MS,
     });
-    await replaceEditorContent(page, 'console.log("e2e-fixed");');
 
-    await reopen(page, "#stalled-reopen");
-    const failed = page.locator("#reopen-failed-banner");
-    await expect(failed).toBeVisible({ timeout: REOPENED_READY_MS + 10_000 });
-    await expect(failed).toContainText("ほかのタブをすべて閉じて");
-
-    // 案内のとおりに閉じて、もう一度開き直すと動く。
-    await other.close();
-    await reopen(page, "#reopen-again");
-    await expect(consolePanel(page)).toContainText("e2e-fixed");
-    await expect(failed).toBeHidden();
-  });
-
-  test("下書きを書けず変更が失われるときは、開き直す前に確かめる (#586)", async ({
-    page,
-  }) => {
-    await openEditor(page);
-    const before = page.url();
-    await page.evaluate(() => {
-      IDBObjectStore.prototype.put = () => {
-        throw new DOMException("full", "QuotaExceededError");
-      };
-      // 帯を出す条件は上のテストが見る。ここでは固めずに押す。
-      document.getElementById("stalled-banner")!.hidden = false;
+    // 共有の実行オリジンのプロセスが固まっているので、新しく開いた画面のランナーはつながらない。
+    await page.bringToFront();
+    await page.goto("/edit");
+    await replaceEditorContent(page, 'console.log("e2e-beside");');
+    await expect(stalledBanner(page)).toBeVisible({
+      timeout: LOAD_STALLED_AFTER_MS + 15_000,
     });
-    await replaceEditorContent(page, 'console.log("e2e-unsaved");');
-    await page.locator("#stalled-reopen").click();
-    await expect(confirmDialog(page)).toContainText("失われます");
-    await confirmDialog(page).getByRole("button", { name: "やめる" }).click();
-    await expect(confirmDialog(page)).toBeHidden();
-    expect(page.url()).toBe(before);
-    await expect(page.locator("#stalled-reopen")).toBeEnabled();
+    await page.locator("#stalled-restart").click();
+    await expect(consolePanel(page)).toContainText("e2e-beside");
+    await expect(stalledBanner(page)).toBeHidden();
+    await expectFreshOrigin(page);
   });
 
-  test("待つページは、細工した URL で開いてもエディタへ戻る (#586)", async ({
+  test("前の版のエディタが開く「開き直す」の画面は、エディタへ戻す (#681)", async ({
     page,
   }) => {
-    await page.clock.install();
-    await page.goto(
-      `${REOPEN_PATH}?sketch=https://evil.example/&to=//evil.example`
-    );
-    await expect(page.locator("#reopen-back")).toHaveAttribute("href", "/edit");
-    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
-      "content",
-      /noindex/
-    );
-    await page.clock.fastForward(REOPEN_WAIT_MS);
-    await page.waitForURL(
-      (url) => url.origin === WEB_ORIGIN && url.pathname === "/edit"
-    );
+    await page.goto("/edit/reopen?draft=e2e-reopen");
+    await expect(page).toHaveURL(`${WEB_ORIGIN}/edit?draft=e2e-reopen`);
   });
 
   test("p5.js の読み込みが遅いだけの作品では、止まらなくなったと知らせない (#586)", async ({

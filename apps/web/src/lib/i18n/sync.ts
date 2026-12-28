@@ -63,10 +63,6 @@ export const syncMessages = defineMessages(
     unsentNote: "The ZIP has every unsent revision, without images or sounds.",
     downloadZip: "Download ZIP",
     downloadPart: (from: number, to: number) => `Download ZIP (${from}–${to})`,
-    // 止まらなくなった作品を開き直す間
-    reopening: "Reopening",
-    reopeningNote: (seconds: number) =>
-      `Back to the editor in about ${seconds} seconds.`,
   },
   {
     resumeTitle: "Gist への同期を再開する",
@@ -127,7 +123,5 @@ export const syncMessages = defineMessages(
     unsentNote: "途中の版もすべて ZIP に入ります。画像や音声は入りません。",
     downloadZip: "ZIP でダウンロード",
     downloadPart: (from, to) => `${from}〜${to} 番を ZIP でダウンロード`,
-    reopening: "開き直しています",
-    reopeningNote: (seconds) => `${seconds} 秒ほどでエディタへ戻ります。`,
   }
 );

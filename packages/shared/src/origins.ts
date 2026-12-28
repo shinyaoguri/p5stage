@@ -135,10 +135,10 @@ export async function sketchOriginKey(sketchId: string): Promise<string> {
 }
 
 /**
- * cast の使い捨ての実行オリジンの鍵を作る (#673 / ADR 0081 決定 5)。128 bit の乱数を
- * 作品の鍵と同じ字母・同じ長さ (26 文字) にしたもの。作品を読み込むたびに作り直す。
+ * 使い捨ての実行オリジンの鍵を作る (#673 / ADR 0081 決定 5)。128 bit の乱数を
+ * 作品の鍵と同じ字母・同じ長さ (26 文字) にしたもの。読み込むたびに作り直す。
  */
-export function castRunKey(): string {
+export function disposableKey(): string {
   return encodeKey(crypto.getRandomValues(new Uint8Array(16)));
 }
 
@@ -300,11 +300,15 @@ function resolveKeyedTemplate(
 }
 
 /**
- * cast の使い捨ての実行オリジンを 1 つ振る (#673)。読み込みのたびに呼び、毎回違う
- * オリジンにする (ADR 0081 決定 5)。
+ * 使い捨ての実行オリジンを 1 つ振る。呼ぶたびに違うオリジンになる。
+ *
+ * cast は作品を読み込むたびに (#673 / ADR 0081 決定 5)、エディタは止まらなくなった作品を
+ * 動かし直すときに (#681 / ADR 0103 の追記) 使う。
  */
-export function castRunOrigin(template: SketchOriginTemplate): string {
-  return expand(template.template, castRunKey());
+export function disposableOrigin(
+  template: Pick<SketchOriginTemplate, "template">
+): string {
+  return expand(template.template, disposableKey());
 }
 
 /** 作品の実行オリジン (#628)。 */

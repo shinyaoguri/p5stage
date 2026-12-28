@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  LOAD_STALLED_AFTER_MS,
   PING_INTERVAL_MS,
   STALLED_AFTER_MS,
   StallWatch,
@@ -210,6 +211,19 @@ describe("StallWatch", () => {
     t.watch.ran();
     t.freeze();
     t.advance(NOTICE_MS);
+    t.watch.cancel();
+    expect(t.changes).toEqual([true, false]);
+    expect(t.idle()).toBe(true);
+  });
+
+  it("ランナーがつながらなければ、尋ねずに知らせ、つながれば取り下げる", () => {
+    const t = harness();
+    t.watch.loading();
+    t.advance(LOAD_STALLED_AFTER_MS - 1);
+    expect(t.changes).toEqual([]);
+    t.advance(1);
+    expect(t.changes).toEqual([true]);
+    expect(t.pings()).toBe(0);
     t.watch.cancel();
     expect(t.changes).toEqual([true, false]);
     expect(t.idle()).toBe(true);

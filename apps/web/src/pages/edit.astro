@@ -13,6 +13,7 @@ import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
 import { castEntryOrigin } from "../lib/cast/release";
 import { localePath } from "../lib/i18n/locale";
 import { presenceTiming } from "../lib/live/presence";
+import { sketchOriginTemplate } from "../lib/preview/run-origin";
 import { readableStage } from "../lib/stages/access";
 import { stageMakeFromUrl } from "../lib/studios/stage-make";
 // クロームのトークン。下の scoped style が引くので、スクリプトの読み込みを
@@ -34,6 +35,7 @@ const HOME_LABEL = t.home;
 export const prerender = false;
 
 let previewOrigin: string | null = null;
+let runOriginTemplate: string | undefined;
 let assetsOrigin: string | null = null;
 let originError: string | null = null;
 try {
@@ -43,6 +45,7 @@ try {
     assets: configuredAssetsOrigin(),
   });
   previewOrigin = origins.preview;
+  runOriginTemplate = sketchOriginTemplate(origins)?.template;
   assetsOrigin = origins.assets;
 } catch (error) {
   if (!(error instanceof OriginConfigError)) throw error;
@@ -107,6 +110,7 @@ const presencePingMs = presenceTiming(
       <div
         id="editor-root"
         data-preview-origin={previewOrigin}
+        data-run-origin-template={runOriginTemplate}
         data-assets-origin={assetsOrigin}
         data-presence-ping-ms={presencePingMs}
         data-stage-name={making?.browse ? making.stage.name : undefined}
@@ -187,6 +191,7 @@ const presencePingMs = presenceTiming(
   import {
     ASSET_MANIFEST_FILE,
     assetUrlsForFiles,
+    disposableOrigin,
     isTransitionId,
     MAX_FILE_COUNT,
     readAssetManifest,
@@ -198,7 +203,6 @@ const presencePingMs = presenceTiming(
 
   import { AssetsPanel } from "../scripts/assets/assets-panel";
   import { sketchPermalink, syncResolvePath } from "../lib/sketches/content";
-  import { isReopened, reopenPath } from "../lib/sketches/reopen";
   import { describeParent } from "../lib/sketches/sketch-about";
   import { lessonFromUrl, lessonPath } from "../lib/studios/lesson";
   import {
@@ -206,7 +210,6 @@ const presencePingMs = presenceTiming(
     stageMakeFromUrl,
     stageMakePath,
   } from "../lib/studios/stage-make";
-  import { REOPENED_READY_MS } from "../lib/sketches/reopen-wait";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import { THEME_CHANGE_EVENT } from "../lib/theme";
   import { codeGroundFor } from "../scripts/editor/themes";
@@ -364,6 +367,8 @@ const presencePingMs = presenceTiming(
 
   const root = document.getElementById("editor-root");
   const previewOrigin = root?.dataset.previewOrigin;
+  /** 止まらなくなった作品を動かし直すオリジンの元 (#681)。 */
+  const runOriginTemplate = root?.dataset.runOriginTemplate;
   // アセットの配信オリジン。設定が無い構成でもエディタは動く (アセットだけ
   // 解決されない) ので、実行を止める条件には入れない。
   const assetsOrigin = root?.dataset.assetsOrigin ?? null;
@@ -712,14 +717,12 @@ const presencePingMs = presenceTiming(
       editor.revealError(location);
     });
 
-    /** 開き直した後、ランナーがつながるのを待つ期限 (#586)。 */
-    let reopenedTimer: ReturnType<typeof setTimeout> | undefined;
     const host: PreviewHost = new PreviewHost(stage, {
       previewOrigin,
-      onReady: () => {
-        clearTimeout(reopenedTimer);
-        reopenFailedBanner.hide();
-      },
+      // ふだんは共有の実行オリジンのまま。止まらなくなったときだけ使い捨てへ移る (ADR 0103)。
+      ...(runOriginTemplate !== undefined && {
+        nextOrigin: () => disposableOrigin({ template: runOriginTemplate }),
+      }),
       // 繋がったことは知らせない (#41 の 6)。実行が始まれば分かることで、
       // 出しても次の実行ですぐ流れる文字だった。
       onRendered: (gen) => {
@@ -1851,38 +1854,22 @@ const presencePingMs = presenceTiming(
         window.location.assign(buildLoginHref(pathname + search));
       }
     };
-    /** 作品が止まらなくなったので、同じタブで開き直す (#586 / ADR 0007 の追記)。 */
-    const reopen = async () => {
-      if (await leaveKeepingDraft()) {
-        window.location.replace(pagePath(reopenPath(window.location.search)));
-      }
-    };
     /**
-     * 作品が止まらなくなった知らせ。固まったランナーは実行も停止も受け取れず、そのまま
-     * 読み込み直しても同じプロセスに戻るので、開き直す道を示す。
+     * 作品が止まらなくなった知らせ (#586)。帯のボタンはふつうの実行で、固まったランナーを
+     * 捨てて動かし直すのは PreviewHost が受け持つ (#681)。
      */
     const stalledBanner = new NoticeBanner(frozenHost, {
       id: "stalled-banner",
       tone: "warn",
       message: t.stalled,
-      action: { id: "stalled-reopen", label: t.reopen, run: reopen },
+      ...(runOriginTemplate !== undefined && {
+        action: {
+          id: "stalled-restart",
+          label: t.restart,
+          run: async () => run(),
+        },
+      }),
     });
-    /**
-     * 開き直しても動かない知らせ。p5stage のほかのタブ (エディタ・トップの見本) が残っていると、
-     * 固まったプロセスも残る。
-     */
-    const reopenFailedBanner = new NoticeBanner(frozenHost, {
-      id: "reopen-failed-banner",
-      tone: "warn",
-      message: t.reopenFailed,
-      action: { id: "reopen-again", label: t.reopen, run: reopen },
-    });
-    if (isReopened(document.referrer, window.location.origin)) {
-      reopenedTimer = setTimeout(
-        () => reopenFailedBanner.show(),
-        REOPENED_READY_MS
-      );
-    }
 
     /**
      * 同じ作品を別のタブでも開いている知らせ (#737 / ADR 0113 の追記)。止めはしない。後から

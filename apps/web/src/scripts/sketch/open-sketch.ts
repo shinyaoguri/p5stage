@@ -15,7 +15,6 @@ import {
 } from "@p5stage/shared";
 
 import { SKETCH_PARAM } from "../../lib/sketches/content";
-import { DRAFT_ID_PATTERN, DRAFT_PARAM } from "../../lib/sketches/reopen";
 import type { SketchDraft } from "../draft/draft";
 import type { DraftRequest } from "../draft/open-draft";
 import type { RunLane } from "./run-journal";
@@ -42,6 +41,12 @@ const t = editorMessages(pageLocale());
 
 /** 開き直すときに最初に見せるファイル。 */
 const PREFERRED_ACTIVE_FILE = "sketch.js";
+
+/** 保存前の新規の置き場の ID を載せる URL の欄 (ADR 0113 決定 1)。 */
+const DRAFT_PARAM = "draft";
+
+/** 置き場の ID として受け付ける形 (`crypto.randomUUID()` が振る形を含む)。 */
+const DRAFT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 export function sketchIdFromUrl(search: string): string | null {
   const id = new URLSearchParams(search).get(SKETCH_PARAM);

@@ -175,11 +175,8 @@ export const editorMessages = defineMessages(
     deliveryBlocked: (revision: string) =>
       `The edit on GitHub (${revision}) isn't live because assets.json refers to assets you don't have`,
     // 止まらない・別のタブ
-    stalled:
-      "The sketch won't stop. Fix the code, then reopen the editor. Your work is kept.",
-    reopen: "Reopen",
-    reopenFailed:
-      "The sketch still can't run. Close all other p5stage tabs, then reopen the editor.",
+    stalled: "The sketch isn't responding. Check for an endless loop.",
+    restart: "Restart",
     otherTab:
       "This sketch is also open in another tab. Edit it in only one, as only one draft is kept.",
     // ライブ・共有
@@ -359,11 +356,8 @@ export const editorMessages = defineMessages(
     manifestBroken: (reason) => `${reason} (直すまで保存できません)`,
     deliveryBlocked: (revision) =>
       `GitHub 側の編集 (${revision}) は配信に載っていません。所有していないアセットを assets.json が参照しています`,
-    stalled:
-      "作品が止まらなくなりました。コードを直してから「開き直す」を押してください。書きかけは残ります。",
-    reopen: "開き直す",
-    reopenFailed:
-      "作品をまだ動かせません。p5stage のほかのタブをすべて閉じてから、もう一度開き直してください。",
+    stalled: "作品が応答しません。無限ループがないか確かめてください。",
+    restart: "動かし直す",
     otherTab:
       "この作品は別のタブでも開いています。下書きは片方しか残らないので、編集はどちらか一方でしてください。",
     liveEnded:
