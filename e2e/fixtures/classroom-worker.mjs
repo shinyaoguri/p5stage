@@ -158,6 +158,7 @@ async function clearLoad(env) {
 export default {
   ...worker,
   async fetch(request, env, ctx) {
+    const colo = request.cf?.colo;
     if (env.LOAD_KEY) {
       const ready = await prepareLoad(request, env);
       if (ready instanceof Response) return ready;
@@ -169,11 +170,18 @@ export default {
       request.url.includes("/api/auth/")
     )
       return worker.fetch(request, env, ctx);
-    const counts = { reads: 0, rows: 0, tags: 0, gets: 0, ms: 0 };
+    // ms は D1 の中の処理、wait は往復を含めて待った時間 (どちらも合計)。at は応答した場所と D1 の場所。
+    const counts = { reads: 0, rows: 0, tags: 0, gets: 0, ms: 0, wait: 0 };
+    const started = Date.now();
+    counts.at = colo ?? "local"; // ヘッダーに載せるので ASCII だけ
     function statement(sql, s) {
       async function run(method, args) {
+        const asked = Date.now();
         const result = await s[method](...args);
+        counts.wait += Date.now() - asked;
         counts.reads++;
+        if (result.meta.served_by_region)
+          counts.at = colo + " > D1 " + result.meta.served_by_region;
         counts.rows += result.meta.rows_read;
         counts.ms += result.meta.duration;
         if (sql.includes("GROUP BY t.tag")) counts.tags++;
@@ -210,6 +218,7 @@ export default {
     const response = await withEnv(bindings, () =>
       worker.fetch(request, bindings, ctx)
     );
+    counts.worker = Date.now() - started;
     const headers = new Headers(response.headers);
     headers.set("X-Test-Reads", JSON.stringify(counts));
     return new Response(response.body, { status: response.status, headers });

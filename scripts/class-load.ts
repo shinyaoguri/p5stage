@@ -6,6 +6,7 @@
  * Worker (`e2e/fixtures/classroom-worker.mjs`) だけで、ほかの応答が返ったらその場で止める。
  */
 
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
 /** 本体の `LiveClient` のうち、ここで使う分 (型を読むと Worker の型まで要るので書き写す)。 */
@@ -64,6 +65,18 @@ export function percentile(
   return Math.round(sorted[Math.ceil(sorted.length * q) - 1]!);
 }
 
+/**
+ * 失敗の理由。`fetch` は応答が返る前の失敗をどれも `fetch failed` にするので、奥にある番号まで読む
+ * (繋げない・切られた・送る側の口が足りない、で次に見る場所が違う)。
+ */
+export function reasonOf(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const { code } = (error.cause ?? {}) as { code?: unknown };
+  return typeof code === "string"
+    ? `${error.message} (${code})`
+    : error.message;
+}
+
 export interface SceneResult {
   readonly scene: string;
   readonly people: number;
@@ -82,7 +95,14 @@ export interface SceneResult {
   readonly d1Rows: number;
   /** D1 が問い合わせの処理にかけた時間の合計 (ミリ秒)。 */
   readonly d1Ms: number;
+  /** D1 への問い合わせ 1 件を、往復を含めて待った時間の平均 (ミリ秒)。 */
+  readonly d1Wait: number | null;
   readonly r2Gets: number;
+  /** 要求 1 件の時間の中央値。送る側から見た時間と、そのうち Worker の中にいた時間 (ミリ秒)。 */
+  readonly requestP50: number | null;
+  readonly workerP50: number | null;
+  /** 送る側の Node が、予定より遅れて動いた時間の p99 (ミリ秒)。長ければ、遅いのは送る側。 */
+  readonly senderLag: number;
 }
 
 interface Work {
@@ -99,7 +119,11 @@ interface Tally {
   d1Queries: number;
   d1Rows: number;
   d1Ms: number;
+  d1Waited: number;
   r2Gets: number;
+  /** 要求 1 件ごとの時間。 */
+  requestMs: number[];
+  workerMs: number[];
 }
 
 const emptyTally = (): Tally => ({
@@ -110,7 +134,10 @@ const emptyTally = (): Tally => ({
   d1Queries: 0,
   d1Rows: 0,
   d1Ms: 0,
+  d1Waited: 0,
   r2Gets: 0,
+  requestMs: [],
+  workerMs: [],
 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -222,6 +249,7 @@ async function loadLiveClient(): Promise<{
 /** 保存から最新版に届くまで、これ以上待たない。繋ぎ直しの待ち (最長 30 秒) より長くする。 */
 const SETTLE_MS = 45_000;
 const REQUEST_TIMEOUT_MS = 30_000;
+const LAG_STEP_MS = 10;
 
 /** 作品ページを開いている 1 人。 */
 interface Viewer {
@@ -248,12 +276,17 @@ export async function runClassLoad(options: LoadOptions): Promise<{
   results: SceneResult[];
   stopped: string | null;
   requests: number;
+  /** 応答した場所と D1 の場所、その件数。 */
+  places: Record<string, number>;
 }> {
   const origin = checkTarget(options.origin);
   const { LiveClient, revisionUrl } = await loadLiveClient();
   const budget = new Budget(options.limits);
   const results: SceneResult[] = [];
   let tally = emptyTally();
+  const places: Record<string, number> = {};
+  const lag = monitorEventLoopDelay({ resolution: LAG_STEP_MS });
+  lag.enable();
 
   const nativeFetch = globalThis.fetch;
   const NativeSocket = globalThis.WebSocket;
@@ -267,6 +300,7 @@ export async function runClassLoad(options: LoadOptions): Promise<{
     budget.spend();
     const current = tally;
     current.requests++;
+    const sent = performance.now();
     const response = await nativeFetch(new URL(path, origin), {
       headers,
       redirect: "manual",
@@ -283,7 +317,14 @@ export async function runClassLoad(options: LoadOptions): Promise<{
       rows: number;
       gets: number;
       ms: number;
+      wait: number;
+      worker: number;
+      at: string;
     };
+    current.requestMs.push(performance.now() - sent);
+    current.workerMs.push(reads.worker);
+    current.d1Waited += reads.wait;
+    places[reads.at] = (places[reads.at] ?? 0) + 1;
     current.d1Queries += reads.reads;
     current.d1Rows += reads.rows;
     current.d1Ms += reads.ms;
@@ -318,7 +359,7 @@ export async function runClassLoad(options: LoadOptions): Promise<{
   }
 
   function fail(reason: unknown): void {
-    const text = reason instanceof Error ? reason.message : String(reason);
+    const text = reasonOf(reason);
     tally.failed++;
     tally.reasons[text] = (tally.reasons[text] ?? 0) + 1;
   }
@@ -349,9 +390,27 @@ export async function runClassLoad(options: LoadOptions): Promise<{
       p50: percentile(ok, 0.5),
       p95: percentile(ok, 0.95),
       p99: percentile(ok, 0.99),
-      ...tally,
+      failed: tally.failed,
+      reasons: tally.reasons,
+      requests: tally.requests,
+      sockets: tally.sockets,
+      d1Queries: tally.d1Queries,
+      d1Rows: tally.d1Rows,
       d1Ms: Math.round(tally.d1Ms),
+      d1Wait:
+        tally.d1Queries === 0
+          ? null
+          : Math.round(tally.d1Waited / tally.d1Queries),
+      r2Gets: tally.r2Gets,
+      requestP50: percentile(tally.requestMs, 0.5),
+      workerP50: percentile(tally.workerMs, 0.5),
+      // 測る間隔そのものも値に入るので引く。
+      senderLag: Math.max(
+        0,
+        Math.round(lag.percentile(99) / 1e6) - LAG_STEP_MS
+      ),
     };
+    lag.reset();
     results.push(result);
     options.onScene(result);
     tally = emptyTally();
@@ -565,9 +624,10 @@ export async function runClassLoad(options: LoadOptions): Promise<{
     if (!(error instanceof LoadStopped)) throw error;
     stopped = error.message;
   } finally {
+    lag.disable();
     for (const client of open) client.dispose();
     Object.assign(globalThis, { fetch: nativeFetch, WebSocket: NativeSocket });
     Reflect.deleteProperty(globalThis, "window");
   }
-  return { results, stopped, requests: budget.requests };
+  return { results, stopped, requests: budget.requests, places };
 }

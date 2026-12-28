@@ -113,7 +113,7 @@ async function burst(
         const { body, counts } = r;
         if (bot) {
           expect(r.status).toBe(403);
-          expect(counts).toEqual({
+          expect(counts).toMatchObject({
             reads: 0,
             rows: 0,
             tags: 0,
