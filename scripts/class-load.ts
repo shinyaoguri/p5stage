@@ -607,6 +607,10 @@ export async function runClassLoad(options: LoadOptions): Promise<{
                 const response = await call(
                   `/api/sketches/${lesson.id}/revisions?before=${before}&limit=100`
                 );
+                if (response.status !== 200) {
+                  await response.arrayBuffer();
+                  throw new Error(`履歴を取れない (${response.status})`);
+                }
                 const { revisions = [] } = (await response.json()) as {
                   revisions?: { revision: string }[];
                 };

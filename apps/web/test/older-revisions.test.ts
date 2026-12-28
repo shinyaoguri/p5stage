@@ -819,6 +819,84 @@ describe("直近の編集を手元からたどる (#914 / ADR 0914)", () => {
   });
 });
 
+describe("同じ作品を大勢が遡る (#1551)", () => {
+  /** 台帳の窓を読んだ回数を数える。 */
+  function counted(): { deps: OlderRevisionsDeps; reads: () => number } {
+    let reads = 0;
+    const base = deps();
+    return {
+      deps: {
+        ...base,
+        db: {
+          ...base.db,
+          prepare: (sql: string) => {
+            if (sql.includes("AS place")) reads += 1;
+            return db.prepare(sql);
+          },
+        } as D1Database,
+      },
+      reads: () => reads,
+    };
+  }
+
+  const names = async (
+    from: OlderRevisionsDeps,
+    before: string | null,
+    overrides: Partial<Sketch> = {}
+  ) => {
+    const list = await listOlderRevisions(
+      from,
+      sketch(overrides),
+      GIST,
+      before,
+      2
+    );
+    if (list.kind !== "ok") throw new Error(list.reason);
+    return list.entries.map((entry) => entry.revision);
+  };
+
+  it("どの位置から遡っても、台帳の窓は 1 回しか読まない", async () => {
+    recordLedger(revisions(10));
+    const { deps: from, reads } = counted();
+    expect(
+      await Promise.all([names(from, "rev0"), names(from, "rev2")])
+    ).toEqual([
+      ["rev1", "rev2"],
+      ["rev3", "rev4"],
+    ]);
+    expect(await names(from, "rev4")).toEqual(["rev5", "rev6"]);
+    expect(reads()).toBe(1);
+  });
+
+  it("保存で増えた版は、共有している間でもすぐ入る", async () => {
+    recordLedger(revisions(5));
+    const { deps: from } = counted();
+    expect(await names(from, null)).toEqual(["rev0", "rev1"]);
+
+    recordLedger([{ revision: "new", committedAt: NOW + 1000 }]);
+    expect(
+      await names(from, null, {
+        currentRevision: "new",
+        publishedRevision: "new",
+        sealedThrough: NOW + 1000,
+      })
+    ).toEqual(["new", "rev0"]);
+  });
+
+  it("編集中の版を見せるかは、共有している間も要求ごとに決める", async () => {
+    recordLedger(revisions(5));
+    const { deps: from, reads } = counted();
+    // ライブ中は途中の版まで並び、終われば区切りまでに戻る。
+    const live = { liveSince: NOW, sealedThrough: NOW - 2000 };
+    expect(await names(from, null, live)).toEqual(["rev0", "rev1"]);
+    expect(await names(from, null, { ...live, liveSince: null })).toEqual([
+      "rev2",
+      "rev3",
+    ]);
+    expect(reads()).toBe(1);
+  });
+});
+
 describe("Gist へ後から送る作品 (#1015)", () => {
   it("一覧のキャッシュの世代は Gist に届いた先端で、保存で作者の最新が進んでも取り直さない", async () => {
     startSyncing("rev0");

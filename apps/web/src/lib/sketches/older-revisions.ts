@@ -36,6 +36,7 @@ import {
   type GistCommitPage,
 } from "../github/gist-history";
 import { edgeCache, edgeKey } from "../http/edge-cache";
+import { cachedData } from "../http/read-cache";
 import {
   AuthConfigError,
   githubOrigins,
@@ -59,7 +60,11 @@ import {
 } from "./older-revisions-plan";
 import { readHiddenSessions, type HiddenSessions } from "./hidden-sessions";
 import { findReplacement } from "./revision-aliases";
-import { listHeldRevisions, startsAtRevision } from "./revision-log";
+import {
+  listHeldRevisions,
+  startsAtRevision,
+  type RevisionEntry,
+} from "./revision-log";
 import type { Sketch } from "./sketch";
 
 /** 1 回の要求で辿る一覧のページの上限 (100 件 × 100 = 1 万版)。 */
@@ -544,6 +549,27 @@ export type OlderRevisionList =
   | HistoryUnavailable;
 
 /**
+ * 台帳の窓。どの位置から遡っても同じ値なので、同じ作品を遡る人どうしで 60 秒共有する (#1551)。
+ *
+ * 1 回読むと窓の全部 (最大 1,200 版) に触れるので、要求ごとに読むと人数に比例して D1 が混む。
+ * 保存のたびに最新の版が変わり、キーも変わるので、増えた版は遅れずに入る。共有するのは絞る前の
+ * 並びだけで、誰にどの版を見せるかは今までどおり要求ごとに決める。
+ */
+function heldWindow(
+  deps: OlderRevisionsDeps,
+  sketch: Sketch,
+  gistId: string
+): Promise<RevisionEntry[]> {
+  const name = `window/${encodeURIComponent(gistId)}/${sketch.currentRevision ?? "none"}`;
+  return cachedData(
+    name,
+    () => listHeldRevisions(deps.db, gistId, deps.now()),
+    60,
+    deps.cache
+  );
+}
+
+/**
  * `before` より古い版を `limit` 件まで (新しい順 — ADR 0109 決定 6 のシークバーが左へ伸ばす分)。
  * `before` が null なら新しい方から。
  *
@@ -576,7 +602,7 @@ export async function listOlderRevisions(
     : sketch.sealedThrough;
   // 引っ込めた回 (#1499) は作者にも並べない。並びは誰にも同じものを返す。
   const [window, hidden] = await Promise.all([
-    listHeldRevisions(deps.db, gistId, deps.now()),
+    heldWindow(deps, sketch, gistId),
     readHiddenSessions(deps.db, sketch),
   ]);
   // 付け直した版の旧い ID は窓にも Gist の一覧にも無い。新しい ID に直してから続ける
