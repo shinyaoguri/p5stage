@@ -41,8 +41,7 @@ export interface CapturedThumbnail {
   readonly layout: ThumbnailLayout | null;
   /**
    * 撮った文書が読み込まれてから使った入力 (カメラ・マイク — #1042)。空の並びは使っていない。
-   * 無い・null は分からない (版 11 までのランナー)。タイムラプスの静止画は、使っていないと
-   * 分かっているときだけ残す (`still-sender.ts`)。最初のサムネイルの自動は、カメラを使って
+   * 無い・null は分からない (版 11 までのランナー)。最初のサムネイルの自動は、カメラを使って
    * いないと分かっているときだけ登録する (`thumbnail-uploader.ts`)。
    */
   readonly media?: readonly CaptureMedia[] | null;

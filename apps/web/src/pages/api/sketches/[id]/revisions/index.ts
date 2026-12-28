@@ -26,8 +26,8 @@ import {
   listableGistId,
   OLDER_REVISIONS_PAGE_LIMIT,
 } from "../../../../../lib/sketches/revision-view";
+import { sessionEnds } from "../../../../../lib/sketches/session-ends";
 import { getSketch } from "../../../../../lib/sketches/store";
-import { sessionEnds } from "../../../../../lib/sketches/timelapse";
 
 export const prerender = false;
 

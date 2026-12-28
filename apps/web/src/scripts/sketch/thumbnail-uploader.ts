@@ -65,8 +65,7 @@ export async function rejectionMessage(
  * 撮れた画像・動画を、作者の操作なしに作品の顔として登録してよいか (#1047 / ADR 0134 の追記)。
  *
  * 公開作品の顔は一覧で誰にでも見えるので、カメラを使っていないと分かっているときだけ。映像を
- * 加工して出す作品も、映ったかどうかは見分けずに止める。マイクだけなら登録する (部屋の様子を
- * 残さない `stillAllowed` とは条件が違う)。
+ * 加工して出す作品も、映ったかどうかは見分けずに止める。マイクだけなら登録する。
  */
 export function autoThumbnailAllowed(
   media: readonly CaptureMedia[] | null | undefined

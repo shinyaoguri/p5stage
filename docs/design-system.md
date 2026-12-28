@@ -27,7 +27,6 @@
 | [ステージエディタ](https://github.com/shinyaoguri/p5stage/issues/906) | 3D 案 C。模型、一致するシーンの一覧、選択した物と出力を並べる | 採用（[ADR 0906](decisions/0906-stage-editor-viewport.md)） |
 | [ステージ一覧と詳細](https://github.com/shinyaoguri/p5stage/issues/1096) | 一覧は案 A の模型を並べ、詳細は案 B の模型の横に持ち主と操作を置く | 採用（[ADR 1096](decisions/1096-stage-list-and-detail.md)） |
 | [作品ページの全画面](https://github.com/shinyaoguri/p5stage/issues/1266) | 「この画面に映す」と名乗り、見る人の画面が既定のステージだと示す | [ADR 1266](decisions/1266-this-screen-on-sketch-page.md) の試行 |
-| [書く過程の早送り](https://github.com/shinyaoguri/p5stage/issues/447) | 案 A。版のシークバーに再生ボタンを足し、バーを編集の回で区切る。作者は目のボタンで回を引っ込める | [ADR 1511](decisions/1511-timelapse-on-the-revision-bar.md) の試行 |
 | [テーマ](https://github.com/shinyaoguri/p5stage/issues/1298) | 既定は明るいティール。端末の明暗に従わず、見る人がテーマか自分の色を選ぶ | [ADR 1298](decisions/1298-viewer-chooses-theme.md) の試行。一覧は [theme-presets.ts](../apps/web/src/lib/theme-presets.ts) |
 | [エディタ](https://github.com/shinyaoguri/p5stage/issues/794) | 編集がそのまま上演になる。入力中は操作を薄める | 設定を最初の道具として試行。打鍵中も資料の本文を残す |
 
