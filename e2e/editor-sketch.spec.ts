@@ -35,7 +35,8 @@ import { FAKE_GITHUB_ORIGIN } from "./origins";
 const CSS = ".file-tab { letter-spacing: 7px; }";
 /** 動いたことが外から見える印。`await` なのは、モジュールとして読まれていることも確かめるため。 */
 const SCRIPT =
-  "await null; document.documentElement.dataset.mine = String(Number(document.documentElement.dataset.mine ?? 0) + 1);";
+  "await null; document.documentElement.dataset.mine = String(Number(document.documentElement.dataset.mine ?? 0) + 1);" +
+  " const { editor, monaco } = p5stage; document.documentElement.dataset.fontSize = String(editor.getOption(monaco.editor.EditorOption.fontSize));";
 
 const spacing = (page: Page) => page.locator("#file-tabs .file-tab").first();
 const html = (page: Page) => page.locator("html");
@@ -89,6 +90,7 @@ test.describe("作品に書いた CSS とスクリプトをエディタに当て
     await expect(confirmDialog(page).locator("pre")).toHaveText(SCRIPT);
     await answerConfirm(page, "動かす");
     await expect(html(page)).toHaveAttribute("data-mine", "1");
+    await expect(html(page)).toHaveAttribute("data-font-size", /^\d+$/);
     await expect(banner(page)).toBeHidden();
 
     // 次からは尋ねずに動く。

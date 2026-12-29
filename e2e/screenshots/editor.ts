@@ -153,6 +153,11 @@ const SHOTS = [
     caption: "項目ごとに、値をどこで決めたかを見せる設定のパネル #1585",
   },
   {
+    file: "settings-file-monaco.png",
+    caption:
+      "パネルに無い設定も VS Code と同じ名前で書ける。ミニマップを出した所 #1585",
+  },
+  {
     file: "settings-file-ask.png",
     caption:
       "人の backstage を派生して初めて開いた所。設定を替えるかを 1 度だけ尋ねる #1585",
@@ -817,6 +822,20 @@ function scenes(): void {
     await (await settingControl(page, "cursorWidth")).fill("6");
     await settle(page);
     await page.screenshot({ path: shotPath("settings-file-panel.png") });
+
+    await page.locator(".settings-panel-close").click();
+    await openFile(page, "editor.json");
+    // 字下げはエディタが付ける。
+    await replaceEditorContent(
+      page,
+      '{\n"fontSize": 18,\n// VS Code と同じ名前\n"editor.minimap.enabled": true,\n"editor.rulers": [48],\n'
+    );
+    await page.keyboard.type('"editor.cursor');
+    await expect(
+      page.locator("#editor .suggest-widget .monaco-list-row").first()
+    ).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("settings-file-monaco.png") });
   });
 
   test("設定を替えるかの問い @shots", async ({ page }) => {

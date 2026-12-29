@@ -20,6 +20,11 @@ import "../../styles/editor-overlay.css";
 import type { Ground } from "../../lib/theme";
 import type { EditorSettings } from "../settings/definitions";
 import { editorOptionsFor, modelOptionsFor } from "../settings/editor-options";
+import {
+  mergeOptions,
+  monacoOptions,
+  type MonacoValues,
+} from "../settings/monaco-settings";
 import { registerColorSources } from "./color-sources";
 import { colorSwatchSource } from "./color-swatch-source";
 import { registerCompletionSources } from "./completion-sources";
@@ -32,6 +37,7 @@ import {
   jsonDefaults,
   monaco,
 } from "./monaco";
+import { MONACO_DEFAULTS, MONACO_SETTINGS } from "./monaco-setting-table";
 import { resolveLanguage } from "./languages";
 import type { LoaderProject } from "./loader-completion";
 import { loaderCompletionSource } from "./loader-completion-source";
@@ -236,6 +242,7 @@ export class CodeEditor {
   readonly #onChange: CodeEditorOptions["onChange"];
   #activeFile: string;
   #settings: EditorSettings;
+  #monacoValues: MonacoValues = {};
   #ground: Ground;
 
   constructor(container: HTMLElement, options: CodeEditorOptions) {
@@ -275,25 +282,16 @@ export class CodeEditor {
 
     this.#editor = monaco.editor.create(container, {
       model: this.#models.get(this.#activeFile) ?? null,
-      // 設定で変わる見た目はここでまとめて当てる。以下は設定に出さない固定値
+      // 設定で変わる見た目はここでまとめて当てる。以下は変えられない固定値
       // (スケッチの上に重ねる以上、選べても困るだけのもの)。
-      ...editorOptionsFor(this.#settings, this.#ground.scheme),
+      ...this.#options(),
       lineNumbersMinChars: 3,
-      minimap: { enabled: false },
       automaticLayout: true,
-      // 作品へポインタを動かすだけで色見本のパネルが開き、隣の実行面を覆うのを防ぐ。
-      colorDecoratorsActivatedOn: "click",
       padding: { top: CODE_PADDING_PX, bottom: CODE_PADDING_PX },
-      renderLineHighlight: "all",
-      renderLineHighlightOnlyWhenFocus: false,
-      // スケッチの上に重ねるので、文字以外の塗りはできるだけ描かない。
-      glyphMargin: false,
       lineDecorationsWidth: 10,
       // 括弧の色分けはここでは決まらない (エディタではなくモデルのオプション)。
       // 決めているのは settings/editor-options.ts の modelOptionsFor。
       overviewRulerLanes: 0,
-      hideCursorInOverviewRuler: true,
-      overviewRulerBorder: false,
       contextmenu: false,
     });
 
@@ -372,7 +370,7 @@ export class CodeEditor {
       settings.bracketColors !== this.#settings.bracketColors;
     this.#settings = settings;
     applySyntaxColors(settings, this.#ground);
-    this.#editor.updateOptions(editorOptionsFor(settings, this.#ground.scheme));
+    this.#editor.updateOptions(this.#options());
     const modelOptions = modelOptionsFor(settings);
     for (const model of this.#models.values())
       model.updateOptions(modelOptions);
@@ -384,6 +382,36 @@ export class CodeEditor {
         ])
         .clear();
     }
+  }
+
+  /** パネルに無い設定 (settings/monaco-settings.ts) を当てる。書くのをやめた項目は、元の値に戻る。 */
+  applyMonacoSettings(values: MonacoValues): void {
+    const dropped = Object.keys(this.#monacoValues)
+      .filter((key) => !(key in values))
+      .map((key) => [key, undefined]);
+    // 当てている間に、溜まっていた編集の知らせから `applySettings` が呼ばれることがある。先に覚える。
+    this.#monacoValues = values;
+    this.#editor.updateOptions(
+      mergeOptions(
+        monacoOptions(Object.fromEntries(dropped), MONACO_SETTINGS),
+        this.#options()
+      )
+    );
+  }
+
+  /** 本人のスクリプトに渡すもの (custom/apply-custom.ts)。 */
+  get forScripts() {
+    return Object.freeze({ editor: this.#editor, monaco });
+  }
+
+  /** パネルの項目が、いちばん強い。 */
+  #options(): monaco.editor.IEditorOptions &
+    monaco.editor.IGlobalEditorOptions {
+    return mergeOptions(
+      MONACO_DEFAULTS,
+      monacoOptions(this.#monacoValues, MONACO_SETTINGS),
+      editorOptionsFor(this.#settings, this.#ground.scheme)
+    );
   }
 
   /**

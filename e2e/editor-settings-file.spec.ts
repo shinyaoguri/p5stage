@@ -8,6 +8,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  addFile,
   answerConfirm,
   confirmDialog,
   expectGeneration,
@@ -19,6 +20,7 @@ import {
   openSettingsFile,
   replaceEditorContent,
   saveNewSketch,
+  saveState,
   settingControl,
   settingsDrawer,
   startFreshSketch,
@@ -27,6 +29,7 @@ import {
 } from "./helpers";
 
 const line = (page: Page) => page.locator("#editor .view-line").first();
+const minimap = (page: Page) => page.locator("#editor .minimap");
 const code = (page: Page) => page.locator("#editor .view-lines");
 const slider = (page: Page) => page.locator('[data-param="fontSize"]');
 const mark = (page: Page) =>
@@ -84,6 +87,29 @@ test.describe("設定のパネルと editor.json", () => {
     await expect(fileTab(page, "editor.json")).toHaveCount(0);
   });
 
+  test("パネルに無い Monaco の設定も書け、パネルの項目は別の名前で変えられない", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await expect(minimap(page)).toBeHidden();
+    await addFile(page, "editor.json");
+    await replaceEditorContent(
+      page,
+      '{ "editor.minimap.enabled": true, "editor.fontSize": 60 }'
+    );
+    await expect(minimap(page)).toBeVisible();
+    await expect(line(page)).not.toHaveCSS("font-size", "60px");
+    await expect(page.locator("#editor .squiggly-warning")).toHaveCount(1);
+    // ほかの設定を変えても残り、書くのをやめると元に戻る。
+    await openInspector(page, "view");
+    await pick(page, "すべてのスケッチ");
+    await slider(page).fill("20");
+    await expect(line(page)).toHaveCSS("font-size", "20px");
+    await expect(minimap(page)).toBeVisible();
+    await replaceEditorContent(page, "{}");
+    await expect(minimap(page)).toBeHidden();
+  });
+
   test("書き間違えている間は最後の値で動き、パネルから変えると直す行へ行ける", async ({
     page,
   }) => {
@@ -121,11 +147,13 @@ test.describe("設定のパネルと editor.json", () => {
     const id = await saveNewSketch(page, "backstage", "unlisted");
     const head = async () =>
       (await page.request.get(`/api/sketches/${id}/head`)).json();
-    const saved = await head();
 
     // ファイルを直すと、アカウントの設定が変わる。
     await openFile(page, "editor.json");
-    await replaceEditorContent(page, '{ "fontSize": 26, "folding": true }');
+    await replaceEditorContent(
+      page,
+      '{ "fontSize": 26, "folding": true, "editor.minimap.enabled": true }'
+    );
     await expect
       .poll(() => savedSettings(page))
       .toMatchObject({
@@ -133,11 +161,17 @@ test.describe("設定のパネルと editor.json", () => {
       });
     await openInspector(page, "view");
     await expect(slider(page)).toHaveValue("26");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expectGeneration(page, 2);
+    await expect(saveState(page)).toHaveAttribute("data-save-status", "saved");
+    const saved = await head();
     await expect(page.locator(".setting-scope:visible")).toHaveCount(0);
 
     // ほかの作品で変えた分は、backstage を開くと入っている。版は増えない。
     await startFreshSketch(page);
     await expect(line(page)).toHaveCSS("font-size", "26px");
+    // パネルに無い設定は、保存した版から届く。
+    await expect(minimap(page)).toBeVisible();
     await openInspector(page, "view");
     await slider(page).fill("30");
     await openSettingsFile(page, "editor.json");
