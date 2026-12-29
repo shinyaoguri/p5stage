@@ -38,13 +38,21 @@ import "../../styles/settings-panel.css";
 import {
   SETTING_DEFS,
   SETTING_SECTIONS,
-  type EditorSettings,
   type SettingDef,
   type SettingGroup,
   type SettingKey,
   type SettingSection,
 } from "./definitions";
-import { DEFAULT_SETTINGS, withSetting } from "./settings";
+import type { SettingScope } from "./setting-layers";
+import {
+  OriginMark,
+  ScopeSwitch,
+  type SettingsView,
+} from "./setting-scope-view";
+import {
+  EDITOR_FILES,
+  type EditorFileName,
+} from "../../lib/sketches/editor-files";
 import { createThemeButton } from "../ui/theme-picker";
 import { focusMenuOpener, makeMenuItem, setMenuItemLabel } from "../ui/menu";
 import { createDrawerHead } from "../ui/drawer-head";
@@ -53,8 +61,15 @@ const locale = pageLocale();
 const t = editorMessages(locale);
 
 export interface SettingsPanelOptions {
-  /** 設定が変わった (即時反映と保存の受け口)。 */
-  onChange(settings: EditorSettings): void;
+  /** 項目を変えた。 */
+  onChange(key: SettingKey, value: unknown): void;
+  /** 「既定に戻す」。このスケッチの側を選んでいれば、このスケッチの設定を外す。 */
+  onReset(): void;
+  /** 印の × を押した。 */
+  onClear(key: SettingKey): void;
+  onScope(scope: SettingScope): void;
+  /** 設定のファイルを開く。提供していない環境では null。 */
+  readonly onOpenFile: ((name: EditorFileName) => void) | null;
 }
 
 /** コントロール 1 つ分。値の書き戻しに使う。 */
@@ -62,6 +77,7 @@ interface Control {
   readonly input: HTMLInputElement | HTMLSelectElement;
   /** スライダーに添える現在値の表示。数値以外では null。 */
   readonly output: HTMLElement | null;
+  readonly origin: OriginMark;
 }
 
 export class SettingsPanel {
@@ -69,14 +85,17 @@ export class SettingsPanel {
   readonly #body: HTMLElement;
   readonly #toggle: HTMLButtonElement;
   readonly #controls = new Map<SettingKey, Control>();
-  #settings: EditorSettings;
+  readonly #scope: ScopeSwitch;
+  readonly #reset = document.createElement("button");
+  #view: SettingsView;
   #open = false;
   /** 閉じたときにフォーカスを返す所。メニューから開いたときは null。 */
   #opener: HTMLElement | null = null;
 
-  constructor(settings: EditorSettings, options: SettingsPanelOptions) {
-    this.#settings = settings;
+  constructor(view: SettingsView, options: SettingsPanelOptions) {
+    this.#view = view;
     this.#options = options;
+    this.#scope = new ScopeSwitch((scope) => options.onScope(scope));
 
     this.#toggle = makeMenuItem({
       id: "settings-toggle",
@@ -105,6 +124,7 @@ export class SettingsPanel {
     }
     this.#body.replaceChildren(
       this.#createHeader(),
+      this.#scope.element,
       content,
       this.#createFooter()
     );
@@ -123,19 +143,17 @@ export class SettingsPanel {
     // 開くボタンが並ぶメニューは z-index で重なりの層を作っており、その中に残すと
     // 全高のパネルがファイルタブや実行ボタンより下に潜る。
     document.body.appendChild(this.#body);
-    this.#syncControls();
+    this.show(view);
     this.#renderChrome();
   }
 
-  /** いまの設定。 */
-  get settings(): EditorSettings {
-    return this.#settings;
-  }
-
-  /** 外から設定を差し替える (読み込み直後など)。onChange は呼ばない。 */
-  setSettings(settings: EditorSettings): void {
-    this.#settings = settings;
-    this.#syncControls();
+  /** 見せるものを差し替える。 */
+  show(view: SettingsView): void {
+    this.#view = view;
+    this.#scope.show(view.scope);
+    this.#reset.textContent =
+      view.scope === "sketch" ? t.clearSketchSettings : t.resetSettings;
+    for (const key of this.#controls.keys()) this.#syncControl(key);
   }
 
   /** アカウントメニューへ差す項目 (開くボタン)。 */
@@ -300,12 +318,22 @@ export class SettingsPanel {
 
     const label = document.createElement("span");
     label.className = "settings-row-label";
+    label.id = `setting-${key}`;
     label.textContent = def.label[locale];
 
     const { input, output } = this.#createControl(key, def);
-    this.#controls.set(key, { input, output });
+    // 印の文字を、項目の名前に混ぜない。
+    input.setAttribute("aria-labelledby", label.id);
+    const origin = new OriginMark(def.label[locale], () => {
+      input.focus();
+      this.#options.onClear(key);
+    });
+    this.#controls.set(key, { input, output, origin });
 
-    row.appendChild(label);
+    const head = document.createElement("span");
+    head.className = "settings-row-head";
+    head.replaceChildren(label, origin.element);
+    row.appendChild(head);
     if (output !== null) row.appendChild(output);
     row.appendChild(input);
     return row;
@@ -332,7 +360,10 @@ export class SettingsPanel {
     return row;
   }
 
-  #createControl(key: SettingKey, def: SettingDef): Control {
+  #createControl(
+    key: SettingKey,
+    def: SettingDef
+  ): Pick<Control, "input" | "output"> {
     if (def.kind === "enum") {
       const select = document.createElement("select");
       // 同じ見出しが続く選択肢は 1 つの `<optgroup>` にまとめる (ライセンスの「その他」— #395)。
@@ -353,7 +384,9 @@ export class SettingsPanel {
         }
         group.appendChild(element);
       }
-      select.addEventListener("change", () => this.#update(key, select.value));
+      select.addEventListener("change", () =>
+        this.#options.onChange(key, select.value)
+      );
       return { input: select, output: null };
     }
 
@@ -367,26 +400,30 @@ export class SettingsPanel {
         const output = document.createElement("output");
         output.className = "settings-row-value";
         input.addEventListener("input", () =>
-          this.#update(key, input.valueAsNumber)
+          this.#options.onChange(key, input.valueAsNumber)
         );
         return { input, output };
       }
       case "boolean":
         input.type = "checkbox";
         input.addEventListener("change", () =>
-          this.#update(key, input.checked)
+          this.#options.onChange(key, input.checked)
         );
         return { input, output: null };
       case "color":
         input.type = "color";
-        input.addEventListener("input", () => this.#update(key, input.value));
+        input.addEventListener("input", () =>
+          this.#options.onChange(key, input.value)
+        );
         return { input, output: null };
       case "text":
         input.type = "text";
         if (def.placeholder !== undefined) input.placeholder = def.placeholder;
         // 入力のたびに反映すると、打っている途中の不完全な値が検証で既定へ
         // 倒され、フォント名が勝手に戻る。確定してから当てる。
-        input.addEventListener("change", () => this.#update(key, input.value));
+        input.addEventListener("change", () =>
+          this.#options.onChange(key, input.value)
+        );
         return { input, output: null };
     }
   }
@@ -395,39 +432,28 @@ export class SettingsPanel {
     const footer = document.createElement("div");
     footer.className = "settings-panel-footer";
 
-    const reset = document.createElement("button");
-    reset.type = "button";
-    reset.className = "settings-panel-reset";
-    reset.textContent = t.resetSettings;
-    reset.addEventListener("click", () => {
-      this.#settings = DEFAULT_SETTINGS;
-      this.#syncControls();
-      this.#options.onChange(this.#settings);
-    });
+    const { onOpenFile } = this.#options;
+    if (onOpenFile !== null) {
+      const files = document.createElement("div");
+      files.className = "settings-panel-files";
+      files.setAttribute("role", "group");
+      files.setAttribute("aria-label", t.settingsFiles);
+      for (const name of EDITOR_FILES) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.settingsFile = name;
+        button.textContent = name;
+        button.addEventListener("click", () => onOpenFile(name));
+        files.appendChild(button);
+      }
+      footer.appendChild(files);
+    }
 
-    footer.appendChild(reset);
+    this.#reset.type = "button";
+    this.#reset.className = "settings-panel-reset";
+    this.#reset.addEventListener("click", () => this.#options.onReset());
+    footer.appendChild(this.#reset);
     return footer;
-  }
-
-  /**
-   * 値の変更を 1 件反映する。
-   *
-   * 入力の値は「その項目が取れる型」であることをコントロールの種類が保証するが、
-   * 型の上ではキーごとに違うため、ここで 1 度だけ表明する。実際に使う前に
-   * 検証を通す (壊れた値は既定へ倒る) ので、これで設定が壊れることはない。
-   */
-  #update(key: SettingKey, value: number | boolean | string): void {
-    this.#settings = withSetting(
-      this.#settings,
-      key,
-      value as EditorSettings[typeof key]
-    );
-    this.#syncControl(key);
-    this.#options.onChange(this.#settings);
-  }
-
-  #syncControls(): void {
-    for (const key of this.#controls.keys()) this.#syncControl(key);
   }
 
   /** コントロールに現在値を書き戻す (既定に戻したときと、値の表示の更新)。 */
@@ -436,7 +462,8 @@ export class SettingsPanel {
     if (control === undefined) return;
     // キーごとのリテラル型ではなく、共通の形として見る (`unit` の有無を問わない)。
     const def: SettingDef = SETTING_DEFS[key];
-    const value = this.#settings[key];
+    const value = this.#view.values[key];
+    control.origin.show(this.#view.origin?.(key));
 
     if (control.input instanceof HTMLSelectElement) {
       control.input.value = `${value}`;

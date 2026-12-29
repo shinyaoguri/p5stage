@@ -38,9 +38,13 @@ export interface ProjectBarOptions {
   onStop(): void;
   /** 名前が変わった。打つたびに呼ぶ。 */
   onRename(name: string): void;
+  /** 名前を打ち終えて、欄を離れた。 */
+  onRenamed(): void;
 }
 
 export class ProjectBar {
+  /** 打ち始める前の名前。 */
+  #before = "";
   readonly #button: HTMLButtonElement;
   readonly #input: HTMLInputElement;
   readonly #title: HTMLElement;
@@ -79,10 +83,15 @@ export class ProjectBar {
     // 空のまま離れると名前の無い作品になる。サーバ側も空を既定名へ倒すので
     // (lib/sketches/sketch.ts の `normalizeTitle`)、画面と食い違わないよう
     // ここでは**離れた時点で**元の名前へ戻す。
+    this.#input.addEventListener("focus", () => {
+      this.#before = this.name;
+    });
     this.#input.addEventListener("blur", () => {
-      if (this.#input.value.trim() !== "") return;
-      this.#input.value = this.#name;
-      this.#options.onRename(this.#name);
+      if (this.#input.value.trim() === "") {
+        this.#input.value = this.#name;
+        this.#options.onRename(this.#name);
+      }
+      this.#options.onRenamed();
     });
 
     host.insertBefore(this.#button, host.firstChild);
@@ -99,6 +108,11 @@ export class ProjectBar {
   get name(): string {
     const value = this.#input.value;
     return value.trim() === "" ? this.#name : value;
+  }
+
+  /** 打ち終えた名前。打っている間は、打ち始める前の名前。 */
+  get settledName(): string {
+    return document.activeElement === this.#input ? this.#before : this.name;
   }
 
   /** 名前を差し替える (読み込み・自動生成・取り込みの後)。onRename は呼ばない。 */

@@ -139,7 +139,7 @@ export const SETTING_DEFS = {
   },
   fontSize: {
     kind: "number",
-    label: { en: "Size", ja: "サイズ" },
+    label: { en: "Font size", ja: "文字サイズ" },
     min: 10,
     max: 48,
     step: 1,

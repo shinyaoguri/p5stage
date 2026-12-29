@@ -304,6 +304,8 @@ const presencePingMs = presenceTiming(
     showSketchIdInUrl,
     SketchLoadError,
     sketchIdFromUrl,
+    takeFileFromUrl,
+    withFile,
   } from "../scripts/sketch/open-sketch";
   import { ProjectBar } from "../scripts/editor/project-bar";
   import { continuationTitle } from "../scripts/sketch/continue-title";
@@ -361,15 +363,30 @@ const presencePingMs = presenceTiming(
     BACKSTAGE_TEMPLATE,
     BACKSTAGE_TITLE,
     EDITOR_CSS_FILE,
+    EDITOR_FILES,
+    EDITOR_SETTINGS_FILE,
     EMPTY_EDITOR_FILES,
     isBackstageTitle,
     readEditorFiles,
+    type EditorFileName,
   } from "../lib/sketches/editor-files";
   import { applyCssVariables } from "../scripts/settings/css-variables";
-  import type { EditorSettings } from "../scripts/settings/definitions";
+  import type { SettingKey } from "../scripts/settings/definitions";
+  import { describeChange } from "../scripts/settings/describe-setting";
   import { loadEditorFont } from "../scripts/settings/font-loader";
   import { SettingsPanel } from "../scripts/settings/settings-panel";
-  import { withSetting } from "../scripts/settings/settings";
+  import {
+    SettingLayers,
+    type SettingScope,
+  } from "../scripts/settings/setting-layers";
+  import type { SettingsView } from "../scripts/settings/setting-scope-view";
+  import { EMPTY_SETTINGS_FILE } from "../scripts/settings/settings-file";
+  import {
+    SettingsFileLink,
+    settingsFileRole,
+    type OpenedPlace,
+  } from "../scripts/settings/settings-file-link";
+  import { settingsFileSchema } from "../scripts/settings/settings-schema";
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
   import { Inspector } from "../scripts/editor/inspector";
   import { ReadmePanel } from "../scripts/editor/readme-panel";
@@ -614,16 +631,12 @@ const presencePingMs = presenceTiming(
       customizable &&
       sketchId === null &&
       isNewBackstage(window.location.search);
-    applyCssVariables(settings);
-    loadEditorFont(settings.fontFamily);
-
     /**
      * 分割表示 (#182 / ADR 0032)。設定を読んだ直後に写す — 後に回すと、重ね表示が
      * 一瞬見えてから並び替わる。仕切りを動かし終えたら、比率を設定として残す。
      */
     const splitView = new SplitView(workspace, {
-      onCommitRatio: (ratio) =>
-        updateSettings(withSetting(settings, "splitRatio", ratio)),
+      onCommitRatio: (ratio) => layers.change("splitRatio", ratio, "all"),
     });
     splitView.apply(settings);
 
@@ -660,9 +673,97 @@ const presencePingMs = presenceTiming(
       derivedFrom === null || lesson === null
         ? derivedFrom === null &&
           (newBackstage
-            ? sameSketchFiles(files, BACKSTAGE_TEMPLATE)
+            ? // `editor.json` には、開くと今の設定が入る。
+              sameSketchFiles(
+                {
+                  ...files,
+                  [EDITOR_SETTINGS_FILE]: EMPTY_SETTINGS_FILE,
+                },
+                BACKSTAGE_TEMPLATE
+              )
             : isDefaultSketch(files))
         : sameSketchFiles(files, lesson.files);
+    /**
+     * 最初に出す名前 (#41 の 3)。
+     *
+     * 中身をどこから採ったか (`start.source`) と揃える。下書きから始めたなら
+     * 下書きの名前 — そちらの方が新しい。**どこにも無ければ自動生成**して、
+     * 保存前から名前を持たせる。
+     */
+    const initialName =
+      (start.source === "draft" ? draft?.title : null) ??
+      opened?.title ??
+      draft?.title ??
+      (sketchId === null ? lesson?.position.item.title : null) ??
+      (newBackstage ? BACKSTAGE_TITLE : generateProjectName());
+
+    /**
+     * 設定を重ねる (#1585 / ADR 1585)。「最初の値 → すべてのスケッチ → 開いているスケッチ」の順に
+     * 下が勝つ。変えるときは必ずここを通し、効いている値 (`settings`) は `showSettings` が受け取る。
+     */
+    let openFiles = (): SketchFiles => start.files;
+    let openedPlace = (): OpenedPlace => ({
+      usable:
+        customizable &&
+        (sketchId !== null || (lessonRef === null && derivedFrom === null)),
+      safe: safeMode,
+      sketchId,
+      named: isBackstageTitle(initialName),
+      backstageId: undefined,
+      linkedId: undefined,
+    });
+    /** 設定の値を `editor.json` に写している間か。書いたのは本人ではないので、編集として扱わない。 */
+    let mirroring = false;
+    const layers = new SettingLayers({
+      initial: initialSettings,
+      role: settingsFileRole(openedPlace()) === "sketch" ? "sketch" : "unused",
+      readFile: () => openFiles()[EDITOR_SETTINGS_FILE] ?? null,
+      writeFile: (text, role) => {
+        mirroring = role === "all";
+        try {
+          editor.rewriteFile(EDITOR_SETTINGS_FILE, text);
+        } finally {
+          mirroring = false;
+        }
+      },
+      onAll: (next) => {
+        settingsSaver.save(next);
+        settingsSync?.save(next);
+      },
+      onChange: showSettings,
+      onBroken: (line) =>
+        showToast(t.settingsFileBroken(line), "error", {
+          label: t.settingsFileFix,
+          onClick: () => editor.revealLine(EDITOR_SETTINGS_FILE, line),
+        }),
+    });
+    settings = layers.current;
+    applyCssVariables(settings);
+    loadEditorFont(settings.fontFamily);
+    /** パネルで変える側。選ぶまでは、このスケッチで決めた項目があればこのスケッチ。 */
+    let chosenScope: SettingScope | null = null;
+    const settingScope = (): SettingScope =>
+      layers.role !== "sketch"
+        ? "all"
+        : (chosenScope ?? (layers.overridden ? "sketch" : "all"));
+    const settingsView = (): SettingsView => {
+      const scope = settingScope();
+      return {
+        values: scope === "all" ? layers.all : layers.current,
+        scope: layers.role === "sketch" ? scope : null,
+        origin: customizable ? (key) => layers.origin(key) : null,
+      };
+    };
+    const changeSetting = (key: SettingKey, value: unknown) => {
+      // 選ばずに変えた後、その変更で選んでいる側が動かないようにする。
+      chosenScope ??= settingScope();
+      layers.change(key, value, chosenScope);
+    };
+    const chooseScope = (scope: SettingScope) => {
+      chosenScope = scope;
+      showSettings();
+    };
+
     /**
      * 初めて保存するときの公開範囲。限定公開の教材から作るなら、設定が公開でも限定公開にする
      * (元の作者が広めていない中身を、尋ねずに公開しない — #975)。
@@ -861,9 +962,11 @@ const presencePingMs = presenceTiming(
     });
 
     const inspector = new Inspector({
-      settings,
+      settings: settingsView(),
       view: currentView(),
-      onChange: updateSettings,
+      onChange: changeSetting,
+      onClear: (key) => layers.clear(key),
+      onScope: chooseScope,
       onSelectView: selectView,
       onFormat: () => void editor.format(),
       loadReference: (signal) => editor.loadReference(signal),
@@ -907,13 +1010,13 @@ const presencePingMs = presenceTiming(
       const view = currentView();
       splitView.apply({ ...settings, layout: effectiveLayout(view) });
       syncInk();
-      inspector.sync(settings, view);
+      inspector.sync(settingsView(), view);
     }
 
     function selectView(next: CodeView): void {
       const layout = next.split ? "split" : "overlay";
       if (layout !== settings.layout) {
-        updateSettings(withSetting(settings, "layout", layout));
+        layers.change("layout", layout, "all");
       }
       if (next.code) {
         interact.exit();
@@ -1018,20 +1121,6 @@ const presencePingMs = presenceTiming(
       syncThumbnail();
     };
 
-    /**
-     * 最初に出す名前 (#41 の 3)。
-     *
-     * 中身をどこから採ったか (`start.source`) と揃える。下書きから始めたなら
-     * 下書きの名前 — そちらの方が新しい。**どこにも無ければ自動生成**して、
-     * 保存前から名前を持たせる。
-     */
-    const initialName =
-      (start.source === "draft" ? draft?.title : null) ??
-      opened?.title ??
-      draft?.title ??
-      (sketchId === null ? lesson?.position.item.title : null) ??
-      (newBackstage ? BACKSTAGE_TITLE : generateProjectName());
-
     const projectBar = new ProjectBar(projectBarHost, {
       onRun: run,
       onStop: stop,
@@ -1045,6 +1134,8 @@ const presencePingMs = presenceTiming(
         const current = saver.state.sketchId;
         if (current !== null) titleSaver.schedule(current, name);
       },
+      // 打っている途中の名前が backstage になっただけで、設定をつながない。
+      onRenamed: () => syncCustom(),
     });
     projectBar.setName(initialName);
 
@@ -1189,8 +1280,17 @@ const presencePingMs = presenceTiming(
     /** エディタに当てる本人のスケッチ (#491)。提供していない環境では null のまま。 */
     let editorSketch: EditorSketch | null = null;
 
-    const onEdited = (edited: string | null = null) => {
+    let settingsFileLink: SettingsFileLink | null = null;
+    /** エディタに当てるファイルか、開いている作品か、その名前が変わったかもしれない。 */
+    const syncCustom = () => {
       editorSketch?.sync();
+      settingsFileLink?.sync();
+      layers.fileChanged();
+    };
+
+    const onEdited = (edited: string | null = null) => {
+      syncCustom();
+      if (mirroring) return;
       saveDraft();
       saver.markDirty(edited);
       // 動かした後に書き換えた = 画面のスケッチは今の中身ではない。
@@ -1211,6 +1311,9 @@ const presencePingMs = presenceTiming(
           ? EDITOR_CSS_FILE
           : start.activeFile,
       settings,
+      ...(customizable && {
+        jsonSchemas: [settingsFileSchema(pageLocale())],
+      }),
       // 既定の配色の影と構文色はサイトのテーマに従う (ADR 1298)。選び直しは下で受け取る。
       ground: currentGround(),
       onRun: run,
@@ -1228,6 +1331,7 @@ const presencePingMs = presenceTiming(
       },
     });
     inspector.setFormattable(editor.formattable);
+    openFiles = () => editor.getFiles();
 
     // 出力の高さを、撮影の結果・道具のパネル・リアクションの位置と、コードの欄の下の余白へ渡す。
     const syncConsoleSpace = () => {
@@ -1521,7 +1625,7 @@ const presencePingMs = presenceTiming(
         });
         // 保存できた・別の作品に替わった・凍結した。ライブになる作品を決め直す (ADR 0037)。
         syncPresence();
-        editorSketch?.sync();
+        syncCustom();
         // 送れた名前 (`titleSaver.markSent`) はここでは覚えない (#780)。コードの保存は
         // 名前を送らないので、着地した時点の画面の名前は送信待ちの改名かもしれない。
         if (state.sketchId !== null && state.status === "saved") {
@@ -2401,21 +2505,32 @@ const presencePingMs = presenceTiming(
 
     const settingsSaver = new SettingsSaver({
       // 書くのはここから変えた項目だけ。別のタブで変えた項目を戻さない (#738)。
-      initial: settings,
+      initial: initialSettings,
       // 別のタブで変えた設定を写す。写した値は保存済みなので、書き直しはしない。
       onExternalChange: (next) => {
         settingsSync?.adopt(next);
-        updateSettings(next);
+        layers.receive(next);
       },
     });
     /** 設定をアカウントで揃える (#1571 / ADR 1571)。始めるのは、写す先が揃った後。 */
     const settingsSync = customizable
-      ? new SettingsSync({ initial: settings, onApply: updateSettings })
+      ? new SettingsSync({
+          initial: initialSettings,
+          onApply: (next) => {
+            settingsSaver.save(next);
+            layers.receive(next);
+          },
+        })
       : null;
     // 開く項目はアカウントメニューの中 (#87 の段階 5)。パネルそのものは body の直下に
     // 置かれるので、ここに器は要らない。
-    const settingsPanel = new SettingsPanel(settings, {
-      onChange: (next) => applySettings(next),
+    const settingsPanel = new SettingsPanel(settingsView(), {
+      onChange: changeSetting,
+      onReset: () =>
+        settingScope() === "sketch" ? layers.clear() : layers.reset(),
+      onClear: (key) => layers.clear(key),
+      onScope: chooseScope,
+      onOpenFile: customizable ? (name) => openSettingsFile(name) : null,
     });
     // パネルの節を見せるとき (ファイルを落とした・共有・作品) は設定を閉じる。
     // どちらも右端に出るので、開いたままだと見せた節に被さって隠す (#1005)。
@@ -2494,34 +2609,83 @@ const presencePingMs = presenceTiming(
         "click",
         () => void backstage.reviewOpen()
       );
-      document
-        .getElementById("backstage-open")
-        ?.addEventListener("click", () => {
-          const id = backstage.backstageId;
-          // もう開いているなら、書く所を見せる。
-          if (
-            backstage.backstageOpen ||
-            (id === null && isBackstageTitle(projectBar.name))
-          ) {
-            if (EDITOR_CSS_FILE in editor.getFiles())
-              editor.open(EDITOR_CSS_FILE);
-            interact.exit();
-            editor.focus();
-            return;
-          }
-          const path = id === null ? NEW_BACKSTAGE_PATH : editorPath(id);
-          leaveAfterFlush(
-            { href: new URL(pagePath(path), window.location.href).href },
-            null
-          );
-        });
     }
+    // 設定のファイルの役目は、作品の名前と、アカウントの答えで決まる。
+    openedPlace = () => {
+      const id = saver.state.sketchId;
+      return {
+        usable:
+          customizable &&
+          !saver.frozen &&
+          (id !== null || (lessonRef === null && derivedFrom === null)),
+        safe: safeMode,
+        sketchId: id,
+        named: isBackstageTitle(projectBar.settledName),
+        backstageId:
+          editorSketch?.answered === true
+            ? editorSketch.backstageId
+            : undefined,
+        linkedId: settingsSync?.linkedId,
+      };
+    };
+    settingsFileLink = new SettingsFileLink({
+      layers,
+      place: () => openedPlace(),
+      ask: (keys) => {
+        const to = layers.proposed;
+        const ask = () =>
+          askConfirm({
+            title: t.takeSettingsTitle,
+            body: [],
+            points: keys.map((key) =>
+              describeChange(key, layers.all, to, pageLocale())
+            ),
+            confirmLabel: t.takeSettings,
+            cancelLabel: t.keepSettings,
+          });
+        return editorSketch?.askWithoutCss(ask) ?? ask();
+      },
+      link: (id) => settingsSync?.link(id),
+    });
 
     /**
-     * 設定を画面に反映して残す。パネルからの変更も、パネルの外の操作 (分割表示の
-     * 切り替え・仕切りのドラッグ — ADR 0032) もここを通る。
+     * 設定のファイルを見せる。すべてのスケッチの側なら backstage のもので、開いていなければ
+     * そちらへ移る。まだ無ければ作り始める。
      */
-    function applySettings(next: EditorSettings): void {
+    function openSettingsFile(name: EditorFileName): void {
+      if (
+        layers.role !== "all" &&
+        settingScope() === "all" &&
+        editorSketch?.backstageOpen !== true
+      ) {
+        const id = editorSketch?.backstageId ?? null;
+        const path = withFile(
+          id === null ? NEW_BACKSTAGE_PATH : editorPath(id),
+          name
+        );
+        const { href } = new URL(pagePath(path), window.location.href);
+        // 壊れた CSS を直しに行くときに、それを当て直さない。
+        leaveAfterFlush({ href: safeModeUrl(href, safeMode) }, null);
+        return;
+      }
+      showSettingsFile(name);
+    }
+
+    function showSettingsFile(name: EditorFileName): void {
+      if (name in editor.getFiles()) editor.open(name);
+      else
+        editor.addFile(
+          name,
+          name === EDITOR_SETTINGS_FILE ? EMPTY_SETTINGS_FILE : ""
+        );
+      settingsPanel.close();
+      interact.exit();
+      editor.focus();
+    }
+
+    /** 効いている設定を画面に反映する。変えるのは `layers` だけ。 */
+    function showSettings(): void {
+      const next = layers.current;
       if (next.fontFamily !== settings.fontFamily)
         loadEditorFont(next.fontFamily);
       settings = next;
@@ -2530,17 +2694,9 @@ const presencePingMs = presenceTiming(
       // 並べ方はコードを出している間だけ画面に当たる (syncView)。文字の色は Monaco の配色から
       // 読むので、配色を当てた後にする。
       syncView();
-      settingsSaver.save(next);
-      settingsSync?.save(next);
+      settingsPanel.show(settingsView());
       infoPanel.refresh();
     }
-
-    /** パネルの外から設定を変えた。パネルの表示も揃える。 */
-    function updateSettings(next: EditorSettings): void {
-      applySettings(next);
-      settingsPanel.setSettings(next);
-    }
-    void settingsSync?.start();
 
     // 間引いた書き込みがページを離れるときに残らないようにする。モバイルでは
     // pagehide が来ないまま破棄されることがあるので、隠れた時点でも書く。
@@ -2943,8 +3099,15 @@ const presencePingMs = presenceTiming(
       infoPanel.openEditor();
     }
 
-    // 編集の準備がすべて済んだ最後に、本人のスクリプトを動かす。
-    void editorSketch?.start();
+    // 編集の準備がすべて済んだ最後に、アカウントの設定を受け取り、本人のスクリプトを動かす。
+    const wanted = takeFileFromUrl();
+    void Promise.all([
+      settingsSync?.start().then(syncCustom),
+      editorSketch?.start().then(syncCustom),
+    ]).then(() => {
+      const name = EDITOR_FILES.find((file) => file === wanted);
+      if (name !== undefined) showSettingsFile(name);
+    });
   };
 
   /**

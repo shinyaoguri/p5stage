@@ -98,6 +98,24 @@ export const NEW_SKETCH_PATH = `/edit?${NEW_PARAM}`;
 /** 保存前の新規が、エディタに当てる初めてのスケッチである印 (#491)。作品にすると外れる。 */
 const BACKSTAGE_PARAM = "backstage";
 
+/** 開いたら見せるファイルの名前 (#1585)。開いた後は外す。 */
+const FILE_PARAM = "file";
+
+/** 開いたら `fileName` を見せる URL にする。 */
+export function withFile(path: string, fileName: string): string {
+  return `${path}${path.includes("?") ? "&" : "?"}${FILE_PARAM}=${encodeURIComponent(fileName)}`;
+}
+
+/** 見せてほしいファイルの名前を受け取り、URL から外す。無ければ null。 */
+export function takeFileFromUrl(): string | null {
+  const url = new URL(window.location.href);
+  const name = url.searchParams.get(FILE_PARAM);
+  if (name === null) return null;
+  url.searchParams.delete(FILE_PARAM);
+  window.history.replaceState(window.history.state, "", url.href);
+  return name;
+}
+
 /** エディタに当てる初めてのスケッチを書き始める URL。 */
 export const NEW_BACKSTAGE_PATH = `/edit?${NEW_PARAM}&${BACKSTAGE_PARAM}`;
 

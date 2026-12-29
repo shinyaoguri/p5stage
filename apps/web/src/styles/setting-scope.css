@@ -1,0 +1,44 @@
+/* 設定を変える側の切り替えと、値を決めた所の印 (#1585 / ADR 1585)。 */
+
+.setting-scope {
+  font-size: 0.75rem;
+}
+.setting-scope[hidden],
+.setting-origin[hidden] {
+  display: none;
+}
+/* 並べ方の切り替えと見分けられるよう、塗らずにタブの形にする。 */
+.setting-scope .segmented-switch {
+  --segmented-active-bg: transparent;
+  --segmented-active-fg: var(--fg);
+
+  border-bottom: var(--stroke-rule) solid var(--rule);
+  outline: none;
+}
+.setting-scope .toolbar-btn {
+  height: var(--control-dense);
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+}
+.setting-scope .toolbar-btn.is-active {
+  border-bottom-color: var(--accent);
+}
+
+.setting-origin {
+  justify-self: start;
+  color: var(--muted);
+  font-size: 0.625rem;
+  line-height: 1.5;
+}
+.setting-origin[data-origin="all"] {
+  color: var(--accent);
+}
+.setting-origin button {
+  padding: 0 4px;
+  border: none;
+  border-radius: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  cursor: pointer;
+}

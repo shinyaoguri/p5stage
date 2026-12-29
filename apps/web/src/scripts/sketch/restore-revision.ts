@@ -7,6 +7,7 @@
 
 import { parseSketchFiles, type SketchFiles } from "@p5stage/shared";
 
+import { EDITOR_SETTINGS_FILE } from "../../lib/sketches/editor-files";
 import { sketchMessages } from "../../lib/i18n/sketch";
 import { apiMessage, pageLocale } from "../ui/page-locale";
 import { revisionUrl } from "./live-client";
@@ -57,6 +58,14 @@ export async function restoreRevision(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ files, baseRevision: gistRevision(latest) }),
   });
+  if (EDITOR_SETTINGS_FILE in files) {
+    // 設定を戻せなくても、作品は戻っている。設定の表は大きいので、要るときだけ読む。
+    await import("../settings/settings-sync")
+      .then(({ restoreSettings }) =>
+        restoreSettings(sketchId, files[EDITOR_SETTINGS_FILE])
+      )
+      .catch(() => undefined);
+  }
   // エディタを開いていないので、ここで区切ってほかの人にも出す (ADR 0108)。
   await sealEditSession(sketchId);
   return { revision: gistRevision(saved), files };

@@ -1,9 +1,18 @@
-/** 作品のうち、エディタに当てるファイル (#491 / ADR 0491)。サーバーとエディタの両方が使う。 */
+/** 作品のうち、エディタに当てるファイル (#491・#1585 / ADR 0491・1585)。サーバーとエディタの両方が使う。 */
 
 import { DEFAULT_SKETCH_FILES, type SketchFiles } from "@p5stage/shared";
 
+export const EDITOR_SETTINGS_FILE = "editor.json";
 export const EDITOR_CSS_FILE = "editor.css";
 export const EDITOR_SCRIPT_FILE = "editor.js";
+
+export const EDITOR_FILES = [
+  EDITOR_SETTINGS_FILE,
+  EDITOR_CSS_FILE,
+  EDITOR_SCRIPT_FILE,
+] as const;
+
+export type EditorFileName = (typeof EDITOR_FILES)[number];
 
 /** この名前の作品は、本人のエディタ全体に効く。大文字と小文字は区別しない。 */
 export const BACKSTAGE_TITLE = "backstage";
@@ -27,6 +36,8 @@ export function readEditorFiles(files: SketchFiles): EditorFiles {
 
 /** 初めて作るときの中身。ふつうの作品としても動くよう、既定のテンプレートに足す。 */
 export const BACKSTAGE_TEMPLATE: SketchFiles = {
+  // 開くと、いまの設定が入る。
+  [EDITOR_SETTINGS_FILE]: "{}\n",
   [EDITOR_CSS_FILE]: `#editor .view-line {
   text-shadow: 0 0 12px #ff78a0;
 }

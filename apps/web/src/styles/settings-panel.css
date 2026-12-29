@@ -129,6 +129,11 @@
   color: var(--fg);
 }
 
+/* 値を決めた所の印は、名前の下に置く。 */
+.settings-row-head {
+  display: grid;
+}
+
 .settings-row-value {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -198,6 +203,28 @@
   flex-shrink: 0;
   padding: 0.75rem 1rem 1.25rem;
   border-top: var(--stroke-rule) solid var(--rule);
+}
+
+.settings-panel-body > .setting-scope {
+  flex-shrink: 0;
+  padding: 0.5rem 1rem 0;
+}
+
+.settings-panel-files {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.settings-panel-files button {
+  padding: 0.25rem 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 /* パネルの幅いっぱいに置く。押すと全項目が戻るので、他の操作と紛れる場所には
