@@ -23,6 +23,10 @@ export const LABEL = "release-check";
 export const HEADING = "## 持ち主が見ること";
 /** 本番のデータ・ログイン・ライブにかかわり、ベータでしか確かめられない行の頭。 */
 export const ON_BETA = "ベータで: ";
+/** 段階を `beta` に留めた機能の行の頭。昇格しても本番に出ないので、ベータへ配れば見ることは終わる。 */
+export const BETA_ONLY = "ベータだけ: ";
+const BETA_ONLY_HEADING = "**ベータだけの機能**";
+const LATER_HEADING = "**ベータに出てから見る**";
 
 const TITLES = {
   beta: "ベータに配る前に開発環境で見る",
@@ -34,7 +38,6 @@ export const ALWAYS = [
   "**毎回** ログインすると、元の画面へ戻る",
   "**毎回** 試し用の作品を保存すると、本番でも開け、Gist にも届く",
   "**毎回** 前に共有した作品の URL が開き、作品が動く",
-  "**毎回** ライブを始めると、別の画面で見える",
 ];
 
 /**
@@ -69,15 +72,27 @@ export function parseIssue({ number, title, body }) {
   const rows = [];
   /** @type {string[]} */
   const later = [];
+  /** @type {Row[]} */
+  const betaOnly = [];
+  let inBetaOnly = false;
   for (const line of body.split(/\r?\n/)) {
     // ここから下の一覧は、見ることの行ではない。
     if (line.startsWith(CHANGES)) break;
+    if (line.startsWith(BETA_ONLY_HEADING)) inBetaOnly = true;
+    if (line.startsWith(LATER_HEADING)) inBetaOnly = false;
     const [, mark, text] = /^[-*] (?:\[([ xX])\] )?(.+)$/.exec(line) ?? [];
     if (!text) continue;
-    if (mark === undefined) later.push(text.trim());
-    else rows.push({ text: text.trim(), checked: mark !== " " });
+    if (mark === undefined) {
+      later.push(text.trim());
+      continue;
+    }
+    const tagged = text.startsWith(BETA_ONLY);
+    (inBetaOnly || tagged ? betaOnly : rows).push({
+      text: (tagged ? text.slice(BETA_ONLY.length) : text).trim(),
+      checked: mark !== " ",
+    });
   }
-  return { number, title, body, kind, base, last, rows, later };
+  return { number, title, body, kind, base, last, rows, betaOnly, later };
 }
 
 /**
@@ -207,9 +222,9 @@ function changesOf(changes) {
 /**
  * @param {string} repo
  * @param {Versions} versions
- * @param {{ read: number, rows: Row[], later: string[] }} content
+ * @param {{ read: number, rows: Row[], betaOnly: Row[], later: string[] }} content
  */
-function betaBody(repo, versions, { read, rows, later }) {
+function betaBody(repo, versions, { read, rows, betaOnly, later }) {
   const { sha, waiting } = versions;
   return [
     `<!-- release-check beta base=${sha.beta} read=${read} -->`,
@@ -226,11 +241,19 @@ function betaBody(repo, versions, { read, rows, later }) {
     `[開発環境](https://dev.p5stage.org/ja/) で見て、${HELP}`,
     "",
     ...list(rows),
+    ...(betaOnly.length === 0
+      ? []
+      : [
+          "",
+          `${BETA_ONLY_HEADING} (昇格しても本番には出ない)`,
+          "",
+          ...list(betaOnly),
+        ]),
     ...(later.length === 0
       ? []
       : [
           "",
-          "**ベータに出てから見る** (今は見なくてよい)",
+          `${LATER_HEADING} (今は見なくてよい)`,
           "",
           ...later.map((text) => `- ${text}`),
         ]),
@@ -238,7 +261,7 @@ function betaBody(repo, versions, { read, rows, later }) {
     ...changesOf(waiting.beta),
     "## 配る",
     "",
-    `**[ベータに配る](https://github.com/${repo}/actions/workflows/deploy-beta.yml)** (Run workflow → 承認)。配るとこの Issue は閉じ、残した行は次の Issue へ移る。`,
+    `**[ベータに配る](https://github.com/${repo}/actions/workflows/deploy-beta.yml)** (Run workflow → 承認)。配るとこの Issue は閉じ、残した行は次の Issue へ移る (ベータだけの機能の行は移さない)。`,
     "",
     NOTE,
   ].join("\n");
@@ -263,6 +286,8 @@ function productionBody(repo, versions, rows) {
     ...list(rows),
     "",
     ...changesOf(waiting.production),
+    `[ベータだけの機能](https://github.com/${repo}/blob/main/apps/web/src/lib/release/stages.ts)の変更も含む。昇格しても本番の画面には出ない。`,
+    "",
     "## 昇格する",
     "",
     `**[昇格 PR を作る](${promotionLink(repo, sha.beta, betaRun)})**。\`checked\` に見たことを一言書き、次の題と \`no-issue\` ラベルを付けて、自分でマージする。本番に出るとこの Issue は閉じる。`,
@@ -319,6 +344,7 @@ export function plan(repo, versions, issues, bodyOf) {
   const production = pick("production");
 
   const betaRows = [...(beta.current?.rows ?? [])];
+  const betaOnly = [...(beta.current?.betaOnly ?? [])];
   const later = [...(beta.current?.later ?? [])];
   const keep = (/** @type {string} */ text) =>
     void (later.includes(text) || later.push(text));
@@ -343,6 +369,8 @@ export function plan(repo, versions, issues, bodyOf) {
       else if (!row.checked)
         add(productionRows, { text: toBeta(row.text), checked: false });
     }
+    for (const row of issue.betaOnly)
+      if (beforeBeta(row.text)) add(betaOnly, row);
     for (const text of issue.later) {
       if (beforeBeta(text)) keep(text);
       else add(productionRows, { text: toBeta(text), checked: false });
@@ -355,6 +383,8 @@ export function plan(repo, versions, issues, bodyOf) {
   for (const number of onDev.slice(onDev.indexOf(read) + 1)) {
     for (const text of checksIn(number, bodyOf(number))) {
       if (text.startsWith(ON_BETA)) keep(text.slice(ON_BETA.length));
+      else if (text.startsWith(BETA_ONLY))
+        add(betaOnly, { text: text.slice(BETA_ONLY.length), checked: false });
       else add(betaRows, { text, checked: false });
     }
   }
@@ -386,15 +416,17 @@ export function plan(repo, versions, issues, bodyOf) {
             productionBody(repo, versions, productionRows)
           ),
     beta:
-      waiting.beta.length === 0 && betaRows.length + later.length === 0
+      waiting.beta.length === 0 &&
+      betaRows.length + betaOnly.length + later.length === 0
         ? null
         : target(
             "beta",
             beta.current,
-            betaRows,
+            [...betaRows, ...betaOnly],
             betaBody(repo, versions, {
               read: onDev.at(-1) ?? read,
               rows: betaRows,
+              betaOnly,
               later,
             })
           ),
