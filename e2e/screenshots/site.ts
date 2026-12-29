@@ -239,7 +239,10 @@ function scenes(): void {
     });
     await page.setViewportSize({ width: 1280, height: 800 });
     await settle(page);
-    await page.screenshot({ path: shotPath("admin-deployments.png") });
+    await page.screenshot({
+      path: shotPath("admin-deployments.png"),
+      fullPage: true,
+    });
   });
 
   test("404 ページ @shots", async ({ page }) => {

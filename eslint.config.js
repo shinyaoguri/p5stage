@@ -21,6 +21,7 @@ function p5Globals() {
 const ONE_LANGUAGE = [
   // 運営者と開発者だけが見る画面。日本語だけで書く
   "apps/web/src/pages/admin/**",
+  "apps/web/src/components/admin/**",
   "apps/web/src/lib/admin/**",
   "apps/web/src/lib/release/dev-gate.ts",
   "apps/web/src/pages/design.astro",

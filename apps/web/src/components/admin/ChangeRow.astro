@@ -1,0 +1,105 @@
+---
+/** 配信の状況 (`/admin/deployments`) の、変更 1 件の行。デモがあれば、そこへのリンクも置く (#1614)。 */
+import { KIND_LABELS, type Change } from "../../lib/admin/deployments";
+
+interface Props {
+  readonly change: Change;
+  /** その PR のデモの URL。 */
+  readonly demo?: string | undefined;
+}
+
+const { change, demo } = Astro.props;
+---
+
+<li data-kind={change.kind}>
+  <svg width="18" height="18" aria-hidden="true">
+    <circle cx="9" cy="9" r="6" data-kind={change.kind}></circle>
+  </svg>
+  <a class="title" href={change.url}>
+    <span class="sr-only">{KIND_LABELS[change.kind]}: </span>
+    {change.title}
+  </a>
+  <span class="number">
+    {demo !== undefined && (
+      <a
+        href={demo}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`デモ: ${change.title}`}
+      >
+        デモ
+      </a>
+    )}
+    {change.number !== null && `#${change.number}`}
+  </span>
+</li>
+
+<style>
+  li {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.625rem;
+    align-items: center;
+    padding: 0.25rem 0;
+  }
+
+  .title {
+    color: var(--fg);
+    text-decoration: none;
+  }
+
+  li[data-kind="other"] .title {
+    color: var(--muted);
+  }
+
+  .title:hover {
+    text-decoration: underline;
+  }
+
+  .number {
+    display: flex;
+    gap: 0.625rem;
+    color: var(--muted);
+    font-size: var(--text-meta);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .number a {
+    color: var(--accent);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  circle {
+    fill: var(--muted);
+  }
+
+  circle[data-kind="feature"] {
+    fill: var(--accent);
+  }
+
+  circle[data-kind="fix"] {
+    fill: var(--warn);
+  }
+
+  /* 狭い画面では、左の縦の線の上に点を載せる (親のページが線を引く)。 */
+  @media (max-width: 48rem) {
+    li {
+      gap: 0.875rem;
+    }
+
+    circle {
+      stroke: var(--bg);
+      stroke-width: 3;
+    }
+  }
+</style>
