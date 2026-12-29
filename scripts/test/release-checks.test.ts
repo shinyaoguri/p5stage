@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
+import { KIND_LABELS } from "../../apps/web/src/lib/admin/deployments.ts";
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
 import * as checks from "../release-checks.mjs";
 
@@ -18,15 +19,22 @@ type Target = {
   body: string;
   changed: boolean;
 } | null;
-type Change = { number: number | null };
+type Change = {
+  kind: string;
+  title: string;
+  number: number | null;
+  url: string;
+};
 type Versions = {
   sha: { production: string; beta: string; dev: string };
   betaRun: number;
+  deployedAt: { production: string; beta: string; dev: string };
   waiting: { production: Change[]; beta: Change[]; dev: Change[] };
 };
-const { ALWAYS, HEADING, checksIn, parseIssue, plan } = checks as {
+const { ALWAYS, HEADING, KINDS, checksIn, parseIssue, plan } = checks as {
   ALWAYS: string[];
   HEADING: string;
+  KINDS: Record<string, string>;
   checksIn: (number: number, body: string) => string[];
   parseIssue: (
     issue: Issue
@@ -45,12 +53,23 @@ const { ALWAYS, HEADING, checksIn, parseIssue, plan } = checks as {
 
 /** main に入った PR を 1, 2, 3 … とし、環境ごとに「どの PR まで出ているか」で版を表す。 */
 const sha = (n: number) => String(n).padStart(40, "0");
+const change = (number: number): Change => ({
+  kind: ["other", "feature", "fix"][number % 3]!,
+  title: `変更${number}`,
+  number,
+  url: `https://github.com/o/r/pull/${number}`,
+});
 function versions(production: number, beta: number, dev: number, main = dev) {
   const between = (from: number, to: number) =>
-    Array.from({ length: to - from }, (_, i) => ({ number: from + i + 1 }));
+    Array.from({ length: to - from }, (_, i) => change(from + i + 1));
   return {
     sha: { production: sha(production), beta: sha(beta), dev: sha(dev) },
     betaRun: 7,
+    deployedAt: {
+      production: "2026-12-26T06:46:49Z",
+      beta: "2026-12-26T06:29:38Z",
+      dev: "2026-12-29T15:01:00Z",
+    },
     waiting: {
       production: between(production, beta),
       beta: between(beta, dev),
@@ -106,6 +125,7 @@ function github(pulls: Record<number, string>) {
         later,
       };
     },
+    bodies: () => open().map(({ body }) => body),
     titles: () => open().map(({ title }) => title),
     always: () =>
       open()
@@ -195,6 +215,50 @@ describe("配信のたびに Issue を合わせる", () => {
     gh.edit((body) => body.replace(/^- \[ \] \*\*(?!毎回).*\n/gm, ""));
     gh.run(versions(0, 2, 2));
     expect(gh.titles()).toEqual(["本番に出す前にベータで見る"]);
+  });
+
+  it("出る変更を種類ごとに畳んで載せ、見ることの行とは混ぜない", () => {
+    const gh = github({ 1: pr("甲") });
+    const at = versions(0, 0, 4);
+    at.waiting.beta[0]!.title = "<details> を閉じる";
+    gh.run(at);
+    expect(gh.run(at)).toBe(0);
+    expect(gh.see("beta")).toEqual({ rows: ["_ 甲 (#1)"], later: [] });
+    const [body] = gh.bodies();
+    expect(body).toContain("## 出るもの (4 件)");
+    expect(body).toContain("<summary>新機能 2 件</summary>");
+    expect(body).toContain("<summary>修正 1 件</summary>");
+    expect(body).toContain("- 変更2 ([#2](https://github.com/o/r/pull/2))");
+    expect(body).toContain("- &#60;details&#62; を閉じる");
+    expect(body).toContain("本番はベータと同じ版");
+    expect(body).toContain("(12/30 00:01 に開発環境へ出た版)");
+    gh.run(versions(0, 3, 4));
+    const [production, beta] = ["昇格する", "配る"].map((action) =>
+      gh.bodies().find((b) => b.includes(`\n## ${action}\n`))!
+    );
+    expect(production).toContain("## 出るもの (3 件)");
+    expect(beta).toContain("## 出るもの (1 件)");
+    expect(beta).not.toContain("本番はベータと同じ版");
+  });
+
+  it("変更が多くても、Issue の本文の上限を超えない", () => {
+    const gh = github({});
+    const at = versions(0, 0, 2000);
+    for (const change of at.waiting.beta) {
+      change.title = "題".repeat(60);
+      change.url = `https://github.com/shinyaoguri/p5stage/pull/${change.number}`;
+    }
+    gh.run(at);
+    const [body] = gh.bodies();
+    expect(body!.length).toBeLessThan(60_000);
+    expect(body).toContain("## 出るもの (2000 件)");
+    expect(body).toContain("古い 1700 件");
+    expect(body).toContain("/pull/2000)");
+  });
+
+  it("種類の名前と並びは、管理画面と同じ", () => {
+    expect(KINDS).toEqual(KIND_LABELS);
+    expect(Object.keys(KINDS)).toEqual(Object.keys(KIND_LABELS));
   });
 
   it("ベータへ配ると閉じ、残した行とベータで見る行が次へ移る。配っていない PR の行は残る", () => {
