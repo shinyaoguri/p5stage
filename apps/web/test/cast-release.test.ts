@@ -151,11 +151,14 @@ describe.each([
     castPhase(phase);
     const open = (opening as readonly Environment[]).includes(phase);
 
-    // 画面。閉じていれば、これから足す画面 (出力窓など) も含めて案内だけを返す。
+    // 画面。閉じていれば、これから足す画面 (出力窓など) も含めて案内だけを返す。選んでいたステージは
+    // Beta への案内に引き継ぐ (#1168)。
     for (const path of ["/", "/output?x=1"]) {
       const page = await serve(cast + path);
       expect(page.response.status, path).toBe(open ? 200 : 403);
-      expect(page.rendered, path).toEqual([open ? "/cast" + path : "/cast/"]);
+      expect(page.rendered, path).toEqual([
+        "/cast" + (open ? path : path.replace("output", "")),
+      ]);
       expect(page.locals.castClosed, path).toBe(open ? undefined : true);
       expect(page.response.headers.get("Cache-Control"), path).toBe(
         open ? "public" : "private, no-store"
