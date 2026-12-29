@@ -8,6 +8,7 @@
 // 例外:
 //   - `dependencies` ラベル … 依存の追随は順番を付けて進めるものではない
 //   - `freshness` ラベル … この検査を回す週次 workflow が自分で起票する報告。順番を付けて進めるものではない
+//   - `release-check` ラベル … 持ち主が昇格の前に見ること。Actions が開け閉めし、着手するものではない
 //
 // 使い方 (freshness.yml から):
 //   GH_TOKEN=... node scripts/check-issue-milestones.mjs <owner/repo>
@@ -18,7 +19,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** Milestone を付けなくてよい Issue のラベル。 */
-export const EXEMPT_LABELS = new Set(["dependencies", "freshness"]);
+export const EXEMPT_LABELS = new Set([
+  "dependencies",
+  "freshness",
+  "release-check",
+]);
 
 /** `gh issue list --json` で読む項目。 */
 const FIELDS = "number,title,state,labels,milestone";
