@@ -23,7 +23,7 @@ export interface Demos {
 
 const NONE: Demos = { urls: new Map(), open: [] };
 
-/** 合言葉の画面を通る URL。ほかのパスは、合言葉の前だと開けない。 */
+/** ログインを通る URL。ほかのパスは、ログインの前だと開けない。 */
 export const demoUrl = (number: number) =>
   `https://pr${number}-demo.p5stage.org/_demo/login`;
 

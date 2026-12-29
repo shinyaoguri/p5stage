@@ -9,7 +9,7 @@ import {
   checkOrigins,
   environmentOrigins,
 } from "../../packages/shared/src/environment.ts";
-import { demoConfig, firewallRule } from "../demo.ts";
+import { demoConfig, firewallRule, oauthAppUrl } from "../demo.ts";
 import { readConfig, readEnvironments } from "../environments.ts";
 
 const demo = readConfig("web/wrangler.demo.jsonc");
@@ -109,9 +109,15 @@ it("ファイアウォールの規則は、通行証の印・ログイン・素�
     'ends_with(http.host, "-demo.p5stage.org")' +
       ' and not http.cookie contains "__Secure-p5stage-demo=0123."' +
       ' and http.request.method ne "OPTIONS"' +
-      ' and http.request.uri.path ne "/_demo/login"' +
+      ' and not http.request.uri.path in {"/_demo/login" "/_demo/callback"}' +
       ' and not (starts_with(http.host, "assets-") and starts_with(http.request.uri.path, "/a/"))'
   );
+});
+
+it("OAuth アプリの登録画面に、入口が受ける戻り先を入れて開く", () => {
+  expect(
+    new URL(oauthAppUrl).searchParams.get("oauth_application[callback_url]")
+  ).toBe("https://login-demo.p5stage.org/_demo/callback");
 });
 
 it("配信は所有者の PR だけで動き、資格情報は配信のステップにしか渡さない", () => {
