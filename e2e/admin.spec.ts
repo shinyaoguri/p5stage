@@ -143,8 +143,8 @@ test("配信の状況に、環境の差と次に出る変更が並ぶ (#1280)", 
 
   await expect(page.getByText("本番は Dev より 7 件うしろ")).toBeVisible();
   // 点は 1 件に 1 つで、PR へつながる。
-  await expect(page.locator(".track a")).toHaveCount(7);
-  await expect(page.locator(".track a").first()).toHaveAttribute(
+  await expect(page.locator(".track svg a")).toHaveCount(7);
+  await expect(page.locator(".track svg a").first()).toHaveAttribute(
     "href",
     "https://github.com/shinyaoguri/p5stage/pull/9001"
   );
@@ -157,10 +157,8 @@ test("配信の状況に、環境の差と次に出る変更が並ぶ (#1280)", 
     page.locator("[data-next='beta']").getByRole("listitem")
   ).toHaveCount(2);
 
-  // それぞれのサイトを新しいタブで開く (#1602)。
-  const sites = page
-    .getByRole("navigation", { name: "サイトを新しいタブで開く" })
-    .getByRole("link");
+  // 線の上の環境の名前から、それぞれのサイトを新しいタブで開く (#1602)。
+  const sites = page.locator(".stop").getByRole("link");
   await expect(sites).toHaveText(["本番", "Beta", "Dev"]);
   expect(
     await sites.evaluateAll((links) =>
@@ -174,6 +172,19 @@ test("配信の状況に、環境の差と次に出る変更が並ぶ (#1280)", 
     ["https://beta.p5stage.org", "_blank"],
     ["https://dev.p5stage.org", "_blank"],
   ]);
+
+  // 駅の重なりに隠れず、実際に押せる。外へは出さない。
+  await page
+    .context()
+    .route("https://beta.p5stage.org/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "Beta" })
+    );
+  const [opened] = await Promise.all([
+    page.waitForEvent("popup"),
+    sites.nth(1).click(),
+  ]);
+  await expect(opened).toHaveURL("https://beta.p5stage.org/");
+  await opened.close();
 
   // 使える機能の表。版の差とは別に、段階の違いが出る (#1597)。
   const row = (name: string) =>
@@ -198,8 +209,12 @@ test("配信の状況に、環境の差と次に出る変更が並ぶ (#1280)", 
   // 狭い画面では、線を縦に引き直して横にはみ出さない。
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".track")).toBeHidden();
-  await expect(sites.last()).toBeInViewport();
   await expect(page.locator(".station")).toHaveText([/本番/, /Beta/, /Dev/]);
+  await expect(page.locator(".station").getByRole("link")).toHaveText([
+    "本番",
+    "Beta",
+    "Dev",
+  ]);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth
