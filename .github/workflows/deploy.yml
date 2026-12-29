@@ -2,7 +2,7 @@
 #
 # **反映するのは `inputs.sha` で、`github.sha` ではない。** `github.sha` は昇格 PR のマージコミットで、
 # Beta で確かめた版ではない。
-name: Deploy
+name: Production deploy steps
 
 on:
   workflow_call:

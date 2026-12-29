@@ -10,7 +10,7 @@
 # (dependabot のコミットメッセージ) だけ。
 #
 # **このマージは push のワークフローを起こさない。** `GITHUB_TOKEN` で掛けた auto-merge の
-# マージは、そのトークンが起こしたイベントとして扱われ、CI / Deploy・merge-recheck が main で
+# マージは、そのトークンが起こしたイベントとして扱われ、CI・merge-recheck が main で
 # 走らない。dependabot の変更は、次に main へ入った PR の push でまとめて検査・デプロイされる
 # (ADR 0100 の「影響」)。
 name: Dependabot auto-merge

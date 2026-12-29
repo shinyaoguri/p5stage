@@ -210,7 +210,7 @@ Dev と Beta の配信では、例として Beta なら `node scripts/check-envi
      D1 単独移行では Workers・ルートの編集権限を付けない。
    - 初回だけ、GitHub の Developer settings → OAuth Apps → p5stage (Dev) で Client Secret を
      発行し、`DEV_GITHUB_CLIENT_SECRET` に登録する。ローカル用・本番用の値は使わない。
-3. 対象の main の CI / Deploy 成功を確認する。Actions → Dev infrastructure → Run workflow で
+3. 対象の main の CI の成功を確認する。Actions → Dev infrastructure → Run workflow で
    ブランチ main、先端の40桁の SHA、操作を指定する。起動する前に、対象コミットの設定・ワークフロー・
    移行ファイル・依存関係の差分を確かめる。初回は `bootstrap`、既存の Dev の
    D1 だけを移行するときは `migrate` を選ぶ。移行だけを行う場合は現行 web が引き続き使えることを確かめる。
@@ -227,7 +227,7 @@ Dev と Beta の配信では、例として Beta なら `node scripts/check-envi
 
 ### Dev へ自動で配信する
 
-[ADR 1190](decisions/1190-dev-auto-deploy.md)。main の CI / Deploy が終わると `Deploy Dev` が起き、
+[ADR 1190](decisions/1190-dev-auto-deploy.md)。main の CI が終わると `Deploy Dev` が起き、
 必要な検査を全部通った最新の版を Dev に配る。本番への反映とは別の経路で、本番の資格情報は使わない。
 
 **普段の操作は無い。** D1 の移行がある版も、移行 → preview → web まで続けて進む。途中で main が進んでも、配るのは
@@ -312,7 +312,8 @@ Cloudflare のボット対策が Actions からの接続を止めるため (#120
 **配信する。**
 
 1. Dev で確かめた版の SHA を `https://dev.p5stage.org/api/revision` で控える
-2. Actions → Deploy Beta → Run workflow でブランチ `main` を選び、控えた SHA を入れる。空なら、いま Dev に出ている版になる
+2. Actions → Deploy Beta → Run workflow でブランチ `main` を選び、控えた SHA を入れる。入れた SHA が、Actions の一覧で
+   run の題になる。空なら、いま Dev に出ている版になる (題に版は出ないので、Summary の先頭で見る)
 3. run の Summary で、対象の SHA・本番と Beta の現行版との差分・本番の D1 に当たる移行を確かめる
 4. Review deployments で `beta` を承認する。巻き戻せる時点が Summary に残り、移行 → preview → web まで進む
 
@@ -393,7 +394,7 @@ DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。�
 例えば Beta で B を確かめている間に main が C へ進んでも、本番に出るのは B。Beta を C に替えると、B の昇格 PR は
 通らなくなる。C を確かめ直して、新しい昇格 PR を作る。
 
-反映の順は preview → stats → D1 → web で、手順は `.github/workflows/deploy.yml` の 1 つ。Beta への配信と本番への反映は
+反映の順は preview → stats → D1 → web で、手順は `.github/workflows/deploy.yml` (Actions での名前は Production deploy steps) の 1 つ。Beta への配信と本番への反映は
 同じ列に並び、同時に 1 つしか走らない。進行中のものは取り消されない。
 
 **移行 (マイグレーション) は、Beta に配った時点で本番の D1 に当たる** (ADR 1214)。先に本番へ出ている必要がある変更

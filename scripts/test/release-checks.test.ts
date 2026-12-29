@@ -240,6 +240,8 @@ describe("配信のたびに Issue を合わせる", () => {
     expect(production).toContain("## 出るもの (3 件)");
     expect(beta).toContain("## 出るもの (1 件)");
     expect(beta).not.toContain("本番はベータと同じ版");
+    // Run workflow の SHA の欄へ貼る、いま開発環境に出ている版 (#1601)
+    expect(beta).toContain("```\n" + sha(4) + "\n```");
   });
 
   it("変更が多くても、Issue の本文の上限を超えない", () => {

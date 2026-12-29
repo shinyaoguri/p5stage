@@ -263,6 +263,12 @@ function betaBody(repo, versions, { read, rows, betaOnly, later }) {
     "",
     `**[ベータに配る](https://github.com/${repo}/actions/workflows/deploy-beta.yml)** (Run workflow → 承認)。配るとこの Issue は閉じ、残した行は次の Issue へ移る (ベータだけの機能の行は移さない)。`,
     "",
+    "Run workflow の SHA の欄に次を貼ると、Actions の一覧に配った版が出る。空でも配れる。",
+    "",
+    "```",
+    sha.dev,
+    "```",
+    "",
     NOTE,
   ].join("\n");
 }

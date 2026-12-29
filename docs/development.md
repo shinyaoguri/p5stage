@@ -460,7 +460,7 @@ gh pr merge <番号> --auto --squash
 dependabot の PR は、minor / patch なら `dependabot-auto-merge` ワークフローが開いた時点で auto-merge を
 掛ける (ADR 0100)。入るかどうかは人の PR と同じく `ci-gate` が決める。major (グループに 1 件でも混ざれば
 その PR ごと) には掛けないので、手で見てから `gh pr merge <番号> --auto --squash` する。このマージは
-`GITHUB_TOKEN` によるので、main の push で走る CI / Deploy と `merge-recheck` を起こさない。dependabot の
+`GITHUB_TOKEN` によるので、main の push で走る CI と `merge-recheck` を起こさない。dependabot の
 変更は、次に main へ入った PR の push でまとめて検査・デプロイされる。開いたままの dependabot の PR に
 後から掛け直したいときは、PR に `@dependabot rebase` とコメントする (push し直した回でワークフローが走る)。
 

@@ -4,7 +4,9 @@
 #   - 対象は Dev に出たことのある版。起動した後に main や Dev が進んでも、承認して配るのは決めた SHA
 #   - **本番と同じ D1 に移行を当てる** (ADR 1214)。Beta に出した記録が無ければ、初回の開設として動く
 name: Deploy Beta
-run-name: Deploy Beta (${{ inputs.sha || 'Dev に出ている版' }})
+# 題は起動した時に決まり、後から変えられない。空のときは配る版がまだ決まっていないので、SHA は出さない
+# (起動した時の main の SHA を出すと、配った版と読み違える)。配った版は Summary の先頭に出る (#1601)。
+run-name: ${{ inputs.sha || 'Dev に出ている版 (SHA の指定なし)' }}
 
 on:
   workflow_dispatch:
