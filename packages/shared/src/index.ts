@@ -279,8 +279,11 @@ export type {
   ViewShare,
 } from "./cast-view";
 
+export { DEMO_HEADER, DEMO_SLOTS, demoSlot, demoWorkerName } from "./demo";
+
 export {
   environmentOrigins,
+  isDemoName,
   hostSuffix,
   checkOrigins,
   type Environment,

@@ -23,6 +23,7 @@ const ONE_LANGUAGE = [
   "apps/web/src/pages/admin/**",
   "apps/web/src/lib/admin/**",
   "apps/web/src/lib/release/dev-gate.ts",
+  "apps/web/src/demo/**",
   "apps/web/src/pages/design.astro",
   "apps/web/src/pages/design.astro/**",
   "apps/web/src/components/design-trials/**",

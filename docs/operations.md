@@ -340,7 +340,7 @@ Cloudflare のボット対策が Actions からの接続を止めるため (#120
 
 本番へのデプロイは、昇格 PR のマージで GitHub Actions が行う (下の「本番へ昇格する」)。PR では
 `verify` ジョブが、2 つの Worker をアップロードできる形にまとめられるかだけを `wrangler deploy --dry-run` で
-確かめる。**Cloudflare に版は上げず、プレビュー URL も出さない** (web は ADR 0088、preview は ADR 1289)。
+確かめる。**本番の Worker に版は上げず、プレビュー URL も出さない** (web は ADR 0088、preview は ADR 1289)。
 
 版を作らないので、Cloudflare の最新の版はいつも昇格の `deploy` が出した本番の版にそろい、secret を
 そのまま入れられる (下記「secret を入れる・替える」)。Durable Object の migration がある PR も同じように通る
@@ -353,7 +353,7 @@ D1 のマイグレーション → web の順なので、web だけが拒まれ�
 
 - 見た目: `e2e` ジョブが撮って PR に貼る画面の証跡 (静止画。Gyazo)
 - 動き: 同じジョブが録画から作って貼るアニメーション WebP (#297)。手で触って確かめるのは
-  手元の `npm run dev`
+  [PR のデモ](#pr-のデモ-1607--adr-1607) か、手元の `npm run dev`
 
 必要な設定。GitHub の Settings → Environments の `production` に置き、許可するブランチは `main` だけにする。
 承認者は置かない (昇格 PR のマージが承認にあたる。ADR 1250)。無いと本番への反映は失敗で止まる。
@@ -529,6 +529,45 @@ Beta は本番と同じ作品を保存するので、**作品を壊す不具合�
 2. 作業の前に凍結を始め、ほかの反映と重ねない
 3. **終わったら、稼働状況ページの同じ Issue にコメントで報告する** (終わった時刻・残っている影響)。予定より延びるときも
    同じ場所に書く。Issue は `end` の時刻に Upptime が閉じる
+
+## PR のデモ (#1607 / ADR 1607)
+
+PR を出すと、マージ前のアプリに触れるデモが `https://pr<番号>-demo.p5stage.org` に出る。PR の画面の
+「View deployment」から開き、最初の 1 回だけ合言葉を入れる。見本の作品と偽の GitHub で動き、本番のデータには届かない。
+同時に置けるのは 5 つで、番号を 5 で割った余りが同じ新しい PR に場所をゆずる。
+
+### 用意する (1 度だけ・持ち主)
+
+1. **場所と入口を作る。** `npx wrangler login` した手元で、最新の main から打つ。Worker が 6 つできる。
+
+   ```sh
+   npm ci && node scripts/demo.ts setup
+   ```
+
+   最後に**合言葉**と**ファイアウォールの規則**が 1 度だけ出る。合言葉はパスワード管理に保存し、Issue・PR・チャットに貼らない。
+2. **ファイアウォールの規則を入れる。** Cloudflare の `p5stage.org` → Security → Security rules → Create rule → Custom rules。
+   名前は「PR のデモ」、条件は Edit expression を押して出た規則を貼り、Action は Block にして Deploy する。
+   これが無い間もデモは守られるが、断った要求も Worker の回数に数えられる。
+3. **CI に渡す鍵を作る。** Cloudflare の [Account API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)
+   で、`p5stage-demo-0`〜`p5stage-demo-4` の 5 つだけを Editor で許す。入口 (`p5stage-demo-gate`)・D1・R2・ルート・ほかの Worker の権限は付けない。
+4. **GitHub に登録する。** Settings → Environments に `demo` を作り、secret を 2 つ入れる。
+
+   | secret | 中身 |
+   |---|---|
+   | `DEMO_CLOUDFLARE_API_TOKEN` | 3 で作った鍵 |
+   | `DEMO_ACCOUNT_ID` | p5stage.org を管理する Cloudflare アカウントの ID |
+
+5. **動かす。** Settings → Secrets and variables → Actions → Variables に `DEMO_ENABLED` = `true` を入れる。次に出した PR から効く。
+
+### 確かめる・止める・戻す
+
+- **守りを確かめる**: シークレットウィンドウで `https://pr1-demo.p5stage.org/` を開くと、Cloudflare の「Blocked」の画面が出る。
+  Cloudflare の画面ではない 403 なら、規則がまだ効いていない
+- **止める**: `DEMO_ENABLED` を消すと、新しいデモは出ない。今あるデモも閉じるなら、Cloudflare で `p5stage-demo-gate` のルートを外す
+- **合言葉を替える**: `node scripts/demo.ts setup` を打ち直し、規則も貼り直す。前の通行証はすべて効かなくなり、今あるデモは見本に置き換わる
+- **「今ありません」と出る**: ほかの PR に場所をゆずった。PR の Checks で Demo を Re-run する
+- **入口を直したとき** (`apps/demo-gate`): CI は配らない。main に入った後、持ち主が
+  `npx wrangler deploy -c apps/demo-gate/wrangler.jsonc` を打つ。合言葉は変わらない
 
 ## 研究用の統計の受け口 (#824 / ADR 0126)
 

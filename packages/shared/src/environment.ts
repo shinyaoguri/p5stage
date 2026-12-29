@@ -1,14 +1,24 @@
 /** ADR 1145。ローカル開発は公開する3環境に含めない。 */
 export type Environment = "dev" | "beta" | "production";
 
+/**
+ * PR のデモ (#1607 / ADR 1607)。公開する環境ではなく、偽の GitHub と見本だけで動く。動きは手元と同じで、
+ * ホスト名だけが違う。
+ */
+export type DemoName = `pr${number}-demo`;
+
+export function isDemoName(name: unknown): name is DemoName {
+  return typeof name === "string" && /^pr[1-9]\d*-demo$/.test(name);
+}
+
 /** #1155。環境名は役割・鍵と同じラベルに置く。Worker Route の先頭 * に続く部分。 */
-export function hostSuffix(environment: Environment): string {
+export function hostSuffix(environment: Environment | DemoName): string {
   return environment === "production"
     ? ".p5stage.org"
     : "-" + environment + ".p5stage.org";
 }
 
-export function environmentOrigins(environment: Environment) {
+export function environmentOrigins(environment: Environment | DemoName) {
   const web =
     environment === "production" ? "p5stage.org" : environment + ".p5stage.org";
   const suffix = hostSuffix(environment);
@@ -22,7 +32,10 @@ export function environmentOrigins(environment: Environment) {
   };
 }
 
-/** 本番と手元は従来の設定を読む。新しい環境は名前と接続先の両方が一致したときだけ使う。 */
+/**
+ * 本番と手元は従来の設定を読む。新しい環境は名前と接続先の両方が一致したときだけ使う。
+ * デモは接続先を照合したうえで、手元と同じに扱う。
+ */
 export function checkOrigins(
   values: Record<string, unknown>,
   worker: "web" | "preview"
@@ -36,7 +49,13 @@ export function checkOrigins(
     )
   )
     return "local";
-  if (name !== undefined && name !== "dev" && name !== "beta") return null;
+  if (
+    name !== undefined &&
+    name !== "dev" &&
+    name !== "beta" &&
+    !isDemoName(name)
+  )
+    return null;
   const environment = name ?? "production";
   for (const [key, expected] of Object.entries(
     environmentOrigins(environment)
@@ -44,5 +63,5 @@ export function checkOrigins(
     if (worker === "preview" && key === "PUBLIC_ASSETS_ORIGIN") continue;
     if (values[key] !== expected) return null;
   }
-  return environment;
+  return isDemoName(environment) ? "local" : environment;
 }

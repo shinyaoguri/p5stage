@@ -12,6 +12,7 @@ npm workspaces のモノレポ (ADR 0005)。
 | `apps/web` | 本体。Astro (SSR) + 静的アセット + API | `p5stage-web` | https://p5stage.org |
 | `apps/preview` | 実行 iframe を配信する別オリジン | `p5stage-preview` | https://preview.p5stage.org |
 | `apps/stats` | 研究用の統計の受け口 (#824 / ADR 0126) | `p5stage-stats` | `https://stats.p5stage.org` (受けるのは `/v1/events` だけ) |
+| `apps/demo-gate` | PR のデモの入口 (#1607 / ADR 1607)。[手順](operations.md#pr-のデモ-1607--adr-1607) | `p5stage-demo-gate` | — |
 | `packages/shared` | 両者が使う定義 | — | — |
 
 他者コードを実行するため、実行 iframe は本体と必ず別オリジンに置く (要件 5.1)。
@@ -196,6 +197,14 @@ Gist (凍結のものを除く) を種と同じ版で持っているので、サ
 
 本物の GitHub に戻すときは `.dev.vars` を OAuth App の値に戻す。デモモードで作った作品の Gist は
 本物には無いので、戻した後は開けても再検証で凍結される。
+
+## PR を触って確かめる
+
+PR の画面の「View deployment」から、マージ前のアプリに触れるデモが開く。見本の作品が入っていて、保存・ライブ・Cast も動く
+([operations.md](operations.md#pr-のデモ-1607--adr-1607))。合言葉が要る。
+
+**本物の GitHub へのログインと、本番のデータでの動きは、デモでは確かめられない。** 別の PR のデモに場所をゆずると開けなくなるので、
+そのときは PR の Demo の実行をやり直すか、下の手順で手元に立てる。
 
 ## PR を手元で確かめる
 

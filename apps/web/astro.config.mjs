@@ -3,7 +3,9 @@ import cloudflare from "@astrojs/cloudflare";
 import { defineConfig } from "astro/config";
 
 import { PRE_PAINT_SCRIPTS, cspScriptHash } from "./src/lib/csp/pre-paint.ts";
+import { demoBindings } from "./vite/demo-bindings.ts";
 import { monacoDompurify } from "./vite/monaco-dompurify.ts";
+import { demoSeedId } from "../../scripts/demo-seed-id.ts";
 import { p5Types } from "./vite/p5-types.ts";
 
 // デプロイ時に Worker に記録する SHA と同じ値をビルドに固定する (ADR 0125)。
@@ -11,8 +13,10 @@ const sha = process.env.GITHUB_SHA;
 
 // 配信時だけの指定では、Astro が既定の本番 binding を生成物に残してしまう (#1146)。
 const target = process.env.P5STAGE_TARGET;
-if (target !== undefined && target !== "dev" && target !== "beta") {
-  throw new Error("P5STAGE_TARGET は dev または beta を指定してください");
+if (target !== undefined && !["dev", "beta", "demo"].includes(target)) {
+  throw new Error(
+    "P5STAGE_TARGET は dev・beta・demo のどれかを指定してください"
+  );
 }
 
 // ギャラリー・作品ページは D1 のメタデータを引くため既定をオンデマンド描画にし、
@@ -77,9 +81,16 @@ export default defineConfig({
       "import.meta.env.P5STAGE_SHA": JSON.stringify(
         sha && /^[0-9a-f]{40}$/.test(sha) ? sha : null
       ),
+      ...(target === "demo" && {
+        "import.meta.env.P5STAGE_DEMO_SEED": JSON.stringify(demoSeedId()),
+      }),
     },
     // エディタが動的 import する `virtual:p5-types` を作る (Issue #104 / ADR 0021)。
     // Monaco が同梱する DOMPurify は npm の dompurify へ向け直す (Issue #111 / ADR 0024)。
-    plugins: [p5Types(), monacoDompurify()],
+    plugins: [
+      p5Types(),
+      monacoDompurify(),
+      ...(target === "demo" ? [demoBindings()] : []),
+    ],
   },
 });
