@@ -12,8 +12,8 @@
 > 古いままなら Actions → Deployed versions → Run workflow で読み直す (配信には影響しない)。
 >
 > **昇格の前に見ることは、ラベル [`release-check`](https://github.com/shinyaoguri/p5stage/issues?q=is%3Aopen+label%3Arelease-check)
-> の Issue に並ぶ** ([ADR 1576](decisions/1576-checks-per-promotion.md))。「開発環境 → ベータ」は Beta へ配ると、
-> 「ベータ → 本番」は昇格すると閉じ、見終わっていない行は次へ移る。同じワークフローが開け閉めする。
+> の Issue に並ぶ** ([ADR 1576](decisions/1576-checks-per-promotion.md))。「ベータに配る前に開発環境で見る」は Beta へ配ると、
+> 「本番に出す前にベータで見る」は昇格すると閉じ、見終わっていない行は次へ移る。同じワークフローが開け閉めする。
 >
 > **Beta の保存先は本番と共通にする** ([ADR 1214](decisions/1214-beta-shares-production-data.md))。
 > 設定ファイルは本番と同じ D1・R2・Durable Objects・OAuth アプリを指す (#1215)。
@@ -369,7 +369,7 @@ DNS レコードと証明書は初回デプロイ時に Cloudflare が作る。�
 
 1. 確かめたい版を [Beta に配る](#beta-を開設して配信する)
 2. 実物の Beta で確かめる。`https://beta.p5stage.org/api/revision` の `sha` が、配った版と同じことも見る
-3. その `Deploy Beta` の run の Summary か、「確認: ベータ → 本番」の Issue にあるリンクを開く。`.github/promotions/<SHA>.json` の作成画面が、SHA と run の
+3. その `Deploy Beta` の run の Summary か、「本番に出す前にベータで見る」の Issue にあるリンクを開く。`.github/promotions/<SHA>.json` の作成画面が、SHA と run の
    番号を埋めた形で開くので、`checked` に確かめたことを書き、新しい枝で PR にする。中身は次の形
 
    ```json

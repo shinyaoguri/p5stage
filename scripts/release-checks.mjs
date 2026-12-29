@@ -2,8 +2,8 @@
 // 持ち主が昇格の前に見ることを、昇格の操作ごとの Issue に並べる (#1576 / ADR 1576)。
 // .github/workflows/deployed-versions.yml が、配信が終わるたびに versions.json を渡して呼ぶ。
 //
-//   確認: 開発環境 → ベータ   ベータへ配ると閉じ、見終わっていない行は下へ移る
-//   確認: ベータ → 本番       本番へ昇格すると閉じる
+//   ベータに配る前に開発環境で見る: …   ベータへ配ると閉じ、見終わっていない行は下へ移る
+//   本番に出す前にベータで見る: …       本番へ昇格すると閉じる
 //
 // 行とチェックの正本は、開いている Issue の本文。どの版との差かは本文の先頭の印に持ち、いま出ている版と
 // 違えば「その操作が済んだ」とみなす。途中で落ちても、次に動いたときに続きから揃う。
@@ -25,8 +25,8 @@ export const HEADING = "## 持ち主が見ること";
 export const ON_BETA = "ベータで: ";
 
 const TITLES = {
-  beta: "確認: 開発環境 → ベータ",
-  production: "確認: ベータ → 本番",
+  beta: "ベータに配る前に開発環境で見る",
+  production: "本番に出す前にベータで見る",
 };
 
 /** 何を昇格するときも、ベータで見ること。版が替わるたびにチェックを外す。 */
@@ -39,7 +39,7 @@ export const ALWAYS = [
 
 /**
  * @typedef {{ text: string, checked: boolean }} Row
- * @typedef {{ number: number, body: string }} Issue
+ * @typedef {{ number: number, title: string, body: string }} Issue
  * @typedef {{ number: number | null }} Change
  * @typedef {{ production: string, beta: string, dev: string }} Shas
  * @typedef {{
@@ -57,7 +57,7 @@ const MARK =
  * Issue の本文を読む。印が無ければ null (手で立てた別の Issue)。
  * @param {Issue} issue
  */
-export function parseIssue({ number, body }) {
+export function parseIssue({ number, title, body }) {
   const [, kind, base, last] = MARK.exec(body) ?? [];
   if (!kind) return null;
   /** @type {Row[]} */
@@ -70,7 +70,7 @@ export function parseIssue({ number, body }) {
     if (mark === undefined) later.push(text.trim());
     else rows.push({ text: text.trim(), checked: mark !== " " });
   }
-  return { number, body, kind, base, last, rows, later };
+  return { number, title, body, kind, base, last, rows, later };
 }
 
 /**
@@ -110,6 +110,27 @@ function add(rows, row) {
   if (rows.some(({ text }) => text === row.text)) return;
   const at = rows.findLastIndex(({ text }) => area(text) === area(row.text));
   rows.splice(at === -1 ? rows.length : at + 1, 0, row);
+}
+
+/** タイトルに並べる種類の数。一覧で切れない長さにする。 */
+const AREAS_IN_TITLE = 4;
+
+/**
+ * 一覧で中身が分かり、閉じた後もどの回か見分けられるよう、行の種類を入れる。
+ * @param {"beta" | "production"} kind
+ * @param {Row[]} rows
+ */
+function titleOf(kind, rows) {
+  const areas = [
+    ...new Set(
+      rows.flatMap(({ text }) =>
+        ALWAYS.includes(text) ? [] : area(text) || []
+      )
+    ),
+  ];
+  if (areas.length === 0) return TITLES[kind];
+  const more = areas.length > AREAS_IN_TITLE ? " ほか" : "";
+  return `${TITLES[kind]}: ${areas.slice(0, AREAS_IN_TITLE).join("・")}${more}`;
 }
 
 const HELP =
@@ -253,14 +274,20 @@ export function plan(repo, { sha, betaRun, waiting }, issues, bodyOf) {
 
   const target = (
     /** @type {"beta" | "production"} */ kind,
-    /** @type {{ number: number, body: string } | undefined} */ current,
+    /** @type {Issue | undefined} */ current,
+    /** @type {Row[]} */ rows,
     /** @type {string} */ body
-  ) => ({
-    number: current?.number ?? null,
-    title: TITLES[kind],
-    body,
-    changed: current?.body.replaceAll("\r\n", "\n").trim() !== body,
-  });
+  ) => {
+    const title = titleOf(kind, rows);
+    return {
+      number: current?.number ?? null,
+      title,
+      body,
+      changed:
+        current?.title !== title ||
+        current.body.replaceAll("\r\n", "\n").trim() !== body,
+    };
+  };
   return {
     production:
       waiting.production.length === 0
@@ -268,6 +295,7 @@ export function plan(repo, { sha, betaRun, waiting }, issues, bodyOf) {
         : target(
             "production",
             production.current,
+            productionRows,
             productionBody(repo, { sha, betaRun, rows: productionRows })
           ),
     beta:
@@ -276,6 +304,7 @@ export function plan(repo, { sha, betaRun, waiting }, issues, bodyOf) {
         : target(
             "beta",
             beta.current,
+            betaRows,
             betaBody(repo, {
               base: sha.beta,
               read: onDev.at(-1) ?? read,
@@ -330,7 +359,7 @@ function main() {
           "api",
           `repos/${repo}/issues?labels=${LABEL}&state=open&per_page=100`,
           "--jq",
-          '.[] | select(.pull_request == null) | {number, body: (.body // "")}',
+          '.[] | select(.pull_request == null) | {number, title, body: (.body // "")}',
         ])
       ),
       bodyOf
@@ -348,7 +377,7 @@ function main() {
       return made.number;
     }
     if (changed) {
-      send("PATCH", `issues/${number}`, { body });
+      send("PATCH", `issues/${number}`, { title, body });
       console.log(`#${number} を書き直した: ${title}`);
     }
     return number;
