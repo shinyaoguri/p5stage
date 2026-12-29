@@ -7,6 +7,7 @@
 import {
   applyEdits,
   createScanner,
+  getNodeValue,
   modify,
   parseTree,
   type Edit,
@@ -27,9 +28,17 @@ export type SettingValues = Partial<EditorSettings>;
 /** 何も決めていない `editor.json`。 */
 export const EMPTY_SETTINGS_FILE = "{}\n";
 
+/** パネルに無い、Monaco の設定の名前の頭 (monaco-settings.ts)。 */
+export const MONACO_PREFIX = "editor.";
+
 /** 書き間違えていて読めなければ、その行 (1 から)。 */
 export type SettingsFileContent =
-  { readonly values: SettingValues } | { readonly brokenLine: number };
+  | {
+      readonly values: SettingValues;
+      /** パネルに無い設定。使えるかは確かめていない。 */
+      readonly monaco: Readonly<Record<string, unknown>>;
+    }
+  | { readonly brokenLine: number };
 
 const lineAt = (text: string, offset: number): number =>
   text.slice(0, offset).split("\n").length;
@@ -43,21 +52,26 @@ export function readSettingsFile(text: string): SettingsFileContent {
   });
   const error = errors[0];
   if (error !== undefined) return { brokenLine: lineAt(text, error.offset) };
-  if (root === undefined) return { values: {} };
+  if (root === undefined) return { values: {}, monaco: {} };
   if (root.type !== "object") return { brokenLine: lineAt(text, root.offset) };
 
   const values: Record<string, unknown> = {};
+  const monaco: Record<string, unknown> = {};
   for (const property of root.children ?? []) {
     const [name, value] = property.children as [Node, Node | undefined];
     const key = name.value as string;
     // 同じ項目が 2 つあれば先のほう。書き換えるのも先のほうなので、そろえる。
+    if (key.startsWith(MONACO_PREFIX) && !Object.hasOwn(monaco, key)) {
+      if (value !== undefined) monaco[key] = getNodeValue(value);
+      continue;
+    }
     if (!Object.hasOwn(SETTING_DEFS, key) || Object.hasOwn(values, key))
       continue;
     const def: SettingDef = SETTING_DEFS[key as SettingKey];
     const accepted = acceptValue(def, value?.value);
     if (accepted !== undefined) values[key] = accepted;
   }
-  return { values: values as SettingValues };
+  return { values: values as SettingValues, monaco };
 }
 
 /** `from` より後ろの、空白とコメントを飛ばした先にあるカンマ。無ければ null。 */

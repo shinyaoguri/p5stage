@@ -14,10 +14,14 @@ const texts = (value: unknown): string[] =>
 /** 壊れた記録は無いものとして扱う。スクリプトは尋ね直しになる。 */
 export function sanitizeRecord(value: unknown): EditorSketchRecord | null {
   if (typeof value !== "object" || value === null) return null;
-  const { userId, css, approved, declined } = value as Record<string, unknown>;
+  const { userId, settings, css, approved, declined } = value as Record<
+    string,
+    unknown
+  >;
   if (typeof userId !== "number") return null;
   return {
     userId,
+    settings: typeof settings === "string" ? settings : "",
     css: typeof css === "string" ? css : "",
     approved: texts(approved),
     declined: texts(declined),

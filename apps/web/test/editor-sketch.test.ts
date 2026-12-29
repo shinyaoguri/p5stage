@@ -20,7 +20,10 @@ vi.mock("../src/lib/sketches/delivery", () => ({
   resolveRevisionContent: mocks.content,
 }));
 
-import type { EditorFiles } from "../src/lib/sketches/editor-files";
+import {
+  EMPTY_EDITOR_FILES,
+  type EditorFiles,
+} from "../src/lib/sketches/editor-files";
 import { isSafeMode, safeModeUrl } from "../src/lib/sketches/safe-mode";
 import { loadBackstage } from "../src/lib/users/editor-sketch";
 import {
@@ -37,7 +40,7 @@ const ME = 1;
 const OTHER = 2;
 const GLOBAL = "EditorSketch0001";
 const OPEN = "EditorSketch0002";
-const NONE: EditorFiles = { css: "", script: "" };
+const NONE = EMPTY_EDITOR_FILES;
 
 describe("backstage という名前の作品を探す", () => {
   let sqlite: DatabaseSync;
@@ -65,7 +68,11 @@ describe("backstage という名前の作品を探す", () => {
         .run(id, `user${id}`);
     mocks.content.mockReset().mockResolvedValue({
       kind: "ready",
-      files: { "editor.css": "a{}", "sketch.js": "draw()" },
+      files: {
+        "editor.json": "{}",
+        "editor.css": "a{}",
+        "sketch.js": "draw()",
+      },
     });
   });
 
@@ -73,7 +80,7 @@ describe("backstage という名前の作品を探す", () => {
     insert(GLOBAL, ME, "Backstage");
     expect(await loadBackstage(ME)).toEqual({
       sketchId: GLOBAL,
-      files: { css: "a{}", script: "" },
+      files: { settings: "{}", css: "a{}", script: "" },
     });
     expect(mocks.content).toHaveBeenCalledWith(`gist-${GLOBAL}`, "latest");
   });
@@ -103,12 +110,13 @@ describe("backstage という名前の作品を探す", () => {
 });
 
 describe("当て方と確認", () => {
-  const ALL: EditorFiles = { css: "all{}", script: "all()" };
-  const OWN: EditorFiles = { css: "own{}", script: "own()" };
+  const ALL: EditorFiles = { settings: "{all}", css: "all{}", script: "all()" };
+  const OWN: EditorFiles = { settings: "{own}", css: "own{}", script: "own()" };
   const found: BackstageAnswer = { userId: ME, sketchId: GLOBAL, files: ALL };
   const missing: BackstageAnswer = { userId: ME, sketchId: null, files: null };
   const approved: EditorSketchRecord = {
     userId: ME,
+    settings: "{all}",
     css: "all{}",
     approved: ["all()", "own()"],
     declined: [],
@@ -131,6 +139,7 @@ describe("当て方と確認", () => {
   } = {}) {
     const seen = {
       css: null as readonly [string, string] | null,
+      settings: null as readonly [string, string] | null,
       /** 尋ねている間に当たっていた CSS。 */
       cssWhileAsking: null as readonly [string, string] | null,
       ran: [] as string[],
@@ -156,6 +165,7 @@ describe("当て方と確認", () => {
         return reply;
       },
       setCss: (...css) => void (seen.css = css),
+      setSettings: (...settings) => void (seen.settings = settings),
       run: (script) => void seen.ran.push(script),
       reload: () => void seen.reloads++,
       store: (next) => void (seen.record = next),
@@ -168,6 +178,7 @@ describe("当て方と確認", () => {
     const { sketch, seen } = setup({ open: OWN });
     await sketch.start();
     expect(seen.css).toEqual(["all{}", "own{}"]);
+    expect(seen.settings).toEqual(["{all}", "{own}"]);
     expect(seen.ran).toEqual([]);
     expect(seen.view).toEqual({
       openWaiting: true,
@@ -197,7 +208,7 @@ describe("当て方と確認", () => {
 
     const changed = setup({
       record: approved,
-      open: { css: "", script: "own() " },
+      open: { ...NONE, script: "own() " },
     });
     await changed.sketch.start();
     expect(changed.seen.ran).toEqual(["all()"]);
@@ -213,7 +224,7 @@ describe("当て方と確認", () => {
 
     const next = setup({
       record: seen.record,
-      answer: { ...found, files: { css: "", script: "new()" } },
+      answer: { ...found, files: { ...NONE, script: "new()" } },
     });
     await next.sketch.start();
     expect(next.seen.view?.notify).toBe(true);
@@ -231,6 +242,7 @@ describe("当て方と確認", () => {
     }
     const signedOut = setup({ record: approved, answer: null });
     expect(signedOut.seen.css).toEqual(["all{}", ""]);
+    expect(signedOut.seen.settings).toEqual(["{all}", ""]);
     await signedOut.sketch.start();
     expect(signedOut.seen).toMatchObject({ css: ["", ""], record: null });
   });
@@ -244,10 +256,11 @@ describe("当て方と確認", () => {
     await sketch.start();
     expect(seen.css).toEqual(["", "all{}"]);
     expect(seen.ran).toEqual(["all()"]);
-    seen.open = { css: "next{}", script: "all()" };
+    seen.open = { settings: "{next}", css: "next{}", script: "all()" };
     sketch.sync();
     expect(seen.css).toEqual(["", "next{}"]);
-    expect(seen.record?.css).toBe("next{}");
+    expect(seen.settings).toEqual(["", "{next}"]);
+    expect(seen.record).toMatchObject({ settings: "{next}", css: "next{}" });
   });
 
   it("書いている途中のスクリプトは知らせず、頼まれたら尋ねる", async () => {
@@ -259,7 +272,7 @@ describe("当て方と確認", () => {
     await sketch.reviewOpen();
     expect(seen.ran).toEqual(["own()"]);
     // 動かした後に直した分は、読み込み直して効かせる。
-    seen.open = { css: "", script: "next()" };
+    seen.open = { ...NONE, script: "next()" };
     await sketch.reviewOpen();
     expect(seen).toMatchObject({ ran: ["own()"], reloads: 1 });
     expect(seen.record?.approved).toEqual(["own()", "next()"]);
@@ -267,7 +280,7 @@ describe("当て方と確認", () => {
 
   it("コメントだけのスクリプトは、尋ねない", async () => {
     const waits = async (script: string) => {
-      const { sketch, seen } = setup({ open: { css: "", script } });
+      const { sketch, seen } = setup({ open: { ...NONE, script } });
       await sketch.start();
       return seen.view?.openWaiting;
     };
@@ -281,7 +294,12 @@ describe("当て方と確認", () => {
     await sketch.start();
     await sketch.review();
     await sketch.reviewOpen();
-    expect(seen).toMatchObject({ css: null, ran: [], asked: [] });
+    expect(seen).toMatchObject({
+      css: null,
+      settings: null,
+      ran: [],
+      asked: [],
+    });
     expect(seen.view?.notify).toBe(false);
   });
 
@@ -290,7 +308,13 @@ describe("当て方と確認", () => {
       expect(sanitizeRecord(value)).toBeNull();
     expect(
       sanitizeRecord({ userId: 1, css: 1, approved: "all()", declined: [1] })
-    ).toEqual({ userId: 1, css: "", approved: [], declined: [] });
+    ).toEqual({
+      userId: 1,
+      settings: "",
+      css: "",
+      approved: [],
+      declined: [],
+    });
     expect(sanitizeRecord(approved)).toEqual(approved);
   });
 });

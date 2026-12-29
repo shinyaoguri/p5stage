@@ -4,6 +4,7 @@ import { EDITOR_SETTINGS_FILE } from "../../lib/sketches/editor-files";
 import type { Locale } from "../../lib/i18n/locale";
 import { SETTING_DEFS, type SettingDef, type SettingKey } from "./definitions";
 import { settingName } from "./describe-setting";
+import type { MonacoSettingTable } from "./monaco-settings";
 import { SYNCED_KEYS } from "./settings";
 
 function valueSchema(def: SettingDef, locale: Locale) {
@@ -24,7 +25,8 @@ function valueSchema(def: SettingDef, locale: Locale) {
   }
 }
 
-export function settingsFileSchema(locale: Locale) {
+/** `monaco` は、パネルに無い設定。説明は Monaco のもので、英語だけ。 */
+export function settingsFileSchema(locale: Locale, monaco: MonacoSettingTable) {
   const property = (key: SettingKey) => {
     const def: SettingDef = SETTING_DEFS[key];
     return {
@@ -41,9 +43,10 @@ export function settingsFileSchema(locale: Locale) {
       allowComments: true,
       allowTrailingCommas: true,
       additionalProperties: false,
-      properties: Object.fromEntries(
-        SYNCED_KEYS.map((key) => [key, property(key)])
-      ),
+      properties: {
+        ...Object.fromEntries(SYNCED_KEYS.map((key) => [key, property(key)])),
+        ...Object.fromEntries(monaco),
+      },
     },
   };
 }

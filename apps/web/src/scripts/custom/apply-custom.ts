@@ -27,9 +27,12 @@ export class CustomStyle {
  *
  * モジュールとして読むので、名前がページのスクリプトとぶつからない。`/edit` の CSP が `blob:` を
  * 許しているときだけ動く。
+ *
+ * `p5stage` という名前で、いまのエディタを渡す。形は約束せず、予告なく変える (ADR 0073)。
  */
-export function runCustomScript(source: string): void {
+export function runCustomScript(source: string, p5stage: object): void {
   if (source.trim() === "") return;
+  Object.assign(window, { p5stage });
   const url = URL.createObjectURL(
     new Blob([source], { type: "text/javascript" })
   );

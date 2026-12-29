@@ -2,9 +2,10 @@
  * 作品に書いた CSS とスクリプトをエディタに当てる (#491 / ADR 0491)。
  *
  * 当てるのは 2 つ。本人の「backstage」という名前の作品 (全体) と、いま開いている作品 (個別) の、`editor.css`
- * と `editor.js`。全体の後に個別を重ねるので、同じ所を変えていれば個別が勝つ。
+ * と `editor.js`。全体の後に個別を重ねるので、同じ所を変えていれば個別が勝つ。`editor.json` のうち、パネルに
+ * 無い設定 (settings/monaco-settings.ts) もここから渡す。パネルの項目は settings/setting-layers.ts が持つ。
  *
- * - CSS はすぐ当てる。全体の分は端末に残し、次に開いたときはそれを先に出す
+ * - CSS と設定はすぐ当てる。全体の分は端末に残し、次に開いたときはそれを先に出す
  * - スクリプトは、この端末で本人が中身を見て動かすと答えたものだけを動かす。中身が 1 文字でも変われば
  *   尋ね直す。人の作品を派生したり、アカウントや Gist が乗っ取られたりしても、知らないコードが勝手に
  *   動かないようにするため
@@ -20,7 +21,8 @@ import {
 /** この端末に残すもの。 */
 export interface EditorSketchRecord {
   readonly userId: number;
-  /** 前に当てた、全体の CSS。 */
+  /** 前に当てた、全体の設定と CSS。 */
+  readonly settings: string;
   readonly css: string;
   /** 動かすと答えたスクリプト。新しいものほど後ろ。 */
   readonly approved: readonly string[];
@@ -64,6 +66,7 @@ export interface EditorSketchOptions {
   /** スクリプトを見せて、動かすかを尋ねる。 */
   ask(source: ScriptSource, script: string): Promise<boolean>;
   setCss(backstage: string, open: string): void;
+  setSettings(backstage: string, open: string): void;
   run(script: string): void;
   reload(): void;
   store(record: EditorSketchRecord | null): void;
@@ -115,7 +118,13 @@ export class EditorSketch {
     // 開いているなら、書いているそばから個別として当たる。
     if (this.backstageOpen || this.#answer?.sketchId === null)
       return EMPTY_EDITOR_FILES;
-    return this.#answer?.files ?? { css: this.#record?.css ?? "", script: "" };
+    return (
+      this.#answer?.files ?? {
+        settings: this.#record?.settings ?? "",
+        css: this.#record?.css ?? "",
+        script: "",
+      }
+    );
   }
 
   /** 全体に当てる作品を引き、動かすと答えてあるスクリプトを動かす。 */
@@ -144,10 +153,14 @@ export class EditorSketch {
     const backstage = this.#files("backstage");
     const open = this.#files("open");
     if (!safe && !this.#asking) this.#options.setCss(backstage.css, open.css);
-    const kept = this.backstageOpen ? open.css : backstage.css;
+    if (!safe) this.#options.setSettings(backstage.settings, open.settings);
+    const { settings, css } = this.backstageOpen ? open : backstage;
     // 今は読めないだけなら、前の分を残す。
-    if (this.#answer !== null && this.#record?.css !== kept)
-      this.#remember({ css: kept });
+    if (
+      this.#answer !== null &&
+      (this.#record?.css !== css || this.#record.settings !== settings)
+    )
+      this.#remember({ settings, css });
 
     this.#options.onView({
       openWaiting: this.#waits("open"),
@@ -231,6 +244,7 @@ export class EditorSketch {
     // ログインしていない間の答えは残さない。誰のものか決まらない。
     if (this.#answer === null) return;
     this.#setRecord({
+      settings: "",
       css: "",
       approved: [],
       declined: [],

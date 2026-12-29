@@ -36,13 +36,17 @@ describe("editor.json を読む", () => {
   "cursorColor": "#ABCDEF",
   "lineHeight": 99,
   "monaco": { "a": 1 },
+  "editor.minimap.enabled": true,
+  "editor.rulers": [80],
+  "editor.rulers": [100],
 }
 `)
     ).toEqual({
       values: { fontSize: 24, cursorColor: "#abcdef", lineHeight: 2 },
+      monaco: { "editor.minimap.enabled": true, "editor.rulers": [80] },
     });
     for (const empty of ["", "\n", "// まだ何も", "{}"])
-      expect(readSettingsFile(empty)).toEqual({ values: {} });
+      expect(readSettingsFile(empty)).toEqual({ values: {}, monaco: {} });
   });
 
   it("読めなければ、その行を返す", () => {
@@ -99,6 +103,7 @@ describe("editor.json を書き換える", () => {
       expect(writeSettings(empty, { fontSize: undefined })).toBe(empty);
       expect(readSettingsFile(writeSettings(empty, { fontSize: 24 }))).toEqual({
         values: { fontSize: 24 },
+        monaco: {},
       });
     }
   });
@@ -235,12 +240,14 @@ describe("backstage の editor.json", () => {
     editor.layers.receive({ ...DEFAULT_SETTINGS, fontSize: 24 });
     expect(readSettingsFile(editor.file ?? "")).toEqual({
       values: { fontSize: 24 },
+      monaco: {},
     });
     editor.edit(null);
     editor.edit("");
     expect(editor.layers.all.fontSize).toBe(24);
     expect(readSettingsFile(editor.file ?? "")).toEqual({
       values: { fontSize: 24 },
+      monaco: {},
     });
   });
 
@@ -351,8 +358,12 @@ describe("どの段として扱うか", () => {
 });
 
 it("補完の表は、ファイルに書ける項目をすべて説明する", () => {
-  const { properties } = settingsFileSchema("ja").schema;
+  const { properties } = settingsFileSchema(
+    "ja",
+    new Map([["editor.rulers", { type: "array" }]])
+  ).schema;
   expect(properties).not.toHaveProperty("layout");
+  expect(properties).toHaveProperty(["editor.rulers"], { type: "array" });
   expect(properties.fontSize).toMatchObject({
     type: "number",
     description: expect.stringMatching(/./) as unknown,

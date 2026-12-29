@@ -46,6 +46,8 @@ export const CODE_MUTED = "AAAAA4";
 /** 全テーマ共通の色 (墨の影)。背景の透明はここで担保する。 */
 const TRANSPARENT_COLORS: Readonly<Record<string, string>> = {
   "editor.background": "#00000000",
+  // `editor.json` で出したミニマップも、作品を塗りつぶさない。決めないと黒い帯になる。
+  "minimap.background": "#00000000",
   // 行番号は本文と同じ墨の影で読ませるので、テーマを問わず影の上で読める色にそろえる。
   "editorLineNumber.foreground": `#${CODE_MUTED}`,
   "editorLineNumber.activeForeground": "#F2F2EE",

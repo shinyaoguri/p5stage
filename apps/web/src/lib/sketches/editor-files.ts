@@ -21,14 +21,20 @@ export const isBackstageTitle = (title: string): boolean =>
   title.trim().toLowerCase() === BACKSTAGE_TITLE;
 
 export interface EditorFiles {
+  readonly settings: string;
   readonly css: string;
   readonly script: string;
 }
 
-export const EMPTY_EDITOR_FILES: EditorFiles = { css: "", script: "" };
+export const EMPTY_EDITOR_FILES: EditorFiles = {
+  settings: "",
+  css: "",
+  script: "",
+};
 
 export function readEditorFiles(files: SketchFiles): EditorFiles {
   return {
+    settings: files[EDITOR_SETTINGS_FILE] ?? "",
     css: files[EDITOR_CSS_FILE] ?? "",
     script: files[EDITOR_SCRIPT_FILE] ?? "",
   };
@@ -42,7 +48,11 @@ export const BACKSTAGE_TEMPLATE: SketchFiles = {
   text-shadow: 0 0 12px #ff78a0;
 }
 `,
-  [EDITOR_SCRIPT_FILE]: `// document.title = "My editor";
+  [EDITOR_SCRIPT_FILE]: `// Alt+N types noise(). p5stage.editor is the Monaco editor.
+// const { editor, monaco } = p5stage;
+// editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.KeyN, () => {
+//   editor.trigger("", "type", { text: "noise()" });
+// });
 `,
   ...DEFAULT_SKETCH_FILES,
 };

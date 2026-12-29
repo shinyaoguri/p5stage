@@ -386,6 +386,8 @@ const presencePingMs = presenceTiming(
     settingsFileRole,
     type OpenedPlace,
   } from "../scripts/settings/settings-file-link";
+  import { MonacoLayers } from "../scripts/settings/monaco-settings";
+  import { MONACO_SETTINGS } from "../scripts/editor/monaco-setting-table";
   import { settingsFileSchema } from "../scripts/settings/settings-schema";
   import { mountFullscreenButton } from "../scripts/ui/fullscreen-button";
   import { Inspector } from "../scripts/editor/inspector";
@@ -1312,7 +1314,7 @@ const presencePingMs = presenceTiming(
           : start.activeFile,
       settings,
       ...(customizable && {
-        jsonSchemas: [settingsFileSchema(pageLocale())],
+        jsonSchemas: [settingsFileSchema(pageLocale(), MONACO_SETTINGS)],
       }),
       // 既定の配色の影と構文色はサイトのテーマに従う (ADR 1298)。選び直しは下で受け取る。
       ground: currentGround(),
@@ -2566,6 +2568,7 @@ const presencePingMs = presenceTiming(
         if (used !== null && used !== id) return t.backstageOther;
         return id === null ? t.backstageCreating : t.backstageAll;
       };
+      const monacoLayers = new MonacoLayers();
       const backstage = new EditorSketch({
         safe: safeMode,
         record: editorRecord,
@@ -2591,7 +2594,11 @@ const presencePingMs = presenceTiming(
             danger: true,
           }),
         setCss: (all, open) => editorStyle?.set(all, open),
-        run: runCustomScript,
+        setSettings: (all, open) => {
+          const values = monacoLayers.set(all, open);
+          if (values !== null) editor.applyMonacoSettings(values);
+        },
+        run: (script) => runCustomScript(script, editor.forScripts),
         reload: () => leaveAfterFlush(window.location, null),
         store: saveRecord,
         onView: ({ openWaiting, notify, active }) => {
