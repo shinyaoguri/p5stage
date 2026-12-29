@@ -25,6 +25,7 @@ import {
   WORK_PARAM,
 } from "../../lib/cast/collection";
 import { onlyInBeta } from "../../lib/release/access";
+import { BETA_OPEN } from "../../lib/release/beta-open";
 import { isSketchId } from "../../lib/sketches/id";
 import { castMessages } from "../../lib/i18n/cast";
 import { localePath } from "../../lib/i18n/locale";
@@ -45,7 +46,7 @@ const t = castMessages(Astro.locals.locale);
 const closed = Astro.locals.castClosed === true;
 /** 本番ではまだ使えないとき、Beta の同じ画面 (#1168)。 */
 const beta =
-  closed && onlyInBeta(Astro.request, "castPerforming")
+  BETA_OPEN && closed && onlyInBeta(Astro.request, "castPerforming")
     ? environmentOrigins("beta").PUBLIC_CAST_ORIGIN +
       localePath(Astro.locals.localeBase, "/") +
       Astro.url.search

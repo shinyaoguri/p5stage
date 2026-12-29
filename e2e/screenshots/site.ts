@@ -541,9 +541,7 @@ function scenes(): void {
     await settle(page);
     await page.screenshot({ path: shotPath("needs-beta-sketch.png") });
     await page.goto("/edit?sketch=E2ENeedsBeta0001");
-    await expect(
-      page.getByRole("button", { name: "Beta で開く" })
-    ).toBeVisible();
+    await expect(page.locator(".monaco-editor").first()).toBeVisible();
     await settle(page);
     await page.screenshot({ path: shotPath("needs-beta-editor.png") });
     await page.goto("/stages/e2ee0000-0000-4000-8000-000000000001");

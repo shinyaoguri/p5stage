@@ -37,8 +37,8 @@ Dev の本体は、`apps/web/wrangler.dev.jsonc` の `DEVELOPER_GITHUB_IDS`（Gi
 模型の設定 (JSON) と各 GLB をダウンロードできることを確認する。編集中に保存を
 拒否された場合は、画面を閉じる前に「ダウンロード」から保存できていない設定と素材を保存する。
 本番に置くのはスケッチを書いて共有する部分だけで、ライブ・スタジオ・ステージ・Cast などは Beta に置く (#1168、
-[ADR 1136 の追記](decisions/1136-open-beta.md))。**この範囲を本番へ昇格する前に、Beta を開放する** (#1141)。
-本番で閉じた画面の URL は 404 のまま、Beta の同じ画面への入口を出す。
+[ADR 1136 の追記](decisions/1136-open-beta.md))。Beta だけの機能は、作り込みが済むまで
+開発者だけで使う (#1604)。本番で閉じた画面の URL は 404 にし、Beta を開放した後だけ、Beta の同じ画面への入口を出す。
 Dev のデータはほかの環境に引き継がれない。Beta は本番と同じデータを扱う (ADR 1214)。
 消すと同じ画面から元に戻せない操作 (作品の削除など) は、Beta では受け付けない (#1235)。Beta にしか無い機能
 (スタジオなど) の削除は受け付ける (#1168)。
@@ -329,7 +329,8 @@ Cloudflare のボット対策が Actions からの接続を止めるため (#120
 - 実行 iframe・素材・Cast が Beta のホストだけを使う。戻せない操作は本番へ案内される
 - 本番の表示・保存・ログインが変わらない
 
-**開放する。** `apps/web/wrangler.beta.jsonc` の `BETA_OPEN` を `"true"` にする PR を出し、その版を Beta に配る。
+**開放する。** `apps/web/wrangler.beta.jsonc` の `BETA_OPEN` を `"true"` に、`lib/release/beta-open.ts` の `BETA_OPEN` を
+`true` にする PR を出し、その版を Beta に配る。本番から Beta への案内は、その版を昇格すると出る (#1604)。
 それまでは `DEVELOPER_GITHUB_IDS` に載る開発者だけが使える。Dev と同じ指定にそろえる。
 
 ルートの変更を自動で反映しないことと、版をブラウザで確かめることは、上の Dev と同じ。

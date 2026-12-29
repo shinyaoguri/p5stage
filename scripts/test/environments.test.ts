@@ -6,6 +6,11 @@ import {
   checkDeploymentBranch,
   checkRelease,
 } from "../environments.ts";
+import { BETA_OPEN } from "../../apps/web/src/lib/release/beta-open.ts";
+
+it("Beta を開放する設定と、本番から Beta へ案内するかが食い違わない (#1604)", () => {
+  expect(readEnvironments().beta.web.vars.BETA_OPEN).toBe(String(BETA_OPEN));
+});
 
 it("Dev の配信は main ブランチ 1 件だけを許し、同名のタグや追加の規則も断る", () => {
   const env = {

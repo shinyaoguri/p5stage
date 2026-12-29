@@ -6,12 +6,22 @@
  * いない** (`apps/web/test/beta-writes.test.ts` が見る)。本物の Beta と本番へは何も送らない。
  */
 
-import type { Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
+import { BETA_OPEN } from "../apps/web/src/lib/release/beta-open";
 import { WEB_ORIGIN } from "./origins";
 
 export const BETA_ORIGIN = "https://beta.p5stage.org";
 export const PRODUCTION_ORIGIN = "https://p5stage.org";
+
+/** Beta への案内のリンク。開放するまでは出さない (#1604)。 */
+export async function expectBetaLink(
+  link: Locator,
+  href: string
+): Promise<void> {
+  if (BETA_OPEN) await expect(link).toHaveAttribute("href", href);
+  else await expect(link).toHaveCount(0);
+}
 
 /**
  * `writes` には、Beta の画面から来た書き込みが `<メソッド> <パス>` で溜まる。`close()` の後は、閉じた

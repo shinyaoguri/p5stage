@@ -20,7 +20,7 @@ import { betaUrl } from "../lib/release/beta-url";
 export const prerender = false;
 
 const t = browseMessages(Astro.locals.locale);
-/** 本番にまだ無い機能の URL なら、Beta の同じ画面 (#1168)。 */
+/** 本番にまだ無い機能の URL なら、Beta の同じ画面 (#1168)。Beta を開放するまでは出さない。 */
 const beta = betaOnlyPage(Astro.request, Astro.url.pathname)
   ? betaUrl(Astro.url.href, Astro.locals.localeBase)
   : null;
