@@ -6,7 +6,9 @@ import {
   stacked,
   type Panel,
 } from "../../lib/stages/display-row";
-import type { Vec3 } from "../../lib/stages/model";
+import { projected, type Vec3 } from "../../lib/stages/model";
+import { cornersOf, standing } from "../../lib/stages/venue-fit";
+import { facesIn, litOutline, type Thing } from "../../lib/stages/venue-things";
 import { opticsOf } from "../../lib/stages/venue-view";
 
 const cm = (metres: number) => `${Math.round(metres * 1000) / 10} cm`;
@@ -16,7 +18,8 @@ export function venuePicture(
   panels: readonly Panel[],
   selected: number,
   view: { width: number; height: number },
-  person: string
+  person: string,
+  numberOf: (code: string) => number
 ): string {
   const solids = solidsOf(panels);
   const shift = solids[0]!.pos[0];
@@ -100,7 +103,7 @@ export function venuePicture(
       return (
         `<polygon class="shape" data-pick="${i}"${i === selected ? " data-on" : ""} points="${points}"/>` +
         (middle
-          ? `<text class="number" style="font-size:${size.toFixed(0)}px" x="${middle[0]}" y="${middle[1]! + size / 3}">${i + 1}</text>`
+          ? `<text class="number" style="font-size:${size.toFixed(0)}px" x="${middle[0]}" y="${middle[1]! + size / 3}">${numberOf(panels[i]!.code)}</text>`
           : "")
       );
     })
@@ -110,7 +113,28 @@ export function venuePicture(
   const me = panels[selected]!;
   const b = boxes[selected]!;
   const x = spots[selected]!.x;
-  let sizes = text(at(x, b.top), cm(me.width), "", -8);
+  // 平らな面に重ねた所は、光が 2 台から当たる。
+  const laps = boxes.flatMap((a, i) =>
+    boxes.slice(0, i).flatMap((o, k) => {
+      const [left, right] = [
+        Math.max(a.left, o.left),
+        Math.min(a.right, o.right),
+      ];
+      const [low, high] = [
+        Math.max(a.bottom, o.bottom),
+        Math.min(a.top, o.top),
+      ];
+      return projected(panels[i]!) &&
+        projected(panels[k]!) &&
+        left < right &&
+        low < high
+        ? [
+            `<polygon class="lap" points="${[at(left, high), at(right, high), at(right, low), at(left, low)].join(" ")}"/>`,
+          ]
+        : [];
+    })
+  );
+  let sizes = laps.join("") + text(at(x, b.top), cm(me.width), "", -8);
   if (b.bottom > 0 && !(selected && me.side === "above"))
     sizes +=
       line([x, 0, 0], [x, b.bottom, 0], "size") +
@@ -130,31 +154,50 @@ export function venuePicture(
     sizes +=
       line(from, to, "size") +
       (stacked(me)
-        ? text(at(b.right + 0.2, (from[1] + to[1]) / 2), cm(me.gap), "", 4)
-        : text(at((from[0] + to[0]) / 2, y - 0.03), cm(me.gap), "", 18));
+        ? text(
+            at(b.right + 0.2, (from[1] + to[1]) / 2),
+            cm(Math.abs(me.gap)),
+            "",
+            4
+          )
+        : text(
+            at((from[0] + to[0]) / 2, y - 0.03),
+            cm(Math.abs(me.gap)),
+            "",
+            18
+          ));
   }
   return `<svg viewBox="0 0 ${view.width} ${view.height}" aria-hidden="true">${floor}${figure}${shapes}${sizes}</svg>`;
 }
 
-/** 物の輪郭とプロジェクタの、右の手前の上から見た略図。 */
+/** 物とプロジェクタの略図を見る向き (ラジアン)。初めは、右の手前の上から。 */
+export const FIRST_LOOK = { yaw: 0.46, pitch: 0.38 };
+/** 物とプロジェクタの略図。 */
 export function thingsPicture(
-  things: readonly { name: string; lines: [Vec3, Vec3][]; on: boolean }[],
+  things: readonly { name: string; thing: Thing; on: boolean }[],
   lamps: readonly { label: string; optics: Optics }[],
-  view: { width: number; height: number }
+  view: { width: number; height: number },
+  look: typeof FIRST_LOOK
 ): string {
+  const all = things.map(({ thing }) => thing);
+  const drawn = things.map((x) => ({ ...x, faces: facesIn(x.thing, all) }));
   const points = [
-    ...things.flatMap((thing) => thing.lines.flat()),
+    ...drawn.flatMap(({ faces }) => faces.flat()),
     ...lamps.map(({ optics }) => optics.pos),
   ];
   const ends = ([0, 1, 2] as const).map((k) => {
-    const all = points.map((p) => p[k]);
-    return [k === 1 ? 0 : Math.min(...all), Math.max(...all)] as const;
+    const list = points.map((p) => p[k]);
+    return [Math.min(...list), Math.max(...list)] as const;
   });
   const target = ends.map(([a, b]) => (a + b) / 2) as Vec3;
   const size = Math.max(1, Math.hypot(...ends.map(([a, b]) => b - a)));
   const eye = (far: number): Optics =>
     opticsOf({
-      pos: [target[0] + far * 0.5, target[1] + far * 0.45, target[2] + far],
+      pos: [
+        target[0] + far * Math.sin(look.yaw) * Math.cos(look.pitch),
+        target[1] + far * Math.sin(look.pitch),
+        target[2] + far * Math.cos(look.yaw) * Math.cos(look.pitch),
+      ],
       target,
       throwRatio: 1.4,
       mount: "",
@@ -173,7 +216,7 @@ export function thingsPicture(
       );
     });
   // 全部が収まるまで、少しずつ下がる。
-  let far = size * 0.6;
+  let far = size * 0.35;
   while (!fits(eye(far)) && far < size * 20) far *= 1.08;
   const camera = eye(far);
   const at = (p: Vec3) =>
@@ -184,11 +227,35 @@ export function thingsPicture(
       ? `<line class="${name}" x1="${from[0]}" y1="${from[1]}" x2="${to[0]}" y2="${to[1]}"/>`
       : "";
   };
-  const text = (p: Vec3, words: string, dy: number) => {
-    const px = at(p);
-    return px
-      ? `<text x="${px[0]}" y="${px[1]! + dy}">${escaped(words)}</text>`
-      : "";
+  // 名前は、プロジェクタの印とほかの名前に重ならなくなるまで、物の上端から上へ逃がす。
+  const taken = lamps.flatMap(({ optics }) => {
+    const px = at(optics.pos);
+    return px ? [{ x: px[0]!, y: px[1]!, w: 24, h: 24 }] : [];
+  });
+  const text = (corners: readonly Vec3[], words: string) => {
+    const seen = corners.flatMap((p) => {
+      const px = at(p);
+      return px ? [px] : [];
+    });
+    if (!seen.length) return "";
+    const [left, right] = [Math.min, Math.max].map((pick) =>
+      pick(...seen.map((px) => px[0]!))
+    );
+    const top = Math.min(...seen.map((px) => px[1]!));
+    const w = [...words].reduce(
+      (sum, c) => sum + (c.charCodeAt(0) > 255 ? 12 : 7.5),
+      4
+    );
+    const box = { x: (left! + right!) / 2, y: top - 12, w, h: 15 };
+    const hit = () =>
+      taken.some(
+        (o) =>
+          Math.abs(o.x - box.x) < (o.w + box.w) / 2 &&
+          Math.abs(o.y - box.y) < (o.h + box.h) / 2
+      );
+    while (hit() && box.y > 8) box.y -= 4;
+    taken.push(box);
+    return `<text x="${box.x}" y="${box.y + 4}">${escaped(words)}</text>`;
   };
   const [west, east] = [
     Math.floor(ends[0]![0]) - 1,
@@ -202,21 +269,37 @@ export function thingsPicture(
     floor += line([x, 0, back], [x, 0, front], "floor");
   for (let z = back; z <= front; z += step)
     floor += line([west, 0, z], [east, 0, z], "floor");
-  const shapes = things
-    .map(({ name, lines, on }) => {
-      const top = lines.flat().reduce((a, b) => (b[1] > a[1] ? b : a));
-      const middle = lines
-        .flat()
-        .reduce((sum, p) => [sum[0] + p[0], 0, sum[2] + p[2]] as Vec3, [
-          0, 0, 0,
-        ] as Vec3)
-        .map((n) => n / (lines.length * 2)) as Vec3;
+  const fills = drawn.flatMap(({ thing, faces }) =>
+    faces.map((face, i) => {
+      const px = face.map(at);
+      if (px.some((p) => !p)) return "";
+      // 机の面は、床までの脚を添えて高さを見せる。
+      const desk = thing.piece.kind === "corner" && i === faces.length - 1;
       return (
-        lines.map(([a, b]) => line(a, b, on ? "edge on" : "edge")).join("") +
-        text([middle[0], top[1], middle[2]], name, -8)
+        `<polygon class="${desk ? "face desk" : "face"}" points="${px.join(" ")}"/>` +
+        (desk && thing.piece.base > 0.02
+          ? face.map((p) => line(p, [p[0], 0, p[2]], "leg")).join("")
+          : "")
       );
     })
-    .join("");
+  );
+  const shapes =
+    fills.join("") +
+    drawn
+      .map(({ thing, on }) =>
+        litOutline(camera.pos, thing, all)
+          .map(([a, b]) => line(a, b, on ? "edge on" : "edge"))
+          .join("")
+      )
+      .join("") +
+    drawn
+      .map(({ thing, name }) =>
+        text(
+          cornersOf(thing.piece).map((c) => standing(thing.spot!, c)),
+          name
+        )
+      )
+      .join("");
   const lights = lamps
     .map(({ label, optics }) => {
       const px = at(optics.pos);

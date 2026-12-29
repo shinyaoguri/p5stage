@@ -10,12 +10,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   appendHead,
+  neighborMilestone,
   prependOlder,
   REVISION_CACHE_MAX_ENTRIES,
   revisionBytes,
   RevisionCache,
   revisionFromSearch,
   scrubPosition,
+  scrubTicks,
   scrubTimeline,
   scrubUrl,
   type ScrubEntry,
@@ -77,7 +79,7 @@ describe("appendHead", () => {
   });
 
   it("上限を超えたら古い方から落とす", () => {
-    const next = appendHead([entry(A, 1), entry(B, 2)], entry(C, 3), 2);
+    const next = appendHead([entry(A, 1), entry(B, 2)], entry(C, 3), null, 2);
     expect(next.map((item) => item.revision)).toEqual([B, C]);
   });
 
@@ -98,6 +100,62 @@ describe("appendHead", () => {
     const next = appendHead(timeline, entry(sha(999), 999));
     expect(next.length).toBe(REVISION_LIST_LIMIT + 6);
     expect(next[0]?.revision).toBe(sha(0));
+  });
+});
+
+describe("appendHead (見ている版 — #915)", () => {
+  const full = Array.from({ length: REVISION_LIST_LIMIT }, (_, i) =>
+    entry(sha(i), i)
+  );
+
+  it("左端の版を見ている間は、保存の知らせで落とさない", () => {
+    const next = appendHead(full, entry(sha(999), 999), sha(0));
+    expect(next[0]?.revision).toBe(sha(0));
+    expect(next.length).toBe(REVISION_LIST_LIMIT + 1);
+  });
+
+  it("見ている版より古い分だけを落とす", () => {
+    const next = appendHead(full, entry(sha(999), 999), sha(5));
+    expect(next[0]?.revision).toBe(sha(1));
+    expect(next.length).toBe(REVISION_LIST_LIMIT);
+  });
+});
+
+describe("neighborMilestone (#915)", () => {
+  const end = (revision: string, at: number): ScrubEntry => ({
+    ...entry(revision, at),
+    sessionEnd: true,
+  });
+  const none = new Set<string>();
+
+  it("編集の回の終わりと最新へ、1 つずつ飛ぶ", () => {
+    const timeline = [entry(A, 1), end(B, 2), entry(C, 3), entry(D, 4)];
+    expect(neighborMilestone(timeline, none, 3, -1)).toBe(1);
+    expect(neighborMilestone(timeline, none, 2, -1)).toBe(1);
+    expect(neighborMilestone(timeline, none, 0, 1)).toBe(1);
+    // 右端は印が無くても節目 (最新)。
+    expect(neighborMilestone(timeline, none, 1, 1)).toBe(3);
+  });
+
+  it("提出した版にも止まる", () => {
+    const timeline = [entry(A, 1), entry(B, 2), entry(C, 3), entry(D, 4)];
+    expect(neighborMilestone(timeline, new Set([C]), 3, -1)).toBe(2);
+    expect(neighborMilestone(timeline, new Set([C]), 0, 1)).toBe(2);
+  });
+
+  it("並んでいる中に無ければ null。今いる節目には止まらない", () => {
+    const timeline = [entry(A, 1), end(B, 2), entry(C, 3)];
+    expect(neighborMilestone(timeline, none, 1, -1)).toBe(null);
+    expect(neighborMilestone(timeline, none, 2, 1)).toBe(null);
+    // 並んでいない版の提出は、数えない。
+    expect(neighborMilestone(timeline, new Set([D]), 1, -1)).toBe(null);
+  });
+
+  it("720 版あっても 1 回で前の節目に着く", () => {
+    const timeline = Array.from({ length: 720 }, (_, i) =>
+      i === 12 ? end(sha(i), i) : entry(sha(i), i)
+    );
+    expect(neighborMilestone(timeline, none, 719, -1)).toBe(12);
   });
 });
 
@@ -467,5 +525,36 @@ describe("revisionBytes", () => {
       (9 + 3 + 4 + 1) * 2
     );
     expect(revisionBytes({})).toBe(0);
+  });
+});
+
+describe("scrubTicks (#914)", () => {
+  it("60 件までは版ごとに 1 本", () => {
+    expect(scrubTicks(5).map((tick) => tick.position)).toEqual([
+      0, 0.25, 0.5, 0.75, 1,
+    ]);
+    expect(scrubTicks(60)).toHaveLength(60);
+  });
+
+  it("長い並びでは間引き、両端は残す", () => {
+    const ticks = scrubTicks(720);
+    expect(ticks).toHaveLength(60);
+    expect(ticks[0]?.position).toBe(0);
+    expect(ticks.at(-1)?.position).toBe(1);
+  });
+
+  it("編集の回の境目は、同じ位置の目盛りに代えて 1 本だけ描く (#1511)", () => {
+    expect(scrubTicks(5, [2])).toEqual([
+      { position: 0, sessionEnd: false },
+      { position: 0.25, sessionEnd: false },
+      { position: 0.5, sessionEnd: true },
+      { position: 0.75, sessionEnd: false },
+      { position: 1, sessionEnd: false },
+    ]);
+  });
+
+  it("長い並びでも、境目は間引かずにその版の位置へ描く (#1511)", () => {
+    const ends = scrubTicks(720, [100, 401]).filter((tick) => tick.sessionEnd);
+    expect(ends.map((tick) => tick.position)).toEqual([100 / 719, 401 / 719]);
   });
 });

@@ -1,6 +1,6 @@
 /** 画面の証跡: 見本帳 /design (部品と試行)。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { openDesignMenu } from "../shot-scenes";
 import { WEB_ORIGIN } from "../origins";
@@ -11,6 +11,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { test } from "./steady";
 import { setTheme } from "../theme";
 
 const SHOTS = [

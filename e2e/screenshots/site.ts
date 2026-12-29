@@ -1,6 +1,6 @@
 /** 画面の証跡: 画面をまたぐもの (配色・遷移・ダイアログ・更新の札) と、ほかの単独のページ。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { BETA_ORIGIN, serveAsBeta } from "../beta-origin";
 import { FAKE_VIEWER } from "../fake-github/viewer";
@@ -26,6 +26,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { test } from "./steady";
 import { pickTheme, setTheme, themePanel } from "../theme";
 
 const SHOTS = [

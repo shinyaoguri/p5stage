@@ -32,6 +32,7 @@ import {
   isModerationHold,
   type StudioReportSubject,
 } from "../moderation/report";
+import { notHiddenSql } from "../sketches/hidden-sessions";
 import { notReplacedSql, replacementSql } from "../sketches/revision-aliases";
 import type { RevisionEntry } from "../sketches/revision-log";
 import type { SketchWithOwner } from "../sketches/sketch";
@@ -70,6 +71,12 @@ import type {
   JoinPolicy,
   RemovedMember,
 } from "./studio";
+import {
+  SUBMISSION_LIMIT,
+  type Submission,
+  type SubmissionCollection,
+  type SubmissionPerson,
+} from "./submissions";
 import type { EntryArrangement, ShowChange } from "./input";
 
 interface StudioRow {
@@ -1146,8 +1153,8 @@ export async function createCollection(
       `INSERT INTO studio_collections
          (id, studio_id, title, description, position, deadline_at, draft, hosts_only,
           template_sketch_id, opens_at, close_at_deadline, entry_limit, public_only, share_work,
-          stage_id, play_seconds, created_at, updated_at)
-       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          stage_id, play_seconds, shown_at, created_at, updated_at)
+       SELECT ?, ?, ?, ?, next, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          FROM (SELECT COALESCE(MAX(position) + 1, 0) AS next
                  FROM studio_collections WHERE studio_id = ?)
         WHERE ${IS_HOST} AND ${CREATION_COUNTS.collection} < ?
@@ -1169,6 +1176,7 @@ export async function createCollection(
       input.shareWork ? 1 : 0,
       input.stageId ?? null,
       input.playSeconds ?? null,
+      input.draft ? null : now,
       now,
       now,
       studioId,
@@ -1208,6 +1216,8 @@ export async function updateCollection(
               template_sketch_id = ?, opens_at = ?, close_at_deadline = ?, entry_limit = ?,
               public_only = ?, share_work = ?,
               stage_id = CASE WHEN ? THEN stage_id ELSE ? END,
+              shown_at = CASE WHEN draft = 1 AND ? = 0 THEN COALESCE(shown_at, ?)
+                              ELSE shown_at END,
               play_seconds = ?, updated_at = ?
         WHERE id = ? AND studio_id = ? AND ${IS_HOST}`
     )
@@ -1226,6 +1236,9 @@ export async function updateCollection(
       // 送られていなければ、今の指定を保つ (#1432)。
       input.stageId === undefined ? 1 : 0,
       input.stageId ?? null,
+      // 準備中を外した時刻 (#1558)。見えていたものを直しても、見せ直しても変えない。
+      input.draft ? 1 : 0,
+      now,
       input.playSeconds ?? null,
       now,
       collectionId,
@@ -2176,6 +2189,114 @@ export async function loadStudioPage(
   };
 }
 
+/** スタジオの提出状況 (#1333 / ADR 1333)。主催だけが読む。 */
+export interface StudioSubmissions {
+  readonly studio: Studio;
+  /** 準備中を除いたコレクション。並びの順。 */
+  readonly collections: readonly SubmissionCollection[];
+  /** 今のメンバー (主催を除く)。 */
+  readonly members: readonly SubmissionPerson[];
+  readonly submissions: readonly Submission[];
+  /** `SUBMISSION_LIMIT` を超えたので、新しいものだけを返した。 */
+  readonly truncated: boolean;
+}
+
+/**
+ * スタジオの提出状況を読む。主催でなければ null — 呼び出し側は 404 に倒す。
+ *
+ * 準備中のコレクションにはメンバーが出せないので入れない。主催のピックと、削除した作品
+ * (tombstone) は提出に数えない。外れた人の提出は、名前なしで返す (名前は所属の行と一緒に
+ * 消えている — ADR 0082 の決定 4)。
+ */
+export async function loadStudioSubmissions(
+  db: D1Database,
+  studioId: string,
+  viewerId: number
+): Promise<StudioSubmissions | null> {
+  const head = await db
+    .prepare(
+      `SELECT ${STUDIO_COLUMNS} FROM studios st WHERE st.id = ? AND ${IS_HOST}`
+    )
+    .bind(studioId, studioId, viewerId)
+    .first<StudioRow>();
+  if (head === null) return null;
+
+  const [collections, members, entries] = await db.batch<unknown>([
+    db
+      .prepare(
+        `SELECT id, title, deadline_at FROM studio_collections
+          WHERE studio_id = ? AND draft = 0 ORDER BY position, id`
+      )
+      .bind(studioId),
+    db
+      .prepare(
+        `SELECT m.user_id, u.login, m.display_name, 1 AS belongs FROM studio_members m
+           JOIN users u ON u.id = m.user_id
+          WHERE m.studio_id = ? AND m.role = 'member'`
+      )
+      .bind(studioId),
+    db
+      .prepare(
+        `SELECT e.collection_id, e.sketch_id, e.added_at, s.title,
+                e.added_by AS user_id, u.login, m.display_name,
+                m.user_id IS NOT NULL AS belongs
+           FROM studio_collections c
+           JOIN studio_entries e ON e.collection_id = c.id
+           JOIN sketches s ON s.id = e.sketch_id
+           JOIN users u ON u.id = e.added_by
+           LEFT JOIN studio_members m
+             ON m.studio_id = c.studio_id AND m.user_id = e.added_by
+          WHERE c.studio_id = ? AND c.draft = 0 AND e.kind = 'entry'
+            AND s.deleted_at IS NULL
+          ORDER BY e.added_at DESC, e.sketch_id LIMIT ?`
+      )
+      .bind(studioId, SUBMISSION_LIMIT + 1),
+  ]);
+
+  interface PersonRow {
+    readonly user_id: number;
+    readonly login: string;
+    readonly display_name: string | null;
+    readonly belongs: number;
+  }
+  const toPerson = (row: PersonRow): SubmissionPerson => ({
+    userId: row.user_id,
+    login: row.login,
+    name: row.display_name,
+    belongs: row.belongs === 1,
+  });
+  const entryRows = (entries?.results ?? []) as (PersonRow & {
+    readonly collection_id: string;
+    readonly sketch_id: string;
+    readonly added_at: number;
+    readonly title: string;
+  })[];
+
+  return {
+    studio: toStudio(head),
+    collections: (
+      (collections?.results ?? []) as {
+        readonly id: string;
+        readonly title: string;
+        readonly deadline_at: number | null;
+      }[]
+    ).map((row) => ({
+      id: row.id,
+      title: row.title,
+      deadlineAt: row.deadline_at,
+    })),
+    members: ((members?.results ?? []) as PersonRow[]).map(toPerson),
+    submissions: entryRows.slice(0, SUBMISSION_LIMIT).map((row) => ({
+      collectionId: row.collection_id,
+      person: toPerson(row),
+      sketchId: row.sketch_id,
+      title: row.title,
+      addedAt: row.added_at,
+    })),
+    truncated: entryRows.length > SUBMISSION_LIMIT,
+  };
+}
+
 /** 進み具合に並べる作品の数。作品ごとに版の一覧を引くので、問い合わせの数に上限を置く。 */
 export const PROGRESS_ENTRY_LIMIT = 100;
 
@@ -2299,16 +2420,20 @@ export async function loadCollectionProgress(
           withGist.map((row) =>
             db
               .prepare(
-                // 付け直された旧い版は並べない (#1183)。出した版だけは、提出の印を付ける行として残す。
+                // 付け直された旧い版 (#1183) と、引っ込めた回の版 (#1499) は並べない。出した版だけは、
+                // 提出の印を付ける行として残す。
                 `SELECT revision, created_at FROM gist_revisions
-                  WHERE gist_id = ?
-                    AND (revision = ? OR ${notReplacedSql("gist_revisions")})
-                  ORDER BY created_at DESC LIMIT ?`
+                  WHERE gist_id = ?1
+                    AND (revision = ?2
+                         OR (${notReplacedSql("gist_revisions")}
+                             AND ${notHiddenSql("?4", "gist_revisions.revision", "gist_revisions.created_at")}))
+                  ORDER BY created_at DESC LIMIT ?3`
               )
               .bind(
                 row.gist_id,
                 row.entry_added_revision,
-                options.revisionLimit
+                options.revisionLimit,
+                row.id
               )
           )
         );

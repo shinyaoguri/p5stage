@@ -81,6 +81,7 @@ async function send(
 
 const PRODUCTION_ONLY = [
   "DELETE /api/assets/[sha256]",
+  "DELETE /api/collections/[id]",
   "DELETE /api/research/log",
   "DELETE /api/sketches/[id]",
   "DELETE /api/studios/[id]",

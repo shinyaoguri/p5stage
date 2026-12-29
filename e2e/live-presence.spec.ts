@@ -115,10 +115,10 @@ function broadcastState(page: Page) {
 async function openRawAuthorSocket(
   page: Page,
   id: string,
-  options: { live?: boolean } = {}
+  options: { live?: boolean; pingSeconds?: number } = {}
 ): Promise<void> {
   await page.evaluate(
-    ({ url, live }) => {
+    ({ url, live, pingSeconds }) => {
       const state: { opened: boolean; code: number | null } = {
         opened: false,
         code: null,
@@ -128,6 +128,9 @@ async function openRawAuthorSocket(
       socket.addEventListener("open", () => {
         state.opened = true;
         if (live) socket.send(JSON.stringify({ type: "live", on: true }));
+        if (pingSeconds) {
+          setInterval(() => socket.send("ping"), pingSeconds * 1000);
+        }
       });
       socket.addEventListener("close", (event) => {
         state.code = event.code;
@@ -136,6 +139,7 @@ async function openRawAuthorSocket(
     {
       url: `${WEB_ORIGIN.replace(/^http/, "ws")}/api/sketches/${id}/live/author`,
       live: options.live ?? false,
+      pingSeconds: options.pingSeconds ?? 0,
     }
   );
 }
@@ -407,7 +411,11 @@ test.describe("ライブ中 (作者の接続)", () => {
     // フラグを立てない (ADR 0011)。
     const probe = await context.newPage();
     await probe.goto("/");
-    await openRawAuthorSocket(probe, id, { live: true });
+    // 生存確認を送らないと、待つ間に失効 (3 回ぶん) して閉じられることがある。
+    await openRawAuthorSocket(probe, id, {
+      live: true,
+      pingSeconds: PING_SECONDS,
+    });
     await expect
       .poll(async () => (await rawSocketState(probe)).opened)
       .toBe(true);

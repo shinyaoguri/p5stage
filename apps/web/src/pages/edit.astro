@@ -13,6 +13,9 @@ import { configuredAssetsOrigin } from "../lib/assets/delivery-origin";
 import { castEntryOrigin } from "../lib/cast/release";
 import { localePath } from "../lib/i18n/locale";
 import { presenceTiming } from "../lib/live/presence";
+import { editorCustomizationOffered } from "../lib/release/access";
+import { isSafeMode } from "../lib/sketches/safe-mode";
+import { sketchOriginTemplate } from "../lib/preview/run-origin";
 import { readableStage } from "../lib/stages/access";
 import { stageMakeFromUrl } from "../lib/studios/stage-make";
 // クロームのトークン。下の scoped style が引くので、スクリプトの読み込みを
@@ -34,6 +37,7 @@ const HOME_LABEL = t.home;
 export const prerender = false;
 
 let previewOrigin: string | null = null;
+let runOriginTemplate: string | undefined;
 let assetsOrigin: string | null = null;
 let originError: string | null = null;
 try {
@@ -43,6 +47,7 @@ try {
     assets: configuredAssetsOrigin(),
   });
   previewOrigin = origins.preview;
+  runOriginTemplate = sketchOriginTemplate(origins)?.template;
   assetsOrigin = origins.assets;
 } catch (error) {
   if (!(error instanceof OriginConfigError)) throw error;
@@ -58,6 +63,11 @@ const making =
     : await readableStage(Astro.request, make.stageId);
 if (make !== null)
   Astro.response.headers.set("Cache-Control", "private, no-store");
+
+// 本人のスケッチをエディタに当てる (#491)。セーフモードでは CSP も広げないので、スクリプトは読み込めない。
+const customizable = editorCustomizationOffered(Astro.request);
+if (customizable && !isSafeMode(Astro.url.search))
+  Astro.locals.editorScripts = true;
 
 // 作者として繋いだ接続が生存確認を送る間隔 (ADR 0037)。**サーバが失効を数える
 // 間隔と同じ設定から導く** — 片方だけ縮めると、生きているエディタが失効する。
@@ -107,8 +117,10 @@ const presencePingMs = presenceTiming(
       <div
         id="editor-root"
         data-preview-origin={previewOrigin}
+        data-run-origin-template={runOriginTemplate}
         data-assets-origin={assetsOrigin}
         data-presence-ping-ms={presencePingMs}
+        data-customizable={customizable ? "" : undefined}
         data-stage-name={making?.browse ? making.stage.name : undefined}
         data-cast={
           making?.browse
@@ -175,7 +187,7 @@ const presencePingMs = presenceTiming(
             <BarMenu />
           </div>
         </header>
-        <EditorInspector />
+        <EditorInspector customizable={customizable} />
         {/* Gist が消えて凍結した作品の帯 (ADR 0026)。凍結していない間は何も出ない。 */}
         <div id="frozen-host" />
       </div>
@@ -187,6 +199,7 @@ const presencePingMs = presenceTiming(
   import {
     ASSET_MANIFEST_FILE,
     assetUrlsForFiles,
+    disposableOrigin,
     isTransitionId,
     MAX_FILE_COUNT,
     readAssetManifest,
@@ -197,8 +210,11 @@ const presencePingMs = presenceTiming(
   } from "@p5stage/shared";
 
   import { AssetsPanel } from "../scripts/assets/assets-panel";
-  import { sketchPermalink, syncResolvePath } from "../lib/sketches/content";
-  import { isReopened, reopenPath } from "../lib/sketches/reopen";
+  import {
+    editorPath,
+    sketchPermalink,
+    syncResolvePath,
+  } from "../lib/sketches/content";
   import { describeParent } from "../lib/sketches/sketch-about";
   import { lessonFromUrl, lessonPath } from "../lib/studios/lesson";
   import {
@@ -206,7 +222,6 @@ const presencePingMs = presenceTiming(
     stageMakeFromUrl,
     stageMakePath,
   } from "../lib/studios/stage-make";
-  import { REOPENED_READY_MS } from "../lib/sketches/reopen-wait";
   import { AccountPanel } from "../scripts/auth/account-panel";
   import { THEME_CHANGE_EVENT } from "../lib/theme";
   import { codeGroundFor } from "../scripts/editor/themes";
@@ -268,12 +283,8 @@ const presencePingMs = presenceTiming(
   } from "../scripts/sketch/author-presence";
   import { BroadcastIndicator } from "../scripts/sketch/broadcast-indicator";
   import { LiveFrameControl } from "../scripts/sketch/live-frame-control";
-  import {
-    encodeLiveFrame,
-    encodeStill,
-  } from "../scripts/sketch/live-frame-encode";
+  import { encodeLiveFrame } from "../scripts/sketch/live-frame-encode";
   import { LiveFrameSender } from "../scripts/sketch/live-frame-sender";
-  import { StillSender } from "../scripts/sketch/still-sender";
   import { ReactionFeed } from "../scripts/sketch/reaction-feed";
   import { ReactionsToggle } from "../scripts/sketch/reactions-toggle";
   import { isLiveReleased, ShareMenu } from "../scripts/sketch/share-menu";
@@ -286,6 +297,8 @@ const presencePingMs = presenceTiming(
     keepsUnreadSketchId,
     loadSketch,
     type OpenedSketch,
+    isNewBackstage,
+    NEW_BACKSTAGE_PATH,
     NEW_SKETCH_PATH,
     showDraftIdInUrl,
     showSketchIdInUrl,
@@ -335,6 +348,23 @@ const presencePingMs = presenceTiming(
   import { captureBlockedReason } from "../scripts/sketch/thumbnail-capture-plan";
   import { ThumbnailUploader } from "../scripts/sketch/thumbnail-uploader";
   import { TitleSaver } from "../scripts/sketch/title-saver";
+  import { isSafeMode, safeModeUrl } from "../lib/sketches/safe-mode";
+  import { CustomStyle, runCustomScript } from "../scripts/custom/apply-custom";
+  import { EditorSketch } from "../scripts/custom/editor-sketch";
+  import {
+    fetchBackstage,
+    loadRecord,
+    recordWritten,
+    saveRecord,
+  } from "../scripts/custom/editor-sketch-store";
+  import {
+    BACKSTAGE_TEMPLATE,
+    BACKSTAGE_TITLE,
+    EDITOR_CSS_FILE,
+    EMPTY_EDITOR_FILES,
+    isBackstageTitle,
+    readEditorFiles,
+  } from "../lib/sketches/editor-files";
   import { applyCssVariables } from "../scripts/settings/css-variables";
   import type { EditorSettings } from "../scripts/settings/definitions";
   import { loadEditorFont } from "../scripts/settings/font-loader";
@@ -359,6 +389,7 @@ const presencePingMs = presenceTiming(
     SettingsSaver,
     loadSettings,
   } from "../scripts/settings/settings-store";
+  import { SettingsSync } from "../scripts/settings/settings-sync";
 
   const t = editorMessages(pageLocale());
   const savingText = savingMessages(pageLocale());
@@ -368,6 +399,8 @@ const presencePingMs = presenceTiming(
 
   const root = document.getElementById("editor-root");
   const previewOrigin = root?.dataset.previewOrigin;
+  /** 止まらなくなった作品を動かし直すオリジンの元 (#681)。 */
+  const runOriginTemplate = root?.dataset.runOriginTemplate;
   // アセットの配信オリジン。設定が無い構成でもエディタは動く (アセットだけ
   // 解決されない) ので、実行を止める条件には入れない。
   const assetsOrigin = root?.dataset.assetsOrigin ?? null;
@@ -487,9 +520,13 @@ const presencePingMs = presenceTiming(
       onWritable: (writable) =>
         warnings.set("runs", writable ? null : savingText.runsFailed),
     });
-    const [initialSettings, requestedDraft, opened, leftRuns] =
+    /** エディタに本人のスケッチを当てられる環境か (#491 / ADR 0491)。セーフモードでは当てない。 */
+    const customizable = root.dataset.customizable !== undefined;
+    const safeMode = customizable && isSafeMode(window.location.search);
+    const [initialSettings, editorRecord, requestedDraft, opened, leftRuns] =
       await Promise.all([
         loadSettings(),
+        customizable ? loadRecord() : Promise.resolve(null),
         // 下書きは作品ごとに持つ (#168)。開く作品の分だけ読む。
         requestedId === null
           ? Promise.resolve(null)
@@ -569,6 +606,14 @@ const presencePingMs = presenceTiming(
       if (requestedId === null) showDraftIdInUrl(newDraftId);
     }
     let settings = initialSettings;
+    const editorStyle = customizable && !safeMode ? new CustomStyle() : null;
+    // 前に当てた分を先に当て、開いてから見た目が変わるのを避ける。今の中身は後で引く。
+    editorStyle?.set(editorRecord?.css ?? "", "");
+    /** 全体に当てる初めてのスケッチを作っているか。 */
+    const newBackstage =
+      customizable &&
+      sketchId === null &&
+      isNewBackstage(window.location.search);
     applyCssVariables(settings);
     loadEditorFont(settings.fontFamily);
 
@@ -586,7 +631,10 @@ const presencePingMs = presenceTiming(
       sketchId,
       draft,
       remoteFiles:
-        opened?.files ?? (sketchId === null ? (lesson?.files ?? null) : null),
+        opened?.files ??
+        (sketchId !== null
+          ? null
+          : (lesson?.files ?? (newBackstage ? BACKSTAGE_TEMPLATE : null))),
       // 送り切れていない列があれば、手元はその続き。先へ進んでいたら、送ったときに分かる。
       remoteRevision: left?.gist.revision ?? opened?.revision ?? null,
     });
@@ -610,7 +658,10 @@ const presencePingMs = presenceTiming(
     /** 開いたときの中身 (テンプレートか、教材の元の作品) から変えていないか。 */
     const isUntouched = (files: SketchFiles): boolean =>
       derivedFrom === null || lesson === null
-        ? derivedFrom === null && isDefaultSketch(files)
+        ? derivedFrom === null &&
+          (newBackstage
+            ? sameSketchFiles(files, BACKSTAGE_TEMPLATE)
+            : isDefaultSketch(files))
         : sameSketchFiles(files, lesson.files);
     /**
      * 初めて保存するときの公開範囲。限定公開の教材から作るなら、設定が公開でも限定公開にする
@@ -716,14 +767,12 @@ const presencePingMs = presenceTiming(
       editor.revealError(location);
     });
 
-    /** 開き直した後、ランナーがつながるのを待つ期限 (#586)。 */
-    let reopenedTimer: ReturnType<typeof setTimeout> | undefined;
     const host: PreviewHost = new PreviewHost(stage, {
       previewOrigin,
-      onReady: () => {
-        clearTimeout(reopenedTimer);
-        reopenFailedBanner.hide();
-      },
+      // ふだんは共有の実行オリジンのまま。止まらなくなったときだけ使い捨てへ移る (ADR 0103)。
+      ...(runOriginTemplate !== undefined && {
+        nextOrigin: () => disposableOrigin({ template: runOriginTemplate }),
+      }),
       // 繋がったことは知らせない (#41 の 6)。実行が始まれば分かることで、
       // 出しても次の実行ですぐ流れる文字だった。
       onRendered: (gen) => {
@@ -919,27 +968,15 @@ const presencePingMs = presenceTiming(
       encode: encodeLiveFrame,
     });
     /**
-     * 編集の回ごとの静止画 (#447 の段 2 / #1042)。タイムラプスの素材で、スタジオに見せているかに
-     * 依らず撮る。カメラ・マイクを使った実行の分は送らない (`still-sender.ts`)。
-     */
-    const stills = new StillSender({
-      capture: (files) => host.capture(files),
-      encode: encodeStill,
-    });
-    stills.setActive(true);
-    /**
-     * いま動いている中身が保存できた版と同じなら、撮る候補として渡す (作業中だけの画像と、
-     * 編集の回ごとの静止画)。違えば渡さない — 保存していないコードの結果を残さない・見せない
-     * (#919 の決定)。同じ撮影は `PreviewHost` が世代ごとに 1 回にまとめる。
+     * いま動いている中身が保存できた版と同じなら、撮る候補として渡す。違えば渡さない —
+     * 保存していないコードの結果を見せない (#919 の決定)。
      */
     const offerLiveFrame = () => {
       const { sketchId: id, gist } = saver.state;
       const base = saver.baseFiles;
       if (id === null || gist === null || base === null) return;
       if (!host.isRunning(base)) return;
-      const offer = { sketchId: id, revision: gist.revision, files: base };
-      liveFrames.offer(offer);
-      stills.offer(offer);
+      liveFrames.offer({ sketchId: id, revision: gist.revision, files: base });
     };
 
     const run = () => {
@@ -993,7 +1030,7 @@ const presencePingMs = presenceTiming(
       opened?.title ??
       draft?.title ??
       (sketchId === null ? lesson?.position.item.title : null) ??
-      generateProjectName();
+      (newBackstage ? BACKSTAGE_TITLE : generateProjectName());
 
     const projectBar = new ProjectBar(projectBarHost, {
       onRun: run,
@@ -1001,6 +1038,7 @@ const presencePingMs = presenceTiming(
       onRename: (name) => {
         // 保存前の名前は下書きにしか置き場が無い。保存済みなら正本へも書き戻す。
         saveDraft();
+        editorSketch?.sync();
         // 凍結した作品の名前は変えない (ADR 0026)。手元の名前は、持ち出すときの
         // 新しいスケッチの名前の元になる。
         if (saver.frozen) return;
@@ -1148,7 +1186,11 @@ const presencePingMs = presenceTiming(
       inspector.hideOnNarrowScreen();
     };
 
+    /** エディタに当てる本人のスケッチ (#491)。提供していない環境では null のまま。 */
+    let editorSketch: EditorSketch | null = null;
+
     const onEdited = (edited: string | null = null) => {
+      editorSketch?.sync();
       saveDraft();
       saver.markDirty(edited);
       // 動かした後に書き換えた = 画面のスケッチは今の中身ではない。
@@ -1164,7 +1206,10 @@ const presencePingMs = presenceTiming(
     };
     const editor = new CodeEditor(editorHost, {
       files: start.files,
-      activeFile: start.activeFile,
+      activeFile:
+        newBackstage && start.source !== "draft"
+          ? EDITOR_CSS_FILE
+          : start.activeFile,
       settings,
       // 既定の配色の影と構文色はサイトのテーマに従う (ADR 1298)。選び直しは下で受け取る。
       ground: currentGround(),
@@ -1476,6 +1521,7 @@ const presencePingMs = presenceTiming(
         });
         // 保存できた・別の作品に替わった・凍結した。ライブになる作品を決め直す (ADR 0037)。
         syncPresence();
+        editorSketch?.sync();
         // 送れた名前 (`titleSaver.markSent`) はここでは覚えない (#780)。コードの保存は
         // 名前を送らないので、着地した時点の画面の名前は送信待ちの改名かもしれない。
         if (state.sketchId !== null && state.status === "saved") {
@@ -1867,38 +1913,22 @@ const presencePingMs = presenceTiming(
         window.location.assign(buildLoginHref(pathname + search));
       }
     };
-    /** 作品が止まらなくなったので、同じタブで開き直す (#586 / ADR 0007 の追記)。 */
-    const reopen = async () => {
-      if (await leaveKeepingDraft()) {
-        window.location.replace(pagePath(reopenPath(window.location.search)));
-      }
-    };
     /**
-     * 作品が止まらなくなった知らせ。固まったランナーは実行も停止も受け取れず、そのまま
-     * 読み込み直しても同じプロセスに戻るので、開き直す道を示す。
+     * 作品が止まらなくなった知らせ (#586)。帯のボタンはふつうの実行で、固まったランナーを
+     * 捨てて動かし直すのは PreviewHost が受け持つ (#681)。
      */
     const stalledBanner = new NoticeBanner(frozenHost, {
       id: "stalled-banner",
       tone: "warn",
       message: t.stalled,
-      action: { id: "stalled-reopen", label: t.reopen, run: reopen },
+      ...(runOriginTemplate !== undefined && {
+        action: {
+          id: "stalled-restart",
+          label: t.restart,
+          run: async () => run(),
+        },
+      }),
     });
-    /**
-     * 開き直しても動かない知らせ。p5stage のほかのタブ (エディタ・トップの見本) が残っていると、
-     * 固まったプロセスも残る。
-     */
-    const reopenFailedBanner = new NoticeBanner(frozenHost, {
-      id: "reopen-failed-banner",
-      tone: "warn",
-      message: t.reopenFailed,
-      action: { id: "reopen-again", label: t.reopen, run: reopen },
-    });
-    if (isReopened(document.referrer, window.location.origin)) {
-      reopenedTimer = setTimeout(
-        () => reopenFailedBanner.show(),
-        REOPENED_READY_MS
-      );
-    }
 
     /**
      * 同じ作品を別のタブでも開いている知らせ (#737 / ADR 0113 の追記)。止めはしない。後から
@@ -2373,8 +2403,15 @@ const presencePingMs = presenceTiming(
       // 書くのはここから変えた項目だけ。別のタブで変えた項目を戻さない (#738)。
       initial: settings,
       // 別のタブで変えた設定を写す。写した値は保存済みなので、書き直しはしない。
-      onExternalChange: (next) => updateSettings(next),
+      onExternalChange: (next) => {
+        settingsSync?.adopt(next);
+        updateSettings(next);
+      },
     });
+    /** 設定をアカウントで揃える (#1571 / ADR 1571)。始めるのは、写す先が揃った後。 */
+    const settingsSync = customizable
+      ? new SettingsSync({ initial: settings, onApply: updateSettings })
+      : null;
     // 開く項目はアカウントメニューの中 (#87 の段階 5)。パネルそのものは body の直下に
     // 置かれるので、ここに器は要らない。
     const settingsPanel = new SettingsPanel(settings, {
@@ -2384,6 +2421,101 @@ const presencePingMs = presenceTiming(
     // どちらも右端に出るので、開いたままだと見せた節に被さって隠す (#1005)。
     inspector.onReveal(() => settingsPanel.close());
     inspector.onOpenSettings((opener) => settingsPanel.openFrom(opener));
+
+    const safeModeItem = makeMenuItem({
+      id: "safe-mode",
+      icon: "alert",
+      label: t.safeMode,
+      onClick: () => switchSafeMode(true),
+    });
+    safeModeItem.hidden = true;
+    if (customizable) {
+      const waitingBanner = new NoticeBanner(frozenHost, {
+        id: "backstage-banner",
+        tone: "info",
+        message: t.backstageScriptWaiting,
+        action: {
+          id: "backstage-review",
+          label: t.backstageReview,
+          run: () => backstage.review(),
+        },
+      });
+      const section = document.getElementById("backstage");
+      const stateText = document.getElementById("backstage-state");
+      const scriptButton = document.getElementById("backstage-script");
+      /** 開いている作品の、backstage としての立場。backstage でなければ空。 */
+      const backstageState = (): string => {
+        if (!isBackstageTitle(projectBar.name)) return "";
+        const id = saver.state.sketchId;
+        const used = editorSketch?.backstageId ?? null;
+        if (used !== null && used !== id) return t.backstageOther;
+        return id === null ? t.backstageCreating : t.backstageAll;
+      };
+      const backstage = new EditorSketch({
+        safe: safeMode,
+        record: editorRecord,
+        openSketchId: () => saver.state.sketchId,
+        // 人の教材から始めた中身は、作品にして自分のものになるまで当てない。リンクを開いただけで
+        // 人の CSS が効いてしまう。
+        openFiles: () =>
+          saver.state.sketchId === null &&
+          (lessonRef !== null || derivedFrom !== null)
+            ? EMPTY_EDITOR_FILES
+            : readEditorFiles(editor.getFiles()),
+        load: fetchBackstage,
+        ask: (source, script) =>
+          askConfirm({
+            title:
+              source === "backstage"
+                ? t.backstageRunTitle
+                : t.openScriptRunTitle,
+            body: t.backstageRunBody,
+            code: script,
+            confirmLabel: t.backstageRun,
+            cancelLabel: t.backstageDontRun,
+            danger: true,
+          }),
+        setCss: (all, open) => editorStyle?.set(all, open),
+        run: runCustomScript,
+        reload: () => leaveAfterFlush(window.location, null),
+        store: saveRecord,
+        onView: ({ openWaiting, notify, active }) => {
+          const state = backstageState();
+          if (stateText !== null) stateText.textContent = state;
+          if (scriptButton !== null) scriptButton.hidden = !openWaiting;
+          if (section !== null) section.hidden = state === "" && !openWaiting;
+          safeModeItem.hidden = safeMode || !active;
+          if (notify) waitingBanner.show();
+          else waitingBanner.hide();
+        },
+      });
+      editorSketch = backstage;
+      scriptButton?.addEventListener(
+        "click",
+        () => void backstage.reviewOpen()
+      );
+      document
+        .getElementById("backstage-open")
+        ?.addEventListener("click", () => {
+          const id = backstage.backstageId;
+          // もう開いているなら、書く所を見せる。
+          if (
+            backstage.backstageOpen ||
+            (id === null && isBackstageTitle(projectBar.name))
+          ) {
+            if (EDITOR_CSS_FILE in editor.getFiles())
+              editor.open(EDITOR_CSS_FILE);
+            interact.exit();
+            editor.focus();
+            return;
+          }
+          const path = id === null ? NEW_BACKSTAGE_PATH : editorPath(id);
+          leaveAfterFlush(
+            { href: new URL(pagePath(path), window.location.href).href },
+            null
+          );
+        });
+    }
 
     /**
      * 設定を画面に反映して残す。パネルからの変更も、パネルの外の操作 (分割表示の
@@ -2399,6 +2531,7 @@ const presencePingMs = presenceTiming(
       // 読むので、配色を当てた後にする。
       syncView();
       settingsSaver.save(next);
+      settingsSync?.save(next);
       infoPanel.refresh();
     }
 
@@ -2407,6 +2540,7 @@ const presencePingMs = presenceTiming(
       applySettings(next);
       settingsPanel.setSettings(next);
     }
+    void settingsSync?.start();
 
     // 間引いた書き込みがページを離れるときに残らないようにする。モバイルでは
     // pagehide が来ないまま破棄されることがあるので、隠れた時点でも書く。
@@ -2415,6 +2549,7 @@ const presencePingMs = presenceTiming(
       // 上の書き込みは非同期で、ページの破棄が先に来ると着地しない (#26)。
       // 着地していない分だけを localStorage へ同期で逃がし、次の起動で採る。
       settingsSaver.rescue();
+      settingsSync?.flush();
       void draftSaver.flush();
       // 溜めている版を送る (#913)。間に合わなかった分は端末の列に残っていて、戻ったとき
       // (下の `resume`) か次に開いたときに送る (#1228)。
@@ -2449,7 +2584,7 @@ const presencePingMs = presenceTiming(
     const LEAVE_FLUSH_TIMEOUT_MS = 1000;
     /** 書き終えてから (期限付きで) 移る。確認が要る出口だけ `confirm` を渡す。 */
     const leaveAfterFlush = (
-      link: HTMLAnchorElement,
+      link: { readonly href: string },
       confirm: Parameters<typeof askConfirm>[0] | null,
       also: () => Promise<unknown> = () => Promise.resolve()
     ) => {
@@ -2457,6 +2592,7 @@ const presencePingMs = presenceTiming(
         if (confirm !== null && !(await askConfirm(confirm))) return;
         const written = Promise.all([
           settingsSaver.flush(),
+          recordWritten(),
           draftSaver.flush(),
           infoPanel.flush(),
           also(),
@@ -2739,6 +2875,26 @@ const presencePingMs = presenceTiming(
     // 「ファイル」ではなくアカウントメニューに残る (#307)。
     accountPanel?.addItem(settingsPanel.menuItem);
 
+    /*
+     * セーフモード (#491 / ADR 0073 決定 2)。当てたスケッチで画面が壊れたときの出口。
+     * 当てるものが無い間は、メニューに出さない。
+     */
+    const switchSafeMode = (safe: boolean) =>
+      leaveAfterFlush({ href: safeModeUrl(window.location.href, safe) }, null);
+    accountPanel?.addItem(safeModeItem);
+    if (safeMode) {
+      new NoticeBanner(frozenHost, {
+        id: "safe-mode-banner",
+        tone: "info",
+        message: t.safeModeOn,
+        action: {
+          id: "safe-mode-exit",
+          label: t.safeModeExit,
+          run: () => Promise.resolve(switchSafeMode(false)),
+        },
+      }).show();
+    }
+
     // エディタの外 (ボタンやファイル選択) にフォーカスがあるときの ⌘/Ctrl+Enter。
     // エディタ内の keydown は CodeEditor 側が受け取って伝播を止めるので二重に走らない。
     // 表示モードの「コード」(⌘/Ctrl + \、JIS は ¥ — ADR 0031 / ADR 0099 決定 4)。
@@ -2786,6 +2942,9 @@ const presencePingMs = presenceTiming(
       window.history.replaceState(window.history.state, "", url.href);
       infoPanel.openEditor();
     }
+
+    // 編集の準備がすべて済んだ最後に、本人のスクリプトを動かす。
+    void editorSketch?.start();
   };
 
   /**

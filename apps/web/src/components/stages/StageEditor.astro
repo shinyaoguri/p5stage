@@ -89,16 +89,29 @@ const id = (name: string) => `stage-editor-${name}`;
         </select>
         <Fragment set:html={ICONS.expand} />
       </label>
+      <div class="se-history">
+        <button
+          type="button"
+          class="toolbar-btn"
+          data-part="undo"
+          aria-label={t.undo}
+          title={t.undo}
+          disabled
+          set:html={PAGE_ICONS.undo}
+        />
+        <button
+          type="button"
+          class="toolbar-btn"
+          data-part="redo"
+          aria-label={t.redo}
+          title={t.redo}
+          disabled
+          set:html={PAGE_ICONS.redo}
+        />
+      </div>
+      <span class="se-save" data-part="save-state" hidden></span>
     </div>
     <div class="se-actions">
-      <button
-        type="button"
-        class="button button-dense"
-        data-control="export"
-        hidden
-      >
-        {t.download}
-      </button>
       <dialog data-export aria-label={t.downloadHeading}>
         <p>{t.downloadHeading}</p>
         <div data-downloads></div>
@@ -109,19 +122,11 @@ const id = (name: string) => `stage-editor-${name}`;
       <p class="se-status" data-part="status" role="status"></p>
       <button
         type="button"
-        class="button button-dense button-primary"
-        data-control="save"
-      >
-        <Fragment set:html={ICONS.save} />
-        {t.save}
-      </button>
-      <button
-        type="button"
         class="button button-dense"
-        data-control="copy"
+        data-control="export"
         hidden
       >
-        {t.saveCopy}
+        {t.download}
       </button>
       <button
         type="button"
@@ -130,7 +135,7 @@ const id = (name: string) => `stage-editor-${name}`;
         disabled={!cast}
       >
         <Fragment set:html={PAGE_ICONS.projector} />
-        {t.saveAndCast}
+        {t.openInCast}
       </button>
       <div class="menu-host">
         <button
@@ -649,9 +654,12 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   .se-actions {
-    flex-wrap: wrap;
     justify-content: flex-end;
-    row-gap: calc(var(--unit) / 2);
+  }
+
+  .se-history {
+    display: flex;
+    flex: none;
   }
 
   [data-export] {
@@ -669,12 +677,13 @@ const id = (name: string) => `stage-editor-${name}`;
   .se-status {
     max-width: 18rem;
     overflow-wrap: anywhere;
-    color: var(--muted);
+    color: var(--warn);
     font-size: var(--text-label);
   }
 
-  .se-status[data-dirty]:not([data-dirty=""]) {
-    color: var(--warn);
+  .se-status:empty,
+  .se-save[hidden] {
+    display: none;
   }
 
   .se-cast {
@@ -693,24 +702,14 @@ const id = (name: string) => `stage-editor-${name}`;
     border-left: var(--stroke-rule) solid var(--rule);
   }
 
-  /* 保存失敗時も、長い説明と「複製して保存」で名前を押し潰さない。 */
-  .se-actions:has([data-control="export"]:not([hidden])),
-  .se-actions:has([data-control="copy"]:not([hidden])) {
-    grid-column: 1 / -1;
+  /* 言葉が出入りしても左右の物は動かない。長い理由は、帯の高さの中で 2 行に折り返す。 */
+  .se-save {
+    flex: 0 1 auto;
   }
 
   @media (width < 62rem) {
     .se-bar {
       --gap: var(--unit);
-      grid-template-columns: auto minmax(0, 1fr);
-    }
-
-    .se-actions {
-      grid-column: 1 / -1;
-    }
-
-    .se-actions .se-status {
-      margin-right: auto;
     }
   }
 

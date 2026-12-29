@@ -141,6 +141,23 @@ it("ディスプレイだけのステージも保存でき、出力はプロジ�
     "PJ2",
     "DP1",
   ]);
+  // 平らな面に映す台は立体として持つが、番号でプロジェクタの並びに入る (#1514)。
+  const flat = (code: string) => ({ ...display, code });
+  const order = (codes: string[], solids: string[]) =>
+    outputsOf(
+      parse(
+        codes.map((code) => ({ ...projector, code })),
+        solids.map(flat)
+      ).scene
+    ).map(({ code }) => code);
+  expect(order(["PJ2"], ["DP1", "PS3", "PS1"])).toEqual([
+    "PS1",
+    "PJ2",
+    "PS3",
+    "DP1",
+  ]);
+  // 番号の重なる前の形は、今までの並びのまま。
+  expect(order(["PJ1"], ["PS1", "DP1"])).toEqual(["PJ1", "PS1", "DP1"]);
   const many = Array.from({ length: 16 }, (_, i) => ({
     ...display,
     code: "DP" + i,

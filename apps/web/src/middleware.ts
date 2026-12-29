@@ -189,8 +189,13 @@ function withRuntimeCsp(
               ? [WEB_ANALYTICS_SEND_ORIGIN]
               : []),
           ],
-          scriptSources:
-            locals?.webAnalytics === true ? [WEB_ANALYTICS_SCRIPT_ORIGIN] : [],
+          // エディタで本人のスクリプトを Blob URL から読む (#491)。`/edit` だけが入れる。
+          scriptSources: [
+            ...(locals?.webAnalytics === true
+              ? [WEB_ANALYTICS_SCRIPT_ORIGIN]
+              : []),
+            ...(locals?.editorScripts === true ? ["blob:"] : []),
+          ],
           nonce: createCspNonce(),
         });
   // ページの応答のヘッダーは書き換えられない (immutable) ことがあるので、作り直す。
@@ -294,6 +299,13 @@ async function serveWeb(
         canUseOperation(request, null, { kind: "live.view" })
       );
     locals.hideStageEntrance = !stageEntranceOffered(request);
+    // まだ出していない環境では隠すだけにする。`restricted` に混ぜると、本番の共有キャッシュが止まる。
+    locals.hideCollections = !canUseOperation(request, null, {
+      kind: "collection.view",
+    });
+    locals.hideNotices = !canUseOperation(request, null, {
+      kind: "notice.view",
+    });
     if (restricted) {
       const session = await currentSession(request, Date.now());
       locals.hideStages = !canUseOperation(request, session, {
@@ -305,6 +317,9 @@ async function serveWeb(
       });
       locals.hideLive = !canUseOperation(request, session, {
         kind: "live.view",
+      });
+      locals.hideCollections = !canUseOperation(request, session, {
+        kind: "collection.view",
       });
     }
     const response = withRuntimeCsp(await next(), url, "web", locals);

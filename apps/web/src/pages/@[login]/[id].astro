@@ -10,6 +10,7 @@
  * 叩かないので、レート制限が閲覧数に比例しない。
  */
 import { ICONS } from "../../lib/ui/icons";
+import { PAGE_ICONS } from "../../lib/ui/page-icons";
 import {
   OriginConfigError,
   resolveOrigins,
@@ -52,6 +53,7 @@ import { sketchMessages } from "../../lib/i18n/sketch";
 import { renderMarkdown } from "../../lib/markdown/render";
 import { isSketchId } from "../../lib/sketches/id";
 import { loadSketchLineage } from "../../lib/sketches/lineage";
+import { readHiddenSessions } from "../../lib/sketches/hidden-sessions";
 import { historySubject } from "../../lib/sketches/older-revisions";
 import {
   loadRelatedShelves,
@@ -76,6 +78,9 @@ import {
   featureOffered,
   needsBetaMessage,
 } from "../../lib/release/required-feature";
+import { revisionNotesOffered } from "../../lib/release/access";
+import { notesOf } from "../../lib/sketches/revision-notes";
+import { sessionEnds } from "../../lib/sketches/session-ends";
 import {
   getSketchWithOwner,
   listTagsForSketch,
@@ -161,6 +166,12 @@ if (view.kind === "canonical") {
 /** この版では扱えない機能を使った作品 (#1237)。中身と履歴の代わりに、Beta への案内を出す。 */
 const supported = featureOffered(sketch.requiredFeature);
 
+/** 引っ込めた回 (#1499)。HTML は作者にも同じものを返すので、作者の分も伏せる。 */
+const hiddenSessions =
+  view.kind === "past" && supported
+    ? await readHiddenSessions(env.DB, sketch)
+    : null;
+
 const past =
   view.kind === "past" && supported
     ? await resolveRevisionContent(
@@ -169,8 +180,9 @@ const past =
         // 区切りの付いていない版は、台帳に無い版と同じ 404 (#679)。
         visibleThrough,
         // 台帳に無い (N より古い) 版は作者の Gist から取る (#701 / ADR 0109 決定 3)。
-        historySubject(sketch),
-        sketch
+        historySubject(sketch, hiddenSessions),
+        sketch,
+        hiddenSessions
       )
     : null;
 
@@ -230,8 +242,9 @@ const revisions =
         env.DB,
         historyGistId,
         REVISION_LIST_LIMIT,
-        // 並べるのは区切りまでに載った版だけ (#679)。
-        visibleThrough
+        // 並べるのは区切りまでに載った版だけ (#679)。引っ込めた回の版は並べない (#1499)。
+        visibleThrough,
+        sketch.id
       );
 
 /**
@@ -370,6 +383,26 @@ const live = viewable;
  * 出せない並び (最新が右端に来ない) なら JS が出さず、履歴のリンクが残る。
  */
 const scrubbable = files !== null && revisions.length > 1;
+
+/** 編集の回の境目。シークバーの目盛りを長くする (ADR 0156 決定 7)。 */
+const ends = scrubbable
+  ? await sessionEnds(
+      env.DB,
+      sketch.id,
+      revisions.map((entry) => entry.revision)
+    )
+  : new Set<string>();
+
+/** 並べた版の、作者のメモ (#1566)。シークバーが読む。 */
+const notesOffered = scrubbable && revisionNotesOffered(Astro.request);
+const notes =
+  notesOffered && historyGistId !== null
+    ? await notesOf(
+        env.DB,
+        historyGistId,
+        revisions.map((entry) => entry.revision)
+      )
+    : new Map<string, string>();
 
 /**
  * 作品の最新の版 (シークバーの右端 — #399)。最新を見ているなら**実際に配った版**を
@@ -790,7 +823,39 @@ const notice = (() => {
 
     {/* 版のシークバーの札 (#399 → ADR 0079)。作品の左下。JS が組んで `hidden` を外す */}
     {scrubbable && (
-      <div class="sketch-card sketch-scrub" id="sketch-scrub" hidden />
+      <div class="sketch-card sketch-scrub" id="sketch-scrub" hidden>
+        <button
+          type="button"
+          class="sketch-scrub-skip"
+          data-milestone="previous"
+          aria-label={t.previousMilestone}
+          title={t.previousMilestone}
+        >
+          <Fragment set:html={PAGE_ICONS.skipBack} />
+        </button>
+        <button
+          type="button"
+          class="sketch-scrub-skip"
+          data-milestone="next"
+          aria-label={t.nextMilestone}
+          title={t.nextMilestone}
+        >
+          <Fragment set:html={PAGE_ICONS.skipForward} />
+        </button>
+        {/* 作者にだけ出す (HTML は誰にも同じなので、JS が出す)。 */}
+        {notesOffered && (
+          <button
+            type="button"
+            class="sketch-note-edit"
+            data-note-edit
+            aria-label={t.editNote}
+            title={t.editNote}
+            hidden
+          >
+            <Fragment set:html={PAGE_ICONS.rename} />
+          </button>
+        )}
+      </div>
     )}
 
     {/* 履歴と関連作品 (#712 / ADR 0110 決定 3)。どちらも帯の「情報」から開く右のドロワーで、
@@ -820,6 +885,8 @@ const notice = (() => {
                   aria-current={viewing ? "true" : undefined}
                   data-revision={entry.revision}
                   data-created-at={shownAt(entry)}
+                  data-session-end={ends.has(entry.revision) ? "1" : undefined}
+                  data-note={notes.get(entry.revision)}
                 >
                   <LocalTime value={shownAt(entry)} />
                   <code>{entry.revision.slice(0, 7)}</code>
@@ -947,7 +1014,7 @@ const notice = (() => {
             root,
             collectFiles(root.querySelectorAll<HTMLElement>("pre.sketch-file"))
           );
-    new SketchView(root, {
+    const view = new SketchView(root, {
       onRendered: () => {
         beacon?.rendered();
         stats?.rendered();
@@ -994,6 +1061,11 @@ const notice = (() => {
         .refresh()
         .then((viewer) => {
           own.resolve(viewer.own);
+          if (viewer.own) {
+            view.offerRestore();
+            void view.offerNotes();
+          }
+          if (viewer.signedIn) void view.showSubmissions();
           if (!viewer.own) beacon?.allow();
           // エディタで開けるのは作者だけ (帯の「エディタで開く」と「情報」の「編集」)。
           if (viewer.own) process?.available("editor");

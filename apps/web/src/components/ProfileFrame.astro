@@ -19,8 +19,10 @@
  */
 import { profileMessages } from "../lib/i18n/profile";
 import { PAGE_ICONS } from "../lib/ui/page-icons";
+import { userCollectionsPath } from "../lib/collections/collection";
 import type { HeadlineView } from "../lib/users/headline";
 import {
+  FOLLOW_BUTTON_ATTRIBUTE,
   OWN_TAB_SELECTOR_ATTRIBUTE,
   PROFILE_LOGIN_ATTRIBUTE,
 } from "../lib/users/own-tabs";
@@ -37,7 +39,12 @@ interface Props {
   sketchCount: number;
   topTags: readonly TagCount[];
   /** いま見ているタブ。 */
-  current: "works" | "unlisted";
+  current: "works" | "collections" | "unlisted";
+  /**
+   * 公開しているコレクションの数 (#1526)。0 なら、最初の 1 つを作れる本人にだけタブを出す。
+   * コレクションを出していない環境では null で、タブごと出さない。
+   */
+  collectionCount: number | null;
   /**
    * 限定公開の作品の数。**本人にだけ返すページでだけ渡す** (`current` が "unlisted")。
    * 渡さなければ「限定公開」タブは隠して描き、件数も出さない。
@@ -47,12 +54,20 @@ interface Props {
   headline: HeadlineView | null;
 }
 
-const { user, sketchCount, topTags, current, unlistedCount, headline } =
-  Astro.props;
+const {
+  user,
+  sketchCount,
+  topTags,
+  current,
+  collectionCount,
+  unlistedCount,
+  headline,
+} = Astro.props;
 
 const t = profileMessages(Astro.locals.locale);
 
 const profileLoginAttribute = { [PROFILE_LOGIN_ATTRIBUTE]: user.login };
+const followAttribute = { [FOLLOW_BUTTON_ATTRIBUTE]: user.login };
 const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
 ---
 
@@ -105,6 +120,16 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
       )}
       <h1>{user.login}</h1>
     </div>
+
+    {/* 本人かどうか・もうフォローしているかはスクリプトが引いてから出す (#1561)。 */}
+    {!Astro.locals.hideNotices && (
+      <button
+        type="button"
+        class="button follow"
+        hidden
+        {...followAttribute}
+      ></button>
+    )}
 
     <a
       class="github"
@@ -165,6 +190,27 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
           {t.sketches}
           <span class="badge">{sketchCount}</span>
         </a>
+      )}
+      {current === "collections" ? (
+        <span class="tab" aria-current="page">
+          {t.collections}
+        </span>
+      ) : (
+        collectionCount !== null && (
+          <a
+            class="tab"
+            href={userCollectionsPath(user.login)}
+            data-collections-tab
+            {...(collectionCount === 0
+              ? { hidden: true, ...ownTabAttribute }
+              : {})}
+          >
+            {t.collections}
+            {collectionCount > 0 && (
+              <span class="badge">{collectionCount}</span>
+            )}
+          </a>
+        )
       )}
       {current === "unlisted" ? (
         <span class="tab" aria-current="page">
@@ -355,6 +401,12 @@ const ownTabAttribute = { [OWN_TAB_SELECTOR_ATTRIBUTE]: "" };
 
   .github:hover {
     background: color-mix(in srgb, var(--muted) 16%, var(--bg));
+  }
+
+  /* 絵は follow-button.ts が入れるので、スコープを外して当てる。 */
+  .follow :global(svg) {
+    width: 16px;
+    height: 16px;
   }
 
   .facts {

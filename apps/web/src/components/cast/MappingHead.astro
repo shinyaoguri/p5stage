@@ -14,7 +14,7 @@ const t = castMessages(Astro.locals.locale);
 const surface = castSurfaceMessages(Astro.locals.locale);
 ---
 
-<form class="mapping-head" data-map="saves">
+<form class="mapping-head" data-map="saves" data-fits>
   <div class="mapping-bar">
     <button
       type="button"
@@ -66,6 +66,10 @@ const surface = castSurfaceMessages(Astro.locals.locale);
     <label class="mapping-field" data-map="list-row" hidden>
       {t.savedMappings}
       <select class="field field-dense" data-map="save-list"></select>
+    </label>
+    <label class="mapping-field" data-map="kept-row" hidden>
+      {t.keptMappings}
+      <select class="field field-dense" data-map="kept-list"></select>
     </label>
     <p class="mapping-note" data-map="no-stage">
       {t.needsStage}

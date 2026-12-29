@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   OriginConfigError,
   SKETCH_KEY_LENGTH,
-  castRunKey,
-  castRunOrigin,
+  disposableKey,
+  disposableOrigin,
   isCastRunOrigin,
   isSketchOrigin,
   resolveCastOrigin,
@@ -396,7 +396,7 @@ describe("cast のオリジン (#673)", () => {
   });
 
   it("鍵は読み込みのたびに違い、作品の鍵と同じ形 (26 文字の小文字の base32)", () => {
-    const keys = new Set(Array.from({ length: 50 }, () => castRunKey()));
+    const keys = new Set(Array.from({ length: 50 }, () => disposableKey()));
     expect(keys.size).toBe(50);
     for (const key of keys) {
       expect(key).toMatch(new RegExp(`^[a-z2-7]{${SKETCH_KEY_LENGTH}}$`));
@@ -410,8 +410,8 @@ describe("cast のオリジン (#673)", () => {
       sketch
     );
     if (template === null || sketch === null) throw new Error("null");
-    const a = castRunOrigin(template);
-    const b = castRunOrigin(template);
+    const a = disposableOrigin(template);
+    const b = disposableOrigin(template);
     expect(a).not.toBe(b);
     expect(isCastRunOrigin(template, a)).toBe(true);
     expect(isSketchOrigin(sketch, a)).toBe(false);

@@ -32,6 +32,10 @@ declare namespace App {
     hideStudios?: boolean;
     /** ライブをこの人に見せないか (#1182)。棚・印・作品ページの版が読む。 */
     hideLive?: boolean;
+    /** 利用者のコレクションをこの人に見せないか (#1526)。プロフィールのタブが読む。 */
+    hideCollections?: boolean;
+    /** フォローとお知らせをこの環境で出していないか (#1561)。ヘッダーとプロフィールが読む。 */
+    hideNotices?: boolean;
     /** この環境で Cast を提供していないか (#1203)。Cast の顔のページが読む。 */
     castClosed?: boolean;
     /** 閉じた Beta の `/edit` か (#1236)。下書きを取り出す画面が読む。 */
@@ -47,5 +51,10 @@ declare namespace App {
      * ビーコンの配信元を、`connect-src` に送信先を足す。
      */
     webAnalytics?: boolean;
+    /**
+     * 本人のスクリプトを動かせるエディタのページか (#491 / ADR 0075)。`/edit` だけが立て、
+     * ミドルウェアがそのページの CSP の `script-src` に `blob:` を足す。
+     */
+    editorScripts?: boolean;
   }
 }

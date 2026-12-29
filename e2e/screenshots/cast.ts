@@ -1,6 +1,6 @@
 /** 画面の証跡: Cast の上演。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import sharp from "sharp";
 
 import {
@@ -25,6 +25,7 @@ import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import { exhibition } from "../stage-example";
 import { MOTION_VIEWPORT, captureFor, settle, type ShotArea } from "./capture";
+import { test } from "./steady";
 
 const SHOTS = [
   { file: "cast-select.png", caption: "Cast — 映す作品を選ぶ #1213" },
@@ -65,6 +66,10 @@ const SHOTS = [
   {
     file: "stage-calls.png",
     caption: "ステージのページ — 持ち主が開いている作品の募集 #1111",
+  },
+  {
+    file: "stage-performances.png",
+    caption: "ステージのページ — いま上演中 #1508",
   },
   {
     file: "cast-collection-program.png",
@@ -368,6 +373,12 @@ function scenes(): void {
     await page.setViewportSize(MOTION_VIEWPORT);
     await createStudioAsHost(page, { title: "空間表現の授業" });
     const stage = await createStage(page, "展示室", exhibition);
+    await callApi(page, "PUT", `/api/stages/${stage}`, {
+      name: "展示室",
+      visibility: "public",
+      scene: exhibition,
+      revision: 1,
+    });
     await addCollection(page, {
       title: "第 3 回 波",
       playSeconds: 40,
@@ -387,8 +398,15 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("cast-collection-link.png") });
     await collectionMenu(collection(page, "第 3 回 波"), "作品の並びと長さ");
     const order = page.locator("dialog[data-entry-order]");
+    // 1 度は残してから戻す。残る前に戻すと、変わった所が無く、閉じてもページを読み直さない。
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() !== "GET" &&
+        response.url().includes("/collections/")
+    );
     await order.getByLabel("Cast で映す作品を選ぶ").check();
     await order.getByLabel("「small-harbor」を映す").uncheck();
+    await saved;
     await settle(page);
     await order.screenshot({ path: shotPath("cast-collection-program.png") });
     // 選んだものは自動で残る。後の画面に響かないよう、元に戻して閉じる。
@@ -449,6 +467,21 @@ function scenes(): void {
     await page.locator('[data-control="close-surface"]').click();
     await settle(page);
     await page.screenshot({ path: shotPath("cast-collection-narrow.png") });
+    await page.locator('[data-panel-toggle="works"]').click();
+    await page.getByLabel("ステージのページに「いま上演中」と出す").check();
+    const viewer = await page.context().newPage();
+    await viewer.setViewportSize(MOTION_VIEWPORT);
+    await expect(async () => {
+      await viewer.goto(`/stages/${stage}`);
+      await expect(viewer.locator("[data-performances] li")).toHaveCount(1, {
+        timeout: 500,
+      });
+    }).toPass();
+    await settle(viewer);
+    await viewer.screenshot({
+      path: shotPath("stage-performances.png"),
+      fullPage: true,
+    });
   });
 
   test("Cast の面ごとの配置 @shots", async ({ browser }) => {
@@ -462,7 +495,16 @@ function scenes(): void {
       await page.goto("/edit");
       await login(page);
       const work = await createWork(page, "tidal-orbit", "public", orbit(190));
-      const stage = await createStage(page, "展示室", exhibition);
+      // 模擬投影は全台の絵を毎フレーム描く。GPU の無い runner では、実機の解像度だと 1 枚撮るのに
+      // 15 秒を越えるので、同じ形のまま画素を減らす (#1462)。
+      const stage = await createStage(page, "展示室", {
+        ...exhibition,
+        projectors: exhibition.projectors.map((projector) => ({
+          ...projector,
+          width: 640,
+          height: (projector.height * 640) / projector.width,
+        })),
+      });
       await relayCastApi(page);
       await openConsole(page, stage);
       await selectWork(page, work);

@@ -139,6 +139,7 @@ test.describe("英語を既定にした環境", () => {
       "/search?q=no-such-sketch",
       "/tags/no-such-tag",
       "/likes",
+      "/following",
       "/@e2e-author",
       "/explore/studios",
       "/no-such-page",
@@ -318,18 +319,6 @@ test.describe("英語を既定にした環境", () => {
     await page.goto(`/edit/sync?sketch=${id}`);
     await expect(page.locator("[data-sync-page]")).toBeVisible();
     expect(await untranslated(page)).toEqual([]);
-  });
-
-  test("開き直す間の画面は英語だけで出て、同じ言語のエディタへ戻る", async ({
-    page,
-  }) => {
-    await page.goto("/edit/reopen");
-    expect(await untranslated(page)).toEqual([]);
-    await page.goto("/ja/edit/reopen");
-    await expect(page.locator("#reopen-back")).toHaveAttribute(
-      "href",
-      "/ja/edit"
-    );
   });
 
   test("言語を切り替えても、書きかけのコードを失わない", async ({ page }) => {
@@ -517,9 +506,10 @@ test.describe("英語を既定にした環境", () => {
     );
 
     await app.getByLabel("Name", { exact: true }).fill("Black box");
-    await app.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(app.locator('[data-part="status"]')).toHaveText(
-      "Saved · revision 1"
+    await expect(page).toHaveURL(/\/stages\/[^/]+\/edit$/);
+    await expect(app.locator('[data-part="save-state"]')).toHaveAttribute(
+      "data-save-state",
+      "saved"
     );
     expect(await untranslated(page)).toEqual([]);
     await page.getByRole("link", { name: "Stage page" }).click();
@@ -599,8 +589,12 @@ test.describe("英語を既定にした環境", () => {
     await expect(page).toHaveURL("/ja/explore");
 
     // その場で開く検索は、候補も欄の送り先もブラウザで決まる。
-    await page.keyboard.press("/");
+    // 移った直後は、まだキーを受け取れないことがある。
     const search = page.locator("#site-search-dialog");
+    await expect(async () => {
+      if (!(await search.isVisible())) await page.keyboard.press("/");
+      await expect(search).toBeVisible({ timeout: 1_000 });
+    }).toPass();
     await search.getByRole("combobox").fill("neon");
     await search.getByRole("option").first().waitFor();
     await page.keyboard.press("Enter");

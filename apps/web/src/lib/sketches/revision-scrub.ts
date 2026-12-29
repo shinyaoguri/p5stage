@@ -23,6 +23,10 @@ export interface ScrubEntry {
    * (#702 / ADR 0109 決定 6)。過去の版の帯の言い方 (「のコピー」「の版」) を分ける。
    */
   readonly source?: "copy" | "gist";
+  /** 編集の回の終わりの版。次の版との間に境目の印を付ける (ADR 0156 決定 7)。 */
+  readonly sessionEnd?: boolean;
+  /** 作者のメモ (#1566)。 */
+  readonly note?: string;
 }
 
 /**
@@ -58,11 +62,13 @@ export function scrubTimeline(
  * 並べる件数は SSR と同じ上限に揃え、溢れた古い方から落とす (開いたままのページで
  * 際限なく伸びない)。ただし**閲覧者が左へ伸ばした後 (#702 — 上限より多く並んでいる) は
  * 落とさない** — たどっている途中の版が保存の知らせで押し出されると、つまみの下から消える。
+ * **見ている版 (`viewing`) も落とさない** — 落とすと、つまみだけが最新へ飛ぶ (#915)。
  * **既に並んでいる版は足さない** — 開いた直後に自分が出している版が流れてくる。
  */
 export function appendHead(
   timeline: readonly ScrubEntry[],
   entry: ScrubEntry,
+  viewing: string | null = null,
   limit: number = timeline.length > REVISION_LIST_LIMIT
     ? timeline.length + 1
     : REVISION_LIST_LIMIT
@@ -71,7 +77,9 @@ export function appendHead(
     return [...timeline];
   }
   const next = [...timeline, entry];
-  return next.slice(Math.max(0, next.length - limit));
+  const overflow = Math.max(0, next.length - limit);
+  const kept = next.findIndex((known) => known.revision === viewing);
+  return next.slice(kept === -1 ? overflow : Math.min(overflow, kept));
 }
 
 /**
@@ -123,6 +131,67 @@ export function revisionFromSearch(search: string): string | null {
 export function scrubPosition(index: number, count: number): number {
   if (count < 2) return 1;
   return Math.min(1, Math.max(0, index / (count - 1)));
+}
+
+/**
+ * `from` から見て、すぐ前 (`-1`) か後 (`1`) の節目の位置。並んでいる中に無ければ null (#915 / ADR 0915)。
+ *
+ * 節目は、編集の回の終わり・提出した版 (`submitted`)・最新 (右端) の 3 つ。
+ */
+export function neighborMilestone(
+  timeline: readonly ScrubEntry[],
+  submitted: { has(revision: string): boolean },
+  from: number,
+  direction: -1 | 1
+): number | null {
+  for (
+    let i = from + direction;
+    i >= 0 && i < timeline.length;
+    i += direction
+  ) {
+    const entry = timeline[i];
+    if (entry === undefined) return null;
+    if (
+      i === timeline.length - 1 ||
+      entry.sessionEnd === true ||
+      submitted.has(entry.revision)
+    ) {
+      return i;
+    }
+  }
+  return null;
+}
+
+/** 描く目盛りの上限。これより詰まると、線がつながって帯に見える。 */
+const MAX_TICKS = 60;
+
+/** 描く目盛り 1 本。 */
+export interface ScrubTick {
+  /** 0 = 左端, 1 = 右端。 */
+  readonly position: number;
+  /** 編集の回の境目 (ADR 1511)。 */
+  readonly sessionEnd: boolean;
+}
+
+/**
+ * 描く目盛り。並びが長くなったら間引き、両端は必ず残す (#914)。
+ * 間引くのは見た目だけで、つまみはどの版にも止まる。
+ *
+ * `sessionEnds` は編集の回の境目になる位置 (添字)。間引かずに、その版の位置へ描く。
+ */
+export function scrubTicks(
+  count: number,
+  sessionEnds: readonly number[] = []
+): ScrubTick[] {
+  const ends = new Set(sessionEnds.map((index) => scrubPosition(index, count)));
+  const shown = Math.min(count, MAX_TICKS);
+  const plain = Array.from({ length: shown }, (_, index) =>
+    scrubPosition(index, shown)
+  ).filter((position) => !ends.has(position));
+  return [
+    ...plain.map((position) => ({ position, sessionEnd: false })),
+    ...[...ends].map((position) => ({ position, sessionEnd: true })),
+  ].sort((a, b) => a.position - b.position);
 }
 
 /** 版の中身を取る。成功したときだけ resolve する。 */

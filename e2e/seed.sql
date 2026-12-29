@@ -64,9 +64,10 @@ UPDATE sketches
               'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
               'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
               'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
-              'E2EKinSameTag001', 'E2ENeedsBeta0001')
+              'E2EKinSameTag001', 'E2ENeedsBeta0001', 'E2EOldHistory001')
     OR id GLOB 'E2ECrowd[0-9]*'
-    OR id GLOB 'E2ERelay*';
+    OR id GLOB 'E2ERelay*'
+    OR id GLOB 'E2ESub[0-9]*';
 
 -- 編集の回 (#447 / ADR 0156)。末尾の区切りで種の作品ごとに 1 回ずつ書き直されるので
 -- (顔の列のトリガー — migration 0065)、前回の実行で E2E が足した分ごと消しておく。
@@ -75,7 +76,7 @@ DELETE FROM sketch_edit_sessions
                      'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
                      'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
                      'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
-                     'E2EKinSameTag001', 'E2ENeedsBeta0001')
+                     'E2EKinSameTag001', 'E2ENeedsBeta0001', 'E2EOldHistory001')
     OR sketch_id GLOB 'E2ECrowd[0-9]*'
     OR sketch_id GLOB 'E2ERelay*';
 
@@ -86,7 +87,7 @@ DELETE FROM sketch_stills
                      'E2EUnlistedSkt01', 'E2EUnsavedSkt001', 'E2EFrozenSketch0',
                      'E2EBackfillSkt01', 'E2EForeignSkt001', 'E2EForeignUnl001',
                      'E2EForeignAst001', 'E2EKinDerived001', 'E2EKinDerived002',
-                     'E2EKinSameTag001', 'E2ENeedsBeta0001')
+                     'E2EKinSameTag001', 'E2ENeedsBeta0001', 'E2EOldHistory001')
     OR sketch_id GLOB 'E2ECrowd[0-9]*'
     OR sketch_id GLOB 'E2ERelay*';
 
@@ -269,6 +270,16 @@ DELETE FROM sketch_daily_views WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM sketch_tags WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM studio_entries WHERE sketch_id = 'E2ETombstoneSk01';
 DELETE FROM sketches WHERE id = 'E2ETombstoneSk01';
+
+-- 台帳が最初の版から揃っているとは言えない頃に作った作品 (#914)。ログインする人のもので、まだ
+-- Gist が無い。`revision-scrub.spec.ts` が保存して、台帳より古い版を Gist からたどる。
+INSERT INTO sketches
+  (id, owner_id, title, visibility, created_at, updated_at)
+VALUES
+  ('E2EOldHistory001', 20250812, 'E2E 古くからの作品', 'unlisted', 0, 0)
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, title = excluded.title, visibility = excluded.visibility,
+  created_at = excluded.created_at, updated_at = excluded.updated_at;
 
 INSERT INTO sketches
   (id, owner_id, gist_id, title, description, visibility,
@@ -732,6 +743,55 @@ SELECT 'E2ERosterClass01', 4400000 + n, 'member', 1000 + n,
             ELSE '2026' || printf('%03d', n) || ' 学生 ' || n
        END
 FROM students;
+
+-- 提出状況の表 (#1333)。40 人 × 15 回で、回が進むほど出していない人が多い。
+-- 種の作品は提出の数にだけ使うので、Gist の無い限定公開にする。
+DELETE FROM studio_entries WHERE sketch_id LIKE 'E2ESub%';
+DELETE FROM studio_collections WHERE studio_id = 'E2ESubmissions01';
+DELETE FROM studio_members WHERE studio_id = 'E2ESubmissions01';
+
+INSERT OR REPLACE INTO studios
+  (id, owner_id, title, description, invite_token, created_at, updated_at)
+VALUES
+  ('E2ESubmissions01', 20250812, 'プログラミング演習', '', 'E2ESubmissionsInvite0001', 0, 0);
+
+INSERT INTO studio_members (studio_id, user_id, role, joined_at, display_name)
+VALUES ('E2ESubmissions01', 20250812, 'host', 0, NULL);
+
+INSERT INTO studio_members (studio_id, user_id, role, joined_at, display_name)
+SELECT 'E2ESubmissions01', user_id, role, joined_at, display_name
+  FROM studio_members WHERE studio_id = 'E2ERosterClass01' AND role = 'member';
+
+INSERT INTO studio_collections
+  (id, studio_id, title, description, position, deadline_at, created_at, updated_at)
+WITH RECURSIVE weeks(w) AS (SELECT 1 UNION ALL SELECT w + 1 FROM weeks WHERE w < 15)
+SELECT 'E2ESubWeek' || printf('%06d', w), 'E2ESubmissions01',
+       '第 ' || w || ' 回 ' || CASE w % 5
+         WHEN 1 THEN '図形と座標' WHEN 2 THEN '色' WHEN 3 THEN '繰り返し'
+         WHEN 4 THEN '動きと乱数' ELSE '関数にまとめる' END,
+       '', w, 1807500000000 + w * 604800000, 0, 0
+FROM weeks;
+
+INSERT INTO sketches
+  (id, owner_id, title, visibility, current_revision, created_at, updated_at)
+WITH RECURSIVE weeks(w) AS (SELECT 1 UNION ALL SELECT w + 1 FROM weeks WHERE w < 15),
+               students(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM students WHERE n < 40)
+SELECT 'E2ESub' || printf('%05d', w) || printf('%05d', n), 4400000 + n, '課題 ' || w,
+       'unlisted', printf('%040d', w * 100 + n), 0, 0
+FROM weeks, students WHERE (n * 7 + w * 5) % 17 >= w - 1
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, title = excluded.title, visibility = excluded.visibility,
+  current_revision = excluded.current_revision, created_at = excluded.created_at,
+  updated_at = excluded.updated_at;
+
+INSERT INTO studio_entries
+  (collection_id, sketch_id, added_by, added_at, added_revision, kind)
+SELECT 'E2ESubWeek0' || substr(id, 7, 5), id, owner_id,
+       1807500000000 + CAST(substr(id, 7, 5) AS INTEGER) * 604800000
+         + CASE WHEN (owner_id * 3 + CAST(substr(id, 7, 5) AS INTEGER)) % 11 = 0
+                THEN 3600000 ELSE -86400000 END,
+       current_revision, 'entry'
+  FROM sketches WHERE id LIKE 'E2ESub%';
 
 -- 種の作品はすべて区切り済み (作品の顔がある — #679 / ADR 0108)。migration 0046・0047 が
 -- 既存の作品に当てる埋め戻しと同じ式。種はマイグレーションの後に入るので、ここで当て直す。

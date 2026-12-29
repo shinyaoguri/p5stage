@@ -9,7 +9,6 @@ import { environmentOrigins } from "@p5stage/shared";
 import type { APIRoute } from "astro";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { reopenPath, reopenTarget } from "../src/lib/sketches/reopen";
 import { revisionKey } from "../src/lib/sketches/revision-store";
 import {
   lessonFromUrl,
@@ -258,10 +257,6 @@ describe("エディタの URL と前後", () => {
     expect(lessonFromUrl(search)).toEqual(ref);
     expect(lessonFromUrl(`?lesson=${STUDIO}.${COLLECTION}`)).toBeNull();
     expect(lessonFromUrl("?lesson=../a.b.c")).toBeNull();
-    // 止まらなくなった作品を開き直しても、教材は開いたまま (#586)。
-    expect(
-      reopenTarget(new URL(reopenPath(search), "https://x.test").search)
-    ).toBe(`/edit${search}`);
   });
 
   it("前後は同じ種類の作品だけを辿る", () => {

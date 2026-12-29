@@ -37,6 +37,12 @@ export type LiveOperation = "live.view" | "live.broadcast";
  */
 export type CastOperation = "cast.view" | "cast.perform";
 
+/** 利用者が持つコレクションの操作 (#1526)。持ち主かどうかは `lib/collections/` が別に確かめる。 */
+export type CollectionOperation = "collection.view" | "collection.edit";
+
+/** フォローする・お知らせを読む (#1558)。どちらも本人の操作。 */
+export type NoticeOperation = "notice.view" | "notice.use";
+
 /** 判定に使う利用者。確かめ終えたセッションの一部で、`ActiveSession` をそのまま渡せる。 */
 export type ReleaseSession = { readonly user: { readonly id: number } };
 
@@ -50,7 +56,9 @@ export type Operation =
         | "stage.uploadModel"
         | StudioOperation
         | LiveOperation
-        | CastOperation;
+        | CastOperation
+        | CollectionOperation
+        | NoticeOperation;
     }
   | {
       kind: "stage.edit" | "stage.save" | "own.view" | "own.export";
@@ -143,6 +151,16 @@ export function canUseOperation(
         offered(environment, phaseOf("liveViewing")) &&
         offered(environment, phaseOf("liveBroadcasting"))
       );
+    case "collection.view":
+      return offered(environment, phaseOf("personalCollections"));
+    case "collection.edit":
+      return (
+        id !== undefined && offered(environment, phaseOf("personalCollections"))
+      );
+    case "notice.view":
+      return offered(environment, phaseOf("followNotices"));
+    case "notice.use":
+      return id !== undefined && offered(environment, phaseOf("followNotices"));
     case "cast.view":
       return offered(environment, phaseOf("castPerforming"));
     case "cast.perform":
@@ -219,5 +237,26 @@ export function castOffered(request: Request): boolean {
   return (
     context !== null &&
     offered(context.environment, context.phaseOf("castPerforming"))
+  );
+}
+
+/**
+ * この環境で、エディタに本人の CSS とスクリプトを当てられるか (#491 / ADR 0491)。画面と CSP を
+ * 決めるのに使い、本人は見ない。中身を渡す API は、これとは別にログインを確かめる。
+ */
+export function editorCustomizationOffered(request: Request): boolean {
+  const context = siteContext(request);
+  return (
+    context !== null &&
+    offered(context.environment, context.phaseOf("editorCustomization"))
+  );
+}
+
+/** この環境で、版にメモを付けられるか (#1566 / ADR 1566)。見せるのも書くのも、これに従う。 */
+export function revisionNotesOffered(request: Request): boolean {
+  const context = siteContext(request);
+  return (
+    context !== null &&
+    offered(context.environment, context.phaseOf("revisionNotes"))
   );
 }

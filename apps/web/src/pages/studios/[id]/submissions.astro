@@ -1,0 +1,359 @@
+---
+/**
+ * スタジオの提出状況 (#1333 / ADR 1333)。**主催だけ**。
+ *
+ * 行がメンバー、列がコレクションの表。印の形で「出した」「締切後に出した」「まだ」を見分け、
+ * 印から進み具合 (ADR 0057) のその人の欄へ移る。主催でなければ 404 (ADR 0035 の決定 3)。
+ */
+import { env } from "cloudflare:workers";
+
+import SiteLayout from "../../../layouts/SiteLayout.astro";
+import { studioSubmissionsMessages } from "../../../lib/i18n/studio-submissions";
+import { userPath } from "../../../lib/sketches/content";
+import { isStudioId } from "../../../lib/studios/id";
+import {
+  progressAnchor,
+  STUDIOS_PATH,
+  studioCollectionPath,
+  studioPath,
+  studioProgressPath,
+} from "../../../lib/studios/paths";
+import { studioAccess } from "../../../lib/studios/release";
+import { loadStudioSubmissions } from "../../../lib/studios/store";
+import {
+  SUBMISSION_LIMIT,
+  submissionTable,
+  type SubmissionCell,
+} from "../../../lib/studios/submissions";
+import { formatDateTime, SERVER_TIME_ZONE } from "../../../lib/time/date-time";
+import { ICONS } from "../../../lib/ui/icons";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const id = Astro.params.id ?? "";
+const { session, browse } = await studioAccess(Astro.request);
+const found =
+  browse && session !== null && isStudioId(id)
+    ? await loadStudioSubmissions(env.DB, id, session.user.id)
+    : null;
+if (found === null) {
+  return new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
+
+const { studio } = found;
+const { locale } = Astro.locals;
+const t = studioSubmissionsMessages(locale);
+const table = submissionTable(
+  found.collections,
+  found.members,
+  found.submissions
+);
+const csvPath = `/api/studios/${encodeURIComponent(studio.id)}/submissions?locale=${locale}`;
+
+const statusOf = (cell: SubmissionCell | null) =>
+  cell === null ? "missing" : cell.late ? "late" : "submitted";
+/** 印の読み。出した時刻も入れる (JST — ほかの時刻と同じくサーバの時刻で書く)。 */
+const labelOf = (cell: SubmissionCell): string =>
+  t.cell(
+    t[statusOf(cell)],
+    cell.entries.length,
+    formatDateTime(cell.entries[0]?.addedAt ?? 0, SERVER_TIME_ZONE, locale)
+  );
+---
+
+<SiteLayout title={`${t.title} | ${studio.title} | p5stage`} noindex={true}>
+  <main data-submissions>
+    <p class="breadcrumb">
+      <a href={STUDIOS_PATH}>{t.studios}</a>
+      <span aria-hidden="true">/</span>
+      <a href={studioPath(studio.id)}>{studio.title}</a>
+    </p>
+    <header>
+      <h1>{t.title}</h1>
+      <ul class="legend" aria-hidden="true">
+        {(["submitted", "late", "missing"] as const).map((status) => (
+          <li>
+            <span class="mark" data-status={status} />
+            {t[status]}
+          </li>
+        ))}
+      </ul>
+      <a class="button button-dense" href={csvPath} download>
+        <Fragment set:html={ICONS.download} />
+        {t.download}
+      </a>
+    </header>
+    {found.truncated && (
+      <p class="note" data-truncated>
+        {t.truncated(SUBMISSION_LIMIT)}
+      </p>
+    )}
+
+    {table.rows.length === 0 || table.collections.length === 0 ? (
+      <p class="empty">{t.empty}</p>
+    ) : (
+      <div class="scroll" tabindex="0" role="region" aria-label={t.title}>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{t.member}</th>
+              {table.collections.map((collection) => (
+                <th scope="col">
+                  <a
+                    class="collection"
+                    href={studioCollectionPath(studio.id, collection.id)}
+                    title={collection.title}
+                  >
+                    {collection.title}
+                  </a>
+                  <span
+                    class="total"
+                    title={t.count(collection.submitted, table.members)}
+                  >
+                    {collection.submitted}
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row) => (
+              <tr data-login={row.login}>
+                <th scope="row">
+                  <a class="person" href={userPath(row.login)}>
+                    {row.name !== null && <span>{row.name}</span>}
+                    <span class="login">@{row.login}</span>
+                  </a>
+                  {!row.belongs && <span class="left">{t.left}</span>}
+                </th>
+                {row.cells.map((cell, index) => (
+                  <td>
+                    {cell === null ? (
+                      row.member && (
+                        <span
+                          class="mark"
+                          data-status="missing"
+                          role="img"
+                          aria-label={t.missing}
+                        />
+                      )
+                    ) : (
+                      <a
+                        class="mark"
+                        data-status={statusOf(cell)}
+                        href={`${studioProgressPath(
+                          studio.id,
+                          table.collections[index]?.id ?? ""
+                        )}#${progressAnchor(row.login)}`}
+                        aria-label={labelOf(cell)}
+                        title={labelOf(cell)}
+                      >
+                        {cell.entries.length > 1 && cell.entries.length}
+                      </a>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </main>
+</SiteLayout>
+
+<style>
+  main {
+    max-width: var(--page-max-width);
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 2rem;
+  }
+
+  .breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 0.5rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .breadcrumb a {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    align-items: center;
+    margin-bottom: 1rem;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin: 0 auto 0 0;
+    padding: 0;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    list-style: none;
+  }
+
+  .legend li {
+    display: flex;
+    gap: 0.375rem;
+    align-items: center;
+  }
+
+  .note,
+  .empty {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  /* 40 人・15 回でも見出しと名前が見えたままになるよう、表だけを巻き取る。 */
+  .scroll {
+    width: fit-content;
+    max-width: 100%;
+    max-height: calc(100vh - 8rem);
+    overflow: auto;
+    border: var(--stroke-rule) solid var(--rule);
+  }
+
+  table {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.875rem;
+  }
+
+  th {
+    background: var(--bg);
+    font-weight: 400;
+    text-align: left;
+  }
+
+  thead th {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    padding: 0.5rem 0.25rem;
+    border-bottom: var(--stroke-rule) solid var(--rule);
+    text-align: center;
+    vertical-align: bottom;
+  }
+
+  /* 列を印の幅に詰めるため、コレクションの題は縦に書く。 */
+  .collection {
+    display: inline-block;
+    max-height: 10rem;
+    overflow: hidden;
+    color: inherit;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
+  }
+
+  .collection:hover,
+  .person:hover {
+    color: var(--accent);
+  }
+
+  .total {
+    display: block;
+    margin-top: 0.375rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  thead th:first-child,
+  tbody th {
+    position: sticky;
+    z-index: 1;
+    left: 0;
+    max-width: min(20rem, 45vw);
+    padding: 0.25rem 1rem 0.25rem 0.75rem;
+    border-right: var(--stroke-rule) solid var(--rule);
+    text-align: left;
+  }
+
+  thead th:first-child {
+    z-index: 2;
+  }
+
+  tbody tr:hover > * {
+    background: var(--surface);
+  }
+
+  .person {
+    display: flex;
+    gap: 0.5rem;
+    color: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  /* 入り切らないときは名前の側だけを省く (ADR 0082 の追記)。 */
+  .person span:first-child:not(.login) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .login,
+  .left {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  td {
+    min-width: 2.5rem;
+    padding: 0.25rem;
+    text-align: center;
+  }
+
+  /* 形で見分ける: 塗り = 出した、半分 = 締切後、枠 = まだ。 */
+  .mark {
+    display: inline-grid;
+    box-sizing: border-box;
+    width: 1.25rem;
+    height: 1.25rem;
+    border: var(--stroke) solid var(--muted);
+    color: var(--bg);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+    text-decoration: none;
+    vertical-align: middle;
+    place-items: center;
+  }
+
+  .mark[data-status="submitted"] {
+    border-color: var(--ok);
+    background: var(--ok);
+  }
+
+  .mark[data-status="late"] {
+    border-color: var(--warn);
+    background: linear-gradient(to top, var(--warn) 50%, transparent 50%);
+    color: var(--fg);
+  }
+
+  a.mark:hover {
+    border-color: var(--accent);
+  }
+</style>

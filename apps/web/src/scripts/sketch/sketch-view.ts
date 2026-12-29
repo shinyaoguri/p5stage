@@ -40,9 +40,10 @@ import {
   scrubTimeline,
   type ScrubEntry,
 } from "../../lib/sketches/revision-scrub";
-import { REVISION_LIST_LIMIT } from "../../lib/sketches/revision-view";
+import { OLDER_REVISIONS_PAGE_LIMIT } from "../../lib/sketches/revision-view";
 import { PreviewHost } from "../preview-host";
 import type { ArtInk } from "../ui/art-ink";
+import { askConfirm } from "../ui/confirm-dialog";
 
 import { startSketchCodeInk } from "./code-ink";
 import { HistoryList } from "./history-list";
@@ -54,6 +55,8 @@ import {
 } from "./live-client";
 import { ReactionFeed } from "./reaction-feed";
 import { ReactionPicker } from "./reaction-picker";
+import { fetchNotes, saveNote } from "./revision-notes";
+import { RestoreError, restoreRevision } from "./restore-revision";
 import {
   formatForViewer,
   RevisionScrubber,
@@ -88,7 +91,12 @@ function historyEntries(root: HTMLElement): ScrubEntry[] {
     const revision = link.dataset.revision;
     const createdAt = Number(link.dataset.createdAt);
     if (revision === undefined || !Number.isFinite(createdAt)) continue;
-    entries.push({ revision, createdAt });
+    entries.push({
+      revision,
+      createdAt,
+      sessionEnd: link.dataset.sessionEnd !== undefined,
+      note: link.dataset.note,
+    });
   }
   return entries;
 }
@@ -118,7 +126,8 @@ async function fetchRevision(
 }
 
 /**
- * 左端の先の古い版の一覧を取る (#702)。1 回に並べ足すのは SSR と同じ 20 件。
+ * 左端の先の古い版の一覧を取る (#702)。1 回に 100 件まで並べ足す — 授業の 1 コマで数百版になるので、
+ * 20 件ずつでは書き始めた所へ着くまでに何十回も左端へ動かすことになる (#914)。
  * 取れなければ投げる (シークバーが「今はこれより古い版を開けません」を出し、しばらく後に取り直す)。
  */
 async function fetchOlder(
@@ -126,7 +135,7 @@ async function fetchOlder(
   before: string
 ): Promise<OlderPage> {
   const response = await fetch(
-    olderRevisionsUrl(sketchId, before, REVISION_LIST_LIMIT)
+    olderRevisionsUrl(sketchId, before, OLDER_REVISIONS_PAGE_LIMIT)
   );
   if (!response.ok) {
     throw new Error(`古い版の一覧を取得できません (${response.status})`);
@@ -141,15 +150,42 @@ async function fetchOlder(
   const entries: ScrubEntry[] = [];
   for (const item of body.revisions as unknown[]) {
     if (typeof item !== "object" || item === null) continue;
-    const { revision, createdAt, source } = item as Record<string, unknown>;
+    const { revision, createdAt, source, sessionEnd, note } = item as Record<
+      string,
+      unknown
+    >;
     if (typeof revision !== "string" || typeof createdAt !== "number") continue;
     entries.push({
       revision,
       createdAt,
       source: source === "gist" ? "gist" : "copy",
+      sessionEnd: sessionEnd === true,
+      note: typeof note === "string" ? note : undefined,
     });
   }
   return { entries, more: body.more === true };
+}
+
+/** スタジオに提出した版 (見る人が見られるものだけ — #915)。取れなければ投げる。 */
+async function fetchSubmissions(
+  sketchId: string
+): Promise<{ revision: string; title: string }[]> {
+  const response = await fetch(
+    `/api/sketches/${encodeURIComponent(sketchId)}/submissions`,
+    { cache: "no-store" }
+  );
+  if (!response.ok) {
+    throw new Error(`提出の印を取得できません (${response.status})`);
+  }
+  const body = (await response.json()) as { submissions?: unknown };
+  if (!Array.isArray(body.submissions)) return [];
+  return (body.submissions as unknown[]).flatMap((item) => {
+    if (typeof item !== "object" || item === null) return [];
+    const { revision, title } = item as Record<string, unknown>;
+    return typeof revision === "string" && typeof title === "string"
+      ? [{ revision, title }]
+      : [];
+  });
 }
 
 /** 表示中のファイル。 */
@@ -256,6 +292,91 @@ export class SketchView {
     this.#run();
     this.#mountScrubber();
     this.#subscribe();
+  }
+
+  /**
+   * 「この版に戻す」を、過去の版の札に足す (#1555)。見ているのが作者だと分かってから呼ぶ
+   * (HTML は誰にも同じ — ADR 0011)。凍結した作品と、中身を開けていない版には出さない。
+   */
+  offerRestore(): void {
+    const banner = this.#root.querySelector<HTMLElement>("#sketch-past");
+    if (banner === null || this.#root.dataset.frozen !== undefined) return;
+    if (this.#viewing === null || this.#blocks.length === 0) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "sketch-past-restore";
+    button.textContent = t.restore;
+    button.addEventListener("click", () => void this.#restore(banner));
+    banner.appendChild(button);
+  }
+
+  /**
+   * スタジオに提出した版の印を、シークバーに付ける (#915)。ログインしていると分かってから呼ぶ。
+   * 取れなければ印が出ないだけで、閲覧は変わらない。
+   */
+  async showSubmissions(): Promise<void> {
+    if (this.#scrubber === null) return;
+    const submissions = await fetchSubmissions(
+      this.#root.dataset.sketchId ?? ""
+    ).catch(() => []);
+    this.#scrubber.setSubmissions(submissions);
+  }
+
+  /**
+   * 版のメモを書けるようにする (#1566)。見ているのが作者だと分かってから呼ぶ。今の文は共有キャッシュを
+   * 通さずに引き直す。引けなければ書かせない (古い文を直させると、新しい文を消す)。
+   */
+  async offerNotes(): Promise<void> {
+    const scrubber = this.#scrubber;
+    if (scrubber?.takesNotes !== true) return;
+    const sketchId = this.#root.dataset.sketchId ?? "";
+    const notes = await fetchNotes(sketchId).catch(() => null);
+    if (notes === null) return;
+    scrubber.offerNotes(notes, (revision, note) =>
+      saveNote(sketchId, revision, note)
+    );
+  }
+
+  /** 確かめてから戻す。戻せなければダイアログの中で理由を言い、開いたままにする。 */
+  async #restore(banner: HTMLElement): Promise<void> {
+    const revision = this.#viewing;
+    if (revision === null) return;
+    await askConfirm({
+      title: t.restoreTitle,
+      body: t.restoreBody(banner.querySelector("time")?.textContent ?? ""),
+      confirmLabel: t.restoreConfirm,
+      run: async () => {
+        try {
+          const saved = await restoreRevision(
+            this.#root.dataset.sketchId ?? "",
+            revision
+          );
+          this.#showRestored(saved.revision, saved.files);
+          return null;
+        } catch (error) {
+          return error instanceof RestoreError
+            ? error.message
+            : t.restoreFailed;
+        }
+      },
+    });
+  }
+
+  /** 戻してできた最新の版へ移る。シークバーが無いページでは開き直す。 */
+  #showRestored(revision: string, files: SketchFiles): void {
+    if (this.#scrubber === null) {
+      const latest = this.#root.querySelector<HTMLAnchorElement>(
+        "#sketch-past-latest"
+      );
+      window.location.assign(latest?.href ?? window.location.pathname);
+      return;
+    }
+    this.#cache.seed(revision, files);
+    this.#advanceHead(
+      { revision, createdAt: Date.now(), sessionEnd: true },
+      false
+    );
+    this.#scrubber.goToHead();
   }
 
   /** 購読を止める。 */
@@ -424,7 +545,7 @@ export class SketchView {
    * **最新を見ている人だけ画面を動かす。** 過去の版を見ている人は最新が進んだことを
    * 覚えるだけで、シークバーの右端に足す (ADR 0017 の「勝手に動かさない」— ADR 0062)。
    *
-   * 取れなければ投げる。LiveClient はその版を覚えず、次の知らせでもう一度来る
+   * 取れなければ投げる。LiveClient はその版を覚えず、間を空けてもう一度来る
    * (そのときも「最新を見ている」と判断できるよう、取れるまで `#head` を進めない)。
    */
   async #applyHead(revision: string): Promise<void> {
@@ -450,7 +571,11 @@ export class SketchView {
     this.#head = entry.revision;
     this.#root.dataset.headRevision = entry.revision;
     if (this.#scrubber !== null) {
-      this.#timeline = appendHead(this.#timeline, entry);
+      this.#timeline = appendHead(
+        this.#timeline,
+        entry,
+        follow ? null : this.#scrubber.pointed
+      );
       this.#scrubber.setTimeline(this.#timeline, follow);
     }
     this.#syncChrome();

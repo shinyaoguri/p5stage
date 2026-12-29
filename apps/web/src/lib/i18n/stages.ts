@@ -47,6 +47,12 @@ export const stagePageMessages = defineMessages(
     edit: "Edit",
     copy: "Make a copy",
     cast: "Open in Cast",
+    // いま上演中 (#1508)
+    performing: "On now",
+    performedBy: (login: string) => `Performed by @${login}`,
+    simulate: "See it on the model",
+    hidePerformance: "Remove from this page",
+    hideFailed: "Couldn't remove it. Try again",
     // 募集 (#1111)
     recruit: "Call for sketches",
     make: "Make a sketch for it",
@@ -69,7 +75,7 @@ export const stagePageMessages = defineMessages(
     login: "Log in to create and edit stages.",
     ownerOnly: "Only the owner can edit this stage.",
     copyToMine: "Copy it to my stages",
-    // 手元に保存
+    // ダウンロード
     download: "Download",
     downloadOnly: "You can't edit here, but you can download the saved model.",
     settingsFile: "Model settings (JSON)",
@@ -101,6 +107,11 @@ export const stagePageMessages = defineMessages(
     edit: "編集する",
     copy: "複製する",
     cast: "Cast で開く",
+    performing: "いま上演中",
+    performedBy: (login) => `上演 @${login}`,
+    simulate: "会場の模型で見る",
+    hidePerformance: "このページから外す",
+    hideFailed: "外せませんでした。もう一度押してください",
     recruit: "このステージで募集する",
     make: "このステージで作る",
     calls: "作品の募集",
@@ -121,7 +132,7 @@ export const stagePageMessages = defineMessages(
     login: "ログインするとステージを作成・編集できます。",
     ownerOnly: "持ち主だけが編集できます。",
     copyToMine: "自分のステージに複製する",
-    download: "手元に保存",
+    download: "ダウンロード",
     downloadOnly:
       "この環境では編集できません。保存済みの模型をダウンロードできます。",
     settingsFile: "模型の設定（JSON）",

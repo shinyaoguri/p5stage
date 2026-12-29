@@ -2,7 +2,7 @@
 
 import {
   CAST_PATTERNS,
-  castRunOrigin,
+  disposableOrigin,
   type CastFitMode,
   type CastTest,
   type FixedCanvasSetting,
@@ -15,6 +15,7 @@ import { castMessages } from "../../lib/i18n/cast";
 import { REVISION_PATH } from "../../lib/site/revision-check";
 import { stageNames } from "../../lib/i18n/stage-names";
 import { outputsOf, type Stage } from "../../lib/stages/model";
+import { NOTICE_INTERVAL_MS } from "../../lib/stages/performance-notice";
 import { apiMessage, pageLocale } from "../ui/page-locale";
 import { LiveClient, type LiveState } from "../sketch/live-client";
 import { watchRevision } from "../ui/revision-watch";
@@ -25,6 +26,7 @@ import type {
   ShowingChange,
 } from "../../lib/cast/collection";
 import {
+  API_TIMEOUT_MS,
   CastApi,
   readWorkReference,
   type Answer,
@@ -45,6 +47,7 @@ import { OutputWindow } from "./output-window";
 import { Performance } from "./performance";
 import { Playlist } from "./playlist";
 import { latestRehearsal, rehearsalDetail, rehearsalMark } from "./rehearsal";
+import { StageNotice } from "./stage-notice";
 import { soloLabel } from "./surface-list";
 import { SurfacePanel } from "./surface-panel";
 import { castShortcut, mappingHistory, mappingNudge } from "./shortcut";
@@ -101,6 +104,8 @@ export function setUpConsole(root: HTMLElement): void {
 
   let panel: Panel | null = "works";
   let selected: CastWork | null = null;
+  /** 選び直した作品の答えを待っている。待つ間に押しても、前に選んだ作品では差し替えない。 */
+  let selecting: symbol | null = null;
   /** 開いたコレクション (#1437) と、その作品。 */
   const collection = root.dataset.collection ?? null;
   let playlist: Playlist | null = null;
@@ -139,6 +144,13 @@ export function setUpConsole(root: HTMLElement): void {
   let editorHidden = false;
   let cue: Cue | null = null;
   let tryingCue = false;
+  /** 開いたステージが公開か。 */
+  let openStage = false;
+  /**
+   * ステージと、そこに保存してある形を読んでいる途中か。はじめの形を動かすと、保存してある形を
+   * 開けなくなり、別のマッピングが増えるので、読み終えるまで触れない (#1557)。
+   */
+  let opening = root.querySelector("#cast-stage") !== null;
 
   const patterns = find<HTMLSelectElement>('[data-control="pattern"]');
   const lines = find<HTMLInputElement>('[data-control="lines"]');
@@ -262,7 +274,7 @@ export function setUpConsole(root: HTMLElement): void {
     runOrigin =
       next ??
       (editor.test.pattern !== undefined && runTemplate !== null
-        ? castRunOrigin(runTemplate)
+        ? disposableOrigin(runTemplate)
         : null);
     for (const output of outputs) output.show(runOrigin);
     mapping.show(runOrigin);
@@ -286,7 +298,7 @@ export function setUpConsole(root: HTMLElement): void {
         }
         // 読み込むたびに使い捨てのオリジンを替える。前の作品が止まらなくなっていても道連れに
         // ならず、前の作品が置いたデータも読めない (ADR 0081 決定 5)。
-        nextOrigin = castRunOrigin(runTemplate);
+        nextOrigin = disposableOrigin(runTemplate);
         const showing = await prepareShowing(program.work.id, from, signal);
         if (!showing.ok) return showing.refusal;
         applyShowing = showing.value;
@@ -356,6 +368,28 @@ export function setUpConsole(root: HTMLElement): void {
     render();
   }
   setInterval(() => void verifyShowing(), VERIFY_INTERVAL_MS);
+
+  /** 公開のステージで上演していることを、ステージのページに出す (#1508)。 */
+  const notice = new StageNotice(
+    (stage, next) => api.notePerformance(stage, next),
+    (message) => {
+      setText(part("stage-notice-refusal"), message);
+      render();
+    }
+  );
+  setInterval(() => notice.beat(), NOTICE_INTERVAL_MS);
+
+  function renderNotice(): void {
+    const { playing } = performance.state;
+    const { stageId, opened } = saves;
+    part("stage-notice").hidden = !openStage || stageId === null || visiting();
+    find<HTMLInputElement>('[data-control="stage-notice"]').checked = notice.on;
+    notice.set(
+      stageId !== null && playing !== null && openOutputs().length > 0
+        ? { stage: stageId, work: playing.id, mapping: opened?.id ?? null }
+        : null
+    );
+  }
 
   /** 作品に決めた映し方に替える用意をする。`value` を呼ぶと替わる。 */
   async function prepareShowing(
@@ -483,7 +517,9 @@ export function setUpConsole(root: HTMLElement): void {
     part("selected-title").textContent = selected?.title ?? "";
     part("selected-author").textContent = selected?.author ?? "";
     control("start").textContent = playing === null ? t.start : t.replace;
-    control("start").disabled = starting !== null;
+    control("start").disabled = starting !== null || selecting !== null;
+    for (const tools of root.querySelectorAll<HTMLElement>("[data-fits]"))
+      tools.inert = opening;
 
     part("follow").hidden = !(
       (selected?.own && selectedFrom === null) ||
@@ -491,6 +527,7 @@ export function setUpConsole(root: HTMLElement): void {
     );
     renderPlaylist();
     renderShowing();
+    renderNotice();
     setText(
       part("follow-state"),
       follower === null || followState === "live"
@@ -776,14 +813,15 @@ export function setUpConsole(root: HTMLElement): void {
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    const nudge = mapping.editing ? mappingNudge(event) : null;
+    const editing = mapping.editing && !opening;
+    const nudge = editing ? mappingNudge(event) : null;
     if (nudge !== null) {
       // 点だけは、押しっぱなしで動かし続けられる。
       event.preventDefault();
       mapping.nudge(nudge);
       return;
     }
-    const history = mapping.editing ? mappingHistory(event) : null;
+    const history = editing ? mappingHistory(event) : null;
     if (history !== null) {
       event.preventDefault();
       editor[history]();
@@ -814,7 +852,13 @@ export function setUpConsole(root: HTMLElement): void {
 
   async function select(id: string): Promise<void> {
     setText(part("select-error"), "");
+    const mine = Symbol();
+    selecting = mine;
+    render();
     const answer = await api.select(id);
+    // 待つ間に別の作品を選んでいたら、そちらの答えを待つ。
+    if (selecting !== mine) return;
+    selecting = null;
     if (answer.ok) {
       selected = answer.value;
       selectedFrom = null;
@@ -838,6 +882,9 @@ export function setUpConsole(root: HTMLElement): void {
     stalled = false;
     playlist?.stop();
     performance.end();
+    // 次の上演では、出すかを選び直す。
+    notice.turn(false);
+    render();
   });
   root
     .querySelector('[data-control="simulate"]')
@@ -850,6 +897,10 @@ export function setUpConsole(root: HTMLElement): void {
         ...(lines.checked && { marks: true }),
       });
     });
+  find('[data-control="stage-notice"]').addEventListener("change", () => {
+    setText(part("stage-notice-refusal"), "");
+    notice.turn(!notice.on);
+  });
   const mark = find<HTMLInputElement>('[data-control="mark"]');
   mark.addEventListener("change", () => {
     marked = mark.checked;
@@ -964,6 +1015,7 @@ export function setUpConsole(root: HTMLElement): void {
   // 操作画面を離れると作品も止まる。出力窓だけを残さない。
   window.addEventListener("pagehide", () => {
     for (const output of outputs) output.close();
+    if (notice.shownOn !== null) void api.notePerformance(notice.shownOn, null);
   });
   window.addEventListener("beforeunload", (event) => {
     // 保存できていない形があれば、自動保存が自分で止める。
@@ -986,10 +1038,16 @@ export function setUpConsole(root: HTMLElement): void {
   void showStage();
   render();
 
+  /** URL で渡されたコレクションと作品を開く。両方あれば、作品はコレクションの中から選ぶ (#1563)。 */
+  function openGiven(): void {
+    const { work } = root.dataset;
+    if (collection !== null) void showCollection(collection, work);
+    else if (work !== undefined) void select(work);
+  }
+
   /** 誰として使っているかと、自分の作品。 */
   async function showSession(): Promise<void> {
     const status = find("#cast-session");
-    const { work } = root.dataset;
     const askLogin = (message: string) => {
       const link = document.createElement("a");
       link.href = root.dataset.loginHref ?? "";
@@ -1012,8 +1070,7 @@ export function setUpConsole(root: HTMLElement): void {
         root.toggleAttribute("data-visitor", true);
         // 狭い画面では、模型を先に見せる。操作は上端のバーに出ている。
         if (collection !== null && root.clientWidth < 640) showPanel(null);
-        if (collection !== null) void showCollection(collection);
-        if (work !== undefined) void select(work);
+        openGiven();
         return;
       }
       status.textContent = t.loggedIn(user.login);
@@ -1022,8 +1079,7 @@ export function setUpConsole(root: HTMLElement): void {
       return;
     }
 
-    if (collection !== null) void showCollection(collection);
-    if (work !== undefined) void select(work);
+    openGiven();
     const works = await api.ownWorks();
     if (!works.ok) {
       setText(part("works-note"), works.refusal.message);
@@ -1061,7 +1117,7 @@ export function setUpConsole(root: HTMLElement): void {
   }
 
   /** 本体から開いたコレクション (#1437)。見てよいかは本体の API が確かめる。 */
-  async function showCollection(ref: string): Promise<void> {
+  async function showCollection(ref: string, first?: string): Promise<void> {
     const answer = await api.collection(ref);
     if (!answer.ok) {
       setText(part("programs-note"), answer.refusal.message);
@@ -1076,6 +1132,14 @@ export function setUpConsole(root: HTMLElement): void {
       () => performance.state.from !== null,
       () => render()
     );
+    const cued = works.find(
+      ({ id, performable }) => performable && id === first
+    );
+    if (cued !== undefined) {
+      playlist.cue(cued.id);
+      // 待つ間に別の作品を選んでいたら、そのままにする。
+      if (selected === null && selecting === null) chooseProgram(cued, ref);
+    }
     const { chosenFrom } = answer.value;
     setText(
       part("programs-note"),
@@ -1120,21 +1184,23 @@ export function setUpConsole(root: HTMLElement): void {
     render();
   }
 
+  function chooseProgram(work: CastProgram, ref: string): void {
+    setText(part("select-error"), "");
+    selected = work;
+    selectedFrom = ref;
+    selecting = null;
+    render();
+  }
+
   /** 演目の一覧を書く。 */
   function showPrograms(ref: string, next: CastCollection): void {
     programs = next;
-    const choose = (work: CastProgram) => () => {
-      setText(part("select-error"), "");
-      selected = work;
-      selectedFrom = ref;
-      render();
-    };
     part("programs").replaceChildren(
       ...next.works.map((work) =>
         workRow(
           `${work.title} · ${work.author}`,
           programNote(work),
-          work.performable ? choose(work) : null
+          work.performable ? () => chooseProgram(work, ref) : null
         )
       )
     );
@@ -1167,14 +1233,18 @@ export function setUpConsole(root: HTMLElement): void {
     if (status === null) return;
     const missing = t.stageMissing;
     const id = status.dataset.stage ?? "";
-    if (!/^[a-f0-9-]{36}$/.test(id)) {
-      status.textContent = missing;
-      return;
-    }
     try {
+      if (!/^[a-f0-9-]{36}$/.test(id)) {
+        status.textContent = missing;
+        return;
+      }
       const response = await fetch(
         new URL(`/api/stages/${encodeURIComponent(id)}`, web),
-        { credentials: "include", redirect: "error" }
+        {
+          credentials: "include",
+          redirect: "error",
+          signal: AbortSignal.timeout(API_TIMEOUT_MS),
+        }
       );
       if (response.status === 403 || response.status === 409) {
         // 段階を戻した後の要求 (#1203) と、Beta の機能を使ったステージ (#1237)。「見つからない」と取り違えない言葉で知らせる。
@@ -1186,6 +1256,7 @@ export function setUpConsole(root: HTMLElement): void {
       const stage = (await response.json()) as Stage;
       const targets = outputsOf(stage.scene);
       unread = stage;
+      openStage = stage.visibility === "public";
       editor.setOutputs(
         targets.map(({ width, height, code }) => ({ width, height, code }))
       );
@@ -1194,9 +1265,12 @@ export function setUpConsole(root: HTMLElement): void {
       if (simulating) showSimulation(true);
       render();
       status.textContent = t.stage(stage.name, stage.version, targets.length);
-      void saves.start(stage).then(() => render());
+      await saves.start(stage);
     } catch {
       status.textContent = missing;
+    } finally {
+      opening = false;
+      render();
     }
   }
 }

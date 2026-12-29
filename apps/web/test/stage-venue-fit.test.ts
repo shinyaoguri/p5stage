@@ -155,6 +155,74 @@ describe("大きさと光から位置を求める (#1449)", () => {
     expect(reason([wall, wrong], [unknown], both)).toBe("mismatch");
   });
 
+  describe("壁と床 (#1492)", () => {
+    const floor: Piece = {
+      kind: "floor",
+      width: 2.4,
+      height: 1.5,
+      depth: 1.6,
+      base: 0,
+    };
+    const crate: Piece = {
+      kind: "box",
+      width: 0.5,
+      depth: 0.4,
+      height: 0.6,
+      base: 0,
+    };
+    const there: Spot = { x: 0.3, z: 0.8, yaw: 0.35 };
+    // 天井から、壁と床の境を見下ろす。
+    const lamp: Optics = {
+      pos: [0.4, 2.8, 4.2],
+      rot: [-0.5, 0.08, 0.01],
+      throwRatio: 1.2,
+      shiftV: 0.05,
+      ...size,
+    };
+
+    it.each(Array.from({ length: 6 }, (_, i) => i + 1))(
+      "壁と床の 6 点から、プロジェクタと、前に置いた測っていない箱が求まる (%i 通り目)",
+      (seed) => {
+        const g = noise(seed);
+        const marks = [
+          ...marksOf(
+            0,
+            lamp,
+            0,
+            floor,
+            { x: 0, z: 0, yaw: 0 },
+            [0, 1, 2, 3, 4, 5]
+          ),
+          ...marksOf(0, lamp, 1, crate, there, [0, 1, 2, 3, 4, 5, 6]),
+        ].map((m) => ({
+          ...m,
+          px: [m.px[0] + 2 * g(), m.px[1] + 2 * g()] as [number, number],
+        }));
+        const fit = solved(
+          [
+            floor,
+            {
+              ...crate,
+              width: 1,
+              depth: 1,
+              height: 1,
+              free: ["width", "height", "depth"],
+            },
+          ],
+          [unknown],
+          marks
+        );
+        expect(fit.vague).toEqual([false]);
+        fit.lamps[0]!.pos.forEach((n, i) =>
+          expect(Math.abs(n - lamp.pos[i]!)).toBeLessThan(0.15)
+        );
+        expect(Math.abs(fit.pieces[1]!.width - 0.5)).toBeLessThan(0.03);
+        expect(Math.abs(fit.pieces[1]!.height - 0.6)).toBeLessThan(0.03);
+        expect(off(fit.spots[1], there)).toBeLessThan(0.06);
+      }
+    );
+  });
+
   describe("直角の 2 面 (#1480)", () => {
     const desk: Optics = {
       pos: [0.35, 1.9, 2.3],
@@ -242,4 +310,61 @@ describe("大きさと光から位置を求める (#1449)", () => {
       ).toBe("few");
     });
   });
+
+  // 初めの 6 通りは、直す前に「決まらない」になった。
+  it.each([11, 19, 24, 28, 32, 39, 1, 2])(
+    "2 台がそれぞれ角の一部しか照らさなくても、測っていない箱を手がかりに 1 通りに決まる (#1491, %i 通り目)",
+    (seed) => {
+      const g = noise(seed);
+      const panels: Piece = {
+        kind: "corner",
+        width: 2.4,
+        depth: 2.4,
+        height: 2,
+        base: 0,
+      };
+      const parcel: Piece = {
+        kind: "box",
+        width: 0.6,
+        depth: 0.6,
+        height: 0.8,
+        base: 0,
+      };
+      const lit = (x: number, to: number): Optics => ({
+        pos: [x, 2.7, 6.2],
+        rot: [
+          -Math.atan2(1.9, Math.hypot(to - x, 5.3)),
+          Math.atan2(x - to, 5.3),
+          0,
+        ],
+        throwRatio: 1.25,
+        shiftV: 0,
+        ...size,
+      });
+      const sides = [lit(-1.9, -0.35), lit(2.1, 0.45)];
+      const home: Spot = { x: 0, z: 0, yaw: -Math.PI / 4 };
+      const there: Spot = { x: 0, z: 1.5, yaw: 0.2 };
+      // 左の台には右の端が、右の台には左の端が映らない。
+      const marks = [
+        ...marksOf(0, sides[0]!, 0, panels, home, [0, 3, 4, 5]),
+        ...marksOf(1, sides[1]!, 0, panels, home, [2, 3, 4, 5]),
+        ...marksOf(0, sides[0]!, 1, parcel, there, [0, 1, 2, 3, 4, 5, 7]),
+        ...marksOf(1, sides[1]!, 1, parcel, there, [0, 1, 2, 3, 4, 5, 6]),
+      ].map((m) => ({
+        ...m,
+        px: [m.px[0] + 2 * g(), m.px[1] + 2 * g()] as Mark["px"],
+      }));
+      const fit = solved(
+        [panels, { ...parcel, free: ["width", "height", "depth"] }],
+        [unknown, unknown],
+        marks
+      );
+      expect(off(fit.spots[1], there)).toBeLessThan(0.05);
+      sides.forEach(({ pos }, i) =>
+        expect(
+          Math.hypot(...pos.map((n, k) => n - fit.lamps[i]!.pos[k]!))
+        ).toBeLessThan(0.6)
+      );
+    }
+  );
 });

@@ -1,6 +1,6 @@
 /** 画面の証跡: スタジオとコレクション。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import {
   answerConfirm,
@@ -51,6 +51,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { test } from "./steady";
 import { setTheme } from "../theme";
 
 const SHOTS = [
@@ -170,6 +171,15 @@ const SHOTS = [
     file: "studio-live.png",
     caption:
       "スタジオページの「いま書いています」(所属者 — スタジオに出した作品・雛形から派生した作品をいまエディタで書いている人を、トップの「いま作っています」と同じ棚で並べる。誰も書いていなければ欄ごと出さない #534 / ADR 0090)",
+  },
+  {
+    file: "studio-submissions.png",
+    caption:
+      "提出状況 (40 人 × 15 回。塗り = 出した・半分 = 締切後・枠 = まだ #1333)",
+  },
+  {
+    file: "studio-submissions-narrow.png",
+    caption: "提出状況の狭い画面 (名前と見出しを残して表だけを巻き取る #1333)",
   },
   {
     file: "studio-roster-class.png",
@@ -302,6 +312,8 @@ const { shotPath } = captureFor<typeof SHOTS>();
 
 function scenes(): void {
   test("スタジオ @shots", async ({ page, browser }) => {
+    // 撮る枚数が多く、手元でも 24 秒かかる。遅い runner では既定の 30 秒に収まらない。
+    test.setTimeout(60_000);
     // 主催がスタジオを作り、2 人目が招待 URL から参加する (#207 / #282)。
     await page.setViewportSize({ width: 1280, height: 800 });
     await openEditor(page);
@@ -1149,6 +1161,21 @@ function scenes(): void {
     await page
       .locator("[data-studio-roster]")
       .screenshot({ path: shotPath("studio-roster-class.png") });
+  });
+
+  test("提出状況 @shots", async ({ page }) => {
+    await openEditor(page);
+    await login(page);
+    for (const [width, height, file] of [
+      [1280, 800, "studio-submissions.png"],
+      [390, 844, "studio-submissions-narrow.png"],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/studios/E2ESubmissions01/submissions");
+      await expect(page.locator("tbody tr")).toHaveCount(40);
+      await settle(page);
+      await page.screenshot({ path: shotPath(file) });
+    }
   });
 
   test("主催だけのコレクションとコードを隠すピック @shots", async ({

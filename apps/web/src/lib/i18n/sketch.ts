@@ -62,6 +62,12 @@ export const sketchMessages = defineMessages(
     cancel: "Cancel",
     output: "Sketch output",
     toLatest: "Go to latest",
+    restore: "Restore this revision",
+    restoreTitle: "Restore this revision?",
+    restoreBody: (time: string) =>
+      `The sketch goes back to how it was at ${time}. The current version stays in its history.`,
+    restoreConfirm: "Restore",
+    restoreFailed: "Couldn't restore it. Try again later",
     // 情報
     readme: "Notes",
     readmeFromParent: "Notes from the original sketch",
@@ -129,6 +135,16 @@ export const sketchMessages = defineMessages(
     scrubEnd: "No older revisions",
     scrubUnavailable: "This revision can't be opened now",
     latestAt: (time: string) => `${time} (latest)`,
+    // 節目 (編集の回の終わり・提出した版 — #915)
+    previousMilestone: "Previous milestone",
+    nextMilestone: "Next milestone",
+    submittedTo: (titles: string) => `Submitted to ${titles}`,
+    titleSeparator: ", ",
+    // 版のメモ (#1566)
+    note: "Note on this revision",
+    addNote: "Add a note",
+    editNote: "Edit note",
+    noteFailed: "Couldn't save the note. Try again later",
     // 派生
     forkHeading: "Remix this sketch",
     forkFrom: "From: ",
@@ -229,6 +245,9 @@ export const sketchMessages = defineMessages(
     reportFeedback: "Report this comment",
     reportFeedbackLead:
       "Tell us about a comment that breaks the Terms. The writer won't know who reported it.",
+    reportCollection: "Report this collection",
+    reportCollectionLead:
+      "Tell us about a collection that breaks the Terms, and where the problem is. The owner won't know who reported it.",
     reportReason: "Reason",
     reportPhishing: "Phishing or scam",
     reportSpam: "Spam or ads",
@@ -304,6 +323,11 @@ export const sketchMessages = defineMessages(
     cancel: "やめる",
     output: "スケッチの実行結果",
     toLatest: "最新へ",
+    restore: "この版に戻す",
+    restoreTitle: "この版に戻しますか",
+    restoreBody: (time) => `${time} の中身に戻します。今の版も履歴に残ります。`,
+    restoreConfirm: "戻す",
+    restoreFailed: "戻せませんでした。後でもう一度お試しください",
     readme: "解説",
     readmeFromParent: "元の作品の解説",
     info: "情報",
@@ -369,6 +393,14 @@ export const sketchMessages = defineMessages(
     scrubEnd: "これより古い版はありません",
     scrubUnavailable: "今はこの版を開けません",
     latestAt: (time) => `${time} (最新)`,
+    previousMilestone: "前の節目",
+    nextMilestone: "次の節目",
+    submittedTo: (titles) => `${titles}に提出`,
+    titleSeparator: "・",
+    note: "この版のメモ",
+    addNote: "メモを書く",
+    editNote: "メモを直す",
+    noteFailed: "メモを保存できませんでした。後でもう一度お試しください",
     forkHeading: "この作品から派生させる",
     forkFrom: "派生元　",
     forkName: "作品名",
@@ -470,6 +502,9 @@ export const sketchMessages = defineMessages(
     reportFeedback: "この感想を通報する",
     reportFeedbackLead:
       "利用規約に反すると思う感想を運営に知らせます。書いた人には、誰が通報したかは伝わりません。",
+    reportCollection: "このコレクションを通報する",
+    reportCollectionLead:
+      "利用規約に反するコレクションを運営に知らせます。どこが問題かも書いてください。持ち主に、通報した人は伝わりません。",
     reportReason: "理由",
     reportPhishing: "フィッシング・詐欺",
     reportSpam: "スパム・宣伝",

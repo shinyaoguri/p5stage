@@ -3,7 +3,8 @@
  *
  * 消すのは 4 種類 — Gist の下にあるリビジョンのコピー (`gists/<gistId>/`) と、
  * 作品の下にあるサムネイル (`thumbs/<sketchId>/` — 鍵の主体は作品 #445)、作業中だけの画像
- * (`live-frames/<sketchId>` — #919)、編集の回ごとの静止画 (`stills/<sketchId>/` — #1040)。
+ * (`live-frames/<sketchId>` — #919)、編集の回ごとの静止画 (`stills/<sketchId>/`。撮るのは
+ * やめたが、それまでの分が残っている — ADR 1553)。
  * どれも同じ `CONTENT` バケットにある。
  *
  * コピーを残すと、リビジョン台帳のバックフィル (`revision-backfill.ts`) が R2 を走査して
@@ -17,9 +18,11 @@ import { env } from "cloudflare:workers";
 import { deleteLiveFrame } from "../live/live-frame-store";
 
 import { REVISION_KEY_PREFIX } from "./revision-store";
-import { stillPrefix } from "./stills";
 import { listUnpurgedDeletions, markContentPurged } from "./store";
 import { thumbnailPrefix } from "./thumbnail";
+
+/** 編集の回ごとの静止画の前置き。もう書かない (ADR 1553)。 */
+const STILL_KEY_PREFIX = "stills/";
 
 /** 前置きの下を全部消す。R2 の `delete` は 1 回に 1000 件まで受ける。 */
 async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<void> {
@@ -57,8 +60,8 @@ export async function purgeSketchContent(
   if (gistId !== null) await deleteGistContent(gistId);
   await deletePrefix(env.CONTENT, thumbnailPrefix(sketchId));
   await deleteLiveFrame(env.CONTENT, sketchId);
-  // 表の行は `deleteSketch` が消した。間引いたのに消し損ねた画像もここで消える。
-  await deletePrefix(env.CONTENT, stillPrefix(sketchId));
+  // 表の行は `deleteSketch` が消した。
+  await deletePrefix(env.CONTENT, `${STILL_KEY_PREFIX}${sketchId}/`);
   await invalidateFiles();
   await markContentPurged(env.DB, sketchId, Date.now());
 }

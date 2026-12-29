@@ -330,6 +330,22 @@ const PANELS = [
               hidden
             ></p>
           </div>
+          <div data-part="stage-notice" hidden>
+            <label class="cast-follow">
+              <input
+                type="checkbox"
+                data-control="stage-notice"
+                autocomplete="off"
+              />
+              {t.showOnStage}
+            </label>
+            <p
+              class="cast-warn"
+              data-part="stage-notice-refusal"
+              role="alert"
+              hidden
+            ></p>
+          </div>
           <details class="cast-fold cast-operator">
             <summary>
               {t.cue}
@@ -382,7 +398,7 @@ const PANELS = [
           </p>
         </div>
 
-        <div class="cast-panel" data-panel="mapping" hidden>
+        <div class="cast-panel" data-panel="mapping" data-fits hidden>
           <MappingTools />
         </div>
 
@@ -453,7 +469,7 @@ const PANELS = [
           <ul class="cast-checks" data-part="output-checks"></ul>
         </div>
       </div>
-      <div class="cast-map">
+      <div class="cast-map" data-fits>
         <OutputMap />
         <SurfacePanes />
       </div>

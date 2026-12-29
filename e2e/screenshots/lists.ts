@@ -1,6 +1,6 @@
 /** 画面の証跡: 作品の一覧とプロフィール (トップ・フィード・棚・いいね)。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { hoverGridCard, openGrid } from "../shot-scenes";
 import { FAKE_VIEWER } from "../fake-github/viewer";
@@ -20,6 +20,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { test } from "./steady";
 import { setTheme } from "../theme";
 
 const SHOTS = [
@@ -78,6 +79,23 @@ const SHOTS = [
     file: "likes.png",
     caption:
       "いいねした作品 (1280 — 本人にだけ見える一覧と、アカウントメニューの入口。Gist が消えた作品は印付きで並ぶ)",
+  },
+  {
+    file: "notices.png",
+    caption:
+      "お知らせ (1280 — ベルから開く小さな一覧。上から、フォロー中の人のライブ・締切が近い回・新しい回・主催に届いた作品。左の縦線が未読 #1561)",
+  },
+  { file: "notices-light.png", caption: "お知らせ (1280・ライト)" },
+  { file: "notices-narrow.png", caption: "お知らせ (390 — 幅いっぱい)" },
+  {
+    file: "follow.png",
+    caption: "作者のページのフォローのボタン (1280 — 押す前)",
+  },
+  { file: "follow-on.png", caption: "フォローした後 (1280)" },
+  {
+    file: "following.png",
+    caption:
+      "フォロー中 (1280 — 本人にだけ見える一覧と、アカウントメニューの入口)",
   },
   { file: "explore.png", caption: "フィード /explore (1440)" },
   {
@@ -387,6 +405,106 @@ function scenes(): void {
       .click();
     await settle(page);
     await page.screenshot({ path: shotPath("likes.png") });
+  });
+
+  test("お知らせとフォロー @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await login(page);
+    // 4 種類を 1 度に並べるため、一覧の中身だけ差し替える (求め方は notices.test.ts が見る)。
+    await page.route("**/notice-*.svg", (route) => {
+      const seed = Number(/notice-(\d)/.exec(route.request().url())?.[1]);
+      const lines = Array.from({ length: 12 }, (_, i) => {
+        const size = 116 - i * 9;
+        return `<rect x="${(120 - size) / 2}" y="${(120 - size) / 2}" width="${size}" height="${size}" rx="${seed === 1 ? size / 2 : 0}" fill="none" stroke-width="3" stroke="hsl(${seed * 85 + i * 9} 80% 60%)" transform="rotate(${seed * i * 3} 60 60)"/>`;
+      });
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="#101014"/>${lines.join("")}</svg>`,
+      });
+    });
+    const MINUTE = 60_000;
+    await page.route("**/api/notices", (route) => {
+      const now = Date.now();
+      const notice = (
+        kind: string,
+        index: number,
+        from: string,
+        title: string,
+        ago: number,
+        rest: object = {}
+      ) => ({
+        kind,
+        at: now - ago * MINUTE,
+        unread: index < 2,
+        href: `/@${SEED_AUTHOR}/${SEED_SKETCH}`,
+        title,
+        from,
+        avatarUrl: null,
+        imageUrl: `/notice-${index}.svg`,
+        deadlineAt: null,
+        fresh: 0,
+        ...rest,
+      });
+      return route.fulfill({
+        json: {
+          at: now,
+          notices: [
+            notice("live", 0, "mika", "雨の輪郭", 3.5, {
+              avatarUrl: "/notice-1.svg",
+            }),
+            notice("deadline", 1, "メディア演習 2026", "第 3 回 くり返し", 90, {
+              deadlineAt: now + 5.5 * 60 * MINUTE,
+            }),
+            notice("collection", 2, "メディア演習 2026", "第 4 回 ノイズ", 200),
+            notice("entries", 3, "夜の勉強会", "12 月の持ち寄り", 320, {
+              fresh: 5,
+            }),
+          ],
+        },
+      });
+    });
+    const openNotices = async (path: Parameters<typeof shotPath>[0]) => {
+      await page.evaluate(() => sessionStorage.clear());
+      await page.goto("/explore");
+      const bell = page.locator(".notice-bell");
+      await expect(bell).toHaveAttribute("data-unread", "live");
+      await bell.click();
+      await expect(page.locator("#site-notices .notice")).toHaveCount(4);
+      await settle(page);
+      await page.screenshot({ path: shotPath(path) });
+    };
+    await openNotices("notices.png");
+    await setTheme(page, "light");
+    await openNotices("notices-light.png");
+    await setTheme(page, "dark");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openNotices("notices-narrow.png");
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/@${SEED_AUTHOR}`);
+    const follow = page.locator("main [data-follow]");
+    await expect(follow).toBeVisible();
+    // 前の実行が途中で止まっていても、押す前の姿から撮る。
+    if ((await follow.innerText()) === "フォロー中") await follow.click();
+    await expect(follow).toHaveText("フォロー");
+    await settle(page);
+    await page.screenshot({ path: shotPath("follow.png") });
+    const saved = page.waitForResponse("**/api/follows/*");
+    await follow.click();
+    await saved;
+    await page.mouse.move(0, 0);
+    await settle(page);
+    await page.screenshot({ path: shotPath("follow-on.png") });
+
+    await page.goto("/following");
+    await expect(page.locator("main .person")).not.toHaveCount(0);
+    await page.getByRole("button", { name: /アカウントのメニュー/ }).click();
+    await settle(page);
+    await page.screenshot({ path: shotPath("following.png") });
+    await page.keyboard.press("Escape");
+    await follow.first().click();
+    await expect(follow.first()).toHaveText("フォロー");
   });
 
   /*

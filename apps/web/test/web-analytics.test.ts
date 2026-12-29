@@ -71,6 +71,7 @@ describe("webAnalyticsPageToken", () => {
       "/privacy",
       "/admin",
       "/likes",
+      "/following",
     ]) {
       expect(pageToken(path), path).toBeNull();
     }

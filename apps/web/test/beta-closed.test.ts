@@ -59,7 +59,7 @@ it.each([
     "//evil.example/x",
     "https://p5stage.org//evil.example/x",
   ],
-  [beta.PUBLIC_WEB_ORIGIN, "/edit/reopen", "https://p5stage.org/edit/reopen"],
+  [beta.PUBLIC_WEB_ORIGIN, "/edit/sync", "https://p5stage.org/edit/sync"],
   [beta.PUBLIC_CAST_ORIGIN, "/edit?s=1", "https://cast.p5stage.org/edit?s=1"],
 ])("%s%s は本番の同じ画面へ送る", async (origin, path, target) => {
   for (const method of ["GET", "HEAD"]) {

@@ -8,10 +8,10 @@ import {
   connectedScreens,
   type ConnectedScreen,
 } from "../../lib/stages/screens";
-import { doubtful } from "../../lib/stages/venue-check";
 import {
   cornersOf,
-  fitVenue,
+  deep,
+  type Fitted,
   type Mark,
   type Piece,
 } from "../../lib/stages/venue-fit";
@@ -23,8 +23,8 @@ import {
   hidden,
   layoutOf,
   litLine,
+  litOutline,
   marksFor,
-  outlineOf,
   placedIn,
   solvedProjector,
   type Marks,
@@ -35,7 +35,8 @@ import { pageLocale } from "../../scripts/ui/page-locale";
 import { TestOutput, type Picture } from "./test-output";
 import { button, el, group, numberField, numberOf, row } from "./venue-dom";
 import { VenueHistory } from "./venue-history";
-import { thingsPicture } from "./venue-picture";
+import { VenueSolver } from "./venue-solver";
+import { FIRST_LOOK, thingsPicture } from "./venue-picture";
 
 const t = venueLightMessages(pageLocale());
 /** 続けて動かしている間は求めず、手が止まってから求める (ms)。 */
@@ -55,6 +56,11 @@ const KINDS = {
     label: t.wall,
     piece: { kind: "wall", width: 1.6, height: 1, base: 0 },
   },
+  floor: {
+    mark: "WF",
+    label: t.floorName,
+    piece: { kind: "floor", width: 2, depth: 1.5, height: 1.5, base: 0 },
+  },
   box: {
     mark: "BX",
     label: t.box,
@@ -70,6 +76,8 @@ export interface VenueDraft {
   panels: Panel[];
   things: Thing[];
   projectors: ProjectorDef[];
+  /** Cast と同じ、出力の番号。 */
+  numberOf: (code: string) => number;
   /** 並べた画面の呼び名。 */
   panelName: (at: number) => string;
 }
@@ -112,6 +120,7 @@ export function startVenueLight(
   const readNote = find("[data-screens-note]");
 
   let step: LightStep | null = null;
+  const look = { ...FIRST_LOOK };
   let screens: ConnectedScreen[] = [];
   const outputs = new Map<string, TestOutput>();
   const chosen = new Map<string, number>();
@@ -126,8 +135,15 @@ export function startVenueLight(
   let drafts = new Map<string, Map<string, Corner[]>>();
   /** 取り違えていそうな角。 */
   let doubts: Mark[] = [];
-  /** 求め直すたびに増える。古い見直しを捨てる目印。 */
-  let turn = 0;
+  const solver = new VenueSolver({
+    onFitted: apply,
+    onDoubts: (next) => {
+      const before = doubts.length;
+      doubts = next;
+      if (before || next.length) render();
+    },
+    onBusy: busy,
+  });
   const past = new VenueHistory<Snapshot>();
   let lamp = 0;
   let selected = "";
@@ -141,13 +157,14 @@ export function startVenueLight(
   const keysOf = ({ kind }: Piece): readonly SizeKey[] =>
     kind === "corner"
       ? ["depth", "width", "height", "base"]
-      : SIZES.filter((k) => k !== "depth" || kind !== "wall");
+      : kind === "floor"
+        ? ["width", "height", "depth"]
+        : SIZES.filter((k) => k !== "depth" || kind !== "wall");
   const sized = ({ code, piece }: Thing) =>
     isDisplay(code) || keysOf(piece).every((k) => measured.get(code)?.has(k));
-  /** 位置の決まる直角の 2 面があれば、箱の大きさは光から求められる。 */
+  /** 位置の決まる直角の 2 面か、壁と床があれば、箱の大きさは光から求められる。 */
   const canSolve = ({ piece }: Thing) =>
-    piece.kind === "box" &&
-    venue.things.some((x) => x.piece.kind === "corner" && sized(x));
+    piece.kind === "box" && venue.things.some((x) => deep(x.piece) && sized(x));
   const usable = (thing: Thing) =>
     sized(thing) ||
     (canSolve(thing) && !!measured.get(thing.code)?.has("base"));
@@ -169,6 +186,7 @@ export function startVenueLight(
   };
   const now = () => all().find((thing) => thing.code === selected);
   const projector = () => venue.projectors[lamp];
+  const numberAt = (at: number) => venue.numberOf(venue.projectors[at]!.code!);
 
   function cornersFor(p: ProjectorDef, thing: Thing): Corner[] {
     const mine = drafts.get(p.code!) ?? new Map<string, Corner[]>();
@@ -319,18 +337,18 @@ export function startVenueLight(
   /** 映す絵。編集画面の図も、同じものから描く。 */
   function pictureOf(p: ProjectorDef, n: number): Picture {
     const base: Picture = {
-      title: t.windowTitle(n + 1),
+      title: t.windowTitle(venue.numberOf(p.code!)),
       width: p.width,
       height: p.height,
       pattern: black ? "black" : "number",
       cross: null,
-      label: String(n + 1),
+      label: String(venue.numberOf(p.code!)),
       lines: [],
     };
     if (black || step === "connect") return base;
     const optics = opticsOf(p);
     const litOf = (thing: Thing) =>
-      outlineOf(thing).flatMap(([a, b]) => {
+      litOutline(optics.pos, thing, all()).flatMap(([a, b]) => {
         const line = litLine(optics, a, b);
         return line ? [line] : [];
       });
@@ -535,8 +553,14 @@ export function startVenueLight(
   picture.addEventListener("pointermove", drag);
 
   /* ---------- 位置を求める ---------- */
+  /** 今出している答えが、古くなっているか。 */
+  function busy(on: boolean) {
+    result.toggleAttribute("data-busy", on);
+  }
   function later() {
     clearTimeout(timer);
+    solver.cancel();
+    busy(true);
     timer = window.setTimeout(settle, QUIET);
   }
   function say(state: string, ...lines: string[]) {
@@ -544,23 +568,7 @@ export function startVenueLight(
     result.replaceChildren(
       ...lines.map((words) => el("p", { textContent: words }))
     );
-  }
-  /** 合わない角を探す。1 か所ずつ間を空けて、その間も動かせるようにする。 */
-  async function review(
-    pieces: Piece[],
-    lamps: Parameters<typeof fitVenue>[1],
-    found: Mark[],
-    mine: number
-  ) {
-    const pause = async () => {
-      await new Promise((done) => setTimeout(done));
-      return mine === turn;
-    };
-    const next = await doubtful(pieces, lamps, found, pause);
-    if (mine !== turn) return;
-    const before = doubts.length;
-    doubts = next;
-    if (before || next.length) render();
+    drawLead();
   }
   const isDoubt = (at: number, code: string, corner: number) =>
     doubts.some(
@@ -590,11 +598,14 @@ export function startVenueLight(
   }
   function settle() {
     clearTimeout(timer);
-    const mine = ++turn;
+    timer = 0;
+    solver.cancel();
+    busy(false);
     const things = all();
     const waiting = things.find((x) => setCount(x.code) && !usable(x));
     const found = marksFor(marks(), venue.projectors, things);
-    if (!things.length) return say("", t.addFirst, t.addCorner);
+    if (!venue.things.length && !found.length)
+      return say("", t.addFirst, t.addCorner);
     if (waiting) return say("", t.needSize(nameOf(waiting)));
     if (!found.length) {
       doubts = [];
@@ -614,16 +625,18 @@ export function startVenueLight(
       shiftV: p.shiftV ?? 0,
       known: ratios.has(p.code!),
     }));
-    const fitted = fitVenue(pieces, lens, found);
-    if (fitted.ok || fitted.reason === "mismatch")
-      void review(pieces, lens, found, mine);
-    else if (doubts.length) {
+    solver.solve(pieces, lens, found);
+  }
+  function apply(fitted: Fitted) {
+    const things = all();
+    if (!fitted.ok && fitted.reason !== "mismatch") {
       doubts = [];
       drawDoubts();
     }
     if (!fitted.ok) {
       if (fitted.reason === "few") return say("", t.few(fitted.need));
-      if (fitted.reason === "apart") return say("", t.apart(fitted.lamp + 1));
+      if (fitted.reason === "apart")
+        return say("", t.apart(numberAt(fitted.lamp)));
       return say("bad", t[fitted.reason]);
     }
     const { misses, vague } = fitted.fit;
@@ -657,7 +670,7 @@ export function startVenueLight(
     say(
       "ok",
       t.solved(mean.toFixed(1)),
-      ...vague.flatMap((v, i) => (v ? [t.vague(i + 1)] : [])),
+      ...vague.flatMap((v, i) => (v ? [t.vague(numberAt(i))] : [])),
       ...shallow.map((x) => t.shallow(nameOf(x))),
       ...(left.some((x) => !shallow.includes(x))
         ? [
@@ -672,9 +685,14 @@ export function startVenueLight(
     );
     changed();
     draw();
+    drawMissing();
   }
 
   /* ---------- 画面 ---------- */
+  /** まだ輪郭を映せないことを、確かめる手順で知らせる。 */
+  function drawMissing() {
+    find("[data-check-none]").hidden = venue.projectors.some((p) => !p.rough);
+  }
   function pickLamp(at: number) {
     lamp = at;
     const p = projector();
@@ -703,13 +721,14 @@ export function startVenueLight(
           state === "dark" || state === "blocked" ? t.project : t.stop,
           "project"
         );
+        if (isDark(p)) go.classList.add("button-primary");
         go.dataset.lamp = String(i);
         const cells: Node[] = [
           view,
           el(
             "div",
             {},
-            el("strong", {}, t.output(i + 1)),
+            el("strong", {}, t.output(venue.numberOf(p.code!))),
             el("p", { className: "vs-state", textContent: words })
           ),
         ];
@@ -740,11 +759,11 @@ export function startVenueLight(
   }
   function drawTabs() {
     tabs.replaceChildren(
-      ...venue.projectors.map((_, i) => {
+      ...venue.projectors.map((p, i) => {
         const tab = el<HTMLButtonElement>("button", {
           type: "button",
           className: "button button-dense",
-          textContent: t.output(i + 1),
+          textContent: t.output(venue.numberOf(p.code!)),
           ariaPressed: String(i === lamp),
         });
         tab.dataset.lampTab = String(i);
@@ -752,9 +771,44 @@ export function startVenueLight(
       })
     );
   }
+  const isDark = (p: ProjectorDef) =>
+    ["dark", "blocked"].includes(stateOf(p)[0]);
+  /** 今するべき操作だけを、主のボタンにする (#1516)。 */
+  function drawLead() {
+    const p = projector();
+    const strong = (selector: string, on: boolean) =>
+      root.querySelector(selector)?.classList.toggle("button-primary", on);
+    if (step === "connect") {
+      const dark = venue.projectors.filter(isDark);
+      const forward = '[data-view="connect"] [data-forward]';
+      strong(forward, !dark.length);
+      find(forward).textContent =
+        dark.length < venue.projectors.length ? t.next : t.sizesFirst;
+      return;
+    }
+    if (!step || !p) return;
+    const thing = now();
+    const none = venue.projectors.every((x) => x.rough);
+    const open =
+      !!thing &&
+      cornersFor(p, thing).some((c, i) => !c.set && !hidden(thing.piece, i));
+    const dark = isDark(p) && !(step === "check" && none);
+    picture.toggleAttribute("data-dark", isDark(p));
+    strong("[data-project]", dark);
+    strong('[data-things] [data-do="fits"]', !dark && open);
+    strong(
+      '[data-only="align"] [data-forward]',
+      !dark && !open && result.dataset.state === "ok"
+    );
+    const back = '[data-only="check"] [data-back]';
+    strong(back, none);
+    find(back).textContent = none ? t.matchNow : t.matchAgain;
+    strong('[data-only="check"] [data-go="cast"]', !none && !dark);
+  }
   /** 絵と図だけを描き直す。 */
   function draw() {
     if (!step) return;
+    drawLead();
     venue.projectors.forEach((p, i) => {
       const output = outputs.get(p.code!);
       if (output?.isOpen) output.draw(pictureOf(p, i));
@@ -777,13 +831,16 @@ export function startVenueLight(
       model.innerHTML = thingsPicture(
         placed.map((x) => ({
           name: nameOf(x),
-          lines: outlineOf(x),
+          thing: x,
           on: x.code === selected,
         })),
-        venue.projectors.flatMap((x, i) =>
-          x.rough ? [] : [{ label: String(i + 1), optics: opticsOf(x) }]
+        venue.projectors.flatMap((x) =>
+          x.rough
+            ? []
+            : [{ label: String(venue.numberOf(x.code!)), optics: opticsOf(x) }]
         ),
-        { width: Math.round(width) || 480, height: Math.round(height) || 220 }
+        { width: Math.round(width) || 480, height: Math.round(height) || 220 },
+        look
       );
   }
   function form(thing: Thing) {
@@ -801,13 +858,16 @@ export function startVenueLight(
           (k) => Math.abs(places[a]![k]! - places[b]![k]!) > 1e-9
         ) ?? 0
       ];
+    // 壁と床で実物に見える線は、2 つの境だけ。残りは目印を結ぶ線なので、点線にする。
+    const taped = (a: number, b: number) =>
+      thing.piece.kind === "floor" && !(a === 2 && b === 3);
     const sketch = el("div", { className: "sketch" });
     sketch.innerHTML =
       `<svg viewBox="0 0 100 100" aria-hidden="true">` +
       edgesOf(thing.piece)
         .map(
           ([a, b]) =>
-            `<line${hidden(thing.piece, a) || hidden(thing.piece, b) ? ' class="back"' : ""} data-size="${lengthOf(a, b)}" x1="${show(at[a]![0])}" y1="${show(at[a]![1])}" x2="${show(at[b]![0])}" y2="${show(at[b]![1])}"/>`
+            `<line${hidden(thing.piece, a) || hidden(thing.piece, b) ? ' class="back"' : taped(a, b) ? ' class="taped"' : ""} data-size="${lengthOf(a, b)}" x1="${show(at[a]![0])}" y1="${show(at[a]![1])}" x2="${show(at[b]![0])}" y2="${show(at[b]![1])}"/>`
         )
         .join("") +
       "</svg>";
@@ -826,26 +886,30 @@ export function startVenueLight(
       sketch.appendChild(dot);
     });
     const fits = button(t.fits, "fits");
-    if (corners.some((c, i) => !c.set && !hidden(thing.piece, i)))
-      fits.classList.add("button-primary");
     const parts: Node[] = [
       group(
-        t.corners(lamp + 1),
+        t.corners(numberAt(lamp)),
         sketch,
         fits,
         ...(corners[current]!.set ? [button(t.clear, "clear")] : []),
         el("p", {
           className: "vs-note",
-          textContent: isDisplay(thing.code) ? t.displayNote : t.skip,
+          textContent: isDisplay(thing.code)
+            ? t.displayNote
+            : thing.piece.kind === "floor"
+              ? t.tape
+              : t.skip,
         })
       ),
     ];
     if (isDisplay(thing.code))
       return el("div", { className: "form" }, ...parts);
     const label = (k: SizeKey) =>
-      thing.piece.kind === "corner" && (k === "width" || k === "depth")
-        ? t[k === "width" ? "rightWidth" : "leftWidth"]
-        : t[k];
+      thing.piece.kind === "floor" && k === "depth"
+        ? t.floorDepth
+        : thing.piece.kind === "corner" && (k === "width" || k === "depth")
+          ? t[k === "width" ? "rightWidth" : "leftWidth"]
+          : t[k];
     const sizes = keysOf(thing.piece).map((k) =>
       numberField(
         k,
@@ -866,7 +930,7 @@ export function startVenueLight(
     });
     name.dataset.k = "name";
     parts.push(
-      group(t.size, row(...sizes.slice(0, -1)), sizes.at(-1)!),
+      group(t.size, row(...sizes.slice(0, 3)), ...sizes.slice(3)),
       el("label", {}, t.name, name),
       button(t.remove, "remove")
     );
@@ -901,8 +965,9 @@ export function startVenueLight(
   function drawList() {
     const active = document.activeElement as HTMLElement | null;
     const inside = active && list.contains(active) ? active.dataset : null;
-    list.replaceChildren(
-      ...all().map((thing) => {
+    const [mine, near] = [find("[data-own]"), find("[data-near]")];
+    const items = (things: Thing[]) =>
+      things.map((thing) => {
         const open = thing.code === selected;
         const count = setCount(thing.code);
         const head = el<HTMLButtonElement>(
@@ -918,8 +983,10 @@ export function startVenueLight(
           item.appendChild(form(thing));
         }
         return item;
-      })
-    );
+      });
+    mine.replaceChildren(...items(venue.things));
+    near.replaceChildren(...items(displayThings(venue.panels)));
+    find("[data-add]").toggleAttribute("data-first", !venue.things.length);
     if (!inside) return;
     // 押したボタンが無くなっても、続けて矢印と Enter で合わせられるようにする。
     const again = inside.do
@@ -1041,7 +1108,7 @@ export function startVenueLight(
       doubts = [];
       selected = "";
       changed();
-      pickThing(all().at(-1)?.code ?? "");
+      pickThing(venue.things.at(-1)?.code ?? "");
       settle();
     }
   });
@@ -1097,6 +1164,31 @@ export function startVenueLight(
   find("[data-undo]").addEventListener("click", undo);
   find("[data-redo]").addEventListener("click", redo);
   new ResizeObserver(() => draw()).observe(model);
+  /** 略図を見回す (#1520)。 */
+  function turn(yaw: number, pitch: number) {
+    look.yaw += yaw;
+    look.pitch = Math.min(Math.max(look.pitch + pitch, 0.05), 1.5);
+    draw();
+  }
+  model.addEventListener("pointerdown", (e) => {
+    model.setPointerCapture(e.pointerId);
+  });
+  model.addEventListener("pointermove", (e) => {
+    if (e.buttons & 1) turn(-e.movementX / 150, e.movementY / 150);
+  });
+  model.addEventListener("keydown", (e) => {
+    const by = {
+      ArrowLeft: [-0.1, 0],
+      ArrowRight: [0.1, 0],
+      ArrowUp: [0, 0.1],
+      ArrowDown: [0, -0.1],
+    }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    // 同じ矢印で、角の番号まで動かさない。
+    e.stopPropagation();
+    turn(by[0]!, by[1]!);
+  });
   window.addEventListener("pagehide", () => {
     for (const output of outputs.values()) output.close();
   });
@@ -1104,7 +1196,14 @@ export function startVenueLight(
   return {
     /** 大きさが決まって、保存できる物。 */
     ready: () => venue.things.filter(complete),
+    /** 求めている途中の位置が、決まるまで待つ。 */
+    idle() {
+      if (timer) settle();
+      return solver.idle();
+    },
     show(next: LightStep | null) {
+      // 並べる画面へ戻ると物の並びが変わるので、途中の答えは使わない。
+      if (next !== "align" && next !== "check") solver.cancel();
       step = next;
       black = false;
       // 台数やディスプレイを変えた後に、変える前の並びへ戻さない。
@@ -1118,10 +1217,11 @@ export function startVenueLight(
           drafts.delete(code);
         }
       lamp = Math.min(lamp, Math.max(0, venue.projectors.length - 1));
-      if (!now()) selected = venue.things[0]?.code ?? all()[0]?.code ?? "";
+      // ディスプレイの角を合わせるのは、位置の関係も要るときだけなので、選ばずに始める。
+      if (!now()) selected = venue.things[0]?.code ?? "";
       if (step === "align") settle();
       if (step === "connect") drawRows();
-      find("[data-check-none]").hidden = venue.projectors.some((p) => !p.rough);
+      drawMissing();
       if (step) render();
       else for (const output of outputs.values()) output.draw(null);
     },

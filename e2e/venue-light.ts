@@ -1,5 +1,5 @@
 /** 会場から作る画面で、実物のプロジェクタの光を物の角に合わせる (#1449)。 */
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import {
   project,
@@ -64,6 +64,33 @@ export const parcel: Piece = {
   height: 0.18,
   base: 0.7,
 };
+/** 3 台で囲んだ箱 (#1491)。台ごとに、違う側の角が見える。 */
+const cube: Piece = {
+  kind: "box",
+  width: 1.4,
+  depth: 1.4,
+  height: 1.4,
+  base: 0,
+};
+export const ring = [
+  [0, 1, 2, 3, 4, 5, 6],
+  [0, 1, 2, 4, 5, 6, 7],
+  [0, 1, 3, 4, 5, 6, 7],
+].map((corners, i) => {
+  const turn = (i * 2 * Math.PI) / 3 + 0.35;
+  const lamp: Optics = {
+    ...real,
+    pos: [Math.sin(turn) * 5, 2.4, Math.cos(turn) * 5],
+    rot: [-Math.atan2(1.7, 5), turn, 0],
+    throwRatio: 1.3,
+    shiftV: 0,
+  };
+  return corners.map(
+    (n) =>
+      [n, project(lamp, cornersOf(cube)[n]!)!.map(Math.round) as Pixel] as const
+  );
+});
+
 export const deskHit = (piece: Piece, corner: number) =>
   project(
     deskLamp,
@@ -71,6 +98,36 @@ export const deskHit = (piece: Piece, corner: number) =>
       piece === parcel
         ? { x: 0.02, z: 0.5, yaw: 0.3 }
         : { x: 0, z: 0, yaw: -Math.PI / 4 },
+      cornersOf(piece)[corner]!
+    )
+  )!.map(Math.round) as Pixel;
+
+/** 天井から、壁と床の境を見下ろす (#1492)。角の無い所はテープの目印。前に測らない箱を置く。 */
+const ceiling: Optics = {
+  ...real,
+  pos: [0.4, 2.8, 4.8],
+  rot: [-0.51, 0.08, 0.01],
+  throwRatio: 1.05,
+};
+export const ground: Piece = {
+  kind: "floor",
+  width: 2.4,
+  height: 1.5,
+  depth: 1.6,
+  base: 0,
+};
+export const crate: Piece = {
+  kind: "box",
+  width: 0.5,
+  depth: 0.4,
+  height: 0.6,
+  base: 0,
+};
+export const groundHit = (piece: Piece, corner: number) =>
+  project(
+    ceiling,
+    standing(
+      piece === crate ? { x: 0.3, z: 0.8, yaw: 0.35 } : { x: 0, z: 0, yaw: 0 },
       cornersOf(piece)[corner]!
     )
   )!.map(Math.round) as Pixel;
@@ -83,8 +140,17 @@ export const markAt = (page: Page) =>
 
 /** 引いて近くへ寄せ、残りを矢印キーで詰めてから、次の角へ進む。 */
 export async function match(page: Page, corner: number, [x, y]: Pixel) {
+  // 位置が求まると、まだ合わせていない角の番号が動く。落ち着いてから引く。
+  await expect(page.locator("[data-result]")).not.toHaveAttribute("data-busy");
   await page.locator(`[data-corner="${corner}"]`).click();
-  const frame = (await page.locator("[data-picture] svg").boundingBox())!;
+  // 疑わしい角を探した答えは、位置が求まった後に届いて絵を描き直す。その間は `boundingBox` が null になるので、
+  // 絵を探すのと測るのを、ページの中で一度に済ませる。
+  const frame = await page.locator("[data-picture]").evaluate((picture) => {
+    const { x, y, width, height } = picture
+      .querySelector("svg")!
+      .getBoundingClientRect();
+    return { x, y, width, height };
+  });
   const [a, b] = await markAt(page);
   const at = (px: number, py: number) =>
     [

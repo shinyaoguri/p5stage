@@ -43,7 +43,7 @@ export class StudioInputError extends Error {
 }
 
 /** 1 行の値。改行は空白に潰す (弾かずに直す)。 */
-function oneLine(value: unknown, label: string, max: number): string {
+export function oneLine(value: unknown, label: string, max: number): string {
   if (value === undefined || value === null) return "";
   if (typeof value !== "string") {
     throw new StudioInputError(`${label}は文字列で指定してください`);
@@ -157,7 +157,7 @@ export function parseMemberUserId(value: string | undefined): number | null {
 }
 
 /** 説明の値。改行を残す (ADR 0035 の決定 6)。 */
-function multiLine(value: unknown): string {
+export function multiLine(value: unknown): string {
   if (value !== undefined && value !== null && typeof value !== "string") {
     throw new StudioInputError("説明は文字列で指定してください");
   }
@@ -171,7 +171,7 @@ function multiLine(value: unknown): string {
   return description;
 }
 
-function asObject(body: unknown): Record<string, unknown> {
+export function asObject(body: unknown): Record<string, unknown> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new StudioInputError("本文はオブジェクトで指定してください");
   }

@@ -1,11 +1,14 @@
 /** 画面の証跡: エディタ (入力・出力・資料・設定・知らせ)。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { FAKE_LOGIN_COOKIE, FAKE_PUSH_VIEWERS } from "../fake-github/viewer";
 import {
   addFile,
+  answerConfirm,
+  confirmDialog,
   draftIndicator,
+  expectGeneration,
   fileTab,
   login,
   openAccountMenu,
@@ -19,9 +22,11 @@ import {
   saveNewSketch,
   setProjectName,
   settingControl,
+  startFreshSketch,
   startLive,
   toasts,
   typeIntoEditor,
+  useFreshViewer,
 } from "../helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "../origins";
 import {
@@ -33,6 +38,7 @@ import {
   settle,
   type ShotArea,
 } from "./capture";
+import { test } from "./steady";
 import { setTheme } from "../theme";
 
 const SHOTS = [
@@ -136,6 +142,36 @@ const SHOTS = [
       "細かい設定を変えたエディタ (行番号・余白・括弧の色分け・折りたたみ・折り返し) #1376",
   },
   {
+    file: "backstage-new.png",
+    caption: "初めて作る backstage。書いた CSS がそのままエディタに効く #491",
+  },
+  {
+    file: "backstage-all.png",
+    caption:
+      "backstage を開いた所。すべてのスケッチに効くことを「作品」に出す #491",
+  },
+  {
+    file: "backstage-other.png",
+    caption:
+      "別の作品にも効く。スクリプトはこの端末でまだ動いていないと知らせる #491",
+  },
+  {
+    file: "backstage-confirm.png",
+    caption: "中身を見て、この端末で動かすかを答える #491",
+  },
+  {
+    file: "backstage-override.png",
+    caption: "作品に editor.css を足すと、その作品ではそちらが優先される #491",
+  },
+  {
+    file: "backstage-other-narrow.png",
+    caption: "同じ知らせ (375) #491",
+  },
+  {
+    file: "backstage-safe.png",
+    caption: "セーフモード (editor.css と editor.js を当てない) #491",
+  },
+  {
     file: "editor-font.png",
     caption:
       "書体を一覧から選んだエディタ (JetBrains Mono。日本語は M PLUS 1 Code) #1377",
@@ -171,14 +207,6 @@ const SHOTS = [
   {
     file: "stalled-banner-narrow-light.png",
     caption: "同じ帯 (375・ライト)",
-  },
-  {
-    file: "reopen-failed-banner.png",
-    caption: "エディタ — 開き直しても、ほかのタブが残っていて動かないときの帯",
-  },
-  {
-    file: "reopen-wait-narrow.png",
-    caption: "「開き直す」を押した後に待つページ (375)",
   },
   {
     file: "other-tab-banner.png",
@@ -579,15 +607,6 @@ function scenes(): void {
     });
     await settle(page);
     await page.screenshot({ path: shotPath("stalled-banner.png") });
-    await page.evaluate(() => {
-      document.getElementById("stalled-banner")!.hidden = true;
-      document.getElementById("reopen-failed-banner")!.hidden = false;
-    });
-    await page.screenshot({ path: shotPath("reopen-failed-banner.png") });
-    await page.evaluate(() => {
-      document.getElementById("stalled-banner")!.hidden = false;
-      document.getElementById("reopen-failed-banner")!.hidden = true;
-    });
 
     await setTheme(page, "light");
     await page.setViewportSize({ width: 375, height: 800 });
@@ -595,10 +614,6 @@ function scenes(): void {
     await page.screenshot({
       path: shotPath("stalled-banner-narrow-light.png"),
     });
-
-    await setTheme(page, "dark");
-    await page.goto("/edit/reopen");
-    await page.screenshot({ path: shotPath("reopen-wait-narrow.png") });
   });
 
   test("別のタブでも開いている知らせ @shots", async ({ page, context }) => {
@@ -766,6 +781,67 @@ function scenes(): void {
     await (await settingControl(page, "folding")).check();
     await settle(page);
     await page.screenshot({ path: shotPath("settings-custom.png") });
+  });
+
+  test("backstage @shots", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await useFreshViewer(page);
+    await openEditor(page);
+    await login(page);
+    await openInspector(page, "view");
+    await page.locator("#backstage-open").click();
+    await expect(fileTab(page, "editor.css")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expectGeneration(page, 1);
+    await openInspector(page, "work");
+    await replaceEditorContent(
+      page,
+      "/* 自分だけの見た目 */\n#editor .view-line {\n  text-shadow: 0 0 14px #ff78a0;\n}\n.file-tab {\n  letter-spacing: 0.15em;\n}"
+    );
+    await settle(page);
+    await page.screenshot({ path: shotPath("backstage-new.png") });
+
+    await openFile(page, "editor.js");
+    await replaceEditorContent(
+      page,
+      '// 打った数を隅に出す\nconst count = document.createElement("output");\ncount.style = "position:fixed;left:16px;bottom:16px;font-size:28px;color:#ff78a0";\ndocument.body.append(count);\nlet n = 0;\naddEventListener("keydown", () => (count.textContent = ++n));\ncount.textContent = n;'
+    );
+    await saveNewSketch(page, "backstage", "unlisted");
+    await openInspector(page, "work");
+    await expect(page.locator("#backstage-state")).not.toBeEmpty();
+    await settle(page);
+    await page.screenshot({ path: shotPath("backstage-all.png") });
+
+    await startFreshSketch(page);
+    await expect(page.locator("#backstage-banner")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("backstage-other.png") });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settle(page);
+    await page.screenshot({ path: shotPath("backstage-other-narrow.png") });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator("#backstage-review").click();
+    await expect(confirmDialog(page)).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("backstage-confirm.png") });
+    await answerConfirm(page, "動かさない");
+
+    await addFile(page, "editor.css");
+    await replaceEditorContent(
+      page,
+      "/* この作品だけ青く */\n#editor .view-line {\n  text-shadow: 0 0 14px #50b4ff;\n}"
+    );
+    await settle(page);
+    await page.screenshot({ path: shotPath("backstage-override.png") });
+
+    await openAccountMenu(page);
+    await page.locator("#safe-mode").click();
+    await expect(page.locator("#safe-mode-banner")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("backstage-safe.png") });
   });
 
   test("書体を選んだエディタ @shots", async ({ page }) => {

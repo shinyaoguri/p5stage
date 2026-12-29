@@ -51,6 +51,7 @@ import {
 import { mergeSketchFiles } from "./merge-files";
 import { recordRevisionAlias } from "./revision-aliases";
 import { recordRevisionStatements } from "./revision-log";
+import { moveNotes } from "./revision-notes";
 import { putRevision, RevisionReader } from "./revision-store";
 
 /**
@@ -482,6 +483,7 @@ function replaceStatements(
       )
       .bind(gistId, map),
     ...moveEditSessions(db, gistId, map),
+    moveNotes(db, gistId, map),
   ];
 }
 

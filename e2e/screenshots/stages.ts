@@ -1,11 +1,22 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { login } from "../helpers";
 import { WEB_ORIGIN } from "../origins";
 import { exhibition } from "../stage-example";
-import { boards, box, deskHit, hit, match, parcel, wall } from "../venue-light";
+import {
+  boards,
+  box,
+  deskHit,
+  ground,
+  groundHit,
+  hit,
+  match,
+  parcel,
+  wall,
+} from "../venue-light";
 import { project, type Optics } from "../../apps/web/src/lib/stages/calibrate";
 import type { Vec3 } from "../../apps/web/src/lib/stages/model";
 import { captureFor, settle, type ShotArea } from "./capture";
+import { test } from "./steady";
 
 const SHOTS = [
   {
@@ -14,7 +25,7 @@ const SHOTS = [
   },
   {
     file: "stage-rejected.png",
-    caption: "保存を断った後も入力を残し、手元に保存できる #1137",
+    caption: "保存を断った後も入力を残し、ダウンロードできる #1137",
   },
   {
     file: "stage-shelf.png",
@@ -115,6 +126,10 @@ const SHOTS = [
       "平らな面に映すプロジェクタは、映った絵の大きさと高さを入れる #1477",
   },
   {
+    file: "stage-venue-lap.png",
+    caption: "横長の壁に、2 台を重ねて並べる #1493",
+  },
+  {
     file: "stage-venue-place.png",
     caption:
       "ディスプレイの大きさ・床からの高さ・間隔を入れると、空間ができて自動で保存される #1449",
@@ -134,6 +149,10 @@ const SHOTS = [
   {
     file: "stage-venue-doubt.png",
     caption: "取り違えた角を示す。元に戻すこともできる #1480",
+  },
+  {
+    file: "stage-venue-floor.png",
+    caption: "壁と床。角の無い所は、テープの目印に合わせる #1492",
   },
   {
     file: "stage-venue-align.png",
@@ -186,12 +205,11 @@ function scenes() {
     await page.goto(path + "/edit");
     const app = page.locator("[data-stage-editor]");
     await expect(app).toHaveAttribute("data-ready", "true");
-    await app.locator('[data-control="name"]').fill("展示室 · 配置を調整中");
     await page.context().setExtraHTTPHeaders({
       "X-Test-Environment": "production",
       "X-Test-Editing": "beta",
     });
-    await app.locator('[data-control="save"]').click();
+    await app.locator('[data-control="name"]').fill("展示室 · 配置を調整中");
     await expect(app.locator('[data-control="export"]')).toBeVisible();
     await settle(page);
     await app.screenshot({ path: shotPath("stage-rejected.png") });
@@ -445,8 +463,11 @@ function scenes() {
       await editor.locator('[data-part="frame-selection"]').click();
       await settle(next);
       await editor.screenshot({ path: shotPath("stage-editor-room.png") });
-      await editor.locator('[data-control="save"]').click();
       await expect(next).toHaveURL(/\/stages\/[^/]+\/edit$/);
+      await expect(editor.locator('[data-part="save-state"]')).toHaveAttribute(
+        "data-save-state",
+        "saved"
+      );
       await next.goto(next.url().replace(/\/edit$/, ""));
       await expect(next.locator("[data-stage-diagram]")).toHaveAttribute(
         "data-ready",
@@ -601,6 +622,7 @@ function scenes() {
   });
 
   test("実際の会場からステージを作る @shots", async ({ page }) => {
+    test.setTimeout(90000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/edit");
     await login(page);
@@ -638,6 +660,16 @@ function scenes() {
     await setup.locator("[data-next]").click();
     await settle(page);
     await page.screenshot({ path: shotPath("stage-venue-flat.png") });
+    await page.goto("/stages/new?start=venue");
+    await expect(setup).toHaveAttribute("data-ready", "true");
+    await setup.locator('[data-kind="projector"] [data-by="1"]').click();
+    await setup.locator('[data-targets] [value="flat"]').check();
+    await setup.locator('[data-kind="projector"] [data-by="1"]').click();
+    await setup.locator("[data-next]").click();
+    await setup.locator('[data-open="1"]').click();
+    await setup.locator('[data-k="lap"]').fill("60");
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-lap.png") });
     await page.goto("/stages/new?start=venue");
     await expect(setup).toHaveAttribute("data-ready", "true");
     await setup.locator('[data-kind="projector"] [data-by="1"]').click();
@@ -707,6 +739,25 @@ function scenes() {
     await expect(setup.locator("[data-doubts]")).toBeVisible();
     await settle(page);
     await page.screenshot({ path: shotPath("stage-venue-doubt.png") });
+
+    // 壁と床の境に、天井から投影する。
+    await page.goto("/stages/new?start=venue");
+    await expect(setup).toHaveAttribute("data-ready", "true");
+    await setup.locator('[data-kind="projector"] [data-by="1"]').click();
+    await setup.locator('[data-targets] [value="solid"]').check();
+    await setup.locator("[data-next]").click();
+    await forward.click();
+    await setup.locator('[data-add-kind="floor"]').click();
+    for (const [key, cm] of [
+      ["width", "240"],
+      ["height", "150"],
+      ["depth", "160"],
+    ] as const)
+      await setup.locator(`[data-things] [data-k="${key}"]`).fill(cm);
+    for (const n of [0, 1, 2, 3, 4, 5])
+      await match(page, n, groundHit(ground, n));
+    await settle(page);
+    await page.screenshot({ path: shotPath("stage-venue-floor.png") });
 
     await page.goto("/stages/new?start=venue&projectors=1");
     const app = page.locator('[data-part="app"]');

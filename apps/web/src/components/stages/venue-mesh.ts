@@ -1,12 +1,20 @@
 /** ステージの模型から、出力の絵の計算に使う三角形と投影面を作る (ADR 1393)。 */
 import { Euler, MathUtils, Triangle, Vector3 } from "three";
-import { single, type SolidDef, type StageScene } from "../../lib/stages/model";
+import {
+  outputsOf,
+  projectorCode,
+  single,
+  type SolidDef,
+  type StageScene,
+} from "../../lib/stages/model";
 import {
   opticsOf,
   type Venue,
+  type VenueOutput,
   type VenueSurface,
 } from "../../lib/stages/venue-view";
 import { groupFaces, readModel, type Surface } from "./mesh";
+import { wallsOf } from "./projected-walls";
 import { polygons, triangles } from "./shapes";
 
 /** 面の向きと、表から見た右と下。立体の座標で決めるので、置き方を変えても面と一緒に動く。 */
@@ -80,7 +88,11 @@ export function buildVenue(
     }
   }
 
-  for (const s of scene.solids) {
+  const walls = wallsOf(scene.solids);
+  for (const solid of scene.solids) {
+    const s = walls.get(solid.code) ?? solid;
+    // まとめた面は、1 度だけ足す。
+    if (s.code !== solid.code) continue;
     const model = s.hash && models.get(s.hash);
     if (model)
       groupFaces([...model], s.groups).forEach(({ points }, i) =>
@@ -97,15 +109,23 @@ export function buildVenue(
   return {
     mesh: { points: new Float32Array(numbers), parts },
     surfaces,
-    outputs: [
-      ...scene.projectors.map((p) => ({
-        kind: "projector" as const,
-        optics: opticsOf(p),
-      })),
-      ...scene.solids
-        .filter((s) => s.pixels)
-        .map((s) => ({ kind: "display" as const, surface: s.code })),
-    ],
+    outputs: outputsOf(scene).map(({ code }): VenueOutput => {
+      const lamp = scene.projectors.find(
+        (p, i) => projectorCode(p, i) === code
+      );
+      if (lamp) return { kind: "projector", optics: opticsOf(lamp) };
+      const wall = walls.get(code);
+      if (!wall) return { kind: "display", surface: code };
+      const s = scene.solids.find((solid) => solid.code === code)!;
+      const { w: width, h: height } = s.params as { w: number; h: number };
+      const lit = {
+        ...surfaces.get(wall.code)!,
+        center: s.pos,
+        width,
+        height,
+      };
+      return { kind: "flat", surface: wall.code, lit };
+    }),
   };
 }
 

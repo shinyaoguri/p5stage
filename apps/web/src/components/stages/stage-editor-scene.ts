@@ -1,11 +1,12 @@
 /** #906 案 C。深度で影を描き、面積の割合は WebGL がない端末でも光線で計算する。 */
 import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
 import {
-  changes,
   MAX_POINTS,
   MAX_OUTPUTS,
   MAX_SOLIDS,
   nextPointCode,
+  outputsOf,
+  projected,
   projectorCode,
   type PointDef,
   type StageScene,
@@ -39,6 +40,7 @@ import { mountAlign } from "./align";
 import { mountBuild } from "./build-form";
 import { mountCalibrate, type Target } from "./calibrate-form";
 import { mountGuide, type Step } from "./guide";
+import { History } from "./history";
 import {
   INCH,
   roughProjector,
@@ -48,6 +50,7 @@ import { stageGuideMessages } from "../../lib/i18n/stage-guide";
 import { mountMeasure, spotsOf, type Subject } from "./measure";
 import { stageEditorMessages } from "../../lib/i18n/stage-editor";
 import { stageNames } from "../../lib/i18n/stage-names";
+import { mappingHistory } from "../../scripts/cast/shortcut";
 import { pageLocale } from "../../scripts/ui/page-locale";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -123,7 +126,7 @@ interface Room extends Record<RoomSize, number> {
   faces: Map<RoomSide, Solid>;
 }
 
-/** 映像を送る先としての番号と色。プロジェクタの後にディスプレイを続けて数える。 */
+/** 映像を送る先としての番号と色。番号は `outputsOf` の並びで、Cast と同じ。 */
 interface Output {
   n: number;
   colorVar: string;
@@ -313,8 +316,9 @@ const FRAG = /* glsl */ `
 export function mountStageEditor(
   root: HTMLElement,
   source: StageScene,
-  initialVersion: number,
-  models: Map<string, ModelMesh>
+  models: Map<string, ModelMesh>,
+  /** 1 つの操作が済むたびに呼ぶ。引いている間は呼ばない。 */
+  onChange: () => void
 ) {
   const initial = withRooms(source);
   const part = <T extends HTMLElement = HTMLElement>(name: string) => {
@@ -561,6 +565,13 @@ export function mountStageEditor(
           surface?.texture
         )
       );
+      // 重ねて並べた絵は同じ平面にあるので、少しずつ奥へ描き、どちらの枠も手前に残す (#1521)。
+      if (s.pixels && projected(s))
+        Object.assign(mesh.material, {
+          polygonOffset: true,
+          polygonOffsetFactor: 1 + displays().length,
+          polygonOffsetUnits: 16 * (1 + displays().length),
+        });
       mesh.layers.enable(1);
       mesh.layers.enable(2);
       const line = new THREE.LineSegments(
@@ -616,20 +627,49 @@ export function mountStageEditor(
       mesh.userData.face = face;
       s.faces.push(face);
     });
-    if (s.pixels) refreshScreens();
+    if (s.pixels) refreshOutputs();
   }
 
   const displays = () => solids.filter((s) => s.pixels);
   const outputCount = () => projectors.length + displays().length;
-  /** 番号の若い順。プロジェクタの数が変わると、ディスプレイの番号も変わる。 */
+  /** プロジェクタ、ディスプレイの順。平らな面に映す台が混ざると、番号の順とは限らない。 */
   const outputs = (): Output[] => [
     ...projectors,
     ...displays().map((s) => s.screen!),
   ];
-  /** ディスプレイの番号・色・解像度が変わっていたら、映す図形を描き直す。 */
-  function refreshScreens() {
-    displays().forEach((s, i) => {
-      const n = projectors.length + i + 1;
+  /** 番号順の識別子。 */
+  const order = (more: Pick<ProjectorDef, "code">[] = []) =>
+    outputsOf({
+      projectors: [...projectors, ...more].map(({ code }) => ({
+        code,
+        mount: "",
+        width: 0,
+        height: 0,
+      })),
+      solids,
+    }).map(({ code }) => code);
+  const screenName = (s: Pick<Solid, "code">, n: number) =>
+    projected(s) ? t.projectedRow(n) : t.displayRow(n);
+  /** 出力の番号を数え直す。ディスプレイの色か解像度が変わったときも、映す図形を描き直す。 */
+  function refreshOutputs() {
+    const codes = order();
+    for (const p of projectors) {
+      const n = codes.indexOf(p.code) + 1;
+      if (p.n === n) continue;
+      p.n = n;
+      const sprite = p.group.children.find((x) => x instanceof THREE.Sprite);
+      if (sprite instanceof THREE.Sprite) {
+        const next = numberSprite(n, p.colorVar);
+        next.position.copy(sprite.position);
+        p.group.remove(sprite);
+        sprite.material.map?.dispose();
+        sprite.material.dispose();
+        p.group.add(next);
+      }
+      makeTargets(p);
+    }
+    displays().forEach((s) => {
+      const n = codes.indexOf(s.code) + 1;
       const [width, height] = s.pixels!;
       const old = s.screen;
       if (old?.n === n && old.width === width && old.height === height) return;
@@ -650,7 +690,7 @@ export function mountStageEditor(
       texture.colorSpace = THREE.SRGBColorSpace;
       s.screen = { ...output, picture, texture };
       for (const face of s.faces) {
-        face.shown = t.displayRow(n);
+        face.shown = screenName(s, n);
         const { mesh } = face;
         const { uMap, uScreen, uScreenColor } = mesh.material.uniforms;
         uMap!.value = texture;
@@ -662,12 +702,18 @@ export function mountStageEditor(
   }
   /** 編集を始めてから使った出力の識別子。消した機器の Cast の設定を、別の機器に引き継がない。 */
   const issuedOutputs = new Set<string>();
-  function nextOutputCode(kind: "PJ" | "DP") {
-    for (let i = 1; ; i++) {
-      const code = kind + i;
-      if (!issuedOutputs.has(code) && !solids.some((s) => s.code === code))
-        return code;
-    }
+  function nextOutputCode(kind: "PJ" | "PS" | "DP") {
+    // プロジェクタの番号は、立体に当てる台と平らな面に映す台を通して付ける。
+    const marks = kind === "DP" ? [kind] : ["PJ", "PS"];
+    for (let i = 1; ; i++)
+      if (
+        !marks.some(
+          (mark) =>
+            issuedOutputs.has(mark + i) ||
+            solids.some((s) => s.code === mark + i)
+        )
+      )
+        return kind + i;
   }
 
   function nextCode() {
@@ -679,23 +725,39 @@ export function mountStageEditor(
       if (!used.has(code)) return code;
     }
   }
-  // 度とラジアンの丸めや、注視点からの角度への変換だけで版を進めない。
   const placements = new WeakMap<
     THREE.Group,
-    {
-      position: THREE.Vector3;
-      rotation: THREE.Euler;
-      original?: Vec3;
-      added: boolean;
-    }
+    { position: THREE.Vector3; rotation: THREE.Euler; added: boolean }
   >();
-  function remember(group: THREE.Group, original?: Vec3, added = false) {
+  /** 「配置を戻す」で戻る所にする。 */
+  function remember(group: THREE.Group, added = false) {
     placements.set(group, {
       position: group.position.clone(),
       rotation: group.rotation.clone(),
-      original,
       added,
     });
+  }
+  /**
+   * 開いた設定に書かれていた向き。度とラジアンの丸めや、注視点からの角度への変換だけで版を
+   * 進めないよう、回していない間は書かれていたまま返す。
+   */
+  const written = new WeakMap<
+    THREE.Group,
+    { position: THREE.Vector3; rotation: THREE.Euler; rot?: Vec3 }
+  >();
+  const keepWritten = (group: THREE.Group, rot?: Vec3) =>
+    written.set(group, {
+      position: group.position.clone(),
+      rotation: group.rotation.clone(),
+      rot,
+    });
+
+  function placeSolid(group: THREE.Group, { pos, rot }: SolidDef) {
+    group.position.set(...pos);
+    const [rx, ry, rz] = rot ?? [0, 0, 0];
+    // 傾けたときも保存した向きと同じ順で読めるよう、回していない物にも順を付ける。
+    group.rotation.set(deg(rx), deg(ry), deg(rz), "YXZ");
+    keepWritten(group, rot);
   }
   function addSolid(def: SolidDef, added = true, at = solids.length) {
     const s: Solid = {
@@ -713,11 +775,8 @@ export function mountStageEditor(
       group: new THREE.Group(),
       faces: [],
     };
-    s.group.position.set(...def.pos);
-    const [rx, ry, rz] = def.rot ?? [0, 0, 0];
-    // 傾けたときも保存した向きと同じ順で読めるよう、回していない物にも順を付ける。
-    s.group.rotation.set(deg(rx), deg(ry), deg(rz), "YXZ");
-    remember(s.group, def.rot, added);
+    placeSolid(s.group, def);
+    remember(s.group, added);
     if (def.pixels) issuedOutputs.add(def.code);
     s.group.userData.solid = s;
     scene.add(s.group);
@@ -736,6 +795,18 @@ export function mountStageEditor(
   });
   const roomKey = (r: Room) => "room:" + r.code;
 
+  function joinFaces(room: Room, faces: RoomDef["faces"]) {
+    room.faces.clear();
+    for (const side of roomSides) {
+      const s = solids.find((x) => x.code === faces[side]);
+      if (!s) continue;
+      s.owner = room;
+      room.faces.set(side, s);
+    }
+  }
+
+  /** 編集を始めてから使った、部屋と面の識別子。消した部屋に配った作品を、別の部屋に引き継がない。 */
+  const issuedFaces = new Set<string>();
   function addRoom(def: RoomDef, added = true) {
     const { code, w, d, h } = def;
     const corner = new THREE.Group();
@@ -743,13 +814,10 @@ export function mountStageEditor(
     corner.position.set(...def.pos);
     corner.userData.room = room;
     scene.add(corner);
-    remember(corner, undefined, added);
-    for (const side of roomSides) {
-      const s = solids.find((x) => x.code === def.faces[side]);
-      if (!s) continue;
-      s.owner = room;
-      room.faces.set(side, s);
-    }
+    remember(corner, added);
+    joinFaces(room, def.faces);
+    issuedFaces.add(code);
+    for (const face of Object.values(def.faces)) issuedFaces.add(face);
     rooms.push(room);
     expanded.add(roomKey(room));
     return room;
@@ -847,7 +915,7 @@ export function mountStageEditor(
     p.group.position.set(...def.pos);
     p.group.userData.point = p;
     drawPoint(p, false);
-    remember(p.group, undefined, added);
+    remember(p.group, added);
     scene.add(p.group);
     issued.add(p.code);
     points.push(p);
@@ -947,7 +1015,7 @@ export function mountStageEditor(
     p.pattern = patternTexture(p);
     const g = sheet.getContext("2d");
     if (!g) return;
-    const i = p.n - 1;
+    const i = projectors.indexOf(p);
     g.drawImage(
       p.pattern,
       (i % 4) * tile,
@@ -958,16 +1026,35 @@ export function mountStageEditor(
     patterns.needsUpdate = true;
   }
 
+  function aimProjector(
+    group: THREE.Group,
+    { pos, target, rot }: ProjectorDef
+  ) {
+    group.position.set(...pos);
+    if (rot) group.rotation.set(deg(rot[0]), deg(rot[1]), deg(rot[2]), "YXZ");
+    else {
+      const dir = new THREE.Vector3(...target).sub(group.position);
+      group.rotation.set(
+        Math.atan2(dir.y, Math.hypot(dir.x, dir.z)),
+        Math.atan2(-dir.x, -dir.z),
+        0,
+        "YXZ"
+      );
+    }
+    keepWritten(group, rot);
+  }
+
   function addProjector(def: ProjectorDef, added = true) {
-    const n = projectors.length + 1;
-    const colorVar = outputColor(n);
+    const slot = projectors.length + 1;
     const code = projectorCode(def, projectors.length);
+    const n = order([{ code }]).indexOf(code) + 1;
+    const colorVar = outputColor(n);
     issuedOutputs.add(code);
     const color = colorOf(colorVar);
     const p: Projector = {
       code,
       target: def.target,
-      id: `p${n}`,
+      id: `p${slot}`,
       n,
       colorVar,
       width: def.width,
@@ -992,22 +1079,8 @@ export function mountStageEditor(
       partialCount: 0,
     };
     p.cam.layers.set(1);
-    p.group.position.set(...def.pos);
-    const dir = new THREE.Vector3(...def.target).sub(p.group.position);
-    p.group.rotation.set(
-      Math.atan2(dir.y, Math.hypot(dir.x, dir.z)),
-      Math.atan2(-dir.x, -dir.z),
-      0,
-      "YXZ"
-    );
-    if (def.rot)
-      p.group.rotation.set(
-        deg(def.rot[0]),
-        deg(def.rot[1]),
-        deg(def.rot[2]),
-        "YXZ"
-      );
-    remember(p.group, def.rot, added);
+    aimProjector(p.group, def);
+    remember(p.group, added);
     const bodyGeo = new THREE.BoxGeometry(0.34, 0.12, 0.28);
     const body = new THREE.Mesh(
       bodyGeo,
@@ -1033,8 +1106,8 @@ export function mountStageEditor(
     p.group.add(body, edges, lens, sprite);
     p.pickables = [body, lens];
     scene.add(p.group, p.beam, p.frame);
-    makeTargets(p);
     projectors.push(p);
+    makeTargets(p);
     return p;
   }
 
@@ -1185,9 +1258,6 @@ export function mountStageEditor(
 
   /* ---------- state ---------- */
   let sel: Selection = null;
-  const dirty = { projection: false, look: false, details: false };
-  let version = initialVersion;
-  let savedScene = snapshot();
   let panelProjector = 0;
   let viewName = "all";
 
@@ -1205,7 +1275,9 @@ export function mountStageEditor(
     gizmo.setSize(0.8);
     gizmo.addEventListener("dragging-changed", (e) => {
       if (orbit) orbit.enabled = !e.value;
-      if (!e.value) scheduleCoverage(0);
+      if (e.value) return;
+      scheduleCoverage(0);
+      noteLater();
     });
     gizmo.addEventListener("objectChange", () => {
       const t = gizmo.object;
@@ -1382,11 +1454,7 @@ export function mountStageEditor(
     resetPlacement.disabled =
       group.position.equals(saved.position) &&
       group.rotation.equals(saved.rotation);
-    resetPlacement.title = saved.added
-      ? t.resetToAdded
-      : version
-        ? t.resetToSaved
-        : t.resetToFirst;
+    resetPlacement.title = saved.added ? t.resetToAdded : t.resetToFirst;
   }
 
   on(resetPlacement, "click", () => {
@@ -1403,10 +1471,10 @@ export function mountStageEditor(
     }
     renderInspectorValues();
     if (group === seat || group.userData.point) {
-      markDirty("look", lookChanged(snapshot()));
+      markDirty("look");
     } else {
-      // 他の物やレンズの変更は残る。版を進めるかは保存側と同じ基準で判断する。
-      markDirty("projection", changes(savedScene, snapshot()).projection);
+      // 他の物やレンズの変更は残る。
+      markDirty("projection");
       scheduleCoverage(0);
     }
   });
@@ -1664,15 +1732,13 @@ export function mountStageEditor(
       return roomChanged();
     }
     renderInspectorValues();
-    const next = snapshot();
-    dirty.look = lookChanged(next);
-    markDirty("projection", changes(savedScene, next).projection);
+    markDirty("projection");
     scheduleCoverage(0);
   }
 
   /** 基準点は投影に影響しない。置いた物も、版も動かさない。 */
   function pointChanged() {
-    markDirty("look", lookChanged(snapshot()));
+    markDirty("look");
     renderInspectorValues();
   }
 
@@ -1752,6 +1818,12 @@ export function mountStageEditor(
 
   on(root, "keydown", (e) => {
     if (!viewport.clientWidth) return;
+    const way = mappingHistory(e);
+    if (way) {
+      e.preventDefault();
+      travel(way);
+      return;
+    }
     const t = e.target as HTMLElement;
     if (
       e.ctrlKey ||
@@ -1817,24 +1889,8 @@ export function mountStageEditor(
     pointChanged();
   }
 
-  /** 客席・基準点・立体の名前・仮の置き方の印と、面に表れない部屋の寸法 */
-  function lookChanged(next: StageScene) {
-    const look = (x: StageScene) =>
-      JSON.stringify([
-        x.seat,
-        x.rooms,
-        x.points,
-        x.solids.map((s) => s.name),
-        x.projectors.map((p) => !!p.rough),
-      ]);
-    return look(savedScene) !== look(next);
-  }
-
-  /** 部屋の変更は、面が変わったときだけ版を進める (床だけの部屋の高さなど)。 */
   function roomChanged() {
-    const next = snapshot();
-    markDirty("look", lookChanged(next));
-    markDirty("projection", changes(savedScene, next).projection);
+    markDirty("projection");
     highlight();
     renderInspectorValues();
     // 視点を動かしていなければ、変えた大きさに合わせて見渡せる所へ引き直す。
@@ -1842,32 +1898,22 @@ export function mountStageEditor(
     scheduleCoverage(0);
   }
 
+  function discardProjector({ group, beam, frame }: Projector) {
+    scene.remove(group, beam, frame);
+    for (const o of [group, beam, frame]) disposeObject(o);
+  }
+
   function removeProjector(p: Projector) {
-    scene.remove(p.group, p.beam, p.frame);
-    disposeObject(p.group);
-    disposeObject(p.beam);
-    disposeObject(p.frame);
+    discardProjector(p);
     const removed = projectors.indexOf(p);
     projectors.splice(removed, 1);
     // 一覧は再計算を待たずに描き直す。割合も消した出力の分だけ詰める。
     for (const f of faces) f.hits.splice(removed, 1);
-    projectors.forEach((other, i) => {
-      if (other.n === i + 1) return;
-      other.n = i + 1;
-      const sprite = other.group.children.find(
-        (x) => x instanceof THREE.Sprite
-      );
-      if (sprite instanceof THREE.Sprite) {
-        const next = numberSprite(other.n, other.colorVar);
-        next.position.copy(sprite.position);
-        other.group.remove(sprite);
-        sprite.material.map?.dispose();
-        sprite.material.dispose();
-        other.group.add(next);
-      }
-      other.id = "p" + other.n;
+    projectors.slice(removed).forEach((other, i) => {
+      other.id = `p${removed + i + 1}`;
       makeTargets(other);
     });
+    refreshOutputs();
     if (viewName.startsWith("p")) setView("all");
     panelProjector = 0;
     markDirty("projection");
@@ -1875,43 +1921,210 @@ export function mountStageEditor(
     scheduleCoverage(0);
   }
 
-  /* ---------- status and save ---------- */
-  function markDirty(kind: "projection" | "look", changed = true) {
+  /* ---------- undo and redo ---------- */
+  const history = new History(snapshot());
+  const undoButton = part<HTMLButtonElement>("undo");
+  const redoButton = part<HTMLButtonElement>("redo");
+  let noting = 0;
+  /** 1 つの操作の中の変更がすべて済んでから、まとめて 1 回と数える。 */
+  function noteLater() {
+    window.clearTimeout(noting);
+    noting = window.setTimeout(note);
+  }
+  // 描画で手一杯だと、数えるより先に次の操作が届く。2 つをまとめて数えないよう、始まる前に数える。
+  for (const start of ["pointerdown", "click", "keydown", "change"]) {
+    const before = () => {
+      if (noting !== 0) note();
+    };
+    root.addEventListener(start, before, true);
+    disposers.push(() => root.removeEventListener(start, before, true));
+  }
+  function note() {
+    window.clearTimeout(noting);
+    noting = 0;
+    // 引いている間は覚えず、離したときに 1 回で覚える。
+    if (gizmo?.dragging) return;
+    if (!history.note(snapshot())) return;
+    renderHistory();
+    onChange();
+  }
+  function renderHistory() {
+    undoButton.disabled = !history.canUndo;
+    redoButton.disabled = !history.canRedo;
+  }
+  function travel(way: "undo" | "redo") {
+    if (gizmo?.dragging) return;
+    note();
+    const next = history[way]();
+    if (next) restore(next);
+    renderHistory();
+    onChange();
+  }
+  on(undoButton, "click", () => travel("undo"));
+  on(redoButton, "click", () => travel("redo"));
+
+  /** 識別子で引けるようにして、並びを空にする。 */
+  function takeAll<T extends { code: string }>(list: T[]) {
+    return new Map(list.splice(0).map((x) => [x.code, x]));
+  }
+
+  /**
+   * 模型を `next` の形にする。残る物は作り直さず、測っている途中の値と見る向きを保つ。
+   */
+  function restore(next: StageScene) {
+    const chosen = sel;
+    const code = codeOf(chosen);
+    gizmo?.detach();
+
+    const form = (def: SolidDef) =>
+      JSON.stringify({ ...def, pos: null, rot: null });
+    const forms = new Map(snapshot().solids.map((d) => [d.code, form(d)]));
+    for (const s of [...solids]) {
+      const def = next.solids.find((x) => x.code === s.code);
+      if (!def || form(def) !== forms.get(s.code)) dropSolid(s);
+    }
+    const keptSolids = takeAll(solids);
+    for (const def of next.solids) {
+      const s = keptSolids.get(def.code);
+      if (!s) {
+        addSolid(def, false);
+        continue;
+      }
+      s.owner = undefined;
+      placeSolid(s.group, def);
+      solids.push(s);
+    }
+    faces = solids.flatMap((x) => x.faces);
+
+    const keptRooms = takeAll(rooms);
+    for (const def of next.rooms ?? []) {
+      const room = keptRooms.get(def.code);
+      if (!room) {
+        addRoom(def, false);
+        continue;
+      }
+      keptRooms.delete(def.code);
+      const { w, d, h } = def;
+      Object.assign(room, { w, d, h });
+      room.corner.position.set(...def.pos);
+      joinFaces(room, def.faces);
+      rooms.push(room);
+    }
+    for (const room of keptRooms.values()) {
+      scene.remove(room.corner);
+      expanded.delete(roomKey(room));
+    }
+
+    // 番号と色は並び順で決まるので、台数や順が変わるときは作り直す。
+    const same =
+      projectors.length === next.projectors.length &&
+      projectors.every((p, i) => p.code === next.projectors[i]!.code);
+    if (!same) {
+      projectors.splice(0).forEach(discardProjector);
+      for (const def of next.projectors) addProjector(def, false);
+    } else
+      next.projectors.forEach((def, i) => {
+        const p = projectors[i]!;
+        const { target, width, height, throwRatio, mount } = def;
+        const resized = p.width !== width || p.height !== height;
+        Object.assign(p, { target, width, height, throwRatio, mount });
+        p.shiftV = def.shiftV ?? 0;
+        p.rough = !!def.rough;
+        aimProjector(p.group, def);
+        if (resized) makeTargets(p);
+      });
+
+    const keptPoints = takeAll(points);
+    for (const def of next.points ?? []) {
+      const p = keptPoints.get(def.code);
+      if (!p) {
+        addPoint(def, false);
+        continue;
+      }
+      keptPoints.delete(def.code);
+      p.name = def.name;
+      p.group.position.set(...def.pos);
+      points.push(p);
+    }
+    for (const p of keptPoints.values()) {
+      disposeTag(p.tag);
+      scene.remove(p.group);
+    }
+    if (base && !points.includes(base)) base = null;
+    seat.position.set(...next.seat);
+
+    panelProjector = Math.min(panelProjector, Math.max(outputCount() - 1, 0));
+    computeCoverage();
+    projectors.forEach(updateBeam);
+    if (viewName.startsWith("p") && !projectors[Number(viewName.slice(1))])
+      setView("all");
+    select(chosen && find(chosen.type, code));
+    markDirty("projection");
+  }
+
+  const codeOf = (x: Selection) =>
+    !x || x.type === "seat"
+      ? ""
+      : x.type === "solid"
+        ? x.solid.code
+        : x.type === "room"
+          ? x.room.code
+          : x.type === "face"
+            ? x.face.code
+            : x.type === "projector"
+              ? x.projector.code
+              : x.point.code;
+
+  function find(type: NonNullable<Selection>["type"], code: string): Selection {
+    const by = <T extends { code: string }>(list: T[]) =>
+      list.find((x) => x.code === code);
+    if (type === "seat") return { type };
+    if (type === "solid") {
+      const solid = by(solids);
+      return solid ? { type, solid } : null;
+    }
+    if (type === "room") {
+      const room = by(rooms);
+      return room ? { type, room } : null;
+    }
+    if (type === "face") {
+      const face = by(faces);
+      return face ? { type, face } : null;
+    }
+    if (type === "projector") {
+      const projector = by(projectors);
+      return projector ? { type, projector } : null;
+    }
+    const point = by(points);
+    return point ? { type, point } : null;
+  }
+
+  /* ---------- after a change ---------- */
+  /** 変えた物を描き直す。`look` は、光の当たり方が変わらないもの。 */
+  function markDirty(kind: "projection" | "look") {
     redraw = true;
+    // 前の操作を断った理由。
+    statusEl.textContent = "";
     if (kind === "projection") {
       shadows = true;
       panel = true;
     }
-    dirty[kind] = changed;
+    noteLater();
     updatePlacementButton();
     measure.refresh();
     align.refresh();
     builder.refresh();
     calibration.refresh();
-    renderStatus();
-  }
-  function renderStatus() {
-    if (!version) {
-      statusEl.textContent = t.unsavedNew;
-    } else if (dirty.projection) {
-      statusEl.textContent = t.unsavedNext(version + 1);
-    } else if (dirty.look || dirty.details) {
-      statusEl.textContent = t.unsavedSame(version);
-    } else {
-      statusEl.textContent = t.saved(version);
-    }
-    statusEl.dataset.dirty = dirty.projection
-      ? "projection"
-      : dirty.look
-        ? "look"
-        : dirty.details
-          ? "details"
-          : "";
   }
   function snapshot(): StageScene {
     const rot = (g: THREE.Group): Vec3 | undefined => {
-      const saved = placements.get(g);
-      if (saved?.rotation.equals(g.rotation)) return saved.original;
+      const kept = written.get(g);
+      // 注視点だけで向きを決めたプロジェクタは、動かすと同じ注視点から同じ向きにならない。
+      const aimed =
+        g.userData.projector &&
+        !kept?.rot &&
+        !kept?.position.equals(g.position);
+      if (kept?.rotation.equals(g.rotation) && !aimed) return kept.rot;
       return [toDeg(g.rotation.x), toDeg(g.rotation.y), toDeg(g.rotation.z)];
     };
     return {
@@ -1962,7 +2175,7 @@ export function mountStageEditor(
     name,
     screen,
   }: Pick<Solid, "code" | "name" | "screen">) =>
-    `${screen ? t.displayRow(screen.n) : names.code(code)} ${names.name(name)}`;
+    `${screen ? screenName({ code }, screen.n) : names.code(code)} ${names.name(name)}`;
   // 一覧には最大3台の印を並べる。各面の割合は選択欄で全台分を確認できる。
   function chips(f: Face) {
     const hits = f.hits.map((h, i) => ({ h, i })).filter(({ h }) => lit(h));
@@ -1977,7 +2190,7 @@ export function mountStageEditor(
   }
 
   function renderTree() {
-    refreshScreens();
+    refreshOutputs();
     const scroll = treeEl.scrollTop;
     const focus = treeEl.contains(document.activeElement)
       ? (document.activeElement as HTMLElement).dataset
@@ -2034,24 +2247,27 @@ export function mountStageEditor(
       objects.join("") || `<li class="se-empty">${t.noObjects}</li>`;
     part("solid-count").textContent = String(objects.length);
     part("projector-count").textContent = t.outputCount(outputCount());
-    const projectorRows = projectors.map(
-      (p) =>
-        `<li><button type="button" class="se-row" data-projector="${p.id}" data-code="PJ${p.n}" aria-pressed="${sel?.type === "projector" && sel.projector === p}">
+    const projectorRows = projectors.map((p) => ({
+      n: p.n,
+      row: `<li><button type="button" class="se-row" data-projector="${p.id}" data-code="PJ${p.n}" aria-pressed="${sel?.type === "projector" && sel.projector === p}">
         <span class="se-swatch" style="--se-c: var(${p.colorVar})"></span>PJ ${p.n}
         <span class="se-nm se-muted">${esc(names.name(p.mount))}</span>
-      </button></li>`
-    );
+      </button></li>`,
+    }));
     const displayRows = displays().map((s) => {
       const { colorVar, n } = s.screen!;
       const code = esc(s.code);
-      return `<li><button type="button" class="se-row" data-solid="${s.id}" data-code="${code}" aria-pressed="${sel?.type === "solid" && sel.solid === s}">
-        <span class="se-swatch" style="--se-c: var(${colorVar})"></span>${t.displayRow(n)}
+      const row = `<li><button type="button" class="se-row" data-solid="${s.id}" data-code="${code}" aria-pressed="${sel?.type === "solid" && sel.solid === s}">
+        <span class="se-swatch" style="--se-c: var(${colorVar})"></span>${screenName(s, n)}
         <span class="se-nm se-muted">${esc(names.name(s.name))}</span>
       </button></li>`;
+      return { n, row };
     });
     part("projectors").innerHTML =
-      [...projectorRows, ...displayRows].join("") ||
-      `<li class="se-empty">${t.noOutputs}</li>`;
+      [...projectorRows, ...displayRows]
+        .sort((a, b) => a.n - b.n)
+        .map(({ row }) => row)
+        .join("") || `<li class="se-empty">${t.noOutputs}</li>`;
     part("point-count").textContent = String(points.length);
     part("points").innerHTML =
       points
@@ -2365,7 +2581,7 @@ export function mountStageEditor(
     if (keep)
       on(keep, "click", () => {
         p.rough = false;
-        markDirty("look", lookChanged(snapshot()));
+        markDirty("look");
         renderTree();
         renderInspector();
         insEl.querySelector<HTMLElement>("input")?.focus();
@@ -2379,9 +2595,9 @@ export function mountStageEditor(
       h = params.h!;
     const { colorVar, n } = s.screen!;
     const gap = Math.abs((w * height) / (h * width) - 1) > ASPECT_GAP;
-    title.innerHTML = `<i class="se-swatch" style="--se-c: var(${colorVar})"></i>${t.displayRow(n)}`;
+    title.innerHTML = `<i class="se-swatch" style="--se-c: var(${colorVar})"></i>${screenName(s, n)}`;
     insEl.innerHTML = `<div class="se-ins">
-        <div class="se-grp"><span>${t.name}</span><label><input class="field field-dense se-text" type="text" data-k="name" aria-label="${t.displayName}" maxlength="${TITLE_MAX_LENGTH}" value="${esc(names.name(s.name))}" autocomplete="off"></label></div>
+        <div class="se-grp"><span>${t.name}</span><label><input class="field field-dense se-text" type="text" data-k="name" aria-label="${projected(s) ? t.projectedName : t.displayName}" maxlength="${TITLE_MAX_LENGTH}" value="${esc(names.name(s.name))}" autocomplete="off"></label></div>
         ${position(g, t.screenCenter)}
         <div class="se-grp"><span>${t.rotation}<small>°</small></span><div class="se-r3">${num("rx", "X", angle(g.rotation.x), 5)}${num("ry", "Y", angle(g.rotation.y), 5)}${num("rz", "Z", angle(g.rotation.z), 5)}</div></div>
         <div class="se-grp"><span>${t.screenSize}<small>m</small></span><div class="se-r3">${num("w", t.width, metres(w), 0.01)}${num("h", t.height, metres(h), 0.01)}${num("inch", t.diagonal, fmt(Math.hypot(w, h) / INCH, 1), 1)}</div></div>
@@ -2393,7 +2609,7 @@ export function mountStageEditor(
         <button type="button" class="button button-dense" data-turn-display>${t.turnDisplay}</button>
         ${s.faces.some((f) => f.hits.some(lit)) ? `<p class="se-callout">${t.lightOnDisplay}</p>` : ""}
         <button type="button" class="button button-dense" data-copy-display>${t.copyDisplay}</button>
-        <button type="button" class="button button-dense" data-remove-display>${t.removeDisplay}</button>
+        <button type="button" class="button button-dense" data-remove-display>${projected(s) ? t.removeProjected : t.removeDisplay}</button>
       </div>`;
     syncResolution({ width, height });
   }
@@ -2404,7 +2620,7 @@ export function mountStageEditor(
     align.resized(s.group);
     buildFaces(s);
     faces = solids.flatMap((x) => x.faces);
-    markDirty("projection", changes(savedScene, snapshot()).projection);
+    markDirty("projection");
     select({ type: "solid", solid: s });
     insEl.querySelector<HTMLElement>(focus || "[data-k]")?.focus();
     scheduleCoverage(0);
@@ -2587,7 +2803,8 @@ export function mountStageEditor(
         .applyQuaternion(s.group.quaternion)
         .add(s.group.position)
         .toArray();
-      added(addSolid({ ...def, code: nextOutputCode("DP"), pos }));
+      const code = nextOutputCode(projected(s) ? "PS" : "DP");
+      added(addSolid({ ...def, code, pos }));
     }
   }
   /** 出力と立体の上限に届いていなければ true。届いていれば理由を出す。 */
@@ -2610,7 +2827,7 @@ export function mountStageEditor(
       el.value = s.name = name;
       renderTree();
       renderTools();
-      markDirty("look", lookChanged(snapshot()));
+      markDirty("look");
       return true;
     }
     if (k === "w" || k === "h" || k === "inch") {
@@ -2784,13 +3001,18 @@ export function mountStageEditor(
   function renderPviewButtons() {
     const tabs = part("pview-tabs");
     const all = outputs();
-    const key = JSON.stringify([projectors.length, all.map((o) => o.colorVar)]);
+    const key = JSON.stringify([
+      projectors.length,
+      all.map((o) => [o.n, o.colorVar]),
+    ]);
     // 再計算や出力の切り替えで、キーボードフォーカスを失わないようにする。
     if (tabs.dataset.key !== key) {
       tabs.dataset.key = key;
       tabs.innerHTML = all
+        .map((p, i) => ({ p, i }))
+        .sort((a, b) => a.p.n - b.p.n)
         .map(
-          (p, i) =>
+          ({ p, i }) =>
             `<button type="button" data-pv="${i}" style="--se-c: var(${p.colorVar})">${t.output(p.n)}</button>`
         )
         .join("");
@@ -2802,10 +3024,11 @@ export function mountStageEditor(
       );
       views.value = viewName;
     }
-    tabs.querySelectorAll("button").forEach((button, i) => {
-      button.setAttribute("aria-pressed", String(i === panelProjector));
+    tabs.querySelectorAll("button").forEach((button) => {
+      const on = Number(button.dataset.pv) === panelProjector;
+      button.setAttribute("aria-pressed", String(on));
     });
-    const active = tabs.children[panelProjector];
+    const active = tabs.querySelector(`[data-pv="${panelProjector}"]`);
     if (active && tabs.scrollWidth > tabs.clientWidth) {
       const box = tabs.getBoundingClientRect();
       const tab = active.getBoundingClientRect();
@@ -2848,7 +3071,9 @@ export function mountStageEditor(
     const projector = projectors[pi];
     part("pview-cap").textContent = projector
       ? t.outputFaces(inside.length, projector.partialCount)
-      : t.displayPicture;
+      : projected(displays()[pi - projectors.length]!)
+        ? t.projectedPicture
+        : t.displayPicture;
     part("pview-res").textContent = `${p.width}×${p.height}`;
     part("pview-list").innerHTML = inside
       .map(
@@ -3233,11 +3458,7 @@ export function mountStageEditor(
       return;
     }
     if (kind === "room") {
-      // 消した部屋の面と取り違えないよう、保存済みの版で使った識別子も避ける。
-      const scenes = version ? [snapshot(), savedScene] : [snapshot()];
-      const used = new Set(
-        scenes.flatMap((x) => [...x.solids, ...x.rooms!].map((y) => y.code))
-      );
+      const used = new Set([...issuedFaces, ...solids.map((x) => x.code)]);
       const right = Math.max(...rooms.map((r) => r.corner.position.x + r.w));
       const next = newRoom(
         nextRoomCode(used),
@@ -3366,8 +3587,7 @@ export function mountStageEditor(
       const vis = hide.map((o) => o.visible);
       hide.forEach((o) => (o.visible = false));
       scene.overrideMaterial = depthMat;
-      for (const p of projectors) {
-        const i = p.n - 1;
+      for (const [i, p] of projectors.entries()) {
         atlas.viewport.set(
           (i % 4) * tile,
           Math.floor(i / 4) * tile,
@@ -3399,11 +3619,11 @@ export function mountStageEditor(
 
   /* ---------- boot ---------- */
   renderTools();
+  renderHistory();
   setMode(0);
   setView("all");
   computeCoverage();
   projectors.forEach(updateBeam);
-  renderStatus();
   renderTree();
   renderInspector();
   resize();
@@ -3413,24 +3633,6 @@ export function mountStageEditor(
 
   return {
     snapshot,
-    detailsChanged(changed: boolean) {
-      dirty.details = changed;
-      renderStatus();
-    },
-    saved(next: number) {
-      version = next;
-      savedScene = snapshot();
-      solids.forEach((s, i) => remember(s.group, savedScene.solids[i]!.rot));
-      projectors.forEach((p, i) =>
-        remember(p.group, savedScene.projectors[i]!.rot)
-      );
-      for (const r of rooms) remember(r.corner);
-      for (const p of points) remember(p.group);
-      remember(seat);
-      updatePlacementButton();
-      dirty.look = dirty.projection = dirty.details = false;
-      renderStatus();
-    },
     addModel(hash: string, name: string) {
       const s = addSolid({
         code: nextCode(),
@@ -3447,6 +3649,7 @@ export function mountStageEditor(
     destroy() {
       cancelAnimationFrame(raf);
       window.clearTimeout(covTimer);
+      window.clearTimeout(noting);
       ro.disconnect();
       disposers.forEach((d) => d());
       gizmo?.detach();

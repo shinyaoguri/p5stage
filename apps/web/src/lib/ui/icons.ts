@@ -66,6 +66,12 @@ export const ICONS = {
   studio: decorative(lucide.LayoutGrid),
   view: decorative(lucide.PanelsTopLeft),
   theme: decorative(lucide.Palette),
+  // フォローとお知らせ (#1561)
+  notices: decorative(lucide.Bell),
+  deadline: decorative(lucide.Clock),
+  entries: decorative(lucide.Inbox),
+  follow: decorative(lucide.UserPlus),
+  following: decorative(lucide.UserCheck),
 } as const;
 
 export type IconName = keyof typeof ICONS;

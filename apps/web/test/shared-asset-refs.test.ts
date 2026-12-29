@@ -37,7 +37,10 @@ import { forgetOrphanGist } from "../src/lib/sketches/orphan-gists";
 import { publishRevision, storeRevision } from "../src/lib/sketches/publish";
 import { recordRevisions } from "../src/lib/sketches/revision-log";
 import { retainRevisions } from "../src/lib/sketches/revision-retention";
-import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
+import {
+  RECENT_RETENTION_MS,
+  REVISION_RETENTION,
+} from "../src/lib/sketches/revision-view";
 import { deleteSketch } from "../src/lib/sketches/store";
 
 const env = vi.hoisted((): { DB?: D1Database; CONTENT?: R2Bucket } => ({}));
@@ -113,7 +116,7 @@ class Ledger {
 
   private asD1(): D1Database {
     const execute = ({ sql, args }: Statement) => {
-      if (/^\s*SELECT/i.test(sql)) {
+      if (/^\s*(SELECT|WITH)/i.test(sql)) {
         const results = this.sqlite.prepare(sql).all(...args);
         return { results, meta: { changes: 0 } };
       }
@@ -288,8 +291,9 @@ class Ledger {
       .run(NOW, gist);
   }
 
+  /** 片付け。直近の編集 (24 時間 — #914) に入らなくなってから走らせる。 */
   async retain() {
-    return retainRevisions(this.db, this.bucket, NOW);
+    return retainRevisions(this.db, this.bucket, NOW + 2 * RECENT_RETENTION_MS);
   }
 
   /** 孤児と見なされる実体。マークを付け直して数える。 */

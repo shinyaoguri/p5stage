@@ -40,7 +40,10 @@ import {
   recordRevision,
 } from "../src/lib/sketches/revision-log";
 import { retainRevisions } from "../src/lib/sketches/revision-retention";
-import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
+import {
+  RECENT_RETENTION_MS,
+  REVISION_RETENTION,
+} from "../src/lib/sketches/revision-view";
 import { sealEdit } from "../src/lib/sketches/seal";
 import {
   createSketchFromGist,
@@ -131,6 +134,8 @@ const ROLLBACK_SQL = rollbackSql(["save_id", "pack", "ran_at"]);
 
 const OWNER = 7;
 const NOW = 1_800_000_000_000;
+/** 仕込んだ版が直近の編集 (24 時間 — #914) に入らなくなった時刻。 */
+const LATER = NOW + 2 * RECENT_RETENTION_MS;
 
 const migrationNames = () =>
   readdirSync(MIGRATIONS)
@@ -569,7 +574,7 @@ async function play(twin: Twin) {
   twin.sqlite.exec(`UPDATE sketches SET updated_at = 1`);
   await look("保存の後");
 
-  const retained = await retainRevisions(twin.db, twin.bucket, NOW);
+  const retained = await retainRevisions(twin.db, twin.bucket, LATER);
   seen["片付けた版"] = retained.removed;
   await look("片付けの後");
 
@@ -578,7 +583,7 @@ async function play(twin: Twin) {
     .prepare(`UPDATE sketches SET gist_deleted_at = ? WHERE id = ?`)
     .run(NOW, A);
   seen["凍結の後に片付けた版"] = (
-    await retainRevisions(twin.db, twin.bucket, NOW)
+    await retainRevisions(twin.db, twin.bucket, LATER)
   ).removed;
   await look("凍結の後");
 

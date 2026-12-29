@@ -34,10 +34,17 @@ import {
   MAX_FETCH_PAGES,
   openGistRevision,
   type HistorySubject,
+  LEDGER_COMPLETE_SINCE,
   type OlderRevisionsDeps,
 } from "../src/lib/sketches/older-revisions";
+import { readHiddenSessions } from "../src/lib/sketches/hidden-sessions";
 import { recordRevisionAlias } from "../src/lib/sketches/revision-aliases";
-import { REVISION_RETENTION } from "../src/lib/sketches/revision-view";
+import { retainRevisions } from "../src/lib/sketches/revision-retention";
+import {
+  RECENT_RETENTION_LIMIT,
+  RECENT_RETENTION_MS,
+  REVISION_RETENTION,
+} from "../src/lib/sketches/revision-view";
 import type { Sketch } from "../src/lib/sketches/sketch";
 
 const { env } = vi.hoisted(() => ({
@@ -174,11 +181,14 @@ function deps(): OlderRevisionsDeps {
   };
 }
 
-/** `rev<n>` を新しい順に count 個 (rev0 が最新)。 */
-function revisions(count: number): GistCommit[] {
+/** 直近の編集 (24 時間 — #914) に入らない時刻。 */
+const OLD = NOW - 2 * RECENT_RETENTION_MS;
+
+/** `rev<n>` を新しい順に count 個 (rev0 が最新で、`newest` に載った)。 */
+function revisions(count: number, newest = NOW): GistCommit[] {
   return Array.from({ length: count }, (_, index) => ({
     revision: `rev${index}`,
-    committedAt: NOW - index * 1000,
+    committedAt: newest - index * 1000,
   }));
 }
 
@@ -190,7 +200,8 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
     title: "波紋",
     description: "",
     visibility: "public",
-    createdAt: NOW,
+    // 台帳が最初の版から揃っているとは言えない作品 (`LEDGER_COMPLETE_SINCE` より前)。
+    createdAt: 0,
     updatedAt: NOW,
     currentRevision: "rev0",
     publishedRevision: "rev0",
@@ -224,7 +235,7 @@ function sketch(overrides: Partial<Sketch> = {}): Sketch {
 }
 
 function subjectOf(overrides: Partial<Sketch> = {}): HistorySubject {
-  const subject = historySubject(sketch(overrides));
+  const subject = historySubject(sketch(overrides), null);
   if (subject === null) throw new Error("subject が作れない");
   return subject;
 }
@@ -317,21 +328,24 @@ beforeEach(() => {
 
 describe("historySubject", () => {
   it("凍結した作品は GitHub へ行かない (Gist がもう無い)", () => {
-    expect(historySubject(sketch({ gistDeletedAt: NOW }))).toBeNull();
+    expect(historySubject(sketch({ gistDeletedAt: NOW }), null)).toBeNull();
   });
 
   it("作品の顔が無い (一度も区切りが付いていない) 作品は並べない", () => {
-    expect(historySubject(sketch({ publishedRevision: null }))).toBeNull();
+    expect(
+      historySubject(sketch({ publishedRevision: null }), null)
+    ).toBeNull();
   });
 
   it("Gist の付いていない作品は履歴を持たない", () => {
-    expect(historySubject(sketch({ gistId: null }))).toBeNull();
+    expect(historySubject(sketch({ gistId: null }), null)).toBeNull();
   });
 
   it("錨は作品の顔、一覧の世代は作者の最新", () => {
     expect(
       historySubject(
-        sketch({ currentRevision: "rev0", publishedRevision: "rev2" })
+        sketch({ currentRevision: "rev0", publishedRevision: "rev2" }),
+        null
       )
     ).toEqual({
       gistId: GIST,
@@ -339,6 +353,7 @@ describe("historySubject", () => {
       id: sketch().id,
       generation: "rev0",
       anchor: "rev2",
+      hidden: null,
     });
   });
 });
@@ -571,7 +586,7 @@ describe("listOlderRevisions", () => {
   });
 
   it("窓の外に残っている止めた版があっても、窓の境目から Gist へ続ける (飛ばさない)", async () => {
-    github.history = revisions(REVISION_RETENTION + 3);
+    github.history = revisions(REVISION_RETENTION + 3, OLD);
     recordLedger(github.history.slice(0, REVISION_RETENTION));
     // 窓より古いが止めているので台帳に残っている版。
     recordLedger([github.history[REVISION_RETENTION + 2] as GistCommit]);
@@ -661,6 +676,224 @@ describe("listOlderRevisions", () => {
     github.failList = new GistError("api", "障害");
     const list = await listOlderRevisions(deps(), sketch(), GIST, "rev2", 10);
     expect(list.kind).toBe("unavailable");
+  });
+});
+
+describe("直近の編集を手元からたどる (#914 / ADR 0914)", () => {
+  /** 新しい作品 (台帳が最初の版から揃っている)。 */
+  const fresh = (overrides: Partial<Sketch> = {}) =>
+    sketch({ createdAt: LEDGER_COMPLETE_SINCE, ...overrides });
+
+  /** 片付けた版の月の印。片付けは消す版と同じ batch で必ず残す。 */
+  function markCleaned(): void {
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO gist_save_months (gist_id, month, last_saved_at) VALUES (?, '2027-01', 0)"
+      )
+      .run(GIST);
+  }
+
+  /** 左端の先を取り続けて、最初の版まで辿る。 */
+  async function walkBack(of: Sketch, from: string | null, limit: number) {
+    const seen: { revision: string; source: string }[] = [];
+    let before = from;
+    for (;;) {
+      const list = await listOlderRevisions(deps(), of, GIST, before, limit);
+      if (list.kind !== "ok") throw new Error(list.reason);
+      seen.push(...list.entries);
+      if (!list.more || list.entries.length === 0) return seen;
+      before = list.entries.at(-1)?.revision ?? null;
+    }
+  }
+
+  it("1 時間に 720 版を残した直後は、最初の版まで GitHub へ行かずに並べる", async () => {
+    const history = revisions(720);
+    recordLedger(history);
+    github.failList = new GistError("api", "障害");
+
+    const seen = await walkBack(fresh(), "rev0", 100);
+    expect(seen.map((entry) => entry.revision)).toEqual(
+      history.slice(1).map((commit) => commit.revision)
+    );
+    expect(new Set(seen.map((entry) => entry.source))).toEqual(
+      new Set(["copy"])
+    );
+    expect(github.listCalls).toEqual([]);
+  });
+
+  it("台帳が揃っているか分からない古い作品は、最初の版の先を Gist で確かめる", async () => {
+    github.history = [
+      ...revisions(3),
+      { revision: "before-import", committedAt: OLD },
+    ];
+    recordLedger(github.history.slice(0, 3));
+    const seen = await walkBack(sketch(), "rev0", 100);
+    expect(seen.map((entry) => entry.revision)).toEqual([
+      "rev1",
+      "rev2",
+      "before-import",
+    ]);
+  });
+
+  it("片付いた版がある作品は、窓の先を Gist から続ける", async () => {
+    github.history = revisions(REVISION_RETENTION + 3, OLD);
+    recordLedger(github.history.slice(0, REVISION_RETENTION));
+    markCleaned();
+    const seen = await walkBack(fresh(), "rev0", 100);
+    expect(seen).toHaveLength(REVISION_RETENTION + 2);
+    expect(seen.at(-1)).toMatchObject({
+      revision: `rev${REVISION_RETENTION + 2}`,
+      source: "gist",
+    });
+  });
+
+  it("片付けが来る前でも、窓より古い版は飛ばさずに Gist から続ける", async () => {
+    // 24 時間を過ぎた 130 版。台帳にはまだ全部ある。
+    github.history = revisions(130, OLD);
+    recordLedger(github.history);
+    const seen = await walkBack(fresh(), "rev0", 50);
+    expect(seen.map((entry) => entry.revision)).toEqual(
+      github.history.slice(1).map((commit) => commit.revision)
+    );
+    expect(seen[REVISION_RETENTION - 2]?.source).toBe("copy");
+    expect(seen[REVISION_RETENTION - 1]?.source).toBe("gist");
+  });
+
+  it("上限を超える編集でも、境目で欠落・重複・逆転が無い", async () => {
+    github.history = revisions(RECENT_RETENTION_LIMIT + 60);
+    recordLedger(github.history);
+    const seen = await walkBack(fresh(), "rev0", 100);
+    expect(seen.map((entry) => entry.revision)).toEqual(
+      github.history.slice(1).map((commit) => commit.revision)
+    );
+    expect(seen.filter((entry) => entry.source === "copy")).toHaveLength(
+      RECENT_RETENTION_LIMIT - 1
+    );
+  });
+
+  it("編集の回の途中の版は、直近の編集でも作者以外に並べない", async () => {
+    github.history = revisions(400);
+    recordLedger(github.history);
+    const seen = await walkBack(
+      fresh({ publishedRevision: "rev300", sealedThrough: NOW - 300_000 }),
+      null,
+      100
+    );
+    expect(seen.map((entry) => entry.revision)).toEqual(
+      github.history.slice(300).map((commit) => commit.revision)
+    );
+  });
+
+  it("片付けと一覧がどの順に来ても、本当の履歴と同じ並びになる", async () => {
+    let state = 914;
+    const pick = (below: number) => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state % below;
+    };
+    const bucket = { delete: () => Promise.resolve() } as unknown as R2Bucket;
+    for (let round = 0; round < 40; round += 1) {
+      sqlite.exec("DELETE FROM gist_revisions; DELETE FROM gist_save_months");
+      cache = fakeCache();
+      // 2 日にわたる編集。まとまって実行した所と、間の空いた所がある。
+      let at = NOW;
+      github.history = Array.from({ length: 1 + pick(500) }, (_, index) => {
+        at -= pick(12) === 0 ? pick(6 * 60 * 60 * 1000) : 1 + pick(5000);
+        return { revision: `rev${index}`, committedAt: at };
+      });
+      recordLedger(github.history);
+      const pinned = `rev${pick(github.history.length)}`;
+      sqlite
+        .prepare(
+          "UPDATE sketches SET current_revision = 'rev0', published_revision = ?"
+        )
+        .run(pinned);
+
+      const cron = NOW + pick(2 * RECENT_RETENTION_MS);
+      await retainRevisions(db, bucket, cron);
+      clock = cron + pick(RECENT_RETENTION_MS);
+      const seen = await walkBack(fresh(), "rev0", 1 + pick(100));
+      expect(seen.map((entry) => entry.revision)).toEqual(
+        github.history.slice(1).map((commit) => commit.revision)
+      );
+    }
+  });
+});
+
+describe("同じ作品を大勢が遡る (#1551)", () => {
+  /** 台帳の窓を読んだ回数を数える。 */
+  function counted(): { deps: OlderRevisionsDeps; reads: () => number } {
+    let reads = 0;
+    const base = deps();
+    return {
+      deps: {
+        ...base,
+        db: {
+          ...base.db,
+          prepare: (sql: string) => {
+            if (sql.includes("AS place")) reads += 1;
+            return db.prepare(sql);
+          },
+        } as D1Database,
+      },
+      reads: () => reads,
+    };
+  }
+
+  const names = async (
+    from: OlderRevisionsDeps,
+    before: string | null,
+    overrides: Partial<Sketch> = {}
+  ) => {
+    const list = await listOlderRevisions(
+      from,
+      sketch(overrides),
+      GIST,
+      before,
+      2
+    );
+    if (list.kind !== "ok") throw new Error(list.reason);
+    return list.entries.map((entry) => entry.revision);
+  };
+
+  it("どの位置から遡っても、台帳の窓は 1 回しか読まない", async () => {
+    recordLedger(revisions(10));
+    const { deps: from, reads } = counted();
+    expect(
+      await Promise.all([names(from, "rev0"), names(from, "rev2")])
+    ).toEqual([
+      ["rev1", "rev2"],
+      ["rev3", "rev4"],
+    ]);
+    expect(await names(from, "rev4")).toEqual(["rev5", "rev6"]);
+    expect(reads()).toBe(1);
+  });
+
+  it("保存で増えた版は、共有している間でもすぐ入る", async () => {
+    recordLedger(revisions(5));
+    const { deps: from } = counted();
+    expect(await names(from, null)).toEqual(["rev0", "rev1"]);
+
+    recordLedger([{ revision: "new", committedAt: NOW + 1000 }]);
+    expect(
+      await names(from, null, {
+        currentRevision: "new",
+        publishedRevision: "new",
+        sealedThrough: NOW + 1000,
+      })
+    ).toEqual(["new", "rev0"]);
+  });
+
+  it("編集中の版を見せるかは、共有している間も要求ごとに決める", async () => {
+    recordLedger(revisions(5));
+    const { deps: from, reads } = counted();
+    // ライブ中は途中の版まで並び、終われば区切りまでに戻る。
+    const live = { liveSince: NOW, sealedThrough: NOW - 2000 };
+    expect(await names(from, null, live)).toEqual(["rev0", "rev1"]);
+    expect(await names(from, null, { ...live, liveSince: null })).toEqual([
+      "rev2",
+      "rev3",
+    ]);
+    expect(reads()).toBe(1);
   });
 });
 
@@ -835,7 +1068,7 @@ describe("作品の顔がまだ Gist に届いていない (#1173)", () => {
   it("台帳に無い古い版を開ける", async () => {
     startSyncing("rev0");
     saveDrafts(1);
-    const subject = historySubject(sealedAt(1));
+    const subject = historySubject(sealedAt(1), null);
     if (subject === null) throw new Error("subject が作れない");
     expect((await openGistRevision(deps(), subject, "rev3")).kind).toBe(
       "ready"
@@ -850,7 +1083,7 @@ describe("作品の顔がまだ Gist に届いていない (#1173)", () => {
       ...github.history,
     ];
     github.files.set("outside", { "sketch.js": "// outside" });
-    const subject = historySubject(sealedAt(1));
+    const subject = historySubject(sealedAt(1), null);
     if (subject === null) throw new Error("subject が作れない");
     expect((await openGistRevision(deps(), subject, "outside")).kind).toBe(
       "absent"
@@ -911,7 +1144,7 @@ describe("作品の顔がまだ Gist に届いていない (#1173)", () => {
       ...github.history,
     ];
     deliver("later");
-    const subject = historySubject(sealedAt(1));
+    const subject = historySubject(sealedAt(1), null);
     if (subject === null) throw new Error("subject が作れない");
     expect((await openGistRevision(deps(), subject, "rev3")).kind).toBe(
       "ready"
@@ -956,5 +1189,110 @@ describe("作品の顔がまだ Gist に届いていない (#1173)", () => {
     };
     const list = await listOlderRevisions(deps(), face, GIST, "draft3", 4);
     expect(names(list)).toEqual(["rebased2", "rebased1", "outside", "rev0"]);
+  });
+});
+
+describe("引っ込めた回 (#1499)", () => {
+  const HOUR = 3_600_000;
+
+  /** 回を古い順に書く。`end` は回の終わりの版の番号 (`rev<n>`)。 */
+  function recordSessions(
+    list: readonly { readonly end: number; readonly hidden: boolean }[]
+  ): void {
+    let after: number | null = null;
+    list.forEach(({ end, hidden }, index) => {
+      const through = NOW - end * 1000;
+      sqlite
+        .prepare(
+          `INSERT INTO sketch_edit_sessions
+             (sketch_id, seq, revision, sealed_after, sealed_through, hidden_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          sketch().id,
+          index + 1,
+          `rev${end}`,
+          after,
+          through,
+          hidden ? 1 : null
+        );
+      after = through;
+    });
+  }
+
+  async function listed(before: string | null, limit = 100) {
+    const result = await listOlderRevisions(
+      deps(),
+      sketch(),
+      GIST,
+      before,
+      limit
+    );
+    if (result.kind !== "ok") throw new Error(result.reason);
+    return result.entries.map((entry) => entry.revision);
+  }
+
+  it("台帳の窓の中からも、Gist の一覧からも並べない", async () => {
+    github.history = revisions(12);
+    recordLedger(github.history.slice(0, 5));
+    // rev11..rev8 / rev7..rev6 (伏せる) / rev5..rev3 (伏せる) / rev2..rev0
+    recordSessions([
+      { end: 8, hidden: false },
+      { end: 6, hidden: true },
+      { end: 3, hidden: true },
+      { end: 0, hidden: false },
+    ]);
+    expect(await listed(null)).toEqual([
+      "rev0",
+      "rev1",
+      "rev2",
+      "rev8",
+      "rev9",
+      "rev10",
+      "rev11",
+    ]);
+  });
+
+  it("コミット時刻が台帳の時刻とずれていても、一覧の中の位置で伏せる", async () => {
+    // 遅れてまとめて届いた: どの版も回の境より後の時刻のコミットになっている。
+    github.history = revisions(8).map((commit) => ({
+      ...commit,
+      committedAt: NOW + HOUR,
+    }));
+    recordSessions([
+      { end: 5, hidden: false },
+      { end: 2, hidden: true },
+      { end: 0, hidden: false },
+    ]);
+    expect(await listed(null)).toEqual(["rev1", "rev5", "rev6", "rev7"]);
+  });
+
+  it("引っ込めた回の版は中身を取りに行かず、無い版と同じに答える", async () => {
+    recordSessions([
+      { end: 2, hidden: true },
+      { end: 0, hidden: false },
+    ]);
+    const hidden = await readHiddenSessions(db, sketch());
+    const subject = historySubject(sketch(), hidden);
+    if (subject === null) throw new Error("subject が作れない");
+    expect(await openGistRevision(deps(), subject, "rev3")).toEqual({
+      kind: "absent",
+    });
+    expect(github.fetchCalls).toEqual([]);
+    // 作者本人には伏せない。
+    expect((await openGistRevision(deps(), subjectOf(), "rev3")).kind).toBe(
+      "ready"
+    );
+  });
+
+  it("引っ込めた回の終わりがページをまたいでいれば、続きを読んでから答える", async () => {
+    github.history = revisions(250);
+    recordSessions([
+      { end: 220, hidden: false },
+      { end: 10, hidden: true },
+      { end: 0, hidden: false },
+    ]);
+    expect(await listed("rev8", 3)).toEqual(["rev9", "rev220", "rev221"]);
+    expect(github.listCalls).toEqual([1, 2, 3]);
   });
 });

@@ -29,6 +29,7 @@ import {
 import { collectionPageMessages } from "../../../../../lib/i18n/collection-page";
 import { isStudioId } from "../../../../../lib/studios/id";
 import {
+  progressAnchor,
   STUDIOS_PATH,
   studioCollectionPath,
   studioDiffPath,
@@ -148,7 +149,11 @@ const diffHref = (sketchId: string, from: string, to: string): string =>
       <p class="empty">{t.noSubmissions}</p>
     ) : (
       groups.map((group) => (
-        <section class="member" data-progress-member={group.login}>
+        <section
+          class="member"
+          id={progressAnchor(group.login)}
+          data-progress-member={group.login}
+        >
           <h2>
             <a href={userPath(group.login)}>
               {memberLabel(group.login, group.name)}

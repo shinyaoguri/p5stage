@@ -85,6 +85,7 @@ const CASES: readonly Case[] = [
   { file: "[id]/join.ts", method: "POST", side: "participation" },
   { file: "[id]/duplicate.ts", method: "POST", side: "hosting" },
   { file: "[id]/gist-clone.ts", method: "GET", side: "hosting" },
+  { file: "[id]/submissions.ts", method: "GET", side: "participation" },
   {
     file: "[id]/feedback/[feedbackId].ts",
     method: "DELETE",

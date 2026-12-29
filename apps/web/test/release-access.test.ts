@@ -10,6 +10,7 @@ import {
   canUseOperationAs,
   castOffered,
   stageEntranceOffered,
+  editorCustomizationOffered,
   type Operation,
 } from "../src/lib/release/access";
 import { devGate } from "../src/lib/release/dev-gate";
@@ -398,3 +399,9 @@ it.each([
     expect(canUseOperation(req, developer, view)).toBe(true);
   }
 );
+
+it("自分の CSS とスクリプトは、段階を進めるまで Dev だけで提供する (#491)", () => {
+  expect(editorCustomizationOffered(setup("dev"))).toBe(true);
+  expect(editorCustomizationOffered(setup("beta"))).toBe(false);
+  expect(editorCustomizationOffered(setup("production"))).toBe(false);
+});

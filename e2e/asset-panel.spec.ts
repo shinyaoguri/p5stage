@@ -389,6 +389,39 @@ test.describe("アセットパネル", () => {
     await expect(owned).toHaveCount(0);
   });
 
+  test("遅れて届いた古い一覧で、足したばかりのアセットを消さない", async ({
+    page,
+  }) => {
+    // パネルを開いた時に引いた一覧だけを、足し終わるまで止めておく。
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    await page.route("**/api/assets", async (route) => {
+      if (route.request().method() !== "GET" || !first) {
+        return route.fallback();
+      }
+      first = false;
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response });
+    });
+
+    await openEditor(page);
+    await login(page);
+    const opening = page.waitForRequest("**/api/assets");
+    await openAssets(page);
+    const stale = (await opening).response();
+    const asset = makePng();
+    await pickFile(page, asset, "cat.png");
+    await expect(ownedAssetRow(page, asset.sha256)).toBeVisible();
+
+    release();
+    await (await stale)?.finished();
+    // 届いた一覧が画面に映るだけの間を置いてから見る。
+    await page.waitForTimeout(500);
+    await expect(ownedAssetRow(page, asset.sha256)).toBeVisible();
+  });
+
   test("未ログインでは追加できないことを先に言う", async ({ page }) => {
     await openEditor(page);
     await openAssets(page);

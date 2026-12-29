@@ -168,10 +168,11 @@ describe("スタジオの処分の表示 (#529)", () => {
     expect(reportTargetLabel("studio")).toBe("スタジオ");
   });
 
-  it("種類として読める値は sketch と studio と feedback だけ", () => {
+  it("種類として読める値は sketch・studio・feedback・collection だけ", () => {
     expect(isReportTarget("sketch")).toBe(true);
     expect(isReportTarget("studio")).toBe(true);
     expect(isReportTarget("feedback")).toBe(true);
+    expect(isReportTarget("collection")).toBe(true);
     expect(isReportTarget("comment")).toBe(false);
   });
 });

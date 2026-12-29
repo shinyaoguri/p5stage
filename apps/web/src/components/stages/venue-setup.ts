@@ -1,11 +1,12 @@
 /** 出力の数と種類を決め、ディスプレイの大きさと間隔から空間を作る画面 (#1449 / ADR 1449)。 */
 import { stageVenueMessages } from "../../lib/i18n/stage-venue";
 import {
+  freeCode,
   inchesOf,
+  lapMax,
   nextPanel,
   placesOf,
-  projected,
-  roughProjectors,
+  roughProjector,
   SIDES,
   sized,
   stacked,
@@ -13,7 +14,14 @@ import {
   type Panel,
   type Side,
 } from "../../lib/stages/display-row";
-import type { Stage, StageScene } from "../../lib/stages/model";
+import {
+  lampNumber,
+  outputsOf,
+  projected,
+  type ProjectorDef,
+  type Stage,
+  type StageScene,
+} from "../../lib/stages/model";
 import {
   canListScreens,
   connectedScreens,
@@ -24,6 +32,7 @@ import { saveRequest } from "../../scripts/autosave/save-request";
 import { startAutoSave } from "../../scripts/autosave/save-state";
 import { pageLocale, pagePath } from "../../scripts/ui/page-locale";
 import { button, el, group, numberField, row } from "./venue-dom";
+import { TARGET_ICONS } from "./venue-icons";
 import { startVenueLight, type VenueDraft } from "./venue-light";
 import { venuePicture } from "./venue-picture";
 
@@ -51,7 +60,15 @@ export function startVenueSetup(root: HTMLElement) {
   const venue: VenueDraft = {
     projectors: [...(stage?.scene.projectors ?? [])],
     ...(stage ? readVenue(stage.scene) : { panels: [], things: [] }),
-    panelName: (at) => (projected(panels[at]!) ? t.projected : t.panel)(at + 1),
+    // 番号は、どの手順でも Cast の出力の番号にそろえる (#1514)。
+    numberOf: (code) =>
+      outputsOf({ projectors: venue.projectors, solids: panels }).findIndex(
+        (output) => output.code === code
+      ) + 1,
+    panelName: (at) => {
+      const p = panels[at]!;
+      return (projected(p) ? t.projected : t.panel)(venue.numberOf(p.code));
+    },
   };
   const { panels } = venue;
   let screens: ConnectedScreen[] = [];
@@ -122,16 +139,19 @@ export function startVenueSetup(root: HTMLElement) {
   /**
    * プロジェクタごとの答え (#1477)。平らな面なら `panels` に画面を、立体なら `projectors` に
    * プロジェクタを置き、その識別子を持つ。まだ答えていなければ、どちらにも無い。
+   * 番号は答えを変えても同じで、識別子に入れるので、開き直しても並びが変わらない。
    */
-  const lamps: { target: "flat" | "solid" | null; code: string }[] = [
-    ...venue.projectors.map((p) => ({
-      target: "solid" as const,
-      code: p.code!,
-    })),
-    ...panels
-      .filter(projected)
-      .map((p) => ({ target: "flat" as const, code: p.code })),
-  ];
+  const lamps: {
+    target: "flat" | "solid" | null;
+    code: string;
+    n: number;
+  }[] = outputsOf({ projectors: venue.projectors, solids: panels })
+    .filter(({ code }) => !panels.some((p) => p.code === code && !projected(p)))
+    .map(({ code }, i) => ({
+      target: projected({ code }) ? "flat" : "solid",
+      code,
+      n: Number.isFinite(lampNumber(code)) ? lampNumber(code) : i + 1,
+    }));
   const drop = (at: number) =>
     panels.splice(0, Infinity, ...without(panels, at));
   function aim(lamp: (typeof lamps)[number], target: "flat" | "solid" | null) {
@@ -141,18 +161,25 @@ export function startVenueSetup(root: HTMLElement) {
       venue.projectors = venue.projectors.filter((p) => p.code !== lamp.code);
     lamp.target = target;
     if (target === "flat") {
-      const panel = nextPanel(panels, true);
+      const panel = nextPanel(panels, true, lamp.n);
       lamp.code = panel.code;
       panels.push(panel);
     } else if (target) {
-      const free = roughProjectors(max).find(
-        ({ code }) => !venue.projectors.some((p) => p.code === code)
-      )!;
-      lamp.code = free.code!;
-      venue.projectors = [...venue.projectors, free];
+      lamp.code = freeCode("PJ", venue.projectors, lamp.n);
+      const order = (p: ProjectorDef) =>
+        lamps.findIndex(({ code }) => code === p.code);
+      venue.projectors = [...venue.projectors, roughProjector(lamp.code)].sort(
+        (a, b) => order(a) - order(b)
+      );
     }
+    if (target) lamp.n = lampNumber(lamp.code);
   }
   const targets = find("[data-targets]");
+  const icon = (target: keyof typeof TARGET_ICONS) => {
+    const box = el("template", {}) as HTMLTemplateElement;
+    box.innerHTML = TARGET_ICONS[target];
+    return box.content.firstElementChild!;
+  };
   /** 台数が変わった分だけを足し引きする。 */
   function renderTargets() {
     while (targets.children.length > lamps.length) targets.lastChild!.remove();
@@ -170,6 +197,7 @@ export function startVenueSetup(root: HTMLElement) {
               autocomplete: "off",
               checked: lamps[i]!.target === target,
             }),
+            icon(target),
             t[target]
           )
         )
@@ -220,7 +248,8 @@ export function startVenueSetup(root: HTMLElement) {
     } else if (more) {
       // 続けて足す分は、同じ使い方のことが多い。
       const same = lamps.at(-1)?.target ?? null;
-      lamps.push({ target: null, code: "" });
+      const n = Math.max(0, ...lamps.map((lamp) => lamp.n)) + 1;
+      lamps.push({ target: null, code: "", n });
       aim(lamps.at(-1)!, same);
     } else {
       aim(lamps.at(-1)!, null);
@@ -311,6 +340,21 @@ export function startVenueSetup(root: HTMLElement) {
         button(t.turn, "turn")
       ),
     ];
+    const gap = numberField(
+      "gap",
+      `${t.gap} cm`,
+      (projected(p) ? Math.max(p.gap, 0) : p.gap) * 100,
+      cm
+    );
+    const base = numberField(
+      "base",
+      `${t.base} cm`,
+      place.y * 100,
+      { ...cm, min: stacked(p) ? -10000 : 0 },
+      // 上下に並べたときの高さは、間隔から決まる。
+      stacked(p)
+    );
+    const laps = projected(p) && panels.slice(0, i).some(projected);
     if (!i)
       parts.push(
         group(t.position, numberField("base", `${t.base} cm`, p.base * 100, cm))
@@ -333,17 +377,22 @@ export function startVenueSetup(root: HTMLElement) {
               SIDES.map((side) => [side, t[side]])
             )
           ),
-          row(
-            numberField("gap", `${t.gap} cm`, p.gap * 100, cm),
-            numberField(
-              "base",
-              `${t.base} cm`,
-              place.y * 100,
-              { ...cm, min: stacked(p) ? -10000 : 0 },
-              // 上下に並べたときの高さは、間隔から決まる。
-              stacked(p)
-            )
-          )
+          // 並べて重ねられる台では、間隔と重なりを隣り合わせ、高さは次の行へ送る。
+          ...(laps
+            ? [
+                row(
+                  gap,
+                  numberField(
+                    "lap",
+                    `${t.lap} cm`,
+                    Math.max(-p.gap, 0) * 100,
+                    { ...cm, max: lapMax(panels, i) * 100 },
+                    !lapMax(panels, i)
+                  )
+                ),
+                base,
+              ]
+            : [row(gap, base)])
         )
       );
     parts.push(
@@ -362,7 +411,8 @@ export function startVenueSetup(root: HTMLElement) {
       panels,
       selected,
       { width: Math.round(width), height: Math.round(height) },
-      t.person
+      t.person,
+      venue.numberOf
     );
   }
   const items = () =>
@@ -426,6 +476,7 @@ export function startVenueSetup(root: HTMLElement) {
         node.disabled = disabled;
         if (node instanceof HTMLInputElement) {
           node.min = (next as HTMLInputElement).min;
+          node.max = (next as HTMLInputElement).max;
           if (node === document.activeElement) return;
           node.setCustomValidity("");
         }
@@ -462,6 +513,8 @@ export function startVenueSetup(root: HTMLElement) {
         if (stacked(p)) p.base = Math.max(0, placesOf(panels)[selected]!.y);
         p.side = input.value as Side;
       }
+      if (k === "to" || k === "side")
+        p.gap = Math.max(p.gap, -lapMax(panels, selected));
       return true;
     }
     const n = input.valueAsNumber;
@@ -475,6 +528,7 @@ export function startVenueSetup(root: HTMLElement) {
     if (k === "inches") Object.assign(p, sized(n, p.pixels));
     else if (k === "px") setPixels(p, [n, p.pixels[1]]);
     else if (k === "py") setPixels(p, [p.pixels[0], n]);
+    else if (k === "lap") p.gap = n ? -n / 100 : Math.max(p.gap, 0);
     else p[k as "width" | "height" | "base" | "gap"] = n / 100;
     return true;
   }
@@ -587,6 +641,7 @@ export function startVenueSetup(root: HTMLElement) {
     node.addEventListener("click", async () => {
       const to = node.dataset.go;
       root.inert = true;
+      await light.idle();
       // できなかった保存は、進む前にもう一度送る。
       if (saver.state.status === "failed") saver.retry();
       await saver.flush();

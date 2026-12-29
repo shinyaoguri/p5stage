@@ -71,8 +71,23 @@
   text-overflow: ellipsis;
 }
 
-.sketch-past > a {
+.sketch-past > :is(a, button) {
   flex: none;
+}
+
+/* 「この版に戻す」(作者だけ — #1555)。隣の「最新へ」と同じ見え方にする。 */
+.sketch-past > button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.sketch-past > button:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
 }
 
 /*
@@ -95,7 +110,7 @@
   bottom: calc(var(--unit) + var(--sketch-name-card-height));
   left: var(--unit);
   width: min(28rem, calc(100% - var(--unit) * 2));
-  padding-bottom: var(--unit);
+  padding-bottom: calc(var(--unit) + var(--sketch-scrub-overhang, 0px));
 }
 
 @media (width < 48rem) {
@@ -122,8 +137,152 @@
   font-size: var(--text-label);
 }
 
+/* 作者のメモ (#1566 / ADR 1566)。見出しの場所に出し、長ければ 2 行に詰める。 */
+.sketch-scrub-caption[data-note] {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sketch-scrub-caption[data-note]:is(:hover, :focus) {
+  -webkit-line-clamp: none;
+}
+
+.sketch-scrub-caption[data-note]:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+}
+
+.sketch-scrub-head {
+  display: flex;
+  gap: var(--unit);
+  align-items: start;
+}
+
+/* 下の吹き出し (時刻) と詰まらせない。 */
+.sketch-scrub-head:has([data-note]),
+.sketch-note-form {
+  margin-bottom: 4px;
+}
+
+.sketch-scrub-head[hidden] {
+  display: none;
+}
+
+.sketch-scrub-head .sketch-scrub-caption {
+  flex: 1;
+  min-width: 0;
+}
+
+.sketch-note-edit {
+  flex: none;
+  padding: 4px;
+  margin: -4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sketch-note-edit[hidden] {
+  display: none;
+}
+
+.sketch-note-edit svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.sketch-note-edit:hover {
+  color: var(--fg);
+}
+
+.sketch-note-edit:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+/* 指では、見た目を変えずに押せる範囲だけ広げる。 */
+@media (pointer: coarse) {
+  .sketch-note-edit {
+    padding: 12px;
+    margin: -12px;
+  }
+}
+
+.sketch-note-form .field {
+  width: 100%;
+}
+
+.sketch-note-form .field:focus-visible {
+  outline-offset: 0;
+}
+
+.sketch-note-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-label);
+}
+
+/* つまみの列と、両端の「前後の節目へ」(#915 / ADR 0915)。 */
+.sketch-scrub-row {
+  display: flex;
+  gap: var(--unit);
+  align-items: end;
+}
+
+.sketch-scrub-skip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--toolbar-btn-size);
+  height: var(--toolbar-btn-size);
+  padding: 0;
+  /* つまみの列と中心を揃える。下へはみ出す分は札の余白が受ける。 */
+  margin-bottom: calc(var(--sketch-scrub-overhang, 0px) * -1);
+  border: var(--stroke-rule) solid var(--rule);
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.sketch-scrub-skip svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sketch-scrub-skip:hover:not([aria-disabled="true"]) {
+  border-color: var(--fg);
+}
+
+.sketch-scrub-skip:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+}
+
+.sketch-scrub-skip[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* ボタンで飛んだ先を読み上げるだけの置き場。 */
+.sketch-scrub-announcer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .sketch-scrub-track {
   position: relative;
+  flex: 1;
+  min-width: 0;
   /* 上は吹き出しの置き場。 */
   padding-top: 1.625rem;
 }
@@ -177,6 +336,44 @@
   height: 8px;
   background: var(--muted);
   transform: translate(-50%, -50%);
+}
+
+/* 編集の回の境目 (ADR 0156 決定 7)。 */
+.sketch-scrub-tick[data-session-end] {
+  height: var(--scrub-thumb);
+  background: var(--fg);
+}
+
+/* スタジオに提出した版。目盛りの上に立てる。見ている版のものは主色。 */
+.sketch-scrub-mark {
+  position: absolute;
+  bottom: calc(100% + 1px);
+  left: calc(
+    var(--scrub-thumb) / 2 + var(--scrub-pos) * (100% - var(--scrub-thumb))
+  );
+  width: 8px;
+  height: 6px;
+  background: var(--fg);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transform: translateX(-50%);
+}
+
+/* メモのある版。目盛りの下の四角い点。 */
+.sketch-scrub-note {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: calc(
+    var(--scrub-thumb) / 2 + var(--scrub-pos) * (100% - var(--scrub-thumb))
+  );
+  width: 5px;
+  height: 5px;
+  background: var(--fg);
+  transform: translateX(-50%);
+}
+
+.sketch-scrub-note[data-current],
+.sketch-scrub-mark[data-current] {
+  background: var(--accent);
 }
 
 .sketch-scrub-range {
@@ -238,6 +435,7 @@
   display: flex;
   gap: var(--unit);
   align-items: baseline;
+  max-width: 100%;
   font-size: var(--text-label);
   line-height: 1.6;
   white-space: nowrap;
@@ -249,12 +447,19 @@
   color: var(--muted);
 }
 
-.sketch-scrub-tag {
+.sketch-scrub-tag,
+.sketch-scrub-submission {
   color: var(--accent);
 }
 
+/* コレクションの題が長ければ、題の側を詰める。 */
+.sketch-scrub-submission {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* `display` を持つ規則が `[hidden]` に勝たないよう明示する。 */
-.sketch-scrub-tag[hidden] {
+.sketch-scrub-bubble > [hidden] {
   display: none;
 }
 

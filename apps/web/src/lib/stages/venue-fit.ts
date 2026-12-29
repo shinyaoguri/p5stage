@@ -35,9 +35,11 @@ export type Piece = { width: number; height: number; base: number } & (
    * `depth` は左の面の幅。`open` は直角からのずれ (ラジアン) で、光から求める。
    */
   | { kind: "corner"; depth: number; open?: number }
+  /** 壁と、その手前の床 (#1492)。`width` と `height` は壁、`depth` は床の奥行き。角の無い所は目印を貼る。 */
+  | { kind: "floor"; depth: number }
 );
 /**
- * 物の置き場所。`x`・`z` は底の中央 (直角の 2 面では合わせ目)、`yaw` は上から見て反時計回り。
+ * 物の置き場所。`x`・`z` は底の中央 (直角の 2 面では合わせ目、壁と床では境の中央)、`yaw` は上から見て反時計回り。
  */
 export interface Spot {
   x: number;
@@ -82,7 +84,7 @@ export type Fitted =
   /** 大きさか角の取り違えで、どの置き方でもそろわない。 */
   | { ok: false; reason: "mismatch"; misses: number[] };
 
-/** 正面から見て左上から時計回り。箱は手前の面、奥の面の順。直角の 2 面は、左・合わせ目・右。 */
+/** 正面から見て左上から時計回り。箱は手前の面、奥の面の順。直角の 2 面は、左・合わせ目・右。壁と床は、壁の後に床の手前の右・左。 */
 export function cornersOf(piece: Piece): Vec3[] {
   const { width: w, height: h, base } = piece;
   if (piece.kind === "corner") {
@@ -101,6 +103,12 @@ export function cornersOf(piece: Piece): Vec3[] {
     [w / 2, base, z],
     [-w / 2, base, z],
   ];
+  if (piece.kind === "floor")
+    return [
+      ...face(0),
+      [w / 2, base, piece.depth],
+      [-w / 2, base, piece.depth],
+    ];
   return piece.kind === "wall"
     ? face(0)
     : [...face(piece.depth / 2), ...face(-piece.depth / 2)];
@@ -122,6 +130,8 @@ const MISMATCH = 0.01;
 const LOOSE = { piece: 0.15, lamp: 1 };
 /** 直角に立てたつもりの 2 面の、開きのずれの見込み。これを超えるほど、角を動かした結果とみなさない。 */
 const SQUARE = 0.05;
+/** 同じ置き方とみなす離れ (m)。 */
+const SAME = 0.02;
 /** ステージに保存できる投射比。 */
 const RATIO = [0.2, 100] as const;
 
@@ -139,7 +149,11 @@ type Part = { count: number } & (
 /** 大きさをすべて測った物。これだけで先にプロジェクタを決める。 */
 const firm = (piece: Piece) => piece.kind !== "box" || !piece.free?.length;
 /** 手前を客席に向けた、直角の 2 面の向き。 */
-export const FACING = -Math.PI / 4;
+const FACING = -Math.PI / 4;
+/** 何も決まっていないときの向き。内側を手前へ向ける。 */
+export const facing = ({ kind }: Piece) => (kind === "corner" ? FACING : 0);
+/** 向きの違う面がつながっていて、それだけでプロジェクタが決まる物。前に置いた箱を測らなくてよくなる。 */
+export const deep = ({ kind }: Piece) => kind === "corner" || kind === "floor";
 
 /** 位置と向きの 6 つに、レンズシフトと、分からないときは投射比が加わる。 */
 const variables = ({ known }: Lamp) => (known ? 7 : 8);
@@ -255,6 +269,29 @@ function search(
     return out;
   }
 
+  /** 変数を 1 つずつ動かしたときの、ずれの動き。その変数の持ち主が関わる印だけを計算し直す。 */
+  function changes(guess: Guess, parts: Part[], list: readonly Mark[]) {
+    const corners = guess.pieces.flatMap((piece, i) =>
+      piece.kind === "corner" && guess.spots[i] ? [i] : []
+    );
+    return parts.flatMap((part) => {
+      const mine = (m: Mark) =>
+        part.lamp !== undefined ? m.lamp === part.lamp : m.piece === part.spot;
+      const own = list.filter(mine);
+      const at = list.flatMap((m, i) => (mine(m) ? [2 * i, 2 * i + 1] : []));
+      // 開きの見込みは、いつも末尾に並ぶ。
+      at.push(...corners.map((_, i) => 2 * list.length + i));
+      return slopes(part.count, (d) =>
+        errors(nudged(guess, [part], d), own)
+      ).map((some) => {
+        if (!some) return null;
+        const row = new Array<number>(2 * list.length + corners.length).fill(0);
+        some.forEach((n, i) => (row[at[i]!] = n));
+        return row;
+      });
+    });
+  }
+
   /** 減衰付きの最小二乗。 */
   function descend(
     from: Guess,
@@ -267,9 +304,7 @@ function search(
     let damping = 1e-2;
     for (let turn = 0; now && turn < most; turn++) {
       const base = guess;
-      const rows = slopes(total(parts), (d) =>
-        errors(nudged(base, parts, d), list)
-      );
+      const rows = changes(base, parts, list);
       if (rows.some((row) => !row)) break;
       const normal = rows.map((a) => rows.map((b) => product(a!, b!)));
       const pull = rows.map((row) => [-product(row!, now!)]);
@@ -309,15 +344,16 @@ function search(
     ).length;
     return { guess, cost, list, count: total(parts) - square };
   }
-  /** プロジェクタが、直角の 2 面の内側にあるか。裏から照らす置き方も、同じくらいよく合う。 */
+  /** プロジェクタが、直角の 2 面や壁と床の内側にあるか。裏から照らす置き方も、同じくらいよく合う。 */
   const inside = ({ lamps: on, spots, pieces: shapes }: Guess) =>
     basis.every((m) => {
       const piece = shapes[m.piece]!;
       const [state, spot] = [on[m.lamp], spots[m.piece]];
-      if (piece.kind !== "corner" || !state || !spot) return true;
+      if (!deep(piece) || !state || !spot) return true;
       const [x, y, z] = sub(state.pos, [spot.x, piece.base, spot.z]);
       const [c, s] = [Math.cos(spot.yaw), Math.sin(spot.yaw)];
-      return y > 0 && x * c - z * s > 0 && x * s + z * c > 0;
+      const front = y > 0 && x * s + z * c > 0;
+      return front && (piece.kind === "floor" || x * c - z * s > 0);
     });
   type Settled = ReturnType<typeof settle>;
 
@@ -405,18 +441,59 @@ function search(
     });
     return options.reduce((a, b) => (b.cost < a.cost ? b : a)).next;
   }
-  const by = (a: Settled, b: Settled) => a.cost - b.cost;
-  /** 多くの始まりを粗く動かし、見込みのあるものだけを仕上げる。 */
-  const refined = (from: Guess[], anchor: number) => {
-    const list = from
-      .filter(inside)
-      .map((g) => settle(g, anchor, 12))
-      .sort(by)
+  const by = (a: { cost: number }, b: { cost: number }) => a.cost - b.cost;
+  /**
+   * 同じ所へ落ちたものをまとめ、違う置き方だけを良い順に残す。角が 4 つだけのプロジェクタでは、
+   * 同じくらいよく合う置き方が 2 つ以上あり、後から足す物で初めて見分けられる。
+   */
+  const distinct = <T extends { guess: Guess }>(list: T[]) =>
+    list.reduce<T[]>(
+      (kept, x) =>
+        kept.some(
+          ({ guess }) =>
+            spotsApart(guess, x.guess) < SAME &&
+            guess.lamps.every(
+              (s, i) => !s || gap(s.pos, x.guess.lamps[i]!.pos) < SAME
+            )
+        )
+          ? kept
+          : [...kept, x],
+      []
+    );
+  /** 角がそろわない置き方は、ほかにあれば捨てる。 */
+  const plausible = ([top, ...rest]: Settled[]) => [
+    top!,
+    ...rest.filter(
+      (x) =>
+        errorOf(x.cost, x.list.length, x.count) <=
+        lamps[first!]!.width * MISMATCH
+    ),
+  ];
+  /**
+   * 多くの始まりを粗く動かし、見込みのあるものだけを仕上げる。`fresh` は、新しく置いたプロジェクタ。
+   * 粗く動かす間は、そのプロジェクタと、一緒に置いた物だけを動かし、前から決まっている物は止めておく。
+   */
+  const refined = (
+    from: Guess[],
+    anchor: number,
+    fresh?: { lamp: number; known: Guess["spots"] }
+  ) => {
+    const rough = (guess: Guess) => {
+      if (!fresh) return settle(guess, anchor, 12);
+      const parts = partsOf(guess, anchor).filter((part) =>
+        part.lamp !== undefined
+          ? part.lamp === fresh.lamp
+          : !fresh.known[part.spot]
+      );
+      const own = covered(guess).filter((m) => m.lamp === fresh.lamp);
+      return descend(guess, parts, own, 12);
+    };
+    const list = distinct(from.filter(inside).map(rough).sort(by))
       .slice(0, 8)
       .map(({ guess }) => settle(guess, anchor))
       .sort(by);
     const front = list.filter(({ guess }) => inside(guess));
-    return front.length ? front : list;
+    return plausible(distinct(front.length ? front : list));
   };
 
   // 角の多いプロジェクタから始め、同じ物を照らす次のプロジェクタへ広げる。
@@ -442,14 +519,12 @@ function search(
   // 奥行きのある 2 面が、いちばんよい基準になる。
   const weight = (p: number) =>
     basis.filter((m) => m.lamp === first && m.piece === p).length +
-    (pieces[p]!.kind === "corner" ? 1 : 0);
+    (deep(pieces[p]!) ? 1 : 0);
   const near = seenBy(first).sort((a, b) => weight(b) - weight(a));
   const anchor = near[0]!;
   const nobody = lamps.map(() => null);
   const origin = pieces.map((_, i) =>
-    i === anchor
-      ? { x: 0, z: 0, yaw: pieces[i]!.kind === "corner" ? FACING : 0 }
-      : null
+    i === anchor ? { x: 0, z: 0, yaw: facing(pieces[i]!) } : null
   );
   let found = refined(
     around(first, origin).map((state) => {
@@ -475,7 +550,8 @@ function search(
           return next;
         })
       ),
-      anchor
+      anchor,
+      { lamp, known: spots }
     );
   }
 
@@ -483,9 +559,11 @@ function search(
   const loose = pieces.flatMap((piece, i) => (firm(piece) ? [] : [i]));
   if (loose.length)
     found = found
-      .slice(0, 3)
+      .slice(0, 4)
       .map(({ guess }) => settle(loose.reduce(measured, guess), anchor))
-      .sort(by);
+      // 同じ角の数で比べる。箱を置けない置き方は、その角を数えない分だけ、よく合って見える。
+      .sort((a, b) => b.list.length - a.list.length || by(a, b))
+      .filter((x, _, [most]) => x.list.length === most!.list.length);
 
   const top = found[0]!;
   const list = errors(top.guess, top.list);
@@ -603,10 +681,7 @@ function search(
       spots: guess.spots.map((s, i) => (s && i !== anchor ? Infinity : 0)),
       lamps: lamps.map(() => Infinity),
     };
-    const rows = slopes(total(parts), (d) =>
-      errors(nudged(guess, parts, d), list)
-    );
-    const slip = spreadOf(rows, sigma);
+    const slip = spreadOf(changes(guess, parts, list), sigma);
     if (!slip) return out;
     let from = 0;
     for (const part of parts) {

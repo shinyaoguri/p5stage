@@ -10,7 +10,12 @@ import {
 } from "@p5stage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { StoredMapping } from "../src/lib/cast/mappings";
+import {
+  KEEP_INTERVAL_MS,
+  MAX_KEPT,
+  type KeptMapping,
+  type StoredMapping,
+} from "../src/lib/cast/mappings";
 import { CREATION_LIMITS } from "../src/lib/limits/creation";
 import * as phases from "../src/lib/release/stages";
 import { parseStage } from "../src/lib/stages/model";
@@ -20,6 +25,7 @@ import {
   GET as list,
   POST as create,
 } from "../src/pages/api/cast/mappings/index";
+import { GET as versions } from "../src/pages/api/cast/mappings/[id]/versions";
 import { asD1, migratedSqlite } from "./helpers/sqlite-d1";
 
 const env = vi.hoisted((): Record<string, unknown> => ({}));
@@ -78,6 +84,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
   sql.close();
   for (const key of Object.keys(env)) delete env[key];
 });
@@ -277,5 +284,94 @@ describe("断る要求", () => {
       feature === "stageViewing" ? "dev" : "production"
     );
     for (const { status } of await everything(id)) expect(status).toBe(404);
+  });
+});
+
+describe("前の状態に戻すための控え (#1535)", () => {
+  const DAY = 24 * 60 * 60_000;
+  /** 見分けの付く形。 */
+  const shape = (step: number): CastMapping =>
+    defaultCastMapping({ width: 1000 + step, height: 1000 }, [FULL_HD]);
+  let id: string;
+  let revision: number;
+  beforeEach(async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ["Date"] });
+    ({ id, revision } = await saved({ mapping: shape(0) }));
+  });
+  async function write(step: number, change: object = {}): Promise<void> {
+    const { status, body } = await call(save, "PUT", {
+      id,
+      body: { ...input({ mapping: shape(step), ...change }), revision },
+    });
+    expect(status).toBe(200);
+    revision = body.revision as number;
+  }
+  const kept = async (): Promise<number[]> => {
+    const { status, body } = await call(versions, "GET", { id });
+    expect(status).toBe(200);
+    return (body.versions as KeptMapping[]).map(
+      ({ mapping: { canvas } }) => canvas.width - 1000
+    );
+  };
+
+  it("続けて保存しても、控えは間を空けて増える", async () => {
+    await write(1);
+    await write(2);
+    expect(await kept()).toEqual([0]);
+    vi.advanceTimersByTime(KEEP_INTERVAL_MS);
+    await write(3);
+    await write(4);
+    expect(await kept()).toEqual([2, 0]);
+  });
+
+  it("手を止めた後に崩しても、止める前の最後の形が、保存した時刻と一緒に残る", async () => {
+    await write(1);
+    vi.advanceTimersByTime(60_000);
+    await write(2);
+    const finished = Date.now();
+    vi.advanceTimersByTime(DAY);
+    await write(3);
+    await write(4);
+    const { body } = await call(versions, "GET", { id });
+    expect((body.versions as KeptMapping[])[0]).toMatchObject({
+      savedAt: finished,
+      mapping: shape(2),
+      stageVersion: 1,
+      stageShapeVersion: 1,
+    });
+  });
+
+  it("頼めば間によらず控え、同じ形は重ねて持たない", async () => {
+    await write(1);
+    await write(2, { keep: true });
+    expect(await kept()).toEqual([1, 0]);
+    // 0 に戻してから 2 に戻しても、増えるのは控えに無かった 2 だけ。
+    await write(0, { keep: true });
+    await write(2, { keep: true });
+    expect(await kept()).toEqual([2, 1, 0]);
+  });
+
+  it("断られた保存では控えず、上限を超えたら古いものから消える", async () => {
+    const { status } = await call(save, "PUT", {
+      id,
+      body: { ...input({ mapping: cover, keep: true }), revision: 99 },
+    });
+    expect(status).toBe(409);
+    expect(await kept()).toEqual([]);
+    for (let step = 1; step <= MAX_KEPT + 3; step++)
+      await write(step, { keep: true });
+    const left = await kept();
+    expect(left).toHaveLength(MAX_KEPT);
+    expect(left[0]).toBe(MAX_KEPT + 2);
+    expect(left.at(-1)).toBe(3);
+  });
+
+  it("持ち主だけが見られる", async () => {
+    await write(1);
+    viewer = BOB;
+    expect((await call(read, "GET", { id })).status).toBe(200);
+    expect((await call(versions, "GET", { id })).status).toBe(403);
+    viewer = 0;
+    expect((await call(versions, "GET", { id })).status).toBe(401);
   });
 });

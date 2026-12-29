@@ -53,7 +53,7 @@ export const syncMessages = defineMessages(
     copyTitle: "Keep both",
     copyNote:
       "Save GitHub's version as a new unlisted sketch. Then you can resume this one with p5stage's version.",
-    copySave: "Save GitHub's version as a new sketch",
+    copySave: "Make a separate sketch",
     copySaving: "Saving…",
     copySaved:
       "GitHub's version is saved as a new sketch. p5stage's version is selected for every file above, so you can resume.",
@@ -63,10 +63,6 @@ export const syncMessages = defineMessages(
     unsentNote: "The ZIP has every unsent revision, without images or sounds.",
     downloadZip: "Download ZIP",
     downloadPart: (from: number, to: number) => `Download ZIP (${from}–${to})`,
-    // 止まらなくなった作品を開き直す間
-    reopening: "Reopening",
-    reopeningNote: (seconds: number) =>
-      `Back to the editor in about ${seconds} seconds.`,
   },
   {
     resumeTitle: "Gist への同期を再開する",
@@ -118,7 +114,7 @@ export const syncMessages = defineMessages(
     copyTitle: "両方を残す",
     copyNote:
       "GitHub の内容を、限定公開の新しい作品として保存します。その後、この作品は p5stage の内容で再開できます。",
-    copySave: "GitHub の内容を別の作品として保存",
+    copySave: "別の作品にする",
     copySaving: "保存しています…",
     copySaved:
       "GitHub の内容を新しい作品として保存しました。上のファイルは、すべて p5stage の内容を選んであります。そのまま再開できます。",
@@ -127,7 +123,5 @@ export const syncMessages = defineMessages(
     unsentNote: "途中の版もすべて ZIP に入ります。画像や音声は入りません。",
     downloadZip: "ZIP でダウンロード",
     downloadPart: (from, to) => `${from}〜${to} 番を ZIP でダウンロード`,
-    reopening: "開き直しています",
-    reopeningNote: (seconds) => `${seconds} 秒ほどでエディタへ戻ります。`,
   }
 );

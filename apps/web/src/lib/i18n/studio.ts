@@ -55,6 +55,7 @@ export const studioMessages = defineMessages(
     noCollections: "No collections yet.",
     noCollectionsHost: "No collections yet. Add one for each theme or session.",
     addCollection: "Add a collection",
+    submissions: "Submissions",
     membersHidden: "Only hosts and members can see member names.",
     noPeople: "None yet.",
     morePeople: (count: number) => `${count} more`,
@@ -269,6 +270,7 @@ export const studioMessages = defineMessages(
     noCollectionsHost:
       "コレクションはまだありません。お題や回ごとに作ってください。",
     addCollection: "コレクションを足す",
+    submissions: "提出状況",
     membersHidden: "メンバーの名前は、主催とメンバーにだけ見えます。",
     noPeople: "まだいません。",
     morePeople: (count) => `ほか ${count} 人`,

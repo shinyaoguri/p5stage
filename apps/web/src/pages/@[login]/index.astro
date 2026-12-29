@@ -24,6 +24,7 @@ import ProfileFrame from "../../components/ProfileFrame.astro";
 import SketchGrid from "../../components/SketchGrid.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { assetsOrigin } from "../../lib/assets/delivery-origin";
+import { countPublicCollections } from "../../lib/collections/store";
 import { toSketchCards } from "../../lib/sketches/card";
 import {
   isCanonicalLogin,
@@ -95,27 +96,35 @@ const paged = cursor.kind === "after";
 
 // サイドバーと活動 (作品年表) は人の情報なので、続きのページでも同じものを出す。
 const today = tokyoDate(Date.now());
-const [page, sketchCount, topTags, timelineSketches, headline, stages] =
-  await Promise.all([
-    listPublicSketchesByOwner(
-      env.DB,
-      user.id,
-      USER_LIST_LIMIT,
-      paged ? cursor.cursor : null
-    ),
-    countPublicSketchesByOwner(env.DB, user.id),
-    listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
-    listTimelineSketchesByOwner(
-      env.DB,
-      user.id,
-      tokyoDayStartMs(timelineStartDate(today))
-    ),
-    // 見出しの作品 (#493)。人の情報なので、続きのページでも出す。
-    loadHeadlineView(env.DB, user.id, assetsOrigin(), !Astro.locals.hideLive),
-    paged || Astro.locals.hideStageEntrance
-      ? null
-      : listStagePage(env.DB, user.login, null, 3),
-  ]);
+const [
+  page,
+  sketchCount,
+  topTags,
+  timelineSketches,
+  headline,
+  stages,
+  collectionCount,
+] = await Promise.all([
+  listPublicSketchesByOwner(
+    env.DB,
+    user.id,
+    USER_LIST_LIMIT,
+    paged ? cursor.cursor : null
+  ),
+  countPublicSketchesByOwner(env.DB, user.id),
+  listTopTagsByOwner(env.DB, user.id, TOP_TAG_LIMIT),
+  listTimelineSketchesByOwner(
+    env.DB,
+    user.id,
+    tokyoDayStartMs(timelineStartDate(today))
+  ),
+  // 見出しの作品 (#493)。人の情報なので、続きのページでも出す。
+  loadHeadlineView(env.DB, user.id, assetsOrigin(), !Astro.locals.hideLive),
+  paged || Astro.locals.hideStageEntrance
+    ? null
+    : listStagePage(env.DB, user.login, null, 3),
+  Astro.locals.hideCollections ? null : countPublicCollections(env.DB, user.id),
+]);
 
 const cards = toSketchCards(page.items, assetsOrigin(), !Astro.locals.hideLive);
 // 年表のサムネイルとリンクも一覧のカードと同じ組み立てに任せる (どのサムネイルを
@@ -150,6 +159,7 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     sketchCount={sketchCount}
     topTags={topTags}
     current="works"
+    collectionCount={collectionCount}
     headline={headline}
   >
     <section class="activity-section" aria-labelledby="activity-heading">

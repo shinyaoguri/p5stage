@@ -234,8 +234,10 @@ function solid(value: unknown): SolidDef {
   return out;
 }
 /** 識別子を持たないステージのプロジェクタは、並び順で呼ぶ。 */
-export const projectorCode = ({ code }: ProjectorDef, index: number) =>
-  code ?? `PJ${index + 1}`;
+export const projectorCode = (
+  { code }: Pick<ProjectorDef, "code">,
+  index: number
+) => code ?? `PJ${index + 1}`;
 function projector(value: unknown, index: number): ProjectorDef {
   const p = record(value);
   return {
@@ -306,21 +308,49 @@ function points(value: unknown): PointDef[] {
   });
   return out;
 }
-/** 出力の並び。プロジェクタ、ディスプレイの順で、画面の番号も Cast もこの順に数える。 */
+/**
+ * 平らな面に四角く映すプロジェクタの画面か (#1477)。映った絵の大きさと高さだけで決まるので、
+ * ディスプレイと同じ立体として持ち、識別子で見分ける。
+ */
+export const projected = ({ code }: Pick<SolidDef, "code">) =>
+  /^PS\d+$/.test(code);
+/** プロジェクタの番号。立体に当てる台は `PJ1`、平らな面に映す台は `PS1` の形で持つ (#1514)。 */
+export const lampNumber = (code: string) =>
+  Number(/^P[JS](\d+)$/.exec(code)?.[1] ?? Infinity);
+/**
+ * 出力の並び。プロジェクタ、ディスプレイの順で、画面の番号も Cast もこの順に数える。
+ * 平らな面に映す台は立体として持つので、番号でプロジェクタの並びに戻す。
+ */
 export function outputsOf({
   projectors,
   solids,
-}: Pick<StageScene, "projectors" | "solids">): StageOutput[] {
+}: {
+  projectors: readonly Pick<
+    ProjectorDef,
+    "code" | "mount" | "width" | "height"
+  >[];
+  solids: readonly Pick<SolidDef, "code" | "name" | "pixels">[];
+}): StageOutput[] {
+  const lamps = projectors.map((p, i) => ({
+    code: projectorCode(p, i),
+    name: p.mount,
+    width: p.width,
+    height: p.height,
+  }));
+  const screens = solids.flatMap(({ code, name, pixels }) =>
+    pixels ? [{ code, name, width: pixels[0], height: pixels[1] }] : []
+  );
+  const flat = screens.filter(projected);
+  if (!flat.length) return [...lamps, ...screens];
   return [
-    ...projectors.map((p, i) => ({
-      code: projectorCode(p, i),
-      name: p.mount,
-      width: p.width,
-      height: p.height,
-    })),
-    ...solids.flatMap(({ code, name, pixels }) =>
-      pixels ? [{ code, name, width: pixels[0], height: pixels[1] }] : []
+    ...[...lamps, ...flat].sort((a, b) =>
+      lampNumber(a.code) > lampNumber(b.code)
+        ? 1
+        : lampNumber(a.code) < lampNumber(b.code)
+          ? -1
+          : 0
     ),
+    ...screens.filter((s) => !projected(s)),
   ];
 }
 export function parseStage(value: unknown): StageInput {

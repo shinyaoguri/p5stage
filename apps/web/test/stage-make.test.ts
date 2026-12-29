@@ -2,7 +2,6 @@
 
 import { describe, expect, it } from "vitest";
 
-import { reopenPath, reopenTarget } from "../src/lib/sketches/reopen";
 import {
   stageMakeCastQuery,
   stageMakeFromUrl,
@@ -34,13 +33,6 @@ describe("ステージで映す作品を作る URL", () => {
     expect(
       stageMakeFromUrl(`?stage=${STAGE}&mapping=<b>&call=studio0000000001`)
     ).toEqual({ stageId: STAGE, mapping: null, call: null });
-  });
-
-  it("止まった作品を開き直しても残る", () => {
-    const search = `${searchOf(stageMakePath(make))}&draft=abc`;
-    const back = reopenTarget(searchOf(reopenPath(search)));
-    expect(stageMakeFromUrl(searchOf(back))).toEqual(make);
-    expect(back).toContain("draft=abc");
   });
 
   it("Cast には、自分の作品を会場の模型に映す形で渡す", () => {

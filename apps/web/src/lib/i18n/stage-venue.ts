@@ -27,16 +27,13 @@ export const stageVenueMessages = defineMessages(
       `Up to ${max} in total. Don't count the screen you're working on.`,
     after: "What comes next",
     afterDisplays:
-      "Enter each display's size and distances to build the space. You don't need to be at the venue.",
-    flatTitle: "Projectors on a flat surface",
-    afterFlat:
-      "Enter the size and height of the projected picture, just like a display. If the picture isn't a rectangle, correct it with the projector's keystone setting first.",
-    solidTitle: "Projectors on objects",
+      "Enter sizes and distances. You don't need to be at the venue.",
+    afterFlat: "Enter the size and height of the projected picture.",
     afterProjectors:
-      "Then light the corners of walls and objects to find where the projectors are. You can enter the sizes before you go to the venue.",
+      "Light the corners of objects to find where the projectors are.",
     next: "Next",
     changeLater: "You can change this later.",
-    placeNote: "Enter sizes and distances. The space changes as you type.",
+    placeNote: "The space changes as you enter sizes and distances.",
     space: "Space",
     readScreens: "Read resolutions from connected displays",
     readNote: "Your browser will ask to see your displays.",
@@ -49,7 +46,7 @@ export const stageVenueMessages = defineMessages(
     panel: (n: number) => `Display ${n}`,
     projected: (n: number) => `Projected screen ${n}`,
     projectedNote:
-      "Measure the lit picture itself, after squaring it with keystone correction. For a floor or a tilted surface, turn it later in the stage editor.",
+      "Square the picture with keystone correction, then measure it.",
     size: "Size",
     inches: "Inches",
     width: "Width",
@@ -67,6 +64,7 @@ export const stageVenueMessages = defineMessages(
     above: "Above",
     below: "Below",
     gap: "Gap",
+    lap: "Overlap",
     sameForAll: "Use this size and resolution for every display",
     underFloor: "This display goes below the floor. Check the distances.",
     person: "170 cm",
@@ -101,17 +99,12 @@ export const stageVenueMessages = defineMessages(
     limit: (max) =>
       `合わせて ${max} 台までです。操作に使うパソコンの画面は数えません。`,
     after: "この後の手順",
-    afterDisplays:
-      "1 台ごとに大きさと間隔を入れると、空間ができます。会場にいなくても作れます。",
-    flatTitle: "平らな面に映すプロジェクタ",
-    afterFlat:
-      "映った絵の大きさと高さを、ディスプレイと同じように入れます。四角に映らないときは、先にプロジェクタの台形補正で整えます。",
-    solidTitle: "立体や複数の面に映すプロジェクタ",
-    afterProjectors:
-      "光を壁や物の角に重ねて、プロジェクタの位置を求めます。壁や物の大きさは、会場に行く前に入れられます。",
+    afterDisplays: "大きさと間隔を入れるだけで、会場の外でも作れます。",
+    afterFlat: "映った絵の大きさと高さを入れます。",
+    afterProjectors: "光を物の角に重ねて、プロジェクタの位置を求めます。",
     next: "次へ",
     changeLater: "後から変えられます。",
-    placeNote: "大きさと間隔を入れます。入れるたびに、空間が変わります。",
+    placeNote: "大きさと間隔を入れるたびに、空間が変わります。",
     space: "空間",
     readScreens: "つないだ画面から解像度を取る",
     readNote: "ブラウザが、画面の一覧を見てよいか尋ねます。",
@@ -122,8 +115,7 @@ export const stageVenueMessages = defineMessages(
       "ブラウザが許可しませんでした。解像度を数字で入れるか、このサイトにウィンドウの管理を許可してください。",
     panel: (n) => `ディスプレイ ${n}`,
     projected: (n) => `プロジェクタの画面 ${n}`,
-    projectedNote:
-      "台形補正で四角に整えてから、映った絵そのものを測ります。床や傾いた面に映すときは、後でステージエディタで向きを変えます。",
+    projectedNote: "台形補正で四角に整えてから、映った絵を測ります。",
     size: "大きさ",
     inches: "型",
     width: "幅",
@@ -141,6 +133,7 @@ export const stageVenueMessages = defineMessages(
     above: "の上",
     below: "の下",
     gap: "間隔",
+    lap: "重なり",
     sameForAll: "この大きさと解像度を、全部の台に使う",
     underFloor: "床より下に入っています。間隔を確かめてください。",
     person: "170 cm",

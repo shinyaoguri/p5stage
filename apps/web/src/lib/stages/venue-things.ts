@@ -10,7 +10,7 @@ import {
 import type { ProjectorDef, SolidDef, StageScene, Vec3 } from "./model";
 import {
   cornersOf,
-  FACING,
+  facing,
   standing,
   type Mark,
   type Piece,
@@ -69,7 +69,9 @@ export function marksFor(
 const reach = ({ piece }: Pick<Thing, "piece">) =>
   piece.kind === "corner"
     ? Math.max(piece.width, piece.depth)
-    : Math.hypot(piece.width, piece.kind === "box" ? piece.depth : 0) / 2;
+    : piece.kind === "floor"
+      ? Math.hypot(piece.width / 2, piece.depth)
+      : Math.hypot(piece.width, piece.kind === "box" ? piece.depth : 0) / 2;
 
 /**
  * 求めた位置を、会場の座標に直す。前から場所の分かっている物があれば、それが動かないように全体を回して
@@ -156,20 +158,12 @@ export function solidsWith(
       const at = spot ?? {
         x: right + 0.5 + half(thing),
         z: 0,
-        yaw: piece.kind === "corner" ? FACING : 0,
+        yaw: facing(piece),
       };
       if (!spot) right = at.x + half(thing);
+      if (piece.kind === "floor") return wallAndFloor(thing, at);
       if (piece.kind === "corner")
-        return foldsOf(
-          thing,
-          at,
-          // 同じ面に乗る物の下まで、乗っている面を広げる。
-          things.flatMap((o) =>
-            o.spot && o.piece.kind === "box" && o.piece.base === base
-              ? cornersOf(o.piece).map((c) => standing(o.spot!, c))
-              : []
-          )
-        );
+        return foldsOf(thing, at, onDesk(things, base));
       return {
         code,
         name,
@@ -187,27 +181,33 @@ export function solidsWith(
   ];
 }
 
-/** 直角の 2 面と、乗っている面の識別子の末尾。 */
-const FOLD = /^(CN\d+)([LRT])$/;
-/**
- * 直角の 2 面を、左・右・乗っている面 (机や床) の 3 枚の板にする (#1480)。乗っている面は、下の辺から
- * 決まるので合わせなくてよい。`on` は、その面が下まで届くようにする点。
- */
-function foldsOf(
-  { code, name, piece }: Thing,
+/** 同じ高さの面に乗っている箱の角。 */
+const onDesk = (things: readonly Thing[], base: number) =>
+  things.flatMap((o) =>
+    o.spot && o.piece.kind === "box" && o.piece.base === base
+      ? cornersOf(o.piece).map((c) => standing(o.spot!, c))
+      : []
+  );
+/** 直角の 2 面が乗っている面の、幅と奥行き。`on` の下まで広げる。 */
+function deskOf(
+  piece: Extract<Piece, { kind: "corner" }>,
   at: Spot,
   on: readonly Vec3[]
-): SolidDef[] {
-  if (piece.kind !== "corner") return [];
-  const { width, depth, height, base, open = 0 } = piece;
+) {
   const [c, s] = [Math.cos(at.yaw), Math.sin(at.yaw)];
   const far = on.map(([x, , z]) => {
     const [a, b] = [x - at.x, z - at.z];
     return [a * c - b * s, a * s + b * c] as const;
   });
-  const wide = Math.max(width, ...far.map(([a]) => a));
-  const deep = Math.max(depth, ...far.map(([, b]) => b));
-  const board = (
+  return {
+    wide: Math.max(piece.width, ...far.map(([a]) => a)),
+    deep: Math.max(piece.depth, ...far.map(([, b]) => b)),
+  };
+}
+/** 置き場所から見た真ん中と向きで、板を作る。 */
+const boards =
+  (code: string, name: string, at: Spot) =>
+  (
     mark: string,
     params: { w: number; h: number },
     middle: Vec3,
@@ -222,6 +222,73 @@ function foldsOf(
     room: false,
     floorTone: false,
   });
+/** 同じ大きさの板が、同じ所にあるか。 */
+const sameBoard = (a: SolidDef, b: SolidDef) => {
+  const of = ({ pos, rot, params }: SolidDef) => [
+    ...pos,
+    ...(rot ?? [0, 0, 0]),
+    params.w!,
+    params.h!,
+  ];
+  return of(a).every((n, i) => Math.abs(n - of(b)[i]!) < 1e-6);
+};
+/** 壁と床の識別子の末尾。 */
+const FLOOR = /^(WF\d+)([WF])$/;
+/** 壁と床を、2 枚の板にする (#1492)。 */
+function wallAndFloor({ code, name, piece }: Thing, at: Spot): SolidDef[] {
+  if (piece.kind !== "floor") return [];
+  const { width: w, height: h, depth, base } = piece;
+  const board = boards(code, name, at);
+  return [
+    board("W", { w, h }, [0, base + h / 2, 0], [0, at.yaw, 0]),
+    board(
+      "F",
+      { w, h: depth },
+      [0, base, depth / 2],
+      [-Math.PI / 2, at.yaw, 0]
+    ),
+  ];
+}
+/** 2 枚の板から読み戻す。つながらなくなったものは null。 */
+function floorFrom(solids: readonly SolidDef[], code: string): Thing | null {
+  const [wall, floor] = ["W", "F"].map((mark) =>
+    solids.find((s) => s.code === code + mark)
+  );
+  if (!wall || !floor) return null;
+  const { w: width = 1, h: height = 1 } = wall.params;
+  const thing: Thing = {
+    code,
+    name: wall.name,
+    piece: {
+      kind: "floor",
+      width,
+      height,
+      depth: floor.params.h!,
+      base: wall.pos[1] - height / 2,
+    },
+    spot: { x: wall.pos[0], z: wall.pos[2], yaw: (wall.rot?.[1] ?? 0) * DEG },
+  };
+  const again = wallAndFloor(thing, thing.spot!);
+  return sameBoard(again[0]!, wall) && sameBoard(again[1]!, floor)
+    ? thing
+    : null;
+}
+
+/** 直角の 2 面と、乗っている面の識別子の末尾。 */
+const FOLD = /^(CN\d+)([LRT])$/;
+/**
+ * 直角の 2 面を、左・右・乗っている面 (机や床) の 3 枚の板にする (#1480)。乗っている面は、下の辺から
+ * 決まるので合わせなくてよい。`on` は、その面が下まで届くようにする点。
+ */
+function foldsOf(
+  { code, name, piece }: Thing,
+  at: Spot,
+  on: readonly Vec3[]
+): SolidDef[] {
+  if (piece.kind !== "corner") return [];
+  const { width, depth, height, base, open = 0 } = piece;
+  const { wide, deep } = deskOf(piece, at, on);
+  const board = boards(code, name, at);
   return [
     board(
       "L",
@@ -273,22 +340,24 @@ function cornerFrom(solids: readonly SolidDef[], code: string): Thing | null {
     },
     spot: { x: seam[0], z: seam[2], yaw },
   };
-  const near = (a: SolidDef, b: SolidDef) =>
-    [...a.pos, ...a.rot!, a.params.h!].every(
-      (n, i) => Math.abs(n - [...b.pos, ...b.rot!, b.params.h!][i]!) < 1e-6
-    );
   const again = foldsOf(thing, thing.spot!, []);
   const level =
     flat((top.rot?.[0] ?? 0) + 90) &&
     flat(top.rot?.[2]) &&
     Math.abs(top.pos[1] - thing.piece.base) < 1e-6;
-  return level && near(again[0]!, { rot: [0, 0, 0], ...left }) ? thing : null;
+  return level && sameBoard(again[0]!, left) ? thing : null;
 }
-/** 直角の 2 面を 1 つにまとめた、合わせる物の並び。読めない板があれば null。 */
+/** 直角の 2 面や壁と床を 1 つにまとめた、合わせる物の並び。読めない板があれば null。 */
 function thingsFrom(solids: readonly SolidDef[]): Thing[] | null {
   const out: (Thing | null)[] = [];
   for (const s of solids) {
     if (isDisplay(s)) continue;
+    const [, pair, side] = FLOOR.exec(s.code) ?? [];
+    if (pair) {
+      if (side === "W") out.push(floorFrom(solids, pair));
+      else if (!solids.some((o) => o.code === pair + "W")) return null;
+      continue;
+    }
     const [, code, mark] = FOLD.exec(s.code) ?? [];
     if (code) {
       if (mark === "L") out.push(cornerFrom(solids, code));
@@ -316,7 +385,7 @@ function thingsFrom(solids: readonly SolidDef[]): Thing[] | null {
   return out.every((x) => x !== null) ? out : null;
 }
 
-/** 床にまっすぐ立つ壁・箱・直角の 2 面と、一列に並べたディスプレイだけの模型か。 */
+/** 床にまっすぐ立つ壁・箱・直角の 2 面・壁と床と、一列に並べたディスプレイだけの模型か。 */
 export const venueShaped = ({ solids, rooms, points, seat }: StageScene) =>
   solids.length > 0 &&
   !rooms?.length &&
@@ -358,6 +427,7 @@ export function aimedAt(p: ProjectorDef, thing: Thing): (Pixel | null)[] {
 export const edgesOf = ({ kind }: Piece): [number, number][] => {
   const ring = (n: number): [number, number][] =>
     [0, 1, 2, 3].map((i) => [n + i, n + ((i + 1) % 4)]);
+  if (kind === "floor") return [...ring(0), [2, 4], [4, 5], [5, 3]];
   if (kind === "corner")
     return [
       [0, 1],
@@ -376,6 +446,125 @@ export const edgesOf = ({ kind }: Piece): [number, number][] => {
         ...[0, 1, 2, 3].map((i): [number, number] => [i, i + 4]),
       ];
 };
+
+/** `cornersOf` の番号で囲んだ、光をさえぎる面。 */
+const facesOf = ({ kind }: Piece): number[][] => {
+  if (kind === "wall") return [[0, 1, 2, 3]];
+  if (kind === "corner")
+    return [
+      [0, 1, 4, 5],
+      [1, 2, 3, 4],
+    ];
+  if (kind === "floor")
+    return [
+      [0, 1, 2, 3],
+      [3, 2, 4, 5],
+    ];
+  return [
+    [0, 1, 2, 3],
+    [4, 5, 6, 7],
+    ...[0, 1, 2, 3].map((i) => [i, (i + 1) % 4, 4 + ((i + 1) % 4), 4 + i]),
+  ];
+};
+/** 略図で塗る面。直角の 2 面には、乗っている面も足す (#1520)。 */
+export function facesIn(thing: Thing, things: readonly Thing[]): Vec3[][] {
+  const { piece, spot } = thing;
+  if (!spot) return [];
+  const at = cornersOf(piece).map((c) => standing(spot, c));
+  const faces = facesOf(piece).map((face) => face.map((i) => at[i]!));
+  if (piece.kind !== "corner") return faces;
+  const { base } = piece;
+  const { wide, deep } = deskOf(piece, spot, onDesk(things, base));
+  const desk: Vec3[] = [
+    [0, base, 0],
+    [wide, base, 0],
+    [wide, base, deep],
+    [0, base, deep],
+  ];
+  return [...faces, desk.map((p) => standing(spot, p))];
+}
+/** ほかの物の面のすぐ裏を、面の上と見なす厚み (m)。床や壁に接した辺が、計算の誤差で消えないようにする。 */
+const SKIN = 0.03;
+/**
+ * レンズから見える所だけにした、物の輪郭 (#1517)。面がさえぎるのは、レンズと面の縁を通る平面で囲まれた、
+ * 面の裏側。その中に入る部分を、辺から除く。
+ */
+export function litOutline(
+  eye: Vec3,
+  thing: Thing,
+  things: readonly Thing[]
+): [Vec3, Vec3][] {
+  const minus = (a: Vec3, b: Vec3) => a.map((n, i) => n - b[i]!) as Vec3;
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /** 2 本の線を含み、`p` が正の側になる平面の向き。平面が決まらなければ null。 */
+  const plane = (a: Vec3, b: Vec3, p: Vec3): Vec3 | null => {
+    const n: Vec3 = [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ];
+    const size = Math.hypot(...n);
+    const side = dot(n, p);
+    if (size < 1e-9 || Math.abs(side) < 1e-6 * size) return null;
+    return n.map((v) => (v / size) * Math.sign(side)) as Vec3;
+  };
+  /** 影の内側を `n・(p − eye) > least` で表した、平面の組。 */
+  const shades = things.flatMap((other) => {
+    if (!other.spot) return [];
+    const skin = other === thing ? 1e-3 : SKIN;
+    const at = cornersOf(other.piece).map((c) =>
+      minus(standing(other.spot!, c), eye)
+    );
+    return facesOf(other.piece).flatMap((face) => {
+      const ring = face.map((i) => at[i]!);
+      const middle = [0, 1, 2].map(
+        (k) => ring.reduce((sum, p) => sum + p[k]!, 0) / ring.length
+      ) as Vec3;
+      const back = plane(
+        minus(ring[1]!, ring[0]!),
+        minus(ring[2]!, ring[0]!),
+        ring[0]!
+      );
+      const sides = ring.map((p, i) =>
+        plane(p, ring[(i + 1) % ring.length]!, middle)
+      );
+      // 真横から見た面は、何も隠さない。
+      if (!back || sides.some((side) => !side)) return [];
+      return [
+        [
+          { n: back, least: dot(back, ring[0]!) + skin },
+          ...sides.map((n) => ({ n: n!, least: 1e-3 })),
+        ],
+      ];
+    });
+  });
+  return outlineOf(thing).flatMap(([a, b]) => {
+    const [from, along] = [minus(a, eye), minus(b, a)];
+    let open: [number, number][] = [[0, 1]];
+    for (const shade of shades) {
+      let [start, end] = [0, 1];
+      for (const { n, least } of shade) {
+        const [base, step] = [dot(n, from) - least, dot(n, along)];
+        if (Math.abs(step) < 1e-9) {
+          if (base <= 0) end = -1;
+        } else if (step > 0) start = Math.max(start, -base / step);
+        else end = Math.min(end, -base / step);
+      }
+      if (end <= start) continue;
+      open = open.flatMap(([p, q]): [number, number][] => [
+        [p, Math.min(q, start)],
+        [Math.max(p, end), q],
+      ]);
+      open = open.filter(([p, q]) => q > p);
+    }
+    const at = (k: number) => a.map((n, i) => n + along[i]! * k) as Vec3;
+    // 角のすぐ脇に残る切れ端は、点にしか見えない。
+    const long = Math.hypot(...along);
+    return open
+      .filter(([p, q]) => (q - p) * long > SKIN)
+      .map(([p, q]): [Vec3, Vec3] => [at(p), at(q)]);
+  });
+}
 
 /** 辺の映る所。レンズの後ろへ続く辺は、前にある側だけにする。 */
 export function litLine(o: Optics, a: Vec3, b: Vec3): [Pixel, Pixel] | null {
@@ -427,7 +616,9 @@ export function layoutOf(piece: Piece): Pixel[] {
             piece.kind === "box"
               ? eye
               : { ...eye, pos: [0, 2.6, 6], rot: [-0.3, 0, 0] },
-            piece.kind === "box" ? c : standing({ x: 0, z: 0, yaw: FACING }, c)
+            piece.kind === "box"
+              ? c
+              : standing({ x: 0, z: 0, yaw: facing(piece) }, c)
           )!
         );
   const [xs, ys] = [0, 1].map((k) => at.map((p) => p[k]!)) as [

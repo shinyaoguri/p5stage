@@ -36,6 +36,7 @@ import {
   type GistCommitPage,
 } from "../github/gist-history";
 import { edgeCache, edgeKey } from "../http/edge-cache";
+import { cachedData } from "../http/read-cache";
 import {
   AuthConfigError,
   githubOrigins,
@@ -57,9 +58,13 @@ import {
   type HistoryEntry,
   type OlderCommits,
 } from "./older-revisions-plan";
+import { readHiddenSessions, type HiddenSessions } from "./hidden-sessions";
 import { findReplacement } from "./revision-aliases";
-import { listRevisions } from "./revision-log";
-import { REVISION_RETENTION } from "./revision-view";
+import {
+  listHeldRevisions,
+  startsAtRevision,
+  type RevisionEntry,
+} from "./revision-log";
 import type { Sketch } from "./sketch";
 
 /** 1 回の要求で辿る一覧のページの上限 (100 件 × 100 = 1 万版)。 */
@@ -70,6 +75,14 @@ export const MAX_PAGES = 100;
  * 取れたページはキャッシュに残るので、次の要求が続きから辿る。
  */
 export const MAX_FETCH_PAGES = 20;
+
+/**
+ * この時刻より後に作られた作品は、Gist の最初の版から台帳に載っている (#914)。
+ *
+ * 外で作られた Gist を作品にする道 (ADR 0012) は ADR 0115 でやめ、片付けた版の印も #748 から
+ * 必ず残る。それより前の作品は見分けが付かないので、今までどおり Gist の一覧で確かめる。
+ */
+export const LEDGER_COMPLETE_SINCE = Date.UTC(2026, 11, 28);
 
 /** 一覧のページを持つ秒数。世代が鍵に入っているので、主に古い世代を捨てるための期限。 */
 const LIST_TTL_SECONDS = 24 * 60 * 60;
@@ -133,17 +146,23 @@ export interface HistorySubject {
    * 届いていないこともある (#1173 — `historyScope`)。
    */
   readonly anchor: string;
+  /** 引っ込めた回 (#1499)。相手に見せてよい (作者本人) なら null。 */
+  readonly hidden: HiddenSessions | null;
 }
 
 /**
- * Gist から古い版を取れる作品か。取れなければ null。
+ * Gist から古い版を取れる作品か。取れなければ null。`hidden` は相手に伏せる回
+ * (`readHiddenSessions`)。作者本人に出すときだけ null を渡す。
  *
  * - Gist が付いていない (未保存) 作品は履歴を持たない
  * - **凍結した作品は GitHub へ行かない** (Gist がもう無い — ADR 0109 決定 5)
  * - 作品の顔がまだ無い (一度も区切りが付いていない) 作品は、伏せている版の境が無いので並べない。
  *   ライブ中も錨は顔のまま — ライブで見せる編集中の版は台帳の窓にある
  */
-export function historySubject(sketch: Sketch): HistorySubject | null {
+export function historySubject(
+  sketch: Sketch,
+  hidden: HiddenSessions | null
+): HistorySubject | null {
   if (sketch.gistId === null) return null;
   if (sketch.gistDeletedAt !== null) return null;
   if (sketch.publishedRevision === null) return null;
@@ -153,6 +172,7 @@ export function historySubject(sketch: Sketch): HistorySubject | null {
     ownerId: sketch.ownerId,
     generation: sketch.currentRevision ?? sketch.publishedRevision,
     anchor: sketch.publishedRevision,
+    hidden,
   };
 }
 
@@ -401,7 +421,8 @@ export async function listOlderGistRevisions(
           scope.anchor,
           before,
           limit,
-          scope.includeAnchor
+          scope.includeAnchor,
+          subject.hidden
         )
       );
       return { kind: "ok" as const, ...older };
@@ -469,7 +490,7 @@ export async function openGistRevision(
     let located;
     try {
       located = await walk(deps, subject, (commits, complete, scope) =>
-        locateCommit(commits, complete, scope.anchor, revision)
+        locateCommit(commits, complete, scope.anchor, revision, subject.hidden)
       );
     } catch (error) {
       // Gist が無ければ、台帳に無い版はどれも無い版と同じ (404)。
@@ -528,10 +549,31 @@ export type OlderRevisionList =
   | HistoryUnavailable;
 
 /**
+ * 台帳の窓。どの位置から遡っても同じ値なので、同じ作品を遡る人どうしで 60 秒共有する (#1551)。
+ *
+ * 1 回読むと窓の全部 (最大 1,200 版) に触れるので、要求ごとに読むと人数に比例して D1 が混む。
+ * 保存のたびに最新の版が変わり、キーも変わるので、増えた版は遅れずに入る。共有するのは絞る前の
+ * 並びだけで、誰にどの版を見せるかは今までどおり要求ごとに決める。
+ */
+function heldWindow(
+  deps: OlderRevisionsDeps,
+  sketch: Sketch,
+  gistId: string
+): Promise<RevisionEntry[]> {
+  const name = `window/${encodeURIComponent(gistId)}/${sketch.currentRevision ?? "none"}`;
+  return cachedData(
+    name,
+    () => listHeldRevisions(deps.db, gistId, deps.now()),
+    60,
+    deps.cache
+  );
+}
+
+/**
  * `before` より古い版を `limit` 件まで (新しい順 — ADR 0109 決定 6 のシークバーが左へ伸ばす分)。
  * `before` が null なら新しい方から。
  *
- * 台帳の窓 (最新 N 行) の中は台帳から、窓を使い切ったら窓の最古より古い版を Gist の一覧から
+ * 台帳の窓 (`listHeldRevisions`) の中は台帳から、窓を使い切ったら窓の最古より古い版を Gist の一覧から
  * 続ける。境目では SHA で重複を除く。窓の中は作品ページの履歴と同じく区切りで絞り、
  * Gist の側は作品の顔より古いコミットだけ (`older-revisions-plan.ts`)。
  *
@@ -558,14 +600,18 @@ export async function listOlderRevisions(
   const visibleThrough = showsLiveMark(sketch)
     ? undefined
     : sketch.sealedThrough;
-  const window = await listRevisions(deps.db, gistId, REVISION_RETENTION);
+  // 引っ込めた回 (#1499) は作者にも並べない。並びは誰にも同じものを返す。
+  const [window, hidden] = await Promise.all([
+    heldWindow(deps, sketch, gistId),
+    readHiddenSessions(deps.db, sketch),
+  ]);
   // 付け直した版の旧い ID は窓にも Gist の一覧にも無い。新しい ID に直してから続ける
   // (#1173・#1183)。
   const start =
     before === null || window.some((entry) => entry.revision === before)
       ? before
       : ((await findReplacement(deps.db, gistId, before)) ?? before);
-  const pick = pickFromWindow(window, start, limit, visibleThrough);
+  const pick = pickFromWindow(window, start, limit, visibleThrough, hidden);
 
   let entries: readonly OlderRevisionEntry[] = [];
   let below = start;
@@ -577,15 +623,26 @@ export async function listOlderRevisions(
     below = pick.continueBelow;
   }
 
-  const subject = historySubject(sketch);
+  const subject = historySubject(sketch, hidden);
   if (subject === null) return { kind: "ok", entries, more: false };
+  // 窓が最初の版まで届いていれば、その先は無い。無いことを確かめるためだけに、Gist の一覧を
+  // 先頭から窓の端まで読まない (#914)。
+  const oldest = pick.kind === "window" ? window.at(-1) : undefined;
+  if (
+    oldest !== undefined &&
+    sketch.createdAt >= LEDGER_COMPLETE_SINCE &&
+    (await startsAtRevision(deps.db, gistId, oldest.revision))
+  ) {
+    return { kind: "ok", entries, more: false };
+  }
   if (below !== null && (await isPendingRevision(deps.db, gistId, below))) {
     const pending = await listPendingBelow(
       deps.db,
       gistId,
       below,
       limit - entries.length,
-      visibleThrough
+      visibleThrough,
+      sketch.id
     );
     entries = [
       ...entries,

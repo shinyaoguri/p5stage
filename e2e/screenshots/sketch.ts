@@ -1,11 +1,12 @@
 /** 画面の証跡: 作品ページ。書き方は `e2e/screenshots.spec.ts` の冒頭。 */
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { FAKE_POINTS_PATH } from "../fake-cloudflare/analytics";
 import { FAKE_VIEWER } from "../fake-github/viewer";
 import {
   addOlderGistRevisions,
+  expectGeneration,
   infoSaved,
   login,
   openEditor,
@@ -34,6 +35,7 @@ import {
   holdSketchCards,
   type ShotArea,
 } from "./capture";
+import { test } from "./steady";
 import { setTheme } from "../theme";
 
 const SHOTS = [
@@ -117,6 +119,15 @@ const SHOTS = [
       "作品ページの版のシークバー — 過去の版へ動かした後。左上に過去の版の札と「最新へ」が出る。ページは遷移していない (#399 / #466)",
   },
   {
+    file: "sketch-page-restore.png",
+    caption:
+      "作品ページで古い版に戻す前の確認 (作者だけ — 左上の札の「この版に戻す」から #1555)",
+  },
+  {
+    file: "sketch-page-restore-narrow.png",
+    caption: "作品ページの過去の版の札 (390・作者 — 「この版に戻す」#1555)",
+  },
+  {
     file: "sketch-page-scrub-older.png",
     caption:
       "作品ページの版のシークバー — 左端まで動かすと、台帳に無い古い版を作者の Gist から左へ並べ足す。つまみは同じ版の上に残り、位置だけ右へずれる (#702 / ADR 0109 決定 6)",
@@ -125,6 +136,31 @@ const SHOTS = [
     file: "sketch-page-scrub-gist.png",
     caption:
       "作品ページの版のシークバー — 伸ばした先の最古 (Gist だけにある版)。札は時刻をコミット時刻として「の版」と言い、見出しは「これより古い版はありません」(#702)",
+  },
+  {
+    file: "sketch-page-milestones.png",
+    caption:
+      "作品ページの版のシークバー — 両端のボタンで前後の節目へ飛ぶ。▼ は提出した版で、吹き出しに出した先 (1280 — #915 / ADR 0915)",
+  },
+  {
+    file: "sketch-page-milestones-narrow.png",
+    caption:
+      "作品ページの版のシークバーの節目 (390 — 長い題は詰める #915 / ADR 0915)",
+  },
+  {
+    file: "sketch-page-note.png",
+    caption:
+      "作品ページの版のシークバー — 作者のメモ。見出しの場所に出し、メモのある版には目盛りの下に点を打つ (1280 — #1566 / ADR 1566)",
+  },
+  {
+    file: "sketch-page-note-edit.png",
+    caption:
+      "作品ページの版のシークバー — 鉛筆を押すと、その場でメモを書ける (作者だけ — #1566)",
+  },
+  {
+    file: "sketch-page-note-narrow.png",
+    caption:
+      "作品ページの版のシークバーのメモ (390 — 長いメモは 2 行に詰める #1566)",
   },
   {
     file: "sketch-page-cards-motion.webp",
@@ -306,17 +342,135 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("sketch-page-scrub-past.png") });
   });
 
+  test("作品ページで古い版に戻す @shots", async ({ page }) => {
+    const rings = (color: string) =>
+      `function setup(){createCanvas(windowWidth,windowHeight);background(12);noFill();stroke("${color}");for(let d=40;d<width;d+=40)circle(width/2,height/2,d)}`;
+    await openEditor(page);
+    await login(page);
+    await replaceEditorContent(page, rings("#7fdbff"));
+    const id = await saveNewSketch(page, "水面の輪", "public");
+    await replaceEditorContent(page, rings("#ff6b6b"));
+    await saveAgain(page);
+    await waitForSeal(page, id);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator("#sketch-actions[data-ready]")).toBeAttached();
+    await holdSketchCards(page);
+    await page.locator(".sketch-scrub-range").focus();
+    await page.keyboard.press("Home");
+    await expect(page.locator("#sketch-past-restore")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-restore-narrow.png") });
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator("#sketch-past-restore").click();
+    await expect(page.locator("dialog.confirm-dialog[open]")).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-restore.png") });
+  });
+
+  test("作品ページの版のシークバーの節目 @shots", async ({ page }) => {
+    const bars = (count: number) =>
+      `function setup(){createCanvas(windowWidth,windowHeight);background(12);noStroke();fill("#7fdbff");for(let i=0;i<${count};i++)rect(i*70+20,height/3,50,height/3)}`;
+    await openEditor(page);
+    await login(page);
+    await replaceEditorContent(page, bars(1));
+    const id = await saveNewSketch(page, "増える棒", "public");
+    await waitForSeal(page, id);
+    for (const session of [
+      [2, 3, 4, 5],
+      [6, 7, 8],
+    ]) {
+      await page.goto(`/edit?sketch=${id}`);
+      for (const count of session) {
+        await replaceEditorContent(page, bars(count));
+        await saveAgain(page);
+      }
+      await waitForSeal(page, id);
+    }
+    // 提出の印は、見られる人にだけ API が返す。ここでは見た目だけを撮るので、答えを置く。
+    let title = "第 3 回";
+    await page.route(/\/submissions$/, async (route) => {
+      const revision = await page
+        .locator(".sketch-history-item a[data-revision]")
+        .nth(3)
+        .getAttribute("data-revision");
+      await route.fulfill({ json: { submissions: [{ revision, title }] } });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator(".sketch-scrub-mark")).toBeVisible();
+    await holdSketchCards(page);
+    await page.getByRole("button", { name: "前の節目" }).click();
+    await expect(page.locator(".sketch-scrub-submission")).toBeVisible();
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-milestones.png") });
+
+    title = "第 3 回 繰り返しと変数で模様を作る (情報デザイン演習 B)";
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(page.locator(".sketch-scrub-submission")).toBeVisible();
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({
+      path: shotPath("sketch-page-milestones-narrow.png"),
+    });
+
+    // 同じ作品で、作者のメモ (#1566)。長いメモは 2 行に詰まる。
+    const { revisions } = (await (
+      await page.request.get(`/api/sketches/${id}/revisions`)
+    ).json()) as { revisions: { revision: string }[] };
+    for (const [at, note] of [
+      [0, "棒を 8 本に"],
+      [
+        3,
+        "棒を 1 本ずつ足した。間は 20、幅は 50 にそろえて、画面の幅で数を決める",
+      ],
+    ] as const)
+      await page.request.put(
+        `/api/sketches/${id}/revisions/${revisions[at]?.revision}/note`,
+        { headers: { Origin: WEB_ORIGIN }, data: { note } }
+      );
+    await page.unroute(/\/submissions$/);
+    await page.goto(`/@${FAKE_VIEWER.login}/${id}`);
+    await expect(page.locator(".sketch-scrub-note")).toHaveCount(2);
+    await page.locator(".sketch-scrub-range").focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
+    await expect(page.locator(".sketch-scrub-caption")).toContainText(
+      "1 本ずつ"
+    );
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-note-narrow.png") });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("button", { name: "メモを直す" }).click();
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-note-edit.png") });
+    await page.keyboard.press("Escape");
+    await holdSketchCards(page);
+    await settle(page);
+    await page.screenshot({ path: shotPath("sketch-page-note.png") });
+  });
+
   test("作品ページの版のシークバー (左端の先) @shots", async ({
     page,
     request,
   }) => {
     const code = (marker: string, shade: number) =>
       `function setup(){ createCanvas(400,400); background(${shade}); fill(255); textSize(48); text('${marker}', 40, 200); noLoop(); }`;
-    // p5stage で 2 版保存した作品の Gist に、台帳に無いもっと古い版を 2 つ積む。
+    // p5stage で 2 版保存した作品の Gist に、台帳に無いもっと古い版を 2 つ積む。新しい作品では
+    // Gist を見に行かない (#914) ので、古くからある種の作品に保存する。
+    const id = "E2EOldHistory001";
     await openEditor(page);
     await login(page);
+    await page.goto(`/edit?sketch=${id}`);
+    await expectGeneration(page, 1);
     await typeIntoEditor(page, code("v3", 90));
-    const id = await saveNewSketch(page, "古い版をたどる作品", "public");
+    await saveAgain(page);
     await typeIntoEditor(page, code("v4", 120));
     await saveAgain(page);
     await waitForSeal(page, id);

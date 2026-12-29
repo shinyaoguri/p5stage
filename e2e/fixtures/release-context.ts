@@ -46,6 +46,10 @@ export function releaseContext(
     liveBroadcasting: "X-Test-Live-Broadcasting",
     castPerforming: "X-Test-Cast",
     englishDefault: "X-Test-English",
+    personalCollections: null,
+    followNotices: null,
+    editorCustomization: null,
+    revisionNotes: null,
   } as const;
   return {
     environment: name,

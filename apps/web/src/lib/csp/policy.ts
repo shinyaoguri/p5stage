@@ -13,7 +13,8 @@
  *   自分のオリジンしか呼ばないので足さない。例外は、研究用の統計の受け口を足す作品ページ
  *   (#825) と、運営用の Web Analytics の送信先を足す `/` と `/explore` (#828 / ADR 0126)
  * - `script-src` のオリジン: 運営用の Web Analytics のビーコンの配信元 (#828)。読み込む
- *   ページだけで足す
+ *   ページだけで足す。`/edit` では、本人のスクリプトを読む `blob:` を足す (#491)。`blob:` の URL を
+ *   作れるのは既にスクリプトを動かせる者だけなので、HTML の差し込みからは使えない
  * - `frame-ancestors 'none'`: 本体を他所に埋め込ませない。`<meta>` では効かず、
  *   ヘッダーでだけ効くので、ヘッダーを仕上げるここに置く
  * - `script-src` の nonce: Cloudflare の JavaScript Detections が差し込むインライン
@@ -42,7 +43,7 @@ export interface CspRuntimeSources {
   assetsOrigin: string | null;
   /** `connect-src` に足すオリジン (cast の顔から呼ぶ本体 — #673)。 */
   connectSources?: readonly string[];
-  /** `script-src` に足すオリジン (Web Analytics のビーコンの配信元 — #828)。 */
+  /** `script-src` に足す読み込み元 (Web Analytics のビーコン — #828、`/edit` の `blob:` — #491)。 */
   scriptSources?: readonly string[];
   /** 応答ごとの nonce (base64)。 */
   nonce: string;

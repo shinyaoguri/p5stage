@@ -15,7 +15,6 @@ import {
 } from "@p5stage/shared";
 
 import { SKETCH_PARAM } from "../../lib/sketches/content";
-import { DRAFT_ID_PATTERN, DRAFT_PARAM } from "../../lib/sketches/reopen";
 import type { SketchDraft } from "../draft/draft";
 import type { DraftRequest } from "../draft/open-draft";
 import type { RunLane } from "./run-journal";
@@ -43,6 +42,12 @@ const t = editorMessages(pageLocale());
 /** 開き直すときに最初に見せるファイル。 */
 const PREFERRED_ACTIVE_FILE = "sketch.js";
 
+/** 保存前の新規の置き場の ID を載せる URL の欄 (ADR 0113 決定 1)。 */
+const DRAFT_PARAM = "draft";
+
+/** 置き場の ID として受け付ける形 (`crypto.randomUUID()` が振る形を含む)。 */
+const DRAFT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+
 export function sketchIdFromUrl(search: string): string | null {
   const id = new URLSearchParams(search).get(SKETCH_PARAM);
   return id === null || id === "" ? null : id;
@@ -60,6 +65,7 @@ export function showSketchIdInUrl(id: string): void {
   // 保存前の新規の印は外す。作品の置き場へ移ったので、もう指す先が無い (ADR 0113 決定 1)。
   url.searchParams.delete(DRAFT_PARAM);
   url.searchParams.delete(NEW_PARAM);
+  url.searchParams.delete(BACKSTAGE_PARAM);
   window.history.replaceState(null, "", url.href);
 }
 
@@ -88,6 +94,16 @@ const NEW_PARAM = "new";
  * `/edit` は書きかけを黙って戻す (閉じたタブの書きかけの受け皿 — ADR 0113 決定 5)。
  */
 export const NEW_SKETCH_PATH = `/edit?${NEW_PARAM}`;
+
+/** 保存前の新規が、エディタに当てる初めてのスケッチである印 (#491)。作品にすると外れる。 */
+const BACKSTAGE_PARAM = "backstage";
+
+/** エディタに当てる初めてのスケッチを書き始める URL。 */
+export const NEW_BACKSTAGE_PATH = `/edit?${NEW_PARAM}&${BACKSTAGE_PARAM}`;
+
+export function isNewBackstage(search: string): boolean {
+  return new URLSearchParams(search).has(BACKSTAGE_PARAM);
+}
 
 /**
  * URL が保存前の新規について何を求めているか (ADR 0113)。作品を指していれば (`?sketch=`)

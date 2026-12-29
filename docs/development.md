@@ -91,7 +91,8 @@ npx wrangler d1 migrations apply p5stage --local --cwd apps/web
 | `npm run measure:entry -- <入口>...` | 入口 (ページの `.astro` か `_astro/` のチャンク名) から静的な import で届く JS の、ファイルの数と gzip 後の大きさの和 (下記「入口からの静的依存の大きさ」) |
 | `npm run measure:d1` | D1 の版・素材参照台帳 (`gist_revisions`・`blob_refs`・`gist_blobs`・`gist_save_months`) の容量 (表と索引のページ) と、保存・古い版の片付けの書き込み行数を、現行のマイグレーションを当てた手元の SQLite で測る (#798 / ADR 0157)。素材 0・2・10 点、素材集合の再利用・差し替え、固定版あり・なしの組を、本体の保存と片付けのコードで流し、試作の形 (キー短縮・素材集合の共有) と並べる。既定は 200 作品 × 150 版で 2 分ほど。`-- --sketches <数> --versions <数> --days <数>` で大きさを、`-- --json` で機械が読む形を出す。本番の D1 には触らない (本番の容量の追い方は [operations.md](operations.md) の「D1 の容量」) |
 | `npm run perf` | /edit を開いてから打てるまで・補完が効き始めるまで・LCP を、絞り無しと 4G 相当の回線 (CDP で絞る) で測る。補完は入力可能になり次第、`createCan` を 1 文字 100ms で打ち、`createCanvas` が選ばれるまでを測る (#1038 案 A)。入力時間を含むので、間隔指定なしの旧結果とは分けて読む。`e2e/perf/result.json` の `completionInput` に条件を残す。回線別の観測回数 (k/N) と各回の値を併記し、中央値は観測できた回だけで出す (#985) |
-| `CLASSROOM=1 npx playwright test e2e/classroom.spec.ts --workers=1` | [授業の一斉閲覧とライブ更新](decisions/0122-classroom-public-reads.md) をローカルで計測し、通常利用者の応答と D1・R2 の読み取りを検証する |
+| `npm run measure:class` | 授業の一斉アクセス (一斉に開く・保存が届く・切れて繋ぎ直す・履歴を遡る) を、合成データだけの Worker に 50・100・500 人の順でかけて、応答時間・取り残し・D1 と R2 の読み取りを表にする (#801)。Cloudflare で測る手順と止まる条件は [operations.md](operations.md) の「授業の規模を測る」 |
+| `CLASSROOM=1 npx playwright test e2e/classroom.spec.ts --workers=1` | [授業の一斉閲覧とライブ更新](decisions/0122-classroom-public-reads.md) をローカルで計測し、通常利用者の応答と D1・R2 の読み取り、購読が上限 (1,000) まで埋まったときの作者と閲覧者の動きを検証する |
 
 エディタ (http://localhost:4321/edit) を触るときは両方を起動する
 (本体の iframe が実行環境を読み込む)。実行環境はブラウザ側のコード (`apps/preview/client/`)
@@ -328,14 +329,22 @@ runner だけ。#477)。`CI=1` が止めるのは、立っているサーバの�
 | `npm run test:e2e -- --grep 別オリジン` | 名前で絞る |
 | `npm run test:e2e:ui` | UI モード (対話的に選んで実行・トレース閲覧) |
 
-CI は通常の E2E を独立した 16 台に件数で均等に分ける (#836)。手元で各台の担当を再現するには
-`npm run test:e2e -- --shard=1/16` の分子を 1〜16 に替える。1 台が落ちても残りの台は最後まで回す。
+CI は通常の E2E を独立した 16 台に件数で均等に分ける (#836)。Playwright の `--shard` は並びを端から切り、
+重いテストが 1 台に集まるので、同じ並びを 1 件ずつ順番に配る (`scripts/e2e-shard.ts`。#1502)。別々の台へ
+分かれるので、テストどうしの順番に頼らない (`mode: "serial"` は使えない。書くと CI が落ちる)。
+1 台が落ちても残りの台は最後まで回す。手元で各台の担当を再現するには、次の `1/16` の分子を 1〜16 に替える。
+
+```bash
+node scripts/e2e-shard.ts 1/16 > shard.txt && npm run test:e2e -- --test-list=shard.txt
+```
+
 PR の画面の証跡は `shots` ジョブが並行して撮り、結果を PR に貼る。マージの判定は撮影を待たない。
 
 画像の置き場の Gyazo は、API の全リクエストの合計が [1 日 12,500 回まで](https://gyazo.com/api/docs/errors)。
 枠を新しい画像に使うため、直近の PR に貼ったものと 1 バイトも違わない画像は上げ直さず、その URL を貼る
-(`scripts/share-shots.ts`。#1418)。撮影のたびに変わるもの (時刻・乱数・動いている途中のコマ) が写る場面は
-毎回上げ直しになるので、場面を足すときは止まった姿を撮れないかを先に考える。上限に達した回は、貼れなかった枚数を
+(`scripts/share-shots.ts`。#1418)。撮影のたびに変わるものが写る場面は毎回上げ直しになるので、場面は
+`e2e/screenshots/steady.ts` の `test` で書く。画面に出る時刻と乱数を固定し、p5.js の作品を決まったコマで止める
+(動きを録る場面では止めない。#1544)。**証跡に写る日時は実際の時刻ではない。**上限に達した回は、貼れなかった枚数を
 コメントに出し、画像を artifact `shots` (7 日) に残す。上げた回数と使い回した枚数はステップのログに出る。
 
 CI では `retries: 1` で 1 回だけ再試行する。再試行で通ったテスト (揺れ) と落ちたテストは、e2e ジョブの

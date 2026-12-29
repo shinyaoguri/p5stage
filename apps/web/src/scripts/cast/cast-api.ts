@@ -3,6 +3,7 @@
 import type { AssetUrls, SketchFiles } from "@p5stage/shared";
 
 import type {
+  KeptMapping,
   MappingInput,
   MappingSummary,
   StoredMapping,
@@ -20,6 +21,7 @@ import { isSketchId } from "../../lib/sketches/id";
 import type { Sketch } from "../../lib/sketches/sketch";
 import { fitsKeepalive } from "../autosave/save-request";
 import { apiMessage, pageLocale } from "../ui/page-locale";
+import type { Notice } from "./stage-notice";
 
 export type { CastWork };
 
@@ -91,7 +93,7 @@ function refusalOf(status: number, body: unknown): Refusal {
 }
 
 /** 答えを待つ上限。回線が半端に切れると、エラーも返らずに待ち続ける (#835)。 */
-const API_TIMEOUT_MS = 20_000;
+export const API_TIMEOUT_MS = 20_000;
 
 const collectionQuery = (from: string | null): string =>
   from === null ? "" : `?${COLLECTION_PARAM}=${encodeURIComponent(from)}`;
@@ -186,10 +188,33 @@ export class CastApi {
     return this.#send("POST", path, input);
   }
 
+  /** 上演していることを、ステージのページに出す (#1508)。`notice` が null なら下げる。 */
+  notePerformance(
+    stage: string,
+    notice: Pick<Notice, "work" | "mapping"> | null
+  ): Promise<Answer<unknown>> {
+    const path = `/api/cast/performances?stage=${encodeURIComponent(stage)}`;
+    return this.#call(path, {
+      method: notice === null ? "DELETE" : "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(notice ?? {}),
+      // 窓を閉じるときにも届くようにする。
+      keepalive: true,
+    });
+  }
+
   mapping(id: string, signal?: AbortSignal): Promise<Answer<StoredMapping>> {
     return this.#call(`/api/cast/mappings/${encodeURIComponent(id)}`, {
       signal,
     });
+  }
+
+  /** 前の状態に戻すための控え。新しい順。 */
+  async keptMappings(id: string): Promise<Answer<readonly KeptMapping[]>> {
+    const answer = await this.#call<{ versions: KeptMapping[] }>(
+      `/api/cast/mappings/${encodeURIComponent(id)}/versions`
+    );
+    return answer.ok ? { ok: true, value: answer.value.versions } : answer;
   }
 
   createMapping(
@@ -235,7 +260,8 @@ export class CastApi {
           ...(init.signal ? [init.signal] : []),
         ]),
       });
-      const body: unknown = await response.json();
+      const body: unknown =
+        response.status === 204 ? null : await response.json();
       return response.ok
         ? { ok: true, value: body as T }
         : { ok: false, refusal: refusalOf(response.status, body) };

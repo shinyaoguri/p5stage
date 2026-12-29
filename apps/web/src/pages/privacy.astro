@@ -31,8 +31,7 @@
  * - p5.js の読み込み元: `packages/shared/src/defaults.ts` (`P5_CDN_URL`)
  * - 研究用の統計: ADR 0126・`components/ResearchStatsSection.astro`
  * - 作業中だけの画像: ADR 0144・`lib/live/live-frame.ts` (期限)・`lib/live/live-frame-store.ts` (掃除)
- * - 過程の静止画: ADR 0156 の追記 (#1040・#1042)・`lib/sketches/stills.ts`・`lib/sketches/stills-store.ts`・
- *   `scripts/sketch/still-sender.ts` (カメラ・マイクを使った実行の分は送らない)
+ * - 過程の静止画: ADR 1553 (撮るのをやめた。残りは `lib/sketches/purge.ts` が作品と一緒に消す)
  */
 import OriginalLanguage from "../components/legal/OriginalLanguage.astro";
 import PrivacyEn from "../components/legal/PrivacyEn.astro";
