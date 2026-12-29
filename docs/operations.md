@@ -312,7 +312,8 @@ Cloudflare のボット対策が Actions からの接続を止めるため (#120
 **配信する。**
 
 1. Dev で確かめた版の SHA を `https://dev.p5stage.org/api/revision` で控える
-2. Actions → Deploy Beta → Run workflow でブランチ `main` を選び、控えた SHA を入れる。空なら、いま Dev に出ている版になる
+2. Actions → Deploy Beta → Run workflow でブランチ `main` を選び、控えた SHA を入れる。入れた SHA が、Actions の一覧で
+   run の題になる。空なら、いま Dev に出ている版になる (題に版は出ないので、Summary の先頭で見る)
 3. run の Summary で、対象の SHA・本番と Beta の現行版との差分・本番の D1 に当たる移行を確かめる
 4. Review deployments で `beta` を承認する。巻き戻せる時点が Summary に残り、移行 → preview → web まで進む
 

@@ -210,7 +210,7 @@ function writePlan(
     );
   summary([
     operation === "bootstrap" ? "## Beta を開設" : "## Beta へ配信",
-    `対象: [\`${sha}\`](${url}/commit/${sha})`,
+    `対象: **${git(["log", "-1", "--format=%s", sha]).stdout.trim()}** [\`${sha}\`](${url}/commit/${sha})`,
     ...(beta === null
       ? []
       : [`[Beta の現行版との差分](${url}/compare/${beta}...${sha})`]),
