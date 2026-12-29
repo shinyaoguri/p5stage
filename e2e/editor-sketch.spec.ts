@@ -19,12 +19,12 @@ import {
   answerConfirm,
   confirmDialog,
   expectGeneration,
-  fileTab,
   login,
   openAccountMenu,
   openEditor,
   openFile,
   openInspector,
+  openSettingsFile,
   replaceEditorContent,
   saveNewSketch,
   startFreshSketch,
@@ -50,14 +50,9 @@ async function enter(page: Page): Promise<string> {
   return name;
 }
 
-/** 入口から backstage を作り、作品にする。作品 ID を返す。 */
+/** 設定のパネルから backstage を作り、作品にする。作品 ID を返す。 */
 async function makeBackstage(page: Page): Promise<string> {
-  await openInspector(page, "view");
-  await page.locator("#backstage-open").click();
-  await expect(fileTab(page, "editor.css")).toHaveAttribute(
-    "aria-selected",
-    "true"
-  );
+  await openSettingsFile(page, "editor.css");
   await expectGeneration(page, 1);
   await replaceEditorContent(page, CSS);
   await openFile(page, "editor.js");
@@ -102,8 +97,7 @@ test.describe("作品に書いた CSS とスクリプトをエディタに当て
     await expect(banner(page)).toBeHidden();
 
     // 入口は、いまの backstage を開く。
-    await openInspector(page, "view");
-    await page.locator("#backstage-open").click();
+    await openSettingsFile(page, "editor.js");
     await expect(page).toHaveURL(new RegExp(`sketch=${id}`));
 
     // 別の端末では CSS だけが効き、動かさないと答えると、もう尋ねられない。
@@ -175,7 +169,8 @@ test.describe("作品に書いた CSS とスクリプトをエディタに当て
     await openEditor(page);
     await openInspector(page, "view");
     await expect(page.locator("#more-settings")).toBeVisible();
-    await expect(page.locator("#backstage-open")).toHaveCount(0);
+    await expect(page.locator("[data-settings-file]")).toHaveCount(0);
+    await expect(page.locator(".setting-origin:visible")).toHaveCount(0);
     await expect(page.locator("#backstage")).toHaveCount(0);
     const headers = { "X-Test-Environment": "production" };
     const edit = await page.request.get("/edit", { headers });

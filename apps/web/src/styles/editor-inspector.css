@@ -208,6 +208,9 @@ html[data-layout="split"] #editor-root {
   color: var(--muted);
   font-size: var(--text-label);
 }
+.inspect-fields .setting-origin {
+  grid-column: 2;
+}
 .inspect-fields > .inspect-check {
   grid-template-columns: auto minmax(0, 1fr);
   color: var(--fg);

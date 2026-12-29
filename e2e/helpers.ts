@@ -1071,6 +1071,17 @@ export async function openSettings(page: Page): Promise<void> {
   await expect(settingsDrawer(page)).toBeVisible();
 }
 
+/** 設定のパネルの下から、設定のファイルを開く (#1585)。 */
+export async function openSettingsFile(
+  page: Page,
+  name: "editor.json" | "editor.css" | "editor.js"
+): Promise<void> {
+  await openSettings(page);
+  await settingsDrawer(page).locator(`[data-settings-file="${name}"]`).click();
+  await expect(fileTab(page, name)).toHaveAttribute("aria-selected", "true");
+  await expect(settingsDrawer(page)).toBeHidden();
+}
+
 /** 右のパネルのアセットのタブ。 */
 export const assetsDrawer = (page: Page): Locator =>
   page.locator("#assets-panel-body");

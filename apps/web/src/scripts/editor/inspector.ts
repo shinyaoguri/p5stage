@@ -3,8 +3,13 @@ import { editorMessages } from "../../lib/i18n/editor";
 import { pageLocale } from "../ui/page-locale";
 import { EditorTools, type ToolTab } from "./editor-tools";
 import type { CodeView } from "../../lib/sketches/view-mode";
-import type { EditorSettings } from "../settings/definitions";
-import { withSetting } from "../settings/settings";
+import type { SettingKey } from "../settings/definitions";
+import type { SettingScope } from "../settings/setting-layers";
+import {
+  OriginMark,
+  ScopeSwitch,
+  type SettingsView,
+} from "../settings/setting-scope-view";
 import {
   isMac,
   shortcutLabel,
@@ -27,9 +32,12 @@ type Tab = "work" | "view" | "assets" | "reference" | "readme";
 type Section = "work" | "assets" | "share";
 
 export interface InspectorOptions {
-  readonly settings: EditorSettings;
+  readonly settings: SettingsView;
   readonly view: CodeView;
-  onChange(next: EditorSettings): void;
+  onChange(key: SettingKey, value: unknown): void;
+  /** 印の × を押した。 */
+  onClear(key: SettingKey): void;
+  onScope(scope: SettingScope): void;
   onSelectView(next: CodeView): void;
   /** 開いているファイルを整形する。 */
   onFormat(): void;
@@ -66,14 +74,30 @@ export class Inspector {
     art: find("#view-art"),
   };
   readonly #format = find<HTMLButtonElement>("#format-code");
-  #settings: EditorSettings;
+  readonly #scope: ScopeSwitch;
+  readonly #origins = new Map<SettingKey, OriginMark>();
   #view: CodeView;
 
   #beforeReveal: () => void = () => {};
   constructor(options: InspectorOptions) {
     const { onChange: change, onSelectView: select } = options;
-    this.#settings = options.settings;
     this.#view = options.view;
+    this.#scope = new ScopeSwitch((scope) => options.onScope(scope));
+    find("#view-mode-controls").insertAdjacentElement(
+      "afterend",
+      this.#scope.element
+    );
+    for (const row of document.querySelectorAll<HTMLElement>(
+      "#view-settings [data-setting-key]"
+    )) {
+      const key = row.dataset.settingKey as SettingKey;
+      const origin = new OriginMark(row.dataset.settingName ?? "", () => {
+        row.querySelector<HTMLElement>("input, select")?.focus();
+        options.onClear(key);
+      });
+      row.appendChild(origin.element);
+      this.#origins.set(key, origin);
+    }
     const tab = (
       key: Tab,
       body: string,
@@ -114,7 +138,7 @@ export class Inspector {
     this.#font.addEventListener("change", () => {
       if (this.#font.value !== "") {
         this.#deviceFontRow.hidden = true;
-        change(withSetting(this.#settings, "fontFamily", this.#font.value));
+        change("fontFamily", this.#font.value);
         return;
       }
       // 端末の書体は、名前を打つまで今の書体のままにする。
@@ -124,8 +148,7 @@ export class Inspector {
     });
     this.#deviceFont.addEventListener("change", () => {
       const family = this.#deviceFont.value.trim();
-      if (family !== "")
-        change(withSetting(this.#settings, "fontFamily", family));
+      if (family !== "") change("fontFamily", family);
     });
     this.#format.addEventListener("click", () => {
       if (this.#format.getAttribute("aria-disabled") !== "true")
@@ -133,17 +156,15 @@ export class Inspector {
     });
     this.#setupShortcuts();
     this.#adapt.addEventListener("change", () =>
-      change(withSetting(this.#settings, "adaptTextColor", this.#adapt.checked))
+      change("adaptTextColor", this.#adapt.checked)
     );
     for (const { input, number, key } of this.#sliders) {
-      input.addEventListener("input", () =>
-        change(withSetting(this.#settings, key, input.valueAsNumber))
-      );
+      input.addEventListener("input", () => change(key, input.valueAsNumber));
       number.addEventListener("change", () => {
         // range に任せて範囲と刻みを揃える。消した場合は直前の値に戻す。
         if (number.value !== "") input.value = number.value;
         number.value = input.value;
-        change(withSetting(this.#settings, key, input.valueAsNumber));
+        change(key, input.valueAsNumber);
       });
     }
     this.sync(options.settings, options.view);
@@ -226,9 +247,15 @@ export class Inspector {
     if (window.matchMedia("(width <= 540px)").matches) this.#tools.hide();
   }
 
-  sync(settings: EditorSettings, view: CodeView): void {
+  sync(
+    { values: settings, scope, origin }: SettingsView,
+    view: CodeView
+  ): void {
     this.#view = view;
-    this.#settings = settings;
+    this.#scope.show(scope);
+    // ここは画面が狭いので、印はこのスケッチで決めた項目にだけ出す。
+    for (const [key, mark] of this.#origins)
+      mark.show(origin?.(key) === "sketch" ? "sketch" : undefined);
     const current = !view.code ? "art" : view.split ? "split" : "overlay";
     for (const [key, button] of Object.entries(this.#views)) {
       button.setAttribute("aria-pressed", String(key === current));

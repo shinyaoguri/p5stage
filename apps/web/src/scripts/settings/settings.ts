@@ -39,37 +39,37 @@ const LEGACY_FONT_FAMILIES = new Set([
 const LEGACY_TEXT_SHADOW_BLUR = 3;
 
 /**
- * 値 1 つを扱える形に直す。判断できない値は定義の既定へ倒す。
+ * 値 1 つを扱える形に直す。判断できない値は undefined。
  *
  * 数値は範囲外でも捨てずに丸める。スライダーの範囲を後から狭めたときに、
  * 前の設定が丸ごと既定へ戻ると「触っていないのに見た目が変わった」になる。
  */
-function sanitizeValue(
+export function acceptValue(
   def: SettingDef,
   value: unknown
-): number | boolean | string {
+): number | boolean | string | undefined {
   switch (def.kind) {
     case "number":
       return typeof value === "number" && Number.isFinite(value)
         ? Math.min(def.max, Math.max(def.min, value))
-        : def.default;
+        : undefined;
     case "boolean":
-      return typeof value === "boolean" ? value : def.default;
+      return typeof value === "boolean" ? value : undefined;
     case "enum":
       return typeof value === "string" &&
         def.options.some((option) => option.value === value)
         ? value
-        : def.default;
+        : undefined;
     case "color":
       return typeof value === "string" && HEX_COLOR.test(value)
         ? value.toLowerCase()
-        : def.default;
+        : undefined;
     case "text": {
-      if (typeof value !== "string") return def.default;
+      if (typeof value !== "string") return undefined;
       const trimmed = value.trim();
       return trimmed !== "" && trimmed.length <= MAX_TEXT_LENGTH
         ? trimmed
-        : def.default;
+        : undefined;
     }
   }
 }
@@ -89,7 +89,7 @@ export function sanitizeSettings(input: unknown): EditorSettings {
 
   const result: Record<string, number | boolean | string> = {};
   for (const [key, def] of Object.entries(SETTING_DEFS)) {
-    result[key] = sanitizeValue(def, source[key]);
+    result[key] = acceptValue(def, source[key]) ?? def.default;
   }
   // 前の既定のまま置かれている書体は、今の既定へ引き継ぐ (上の表を参照)。
   if (LEGACY_FONT_FAMILIES.has(String(result.fontFamily))) {
@@ -108,6 +108,17 @@ export function sanitizeSettings(input: unknown): EditorSettings {
 
 /** 既定の設定。定義テーブルから作るので、既定値の二重管理は生まれない。 */
 export const DEFAULT_SETTINGS: EditorSettings = sanitizeSettings({});
+
+/** 画面の大きさで決めるもの。揃えずに端末ごとに残し、`editor.json` にも書かない。 */
+const DEVICE_KEYS: ReadonlySet<SettingKey> = new Set<SettingKey>([
+  "layout",
+  "splitRatio",
+]);
+
+/** アカウントで揃える項目。backstage の `editor.json` に書けるものと同じ。 */
+export const SYNCED_KEYS: readonly SettingKey[] = (
+  Object.keys(DEFAULT_SETTINGS) as SettingKey[]
+).filter((key) => !DEVICE_KEYS.has(key));
 
 /** 1 項目だけ差し替えた設定を返す (設定は読み取り専用で持ち回る)。 */
 export function withSetting<K extends SettingKey>(

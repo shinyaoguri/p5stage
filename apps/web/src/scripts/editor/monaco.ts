@@ -28,7 +28,7 @@ import "monaco-editor/languages/definitions/typescript/register";
 // JSON は言語定義が独立しておらず、この register が言語ごと登録する。
 import "monaco-editor/languages/features/css/register";
 import "monaco-editor/languages/features/html/register";
-import "monaco-editor/languages/features/json/register";
+export { jsonDefaults } from "monaco-editor/languages/features/json/register";
 export {
   getJavaScriptWorker,
   javascriptDefaults,

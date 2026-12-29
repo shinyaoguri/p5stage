@@ -249,7 +249,11 @@ const views = [
         {sliders.map(([key, label, unit]) => {
           const { min, max, step } = SETTING_DEFS[key];
           return (
-            <div class="inspect-ruler">
+            <div
+              class="inspect-ruler"
+              data-setting-key={key}
+              data-setting-name={label}
+            >
               {label}
               <input
                 type="number"
@@ -275,11 +279,15 @@ const views = [
           );
         })}
       </div>
-      <label class="inspect-check">
+      <label
+        class="inspect-check"
+        data-setting-key="adaptTextColor"
+        data-setting-name={SETTING_DEFS.adaptTextColor.label[locale]}
+      >
         <input type="checkbox" id="inspect-adapt-color" />
         {SETTING_DEFS.adaptTextColor.label[locale]}
       </label>
-      <label>
+      <label data-setting-key="fontFamily" data-setting-name={t.font}>
         {t.font}
         <select id="inspect-font">
           <option value={SETTING_DEFS.fontFamily.default}>
@@ -312,12 +320,6 @@ const views = [
           <span class="menu-item-label">{t.moreSettings}</span>
           <span aria-hidden="true">›</span>
         </button>
-        {customizable && (
-          <button type="button" class="menu-item" id="backstage-open">
-            <span class="menu-item-label">{t.backstage}</span>
-            <span aria-hidden="true">›</span>
-          </button>
-        )}
         <button type="button" class="menu-item" id="format-code">
           <span class="menu-item-label">{t.formatCode}</span>
           <kbd data-shortcut="format"></kbd>

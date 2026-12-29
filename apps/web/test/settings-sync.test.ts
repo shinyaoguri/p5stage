@@ -19,6 +19,7 @@ import type { EditorSettings } from "../src/scripts/settings/definitions";
 import { DEFAULT_SETTINGS } from "../src/scripts/settings/settings";
 import type { RescueStorage } from "../src/scripts/settings/settings-store";
 import {
+  restoreSettings,
   SettingsSync,
   UNSENT_KEY,
 } from "../src/scripts/settings/settings-sync";
@@ -251,5 +252,52 @@ describe("アカウントに置く形", () => {
     expect(
       JSON.stringify(await loadAccountSettings(db, AUTHOR)).length
     ).toBeLessThanOrEqual(MAX_ACCOUNT_SETTINGS_LENGTH);
+  });
+});
+
+describe("backstage の editor.json とつなぐ (#1585)", () => {
+  it("つないだ作品を、設定と一緒にほかの端末へ伝える", async () => {
+    const first = device({ fontSize: 24 });
+    expect(first.sync?.linkedId).toBeUndefined();
+    await first.open();
+    expect(first.sync.linkedId).toBeNull();
+    first.online = false;
+    first.sync.link("mine");
+    await first.settle();
+    // 届かなかった分は、次に送るときに一緒に送る。
+    first.online = true;
+    first.change({ lineHeight: 2 });
+    await first.settle();
+    const second = device();
+    await second.open();
+    expect(second.sync.linkedId).toBe("mine");
+    expect(second.settings).toMatchObject({ fontSize: 24, lineHeight: 2 });
+  });
+
+  it("古い版に戻すと、つないだ作品のときだけ設定も戻る", async () => {
+    const editor = device({ fontSize: 24, folding: true });
+    await editor.open();
+    editor.sync.link("mine");
+    await editor.settle();
+    const restore = (id: string, file?: string) =>
+      restoreSettings(
+        id,
+        file,
+        async () => ({
+          userId: AUTHOR,
+          settings: await loadAccountSettings(db, AUTHOR),
+        }),
+        async (patch) => patchAccountSettings(db, AUTHOR, patch as never)
+      );
+    const before = await loadAccountSettings(db, AUTHOR);
+    await restore("another", '{ "fontSize": 30 }');
+    await restore("mine");
+    await restore("mine", '{ "fontSize": ');
+    expect(await loadAccountSettings(db, AUTHOR)).toEqual(before);
+    await restore("mine", '{ "fontSize": 30 }');
+    expect(await loadAccountSettings(db, AUTHOR)).toEqual({
+      backstage: "mine",
+      fontSize: 30,
+    });
   });
 });
