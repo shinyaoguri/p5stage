@@ -5,6 +5,7 @@
  * ブランチにあるので、トークンは要らない。
  */
 import { loopbackOrigin } from "../http/loopback-origin";
+import { readPhases, type Phases } from "./features";
 
 const RAW_ORIGIN = "https://raw.githubusercontent.com";
 /** データの場所。E2E の偽 GitHub も同じパスで返す。 */
@@ -31,7 +32,7 @@ export interface Change {
 }
 
 /** 環境ごとの値。`waiting` は、その環境を待っている変更 (1 つ手前には出ている)。古い順。 */
-interface PerEnvironment<T> {
+export interface PerEnvironment<T> {
   readonly production: T;
   readonly beta: T;
   readonly dev: T;
@@ -41,6 +42,8 @@ export interface Deployments {
   readonly updatedAt: number;
   readonly deployedAt: PerEnvironment<number>;
   readonly waiting: PerEnvironment<readonly Change[]>;
+  /** 各環境に出ている版の、機能の段階 (#1597)。記録に無ければ null。 */
+  readonly phases: PerEnvironment<Phases> | null;
 }
 
 type Fields = Record<string, unknown>;
@@ -75,9 +78,17 @@ function readChanges(value: unknown): Change[] {
   });
 }
 
+/** 読めない段階があれば、誤った表を出さないよう null。ほかの表示は続ける。 */
+function readTables(tables: Fields): PerEnvironment<Phases> | null {
+  const production = readPhases(tables.production);
+  const beta = readPhases(tables.beta);
+  const dev = readPhases(tables.dev);
+  return production && beta && dev ? { production, beta, dev } : null;
+}
+
 /** 形が違えば投げる。 */
 export function parseDeployments(value: unknown): Deployments {
-  const { updatedAt, deployedAt, waiting } = fields(value);
+  const { updatedAt, deployedAt, waiting, phases } = fields(value);
   const at = fields(deployedAt);
   const lists = fields(waiting);
   return {
@@ -92,6 +103,7 @@ export function parseDeployments(value: unknown): Deployments {
       beta: readChanges(lists.beta),
       dev: readChanges(lists.dev),
     },
+    phases: readTables(fields(phases)),
   };
 }
 

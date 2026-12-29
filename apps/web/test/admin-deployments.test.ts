@@ -7,6 +7,7 @@ import {
   trackLayout,
   type Change,
 } from "../src/lib/admin/deployments";
+import { featureRows, type Phases } from "../src/lib/admin/features";
 
 const change = (number: number) => ({
   kind: "feature",
@@ -47,6 +48,81 @@ describe("parseDeployments", () => {
     ]) {
       expect(() => parseDeployments(broken)).toThrow();
     }
+  });
+});
+
+describe("機能の段階 (#1597)", () => {
+  const phasesOf = (phases: unknown) =>
+    parseDeployments({ ...data(0, 0), phases }).phases;
+
+  it("記録に無い・知らない段階が混ざるときは、段階だけを読まない", () => {
+    const table = { stageViewing: "beta" };
+    const all = { production: table, beta: table, dev: table };
+    expect(phasesOf(all)).toEqual(all);
+    for (const broken of [
+      undefined,
+      { production: table, beta: table },
+      { ...all, dev: {} },
+      { ...all, dev: { stageViewing: "canary" } },
+    ]) {
+      expect(phasesOf(broken)).toBeNull();
+    }
+  });
+
+  /** 使える ○・使えない ×。変わる予定があれば、それまでの回数を付ける。本番・Beta・Dev の順。 */
+  const rows = (production: Phases, beta = production, dev = beta) =>
+    Object.fromEntries(
+      featureRows({ production, beta, dev }).map(({ name, cells }) => [
+        name,
+        [cells.production, cells.beta, cells.dev]
+          .map((c) => `${c.usable ? "○" : "×"}${c.changesIn ?? ""}`)
+          .join(" "),
+      ])
+    );
+
+  it("同じ版でも、環境ごとの違いが出る", () => {
+    expect(
+      rows({
+        castPerforming: "beta",
+        revisionNotes: "dev",
+        englishDefault: "production",
+      })
+    ).toEqual({ 英語の画面: "○ ○ ○", Cast: "× ○ ○", 版のメモ: "× × ○" });
+  });
+
+  it("まだ配っていない段階の変更は、今の列を変えず、何回先で変わるかを出す", () => {
+    const now = { castPerforming: "beta" } as const;
+    const next = { castPerforming: "production" } as const;
+    expect(rows(now, now, next)).toEqual({ Cast: "×2 ○ ○" });
+    expect(rows(now, next, next)).toEqual({ Cast: "×1 ○ ○" });
+    // 段階を戻すとき。
+    expect(rows(next, next, { castPerforming: "dev" })).toEqual({
+      Cast: "○2 ○1 ○",
+    });
+  });
+
+  it("先の版にだけある機能は、まだ使えない。段階を外した機能は、どこでも使える", () => {
+    const base = { englishDefault: "production" } as const;
+    expect(rows(base, base, { ...base, castPerforming: "beta" }).Cast).toBe(
+      "× ×1 ○"
+    );
+    expect(rows({ ...base, castPerforming: "beta" }, base).Cast).toBe("×1 ○ ○");
+  });
+
+  it("同じ名前の機能は、違いが無ければ 1 行、あれば分ける", () => {
+    expect(rows({ stageViewing: "beta", stageEditing: "beta" })).toEqual({
+      ステージ: "× ○ ○",
+    });
+    expect(rows({ stageViewing: "production", stageEditing: "beta" })).toEqual({
+      "ステージ (見る)": "○ ○ ○",
+      "ステージ (作る)": "× ○ ○",
+    });
+  });
+
+  it("この版の知らない機能は、識別子のまま最後に出す", () => {
+    expect(Object.keys(rows({ later: "dev", castPerforming: "beta" }))).toEqual(
+      ["Cast", "later"]
+    );
   });
 });
 

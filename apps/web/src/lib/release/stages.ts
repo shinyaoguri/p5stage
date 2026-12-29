@@ -40,3 +40,20 @@ export function phaseOf(feature: Feature): Environment {
 export function isFeature(name: string): name is Feature {
   return Object.hasOwn(stages, name);
 }
+
+/** その段階の機能を、この環境で提供しているか。 */
+export function offered(
+  environment: Environment | "local",
+  phase: Environment
+): boolean {
+  switch (phase) {
+    case "dev":
+      return environment === "dev" || environment === "local";
+    case "beta":
+      return environment !== "production";
+    case "production":
+      return true;
+    default:
+      return false;
+  }
+}

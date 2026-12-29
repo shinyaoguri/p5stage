@@ -157,6 +157,26 @@ test("配信の状況に、環境の差と次に出る変更が並ぶ (#1280)", 
     page.locator("[data-next='beta']").getByRole("listitem")
   ).toHaveCount(2);
 
+  // 使える機能の表。版の差とは別に、段階の違いが出る (#1597)。
+  const row = (name: string) =>
+    page.getByRole("row", { name }).getByRole("cell");
+  await expect(row("スケッチを書いて共有する")).toHaveText([
+    "使える",
+    "使える",
+    "使える",
+  ]);
+  await expect(row("ステージ")).toHaveText(["使えない", "使える", "使える"]);
+  await expect(row("スタジオ")).toHaveText([
+    "使えない。次に使える",
+    "使える",
+    "使える",
+  ]);
+  await expect(row("ライブ")).toHaveText([
+    "使えない。次の次に使える",
+    "使える",
+    "使える",
+  ]);
+
   // 狭い画面では、線を縦に引き直して横にはみ出さない。
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".track")).toBeHidden();

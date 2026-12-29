@@ -13,8 +13,7 @@ import { workerEnvironment } from "../http/edge-cache";
 import { webEnvironment } from "../http/environment";
 import type { Locale } from "../i18n/locale";
 import { sketchMessages } from "../i18n/sketch";
-import { offered } from "./access";
-import { isFeature, phaseOf } from "./stages";
+import { isFeature, offered, phaseOf } from "./stages";
 
 /** 印の付いた中身を、この版で扱えるか。知らない名前は扱えない側に倒す。 */
 export function featureOffered(required: string | null): boolean {
