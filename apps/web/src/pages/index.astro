@@ -133,7 +133,7 @@ if (webAnalyticsToken !== null) Astro.locals.webAnalytics = true;
 
 <SiteLayout
   title={t.title}
-  description={t.description}
+  description={showLive ? t.description : t.descriptionWithoutLive}
   canonical={canonicalUrl}
 >
   <main>

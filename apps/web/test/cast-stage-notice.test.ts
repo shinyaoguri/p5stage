@@ -3,6 +3,7 @@
 import { environmentOrigins } from "@p5stage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as phases from "../src/lib/release/stages";
 import { NOTICE_LEASE_MS } from "../src/lib/stages/performance-notice";
 import { listPerformances } from "../src/lib/stages/performances";
 import { DELETE, PUT } from "../src/pages/api/cast/performances";
@@ -118,8 +119,11 @@ describe("ステージのページに出る範囲", () => {
          ('HiddenSketch0001',${GUEST},'下見','unlisted','r','r',1,1);`
     );
     Object.assign(env, environmentOrigins("production"), { DB: asD1(sql) });
+    // Cast を提供している環境の応答を見る。今の段階は `release-access.test.ts` が固定する。
+    vi.spyOn(phases, "phaseOf").mockReturnValue("production");
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
     sql.close();
     for (const key of Object.keys(env)) delete env[key];

@@ -9,6 +9,7 @@ import { environmentOrigins } from "@p5stage/shared";
 import type { APIRoute } from "astro";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as phases from "../src/lib/release/stages";
 import { revisionKey } from "../src/lib/sketches/revision-store";
 import {
   lessonFromUrl,
@@ -55,6 +56,8 @@ let sql: ReturnType<typeof migratedSqlite>;
 let bucket: Map<string, string>;
 
 beforeEach(() => {
+  // 提供している環境の応答を見る。今の段階は `release-access.test.ts` が固定する (#1168)。
+  vi.spyOn(phases, "phaseOf").mockReturnValue("production");
   viewer = MEMBER;
   sql = migratedSqlite();
   bucket = new Map();

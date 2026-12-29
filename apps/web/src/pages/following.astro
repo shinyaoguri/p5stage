@@ -9,7 +9,6 @@ import { env } from "cloudflare:workers";
 
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { noticeMessages } from "../lib/i18n/notices";
-import { canUseOperation } from "../lib/release/access";
 import { currentSession } from "../lib/session/context";
 import { userPath } from "../lib/sketches/content";
 import { listFollowing } from "../lib/users/follows";
@@ -21,7 +20,7 @@ const t = noticeMessages(Astro.locals.locale);
 
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
-if (!canUseOperation(Astro.request, null, { kind: "notice.view" })) {
+if (Astro.locals.hideNotices) {
   return new Response(null, {
     status: 404,
     headers: { "Cache-Control": "no-store" },

@@ -564,6 +564,7 @@ function scenes(): void {
     await page.setExtraHTTPHeaders({
       "X-Test-Environment": "production",
       "X-Test-Hosting": "beta",
+      "X-Test-Others": "production",
     });
     await page.reload();
     await formsReady(page);

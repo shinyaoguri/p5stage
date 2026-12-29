@@ -2321,6 +2321,7 @@ test("模型が静止している間は WebGL の描画を止め、視点を変�
 const production = {
   "X-Test-Environment": "production",
   "X-Test-Editing": "beta",
+  "X-Test-Others": "production",
 };
 test("先行公開の制作を環境ごとに判定し、本番の作者には閲覧と退避を残す", async ({
   page,
@@ -2342,6 +2343,7 @@ test("先行公開の制作を環境ごとに判定し、本番の作者には�
     const policy = {
       "X-Test-Environment": environment,
       "X-Test-Editing": editing,
+      "X-Test-Others": "production",
     };
     await page.setExtraHTTPHeaders(policy);
     const response = await page.goto("/stages");

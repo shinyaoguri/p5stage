@@ -33,6 +33,7 @@ const SAVED_PUBLIC: ShareState = {
   studioAuto: false,
   liveReleased: true,
   studioReleased: true,
+  liveHidden: false,
   saved: true,
 };
 

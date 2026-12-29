@@ -8,12 +8,15 @@
 
 import { jsonError } from "../http/api";
 import { workerEnvironment } from "../http/edge-cache";
+import { phaseOf, type Feature } from "./stages";
 
 /**
  * - `anywhere` … Beta でも受け付ける。元に戻せるか、足す・書き換えるだけの操作
  * - `production` … 本番でだけ受け付ける。消すと同じ画面からは元に戻せない操作
+ * - 機能の名前 … `production` と同じ操作だが、その機能がまだ本番に無いあいだは Beta で受け付ける。
+ *   断ると、どこからも消せなくなる (#1168)
  */
-type WritePlace = "anywhere" | "production";
+type WritePlace = "anywhere" | "production" | Feature;
 
 /** キーは `<メソッド> <Astro の経路>`。いいねを外す・結果を伏せる・外した人を戻すは、元に戻せる。 */
 export const API_WRITES: Readonly<Record<string, WritePlace>> = {
@@ -33,7 +36,7 @@ export const API_WRITES: Readonly<Record<string, WritePlace>> = {
   "DELETE /api/cast/performances": "anywhere",
   "POST /api/cast/works/[id]/perform": "anywhere",
   "POST /api/collections": "anywhere",
-  "DELETE /api/collections/[id]": "production",
+  "DELETE /api/collections/[id]": "personalCollections",
   "PATCH /api/collections/[id]": "anywhere",
   "POST /api/collections/[id]/report": "anywhere",
   "POST /api/collections/[id]/sketches": "anywhere",
@@ -68,15 +71,16 @@ export const API_WRITES: Readonly<Record<string, WritePlace>> = {
   "PUT /api/stages/[id]": "anywhere",
   "POST /api/stages/models": "anywhere",
   "POST /api/studios": "anywhere",
-  "DELETE /api/studios/[id]": "production",
+  "DELETE /api/studios/[id]": "studioParticipation",
   "PATCH /api/studios/[id]": "anywhere",
   "POST /api/studios/[id]/collections": "anywhere",
   "PUT /api/studios/[id]/collections": "anywhere",
-  "DELETE /api/studios/[id]/collections/[cid]": "production",
+  "DELETE /api/studios/[id]/collections/[cid]": "studioParticipation",
   "PATCH /api/studios/[id]/collections/[cid]": "anywhere",
   "POST /api/studios/[id]/collections/[cid]/entries": "anywhere",
   "PUT /api/studios/[id]/collections/[cid]/entries": "anywhere",
-  "DELETE /api/studios/[id]/collections/[cid]/entries/[sketchId]": "production",
+  "DELETE /api/studios/[id]/collections/[cid]/entries/[sketchId]":
+    "studioParticipation",
   "PUT /api/studios/[id]/collections/[cid]/entries/[sketchId]/award":
     "anywhere",
   "POST /api/studios/[id]/collections/[cid]/entries/[sketchId]/feedback":
@@ -86,10 +90,10 @@ export const API_WRITES: Readonly<Record<string, WritePlace>> = {
   "POST /api/studios/[id]/collections/[cid]/reveal": "anywhere",
   "PUT /api/studios/[id]/collections/[cid]/show": "anywhere",
   "POST /api/studios/[id]/duplicate": "anywhere",
-  "DELETE /api/studios/[id]/feedback/[feedbackId]": "production",
+  "DELETE /api/studios/[id]/feedback/[feedbackId]": "studioParticipation",
   "POST /api/studios/[id]/feedback/[feedbackId]/report": "anywhere",
   "POST /api/studios/[id]/join": "anywhere",
-  "DELETE /api/studios/[id]/members/[userId]": "production",
+  "DELETE /api/studios/[id]/members/[userId]": "studioParticipation",
   "PUT /api/studios/[id]/members/[userId]": "anywhere",
   "PUT /api/studios/[id]/name": "anywhere",
   "DELETE /api/studios/[id]/removals/[userId]": "anywhere",
@@ -107,7 +111,13 @@ export function betaWriteRefused(
   routePattern: string
 ): Response | null {
   if (workerEnvironment() !== "beta" || READS.has(request.method)) return null;
-  if (API_WRITES[`${request.method} ${routePattern}`] === "anywhere")
+  const place = API_WRITES[`${request.method} ${routePattern}`];
+  if (place === "anywhere") return null;
+  if (
+    place !== undefined &&
+    place !== "production" &&
+    phaseOf(place) !== "production"
+  )
     return null;
   return jsonError(
     403,

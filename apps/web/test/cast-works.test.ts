@@ -60,6 +60,8 @@ beforeEach(() => {
       .run(id, ALICE, id, visibility, `gist-${id}`, LATEST, published);
   }
   Object.assign(env, environmentOrigins("production"), { DB: asD1(sql) });
+  // Cast を提供している環境の応答を見る。今の段階は `release-access.test.ts` が固定する。
+  vi.spyOn(phases, "phaseOf").mockReturnValue("production");
 });
 afterEach(() => {
   vi.restoreAllMocks();

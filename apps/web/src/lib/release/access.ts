@@ -1,8 +1,10 @@
 import type { Environment } from "@p5stage/shared";
 
 import { env } from "cloudflare:workers";
+import type { GuideFeatures } from "../http/markdown-response";
 import { releaseContext } from "./context";
 import { isDeveloper } from "./developers";
+import type { Feature } from "./stages";
 
 /**
  * スタジオの操作 (#1172)。所属・主催の権限は `lib/studios/` が別に確かめる。
@@ -42,6 +44,14 @@ export type CollectionOperation = "collection.view" | "collection.edit";
 
 /** フォローする・お知らせを読む (#1558)。どちらも本人の操作。 */
 export type NoticeOperation = "notice.view" | "notice.use";
+
+/** 画面の入口を出すかを決める、見るだけの操作。 */
+export type ViewOperation =
+  | "stage.view"
+  | "studio.view"
+  | "live.view"
+  | "collection.view"
+  | "notice.view";
 
 /** 判定に使う利用者。確かめ終えたセッションの一部で、`ActiveSession` をそのまま渡せる。 */
 export type ReleaseSession = { readonly user: { readonly id: number } };
@@ -173,6 +183,20 @@ export function canUseOperation(
 }
 
 /**
+ * 段階の判定が人によって変わるか。名簿を見る Dev だけが変わる。
+ *
+ * 変わらない環境では、隠した画面も共有キャッシュに載せられ、セッションを引かなくてよい (#1168)。
+ * 環境を確かめられないときは、載せない側に倒す。
+ */
+export function variesByViewer(request: Request): boolean {
+  const context = releaseContext(
+    request,
+    env as unknown as Record<string, unknown>
+  );
+  return context === null || context.environment === "dev";
+}
+
+/**
  * 要求を持たない所 (Durable Object) からの同じ判定 (#1182)。要求先の代わりに、この Worker 自身の
  * 正規の origin を使う。`userId` は、接続を開いたときに Worker がセッションから確かめた値だけを渡す。
  */
@@ -214,6 +238,22 @@ export function englishOffered(request: Request): boolean {
     context !== null &&
     offered(context.environment, context.phaseOf("englishDefault"))
   );
+}
+
+/** エージェント向けの案内 (`siteGuide`) に書く機能。環境だけで決める (#1168)。 */
+export function guideFeatures(request: Request): GuideFeatures {
+  const context = siteContext(request);
+  const has = (feature: Feature) =>
+    context !== null && offered(context.environment, context.phaseOf(feature));
+  return { live: has("liveViewing"), studios: has("studioParticipation") };
+}
+
+/** ここは本番で、その機能をまだ Beta でだけ提供しているか (#1168)。Beta への案内を出すかを決める。 */
+export function onlyInBeta(request: Request, feature: Feature): boolean {
+  const context = siteContext(request);
+  if (context?.environment !== "production") return false;
+  const phase = context.phaseOf(feature);
+  return offered("beta", phase) && !offered("production", phase);
 }
 
 /**

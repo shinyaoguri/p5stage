@@ -50,7 +50,6 @@ const cast =
   stage &&
   featureOffered(stage.requiredFeature) &&
   castEntryOrigin(Astro.request);
-const beta = betaUrl(Astro.url.href);
 /** この版で描けるか (#1237)。描けないステージは、中身の代わりに Beta への案内を出す。 */
 const drawable = !stage || featureOffered(stage.requiredFeature);
 const mine =
@@ -62,6 +61,7 @@ function aspect(width: number, height: number) {
   return width / a + "∶" + height / a;
 }
 const { locale, localeBase } = Astro.locals;
+const beta = betaUrl(Astro.url.href, localeBase);
 const card = stageCardMessages(locale);
 const t = stagePageMessages(locale);
 const names = stageNames(locale);

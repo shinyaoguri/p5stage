@@ -52,6 +52,7 @@ interface Policy {
 async function apply(context: BrowserContext, policy: Policy): Promise<void> {
   const cookies = {
     "X-Test-Environment": policy.environment ?? "production",
+    "X-Test-Others": "production",
     "X-Test-Live-Viewing": policy.viewing ?? "production",
     "X-Test-Live-Broadcasting": policy.broadcasting ?? "production",
     "X-Test-Participation": policy.participation ?? "production",
@@ -141,7 +142,9 @@ test("視聴の段階で、棚・並び・印・接続・編集中の版をま�
 
       const home = await viewer.goto("/");
       expect(home?.headers()["cache-control"], label).toContain(
-        seen ? "public" : "no-store"
+        "environment" in policy && policy.environment === "dev"
+          ? "no-store"
+          : "public"
       );
       await expect(viewer.locator(".live-shelf"), label).toHaveCount(
         seen ? 1 : 0

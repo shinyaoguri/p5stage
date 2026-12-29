@@ -13,6 +13,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { clientSecretName } from "../src/lib/http/environment";
 import { API_WRITES } from "../src/lib/release/beta-writes";
+import * as stages from "../src/lib/release/stages";
+import { isFeature } from "../src/lib/release/stages";
 import { onRequest } from "../src/middleware";
 
 const env = vi.hoisted((): Record<string, unknown> => ({}));
@@ -81,9 +83,12 @@ async function send(
 
 const PRODUCTION_ONLY = [
   "DELETE /api/assets/[sha256]",
-  "DELETE /api/collections/[id]",
   "DELETE /api/research/log",
   "DELETE /api/sketches/[id]",
+];
+/** 同じく戻せないが、その機能が本番に無いあいだは Beta で受け付けるもの (#1168)。 */
+const WITH_FEATURE = [
+  "DELETE /api/collections/[id]",
   "DELETE /api/studios/[id]",
   "DELETE /api/studios/[id]/collections/[cid]",
   "DELETE /api/studios/[id]/collections/[cid]/entries/[sketchId]",
@@ -99,11 +104,13 @@ describe("書き込む API の分類", () => {
   });
 
   it("本番だけで受け付けるのは、消すと同じ画面から戻せない操作", () => {
-    expect(
-      Object.keys(API_WRITES)
-        .filter((key) => API_WRITES[key] === "production")
-        .sort()
-    ).toEqual(PRODUCTION_ONLY);
+    const keys = Object.keys(API_WRITES).sort();
+    expect(keys.filter((key) => API_WRITES[key] === "production")).toEqual(
+      PRODUCTION_ONLY
+    );
+    expect(keys.filter((key) => isFeature(API_WRITES[key]!))).toEqual(
+      WITH_FEATURE
+    );
   });
 });
 
@@ -118,6 +125,20 @@ describe("Beta の本体は", () => {
       error: "production_only",
       message: expect.stringContaining("本番"),
     });
+  });
+
+  it("本番に無い機能の戻せない操作は通し、本番に出したら断る (#1168)", async () => {
+    const { PUBLIC_WEB_ORIGIN: web } = setup("beta");
+    const phase = vi.spyOn(stages, "phaseOf");
+    for (const [released, reached] of [
+      ["beta", true],
+      ["production", false],
+    ] as const) {
+      phase.mockReturnValue(released);
+      for (const key of WITH_FEATURE)
+        expect((await send(web, ...split(key))).reached, key).toBe(reached);
+    }
+    phase.mockRestore();
   });
 
   it("それ以外の書き込みと、読み出しは通す", async () => {

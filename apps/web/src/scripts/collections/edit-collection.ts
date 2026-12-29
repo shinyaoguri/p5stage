@@ -99,16 +99,19 @@ export function startEditCollection(main: HTMLElement): void {
 
   const erase = form.querySelector<HTMLButtonElement>("[data-delete]");
   erase?.addEventListener("click", () => {
-    void askIrreversible({
-      title: t.deleteAsk,
-      body: t.deleteNote,
-      confirmLabel: t.delete,
-      danger: true,
-      run: async () => {
-        const result = await sendJson(url, "DELETE");
-        return result.ok ? null : result.message;
+    void askIrreversible(
+      {
+        title: t.deleteAsk,
+        body: t.deleteNote,
+        confirmLabel: t.delete,
+        danger: true,
+        run: async () => {
+          const result = await sendJson(url, "DELETE");
+          return result.ok ? null : result.message;
+        },
       },
-    }).then((deleted) => {
+      "personalCollections"
+    ).then((deleted) => {
       if (!deleted) return;
       saver.stop();
       location.assign(erase.dataset.delete ?? "/");

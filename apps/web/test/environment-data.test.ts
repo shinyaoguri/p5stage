@@ -96,6 +96,7 @@ it("同じ作品 ID・作者・R2 キーでも Dev のライブ・回収・更�
             cache.set((req as Request).url, res);
           },
         },
+        guide: { live: false, studios: false },
         limiter: { limit: async () => ({ success: true }) },
         load: async () => ({ login: "author", title: name, description: "" }),
       }

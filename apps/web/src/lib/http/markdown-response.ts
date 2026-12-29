@@ -29,16 +29,24 @@ function prefersMarkdown(accept: string): boolean {
   return markdown > 0 && markdown >= (html ?? text ?? any ?? 0);
 }
 
+/** 案内に書く機能のうち、環境によって出していないことがあるもの (#1168)。 */
+export interface GuideFeatures {
+  readonly live: boolean;
+  readonly studios: boolean;
+}
+
 /** エージェント向けの案内。リンクも、読んだ言語の画面を指す。 */
-export function siteGuide({ locale, base }: PageLocale): string {
+export function siteGuide(
+  { locale, base }: PageLocale,
+  { live, studios }: GuideFeatures
+): string {
   const editor = `https://p5stage.org${localePath(base, "/edit")}`;
   return locale === "en"
     ? `# p5stage
 
 p5stage is a place to write, run and share p5.js sketches in the browser.
-A sketch's page shows it running next to its code, its past revisions and live coding.
-In studios, people in a class or workshop bring their sketches together.
-
+A sketch's page shows it running next to its code${live ? ", its past revisions and live coding" : " and its past revisions"}.
+${studios ? "In studios, people in a class or workshop bring their sketches together.\n" : ""}
 ## Usage
 
 - Start in the [editor](${editor}) without logging in.
@@ -55,9 +63,8 @@ Please don't crawl listings or bulk-download code or past revisions.
     : `# p5stage
 
 p5stage は、ブラウザで p5.js のスケッチを書き、動かし、共有できるサービスです。
-作品ページでは実行結果とコードを見比べ、過去の版やライブ制作の様子を見られます。
-スタジオでは授業やワークショップの参加者が作品を持ち寄れます。
-
+作品ページでは実行結果とコードを見比べ、過去の版${live ? "やライブ制作の様子" : ""}を見られます。
+${studios ? "スタジオでは授業やワークショップの参加者が作品を持ち寄れます。\n" : ""}
 ## 使い方
 
 - [エディタ](${editor})でログインせずに制作を始められます。
@@ -81,6 +88,8 @@ interface SummarySources {
     limit(options: { key: string }): Promise<{ success: boolean }>;
   };
   readonly load: (id: string) => Promise<PublicSketchSummary | null>;
+  /** サイトの案内に書く機能。 */
+  readonly guide: GuideFeatures;
 }
 
 /** 投稿の見出しやリンク記法が案内の一部にならないよう、1 行のテキストにする。 */
@@ -198,7 +207,11 @@ export async function negotiatePage(
   }
 
   if (url.pathname === "/")
-    return markdown(request, siteGuide(page), "public, max-age=3600");
+    return markdown(
+      request,
+      siteGuide(page, sources.guide),
+      "public, max-age=3600"
+    );
   if (url.searchParams.has("rev")) return unavailable(406);
 
   const match = /^\/(?:@([^/]+)|s)\/([^/]+)\/?$/.exec(url.pathname);

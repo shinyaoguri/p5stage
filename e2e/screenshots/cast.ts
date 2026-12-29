@@ -210,7 +210,11 @@ function scenes(): void {
       await relayCastApi(page, () =>
         Promise.resolve<Record<string, string>>(
           closed
-            ? { "X-Test-Environment": "production", "X-Test-Cast": "beta" }
+            ? {
+                "X-Test-Environment": "production",
+                "X-Test-Cast": "beta",
+                "X-Test-Others": "production",
+              }
             : {}
         )
       );

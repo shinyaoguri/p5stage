@@ -12,7 +12,7 @@
  * - **このページでは他人のコードを一切動かさない**。作品は使い捨ての実行オリジン
  *   (`c-<鍵>`) の iframe の中でだけ動かす
  */
-import { OriginConfigError } from "@p5stage/shared";
+import { environmentOrigins, OriginConfigError } from "@p5stage/shared";
 
 import CastConsole from "../../components/cast/CastConsole.astro";
 import LanguageLink from "../../components/LanguageLink.astro";
@@ -24,6 +24,7 @@ import {
   SIMULATE_PARAM,
   WORK_PARAM,
 } from "../../lib/cast/collection";
+import { onlyInBeta } from "../../lib/release/access";
 import { isSketchId } from "../../lib/sketches/id";
 import { castMessages } from "../../lib/i18n/cast";
 import { localePath } from "../../lib/i18n/locale";
@@ -42,6 +43,13 @@ try {
 
 const t = castMessages(Astro.locals.locale);
 const closed = Astro.locals.castClosed === true;
+/** 本番ではまだ使えないとき、Beta の同じ画面 (#1168)。 */
+const beta =
+  closed && onlyInBeta(Astro.request, "castPerforming")
+    ? environmentOrigins("beta").PUBLIC_CAST_ORIGIN +
+      localePath(Astro.locals.localeBase, "/") +
+      Astro.url.search
+    : null;
 const stageId = closed ? null : Astro.url.searchParams.get("stage");
 
 const collection = closed ? null : Astro.url.searchParams.get(COLLECTION_PARAM);
@@ -80,7 +88,7 @@ if (origins !== null) {
         <p>{t.intro}</p>
         {closed ? (
           <p id="cast-closed" role="alert">
-            {t.closed}
+            {t.closed} {beta && <a href={beta}>{t.openBeta}</a>}
           </p>
         ) : (
           <p role="alert">{t.misconfigured(configError ?? "")}</p>

@@ -108,6 +108,8 @@ export interface ShareState {
    */
   readonly liveReleased: boolean;
   readonly studioReleased: boolean;
+  /** ライブを出していない環境か (#1168)。始める操作ごと出さない。 */
+  readonly liveHidden: boolean;
 }
 
 const INITIAL_STATE: ShareState = {
@@ -127,6 +129,7 @@ const INITIAL_STATE: ShareState = {
   studioAuto: false,
   liveReleased: true,
   studioReleased: true,
+  liveHidden: false,
 };
 
 /** 今の公開範囲で始めるライブを、公開の段階が許しているか (#1182)。 */
@@ -511,6 +514,10 @@ export class ShareMenu {
         "data-quiet",
         state.presence === "off" && !this.#liveReasonShown
       );
+    }
+    if (state.liveHidden) {
+      if (this.#liveItem !== null) this.#liveItem.hidden = true;
+      if (this.#liveStatus !== null) this.#liveStatus.hidden = true;
     }
     if (this.#liveItem !== null) {
       const live = liveItemView(state);

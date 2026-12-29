@@ -16,6 +16,7 @@ import type { APIRoute } from "astro";
 import { environmentOrigins } from "@p5stage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as phases from "../src/lib/release/stages";
 import {
   appendToOutbox,
   completeSync,
@@ -143,6 +144,8 @@ async function pendingForClone(): Promise<boolean | undefined> {
 }
 
 beforeEach(async () => {
+  // 提供している環境の応答を見る。今の段階は `release-access.test.ts` が固定する (#1168)。
+  vi.spyOn(phases, "phaseOf").mockReturnValue("production");
   vi.useFakeTimers({ toFake: ["Date"], now: DEADLINE - 60_000 });
   hurried.length = 0;
   viewer = MEMBER;

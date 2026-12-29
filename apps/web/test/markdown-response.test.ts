@@ -13,6 +13,8 @@ import type { PublicSketchSummary } from "../src/lib/sketches/store";
 const id = "E2EPublicSketch0";
 const path = "/@author/" + id;
 
+const guide = { live: true, studios: true };
+
 function setup() {
   const cache = new Map<string, Response>();
   const match = vi.fn(async (key: Request) => cache.get(key.url)?.clone());
@@ -47,6 +49,7 @@ function setup() {
       cache: { match, put },
       limiter: { limit },
       load,
+      guide,
     });
   };
   return { fetchPage, render, match, put, limit, load };
@@ -61,11 +64,25 @@ describe("描画前の配り分け", () => {
   ])("%s ならトップの固定文だけを返す", async (accept) => {
     const { fetchPage, render, match, limit, load } = setup();
     const res = await fetchPage("/", accept);
-    expect(await res.text()).toBe(siteGuide({ locale: "ja", base: "" }));
+    expect(await res.text()).toBe(siteGuide({ locale: "ja", base: "" }, guide));
     expect(res.headers.get("Vary")).toBe("Accept");
     expect(await (await fetchPage("/", accept, "HEAD")).text()).toBe("");
     for (const fn of [render, match, limit, load])
       expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("出していないライブとスタジオは、案内に書かない (#1168)", () => {
+    for (const page of [
+      { locale: "en", base: "" },
+      { locale: "ja", base: "/ja" },
+    ] as const) {
+      const all = siteGuide(page, guide);
+      expect(all).toMatch(/live coding|ライブ制作/);
+      expect(all).toMatch(/studios|スタジオ/);
+      const some = siteGuide(page, { live: false, studios: false });
+      expect(some).not.toMatch(/live|studio|ライブ|スタジオ/i);
+      expect(some).not.toContain("${");
+    }
   });
 
   it("案内と作品の概要を、要求の言語で返す", async () => {

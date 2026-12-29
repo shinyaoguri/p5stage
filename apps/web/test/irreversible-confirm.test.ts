@@ -2,7 +2,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { deleteCollection } from "../src/scripts/studios/studio-forms";
 import type { ConfirmOptions } from "../src/scripts/ui/confirm-dialog";
 import {
   askIrreversible,
@@ -62,11 +61,10 @@ describe("Beta では", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("コレクションの削除は API を呼ばない", async () => {
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-    await deleteCollection("s", "c", {} as Element);
-    expect(fetch).not.toHaveBeenCalled();
+  it("本番に無い機能の操作は、元の問いをそのまま出す (#1168)", async () => {
+    expect(await askIrreversible(question, "studioParticipation")).toBe(true);
+    expect(askConfirm).toHaveBeenCalledWith(question);
+    expect(open).not.toHaveBeenCalled();
   });
 });
 

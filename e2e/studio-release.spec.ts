@@ -46,6 +46,7 @@ function policy(
     "X-Test-Environment": environment,
     "X-Test-Participation": participation,
     "X-Test-Hosting": hosting,
+    "X-Test-Others": "production",
   };
 }
 const HOSTING_CLOSED = policy("production", "beta");
@@ -81,7 +82,8 @@ test("環境と段階の組み合わせで、スタジオの入口と開設を�
     );
 
     const home = await page.goto("/");
-    const shared = environment !== "dev" && browse;
+    // 人によって変わる Dev だけが、共有キャッシュに載らない (#1168)。
+    const shared = environment !== "dev";
     expect(home?.headers()["cache-control"]).toContain(
       shared ? "public" : "no-store"
     );
@@ -223,7 +225,7 @@ test("参加の段階を戻すと、スタジオへの入口を閉じ、本人�
 
       for (const path of ["/", "/search?q=スタジオ"]) {
         const response = await target.goto(path);
-        expect(response?.headers()["cache-control"]).toContain("no-store");
+        expect(response?.status()).toBe(200);
         await expect(target.locator("#site-account")).toHaveAttribute(
           "data-ready",
           "true"

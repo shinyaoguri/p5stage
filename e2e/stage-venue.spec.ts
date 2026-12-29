@@ -351,6 +351,7 @@ test.describe("英語の表示", () => {
     extraHTTPHeaders: {
       "X-Test-Environment": "production",
       "X-Test-English": "production",
+      "X-Test-Others": "production",
     },
   });
   for (const width of [1024, 1280])

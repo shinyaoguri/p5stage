@@ -132,6 +132,7 @@ test.describe("Cast の公開判定 (#1203)", () => {
   const policy = (environment: string, phase: string) => ({
     "X-Test-Environment": environment,
     "X-Test-Cast": phase,
+    "X-Test-Others": "production",
   });
 
   test("段階が届かなければ、画面は案内だけになり、API は理由を返す", async ({

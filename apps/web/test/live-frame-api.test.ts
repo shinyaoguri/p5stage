@@ -15,6 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 import { environmentOrigins } from "@p5stage/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as phases from "../src/lib/release/stages";
 import { liveFrameRequest, studioShareRequest } from "../src/lib/live/message";
 import { AUTHOR_TAG } from "../src/lib/live/presence";
 
@@ -134,6 +135,8 @@ let channel: InstanceType<typeof SketchChannel>;
 const asSocket = (socket: FakeSocket) => socket as unknown as WebSocket;
 
 beforeEach(async () => {
+  // 提供している環境の応答を見る。今の段階は `release-access.test.ts` が固定する (#1168)。
+  vi.spyOn(phases, "phaseOf").mockReturnValue("production");
   sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   for (const name of readdirSync(MIGRATIONS)

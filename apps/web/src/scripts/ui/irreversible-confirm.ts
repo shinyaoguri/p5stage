@@ -6,6 +6,7 @@
  */
 
 import { siteMessages } from "../../lib/i18n/site";
+import { phaseOf, type Feature } from "../../lib/release/stages";
 import { environmentOrigins } from "@p5stage/shared";
 
 import { pageLocale } from "./page-locale";
@@ -39,12 +40,16 @@ export function productionOnlyConfirm(confirmLabel: string): ConfirmOptions {
  * `askConfirm` と同じ問いを出す。Beta では代わりに案内を出し、進めない (false)。
  *
  * 本番は新しいタブで開く。Beta のタブに、まだ保存していない変更があるかもしれないため。
+ *
+ * `feature` は、その操作がどの機能のものか。本番にまだ無い機能なら、Beta でもふつうに尋ねる (#1168)。
  */
 export async function askIrreversible(
-  options: ConfirmOptions
+  options: ConfirmOptions,
+  feature?: Feature
 ): Promise<boolean> {
   const production = productionUrlFromBeta(location.href);
-  if (production === null) return askConfirm(options);
+  if (production === null || (feature && phaseOf(feature) !== "production"))
+    return askConfirm(options);
   if (await askConfirm(productionOnlyConfirm(options.confirmLabel)))
     window.open(production, "_blank", "noopener");
   return false;

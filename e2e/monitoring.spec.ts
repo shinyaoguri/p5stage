@@ -29,6 +29,12 @@ const HOWTO =
 
 const STATUS_DIR = process.env.P5STAGE_STATUS_DIR;
 
+/** 監視が見るのは本番なので、本番の段階で答えさせる。出していない機能の応答は、ほかの環境と違う (#1168)。 */
+const PRODUCTION = {
+  "X-Test-Environment": "production",
+  "X-Test-English": "production",
+};
+
 interface Site {
   name: string;
   url: string;
@@ -86,7 +92,9 @@ if (STATUS_DIR) {
 
   for (const site of sites) {
     test(`監視が正常と判定する: ${site.name}`, async () => {
-      const response = await fetch(toLocal(site.url));
+      const response = await fetch(toLocal(site.url), {
+        headers: PRODUCTION,
+      });
       expect(site.expectedStatusCodes ?? [200], HOWTO).toContain(
         response.status
       );
@@ -109,7 +117,12 @@ if (STATUS_DIR) {
         get: (url: string, init: RequestInit) => Promise<Response>
       ) => Promise<{ failed: string[]; unknown: string[] }>;
     };
-    const result = await inspect((url, init) => fetch(toLocal(url), init));
+    const result = await inspect((url, init) => {
+      const headers = new Headers(init.headers);
+      for (const [name, value] of Object.entries(PRODUCTION))
+        headers.set(name, value);
+      return fetch(toLocal(url), { ...init, headers });
+    });
     expect(result, HOWTO).toEqual({ failed: [], unknown: [] });
   });
 }
