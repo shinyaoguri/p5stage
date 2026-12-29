@@ -120,7 +120,7 @@ const [
   ),
   // 見出しの作品 (#493)。人の情報なので、続きのページでも出す。
   loadHeadlineView(env.DB, user.id, assetsOrigin(), !Astro.locals.hideLive),
-  paged || Astro.locals.hideStageEntrance
+  paged || Astro.locals.hideStages
     ? null
     : listStagePage(env.DB, user.login, null, 3),
   Astro.locals.hideCollections ? null : countPublicCollections(env.DB, user.id),

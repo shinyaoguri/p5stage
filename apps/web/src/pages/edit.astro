@@ -121,6 +121,7 @@ const presencePingMs = presenceTiming(
         data-assets-origin={assetsOrigin}
         data-presence-ping-ms={presencePingMs}
         data-customizable={customizable ? "" : undefined}
+        data-hide-live={Astro.locals.hideLive ? "" : undefined}
         data-stage-name={making?.browse ? making.stage.name : undefined}
         data-cast={
           making?.browse
@@ -1433,6 +1434,7 @@ const presencePingMs = presenceTiming(
       {
         // 開けた作品は自分のものだけ (他人の作品は新しいスケッチとして開く — #546)。
         manages: true,
+        liveHidden: root.dataset.hideLive !== undefined,
         listingHold: opened?.listingHold ?? null,
         // 運営の処分 (#451)。保存では動かないので、開いたときに 1 度だけ受け取る。
         moderationHold: opened?.moderationHold ?? null,

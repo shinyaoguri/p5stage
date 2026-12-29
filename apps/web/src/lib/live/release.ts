@@ -17,6 +17,7 @@ import { workerEnvironment } from "../http/edge-cache";
 import {
   canUseOperation,
   canUseOperationAs,
+  variesByViewer,
   type Operation,
   type ReleaseSession,
 } from "../release/access";
@@ -82,12 +83,12 @@ export function judgedHere(environment: string | undefined): boolean {
 }
 
 /**
- * セッションを引いて判定する。誰にでも見せる環境では引かない。セッションを確かめられなければ
+ * セッションを引いて判定する。人によって変わらない環境では引かない。セッションを確かめられなければ
  * 未ログインとして扱う (見せない側に倒す)。
  */
 export async function liveViewerAccess(request: Request): Promise<LiveAccess> {
   const anyone = liveAccess(request, null);
-  if (anyone.studioView) return anyone;
+  if (!variesByViewer(request)) return anyone;
   try {
     const session = await currentSession(request, Date.now());
     return session === null ? anyone : liveAccess(request, session);

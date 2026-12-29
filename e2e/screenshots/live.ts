@@ -137,6 +137,7 @@ function scenes(): void {
       [
         ["X-Test-Environment", "production"],
         ["X-Test-Live-Broadcasting", "beta"],
+        ["X-Test-Others", "production"],
       ].map(([name = "", value = ""]) => ({ name, value, url: WEB_ORIGIN }))
     );
     await page.reload();

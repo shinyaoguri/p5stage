@@ -9,10 +9,12 @@ import {
   canUseOperation,
   canUseOperationAs,
   castOffered,
-  stageEntranceOffered,
   editorCustomizationOffered,
+  onlyInBeta,
+  variesByViewer,
   type Operation,
 } from "../src/lib/release/access";
+import { betaOnlyPage } from "../src/lib/release/beta-only";
 import { devGate } from "../src/lib/release/dev-gate";
 import * as stages from "../src/lib/release/stages";
 import { currentSession } from "../src/lib/session/context";
@@ -148,9 +150,8 @@ it.each([
 it("制作の段階を戻しても公開模型と本人の退避は独立し、開発者も本番で制作できない", () => {
   const req = setup("production");
   env.DEVELOPER_GITHUB_IDS = "12";
-  const original = stages.phaseOf;
   vi.spyOn(stages, "phaseOf").mockImplementation((feature) =>
-    feature === "stageEditing" ? "beta" : original(feature)
+    feature === "stageEditing" ? "beta" : "production"
   );
   expect(canUseOperation(req, null, view)).toBe(true);
   for (const op of writes)
@@ -279,11 +280,6 @@ it.each(["dev", "beta", "production"] as const)(
   }
 );
 
-it("スタジオの段階は、参加も主催も現行の一般公開のまま", () => {
-  expect(stages.phaseOf("studioParticipation")).toBe("production");
-  expect(stages.phaseOf("studioHosting")).toBe("production");
-});
-
 it.each(["dev", "beta", "production"] as const)(
   "ライブは %s で、視聴と配信の段階を分けて判定する。配信には両方が要る",
   (name) => {
@@ -328,6 +324,7 @@ it.each(["dev", "beta", "production"] as const)(
 
 it("要求を持たない判定は、設定や利用者が確かでなければ開かない", () => {
   const broadcast = { kind: "live.broadcast" } as const;
+  vi.spyOn(stages, "phaseOf").mockReturnValue("production");
   setup("production");
   expect(canUseOperationAs(12, broadcast)).toBe(true);
   for (const id of [0, -1, 1.5, Number.NaN])
@@ -336,11 +333,6 @@ it("要求を持たない判定は、設定や利用者が確かでなければ�
     env.PUBLIC_WEB_ORIGIN = origin;
     expect(canUseOperationAs(12, broadcast)).toBe(false);
   }
-});
-
-it("ライブの段階は、視聴も配信も現行の一般公開のまま", () => {
-  expect(stages.phaseOf("liveViewing")).toBe("production");
-  expect(stages.phaseOf("liveBroadcasting")).toBe("production");
 });
 
 it.each(["dev", "beta", "production"] as const)(
@@ -381,27 +373,61 @@ it.each(["dev", "beta", "production"] as const)(
   }
 );
 
-it("一般公開では、ステージの制作と Cast を Beta で続け、閲覧は残す (#1168)", () => {
-  expect(stages.phaseOf("stageEditing")).toBe("beta");
-  expect(stages.phaseOf("castPerforming")).toBe("beta");
-  expect(stages.phaseOf("stageViewing")).toBe("production");
+/** 本番に置くのはスケッチを書いて共有する部分だけで、ほかは Beta に置く (#1168)。 */
+const BETA_ONLY = [
+  "stageViewing",
+  "stageEditing",
+  "studioParticipation",
+  "studioHosting",
+  "liveViewing",
+  "liveBroadcasting",
+  "castPerforming",
+  "personalCollections",
+  "followNotices",
+  "editorCustomization",
+  "revisionNotes",
+] as const;
+
+it("一般公開では、書いて共有する部分のほかを Beta だけで出す (#1168)", () => {
+  for (const feature of BETA_ONLY)
+    expect(stages.phaseOf(feature), feature).toBe("beta");
 });
 
 it.each([
-  ["dev", true],
-  ["beta", true],
-  ["production", false],
+  ["dev", true, false],
+  ["beta", true, false],
+  ["production", false, true],
 ] as const)(
-  "ステージの一覧への入口は、%s では %s。閲覧はどの環境でも変えない",
-  (name, shown) => {
+  "%s では、Beta だけの機能を出すか・Beta へ案内するかを環境だけで決める",
+  (name, shown, guided) => {
     const req = setup(name);
-    expect(stageEntranceOffered(req)).toBe(shown);
-    expect(canUseOperation(req, developer, view)).toBe(true);
+    expect(editorCustomizationOffered(req)).toBe(shown);
+    expect(onlyInBeta(req, "studioParticipation")).toBe(guided);
+    // 本番にも出ている機能では案内しない。
+    expect(onlyInBeta(req, "englishDefault")).toBe(false);
+    // 人によって変わるのは名簿を見る Dev だけ。ほかは共有キャッシュに載せられる。
+    expect(variesByViewer(req)).toBe(name === "dev");
   }
 );
 
-it("自分の CSS とスクリプトは、段階を進めるまで Dev だけで提供する (#491)", () => {
-  expect(editorCustomizationOffered(setup("dev"))).toBe(true);
-  expect(editorCustomizationOffered(setup("beta"))).toBe(false);
-  expect(editorCustomizationOffered(setup("production"))).toBe(false);
+it("環境を確かめられない要求は、共有キャッシュに載せない側に倒す", () => {
+  setup("production");
+  expect(variesByViewer(new Request("https://example.com/"))).toBe(true);
+});
+
+it.each([
+  ["/studios", true],
+  ["/studios/abc/collections/x", true],
+  ["/studios/abc/join/token", true],
+  ["/explore/studios", true],
+  ["/stages/abc", true],
+  ["/@user/collections/x", true],
+  ["/following", true],
+  ["/explore", false],
+  ["/@user", false],
+  ["/@user/abc", false],
+  ["/studiosx", false],
+])("Beta への案内は、本番の %s で %s", (pathname, guided) => {
+  expect(betaOnlyPage(setup("production"), pathname)).toBe(guided);
+  expect(betaOnlyPage(setup("beta"), pathname)).toBe(false);
 });

@@ -484,7 +484,7 @@ const shelfHeading = (kind: RelatedShelfKind): string => {
   }
 };
 
-const betaHref = betaUrl(Astro.url.href);
+const betaHref = betaUrl(Astro.url.href, Astro.locals.localeBase);
 
 /** 中身が出せないときに、閲覧者へ見せる説明。 */
 const notice = (() => {

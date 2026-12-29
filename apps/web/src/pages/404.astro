@@ -14,13 +14,22 @@
  */
 import { browseMessages } from "../lib/i18n/browse";
 import SiteLayout from "../layouts/SiteLayout.astro";
+import { betaOnlyPage } from "../lib/release/beta-only";
+import { betaUrl } from "../lib/release/beta-url";
 
 export const prerender = false;
 
 const t = browseMessages(Astro.locals.locale);
+/** 本番にまだ無い機能の URL なら、Beta の同じ画面 (#1168)。 */
+const beta = betaOnlyPage(Astro.request, Astro.url.pathname)
+  ? betaUrl(Astro.url.href, Astro.locals.localeBase)
+  : null;
 ---
 
-<SiteLayout title={t.notFoundTitle} noindex>
+<SiteLayout
+  title={beta ? `${t.betaOnlyHeading} — p5stage` : t.notFoundTitle}
+  noindex
+>
   <main class="not-found">
     <div class="stage" aria-hidden="true">
       <canvas id="not-found-canvas"></canvas>
@@ -29,8 +38,8 @@ const t = browseMessages(Astro.locals.locale);
 
     <div class="body">
       <p class="code">404 Not Found</p>
-      <h1>{t.notFoundHeading}</h1>
-      <p class="message">{t.notFoundMessage}</p>
+      <h1>{beta ? t.betaOnlyHeading : t.notFoundHeading}</h1>
+      <p class="message">{beta ? t.betaOnlyMessage : t.notFoundMessage}</p>
 
       {/* 改行と字下げはビルドで詰められるので、行を要素で組む */}
       <code class="snippet" aria-hidden="true">
@@ -42,7 +51,12 @@ const t = browseMessages(Astro.locals.locale);
       </code>
 
       <div class="actions">
-        <a class="button button-primary" href="/">
+        {beta && (
+          <a class="button button-primary" id="open-beta" href={beta}>
+            {t.openInBeta}
+          </a>
+        )}
+        <a class:list={["button", { "button-primary": !beta }]} href="/">
           {t.goHome}
         </a>
         <a class="button" href="/edit">

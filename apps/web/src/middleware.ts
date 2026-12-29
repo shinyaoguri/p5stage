@@ -58,7 +58,9 @@ import { requestedLocale } from "./lib/i18n/routing";
 import {
   canUseOperation,
   castOffered,
-  stageEntranceOffered,
+  guideFeatures,
+  variesByViewer,
+  type ViewOperation,
 } from "./lib/release/access";
 import { betaClosed, closedBetaResponse } from "./lib/release/beta-closed";
 import { betaWriteRefused } from "./lib/release/beta-writes";
@@ -290,40 +292,19 @@ async function serveWeb(
   }
 
   const render = async () => {
-    // トップ・作者の棚と共通ナビは同じ条件。匿名で見える環境ではセッションを引かない。
-    const restricted =
-      !url.pathname.startsWith("/api/") &&
-      !(
-        canUseOperation(request, null, { kind: "stage.view" }) &&
-        canUseOperation(request, null, { kind: "studio.view" }) &&
-        canUseOperation(request, null, { kind: "live.view" })
-      );
-    locals.hideStageEntrance = !stageEntranceOffered(request);
-    // まだ出していない環境では隠すだけにする。`restricted` に混ぜると、本番の共有キャッシュが止まる。
-    locals.hideCollections = !canUseOperation(request, null, {
-      kind: "collection.view",
-    });
-    locals.hideNotices = !canUseOperation(request, null, {
-      kind: "notice.view",
-    });
-    if (restricted) {
-      const session = await currentSession(request, Date.now());
-      locals.hideStages = !canUseOperation(request, session, {
-        kind: "stage.view",
-      });
-      locals.hideStageEntrance ||= locals.hideStages;
-      locals.hideStudios = !canUseOperation(request, session, {
-        kind: "studio.view",
-      });
-      locals.hideLive = !canUseOperation(request, session, {
-        kind: "live.view",
-      });
-      locals.hideCollections = !canUseOperation(request, session, {
-        kind: "collection.view",
-      });
-    }
+    // 人によって変わる環境 (Dev) でだけセッションを引き、共有キャッシュに載せない。
+    const personal =
+      !url.pathname.startsWith("/api/") && variesByViewer(request);
+    const session = personal ? await currentSession(request, Date.now()) : null;
+    const hidden = (kind: ViewOperation) =>
+      !canUseOperation(request, session, { kind });
+    locals.hideStages = hidden("stage.view");
+    locals.hideStudios = hidden("studio.view");
+    locals.hideLive = hidden("live.view");
+    locals.hideCollections = hidden("collection.view");
+    locals.hideNotices = hidden("notice.view");
     const response = withRuntimeCsp(await next(), url, "web", locals);
-    if (!restricted) return response;
+    if (!personal) return response;
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "private, no-store");
     return new Response(response.body, { status: response.status, headers });
@@ -343,6 +324,7 @@ async function serveWeb(
       cache: (caches as unknown as { readonly default: Cache }).default,
       limiter: env.MARKDOWN_RATE_LIMITER,
       load: (id) => getPublicSketchSummary(env.DB, id),
+      guide: guideFeatures(request),
     })
   );
 }
@@ -367,7 +349,7 @@ async function serveCast(
       "cast"
     );
   locals.castClosed = true;
-  const response = withRuntimeCsp(await page("/"), url, "cast");
+  const response = withRuntimeCsp(await page(`/${url.search}`), url, "cast");
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "private, no-store");
   return new Response(response.body, { status: 403, headers });

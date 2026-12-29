@@ -208,6 +208,7 @@ function scenes() {
     await page.context().setExtraHTTPHeaders({
       "X-Test-Environment": "production",
       "X-Test-Editing": "beta",
+      "X-Test-Others": "production",
     });
     await app.locator('[data-control="name"]').fill("展示室 · 配置を調整中");
     await expect(app.locator('[data-control="export"]')).toBeVisible();

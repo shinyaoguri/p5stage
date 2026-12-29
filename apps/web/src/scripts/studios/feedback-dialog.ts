@@ -202,12 +202,15 @@ class FeedbackDialog {
   async #delete(item: FeedbackItem): Promise<void> {
     if (this.#busy) return;
     // 他人の感想を消すのは主催の操作。取り消せないので確かめる。自分の感想も同じく確かめる。
-    const confirmed = await askIrreversible({
-      title: item.own ? t.feedbackDeleteOwn : t.feedbackDeleteOther,
-      body: item.own ? t.noUndo : t.feedbackDeleteNote(item.authorLabel),
-      confirmLabel: t.feedbackDelete,
-      danger: true,
-    });
+    const confirmed = await askIrreversible(
+      {
+        title: item.own ? t.feedbackDeleteOwn : t.feedbackDeleteOther,
+        body: item.own ? t.noUndo : t.feedbackDeleteNote(item.authorLabel),
+        confirmLabel: t.feedbackDelete,
+        danger: true,
+      },
+      "studioParticipation"
+    );
     if (!confirmed) return;
     this.#busy = true;
     const result = await sendJson(

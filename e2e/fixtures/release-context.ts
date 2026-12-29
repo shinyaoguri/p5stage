@@ -38,7 +38,6 @@ export function releaseContext(
   // 段階を替えられる機能と、その値を渡すヘッダー。
   const header = {
     stageViewing: null,
-    stageEntrance: null,
     stageEditing: "X-Test-Editing",
     studioParticipation: "X-Test-Participation",
     studioHosting: "X-Test-Hosting",
@@ -62,6 +61,12 @@ export function releaseContext(
       const phase = key === null ? null : readOverride(request, key);
       if (phase === "dev" || phase === "beta" || phase === "production")
         return phase;
+      // 今の段階によらず、ほかの機能がすべて出ている環境として試す。
+      if (
+        feature !== "englishDefault" &&
+        readOverride(request, "X-Test-Others") === "production"
+      )
+        return "production";
       // 上と同じ理由で、段階を渡さない試験には英語を出さない (環境を dev に替えただけの試験を含む)。
       if (feature === "englishDefault") return "closed" as Environment;
       return context.phaseOf(feature);

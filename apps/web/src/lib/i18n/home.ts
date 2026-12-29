@@ -7,6 +7,9 @@ export const homeMessages = defineMessages(
     title: "p5stage — Write p5.js. Run it. Show it.",
     description:
       "Write p5.js sketches in your browser and share them. People can watch as you code, and every revision stays in your own GitHub Gist.",
+    /** ライブを出していない環境の説明 (#1168)。 */
+    descriptionWithoutLive:
+      "Write p5.js sketches in your browser and share them. Every revision stays in your own GitHub Gist.",
     eyebrow: "Create and share p5.js sketches",
     headline1: "Write p5.js.",
     headline2: "Run it.",
@@ -43,6 +46,8 @@ export const homeMessages = defineMessages(
     title: "p5stage — p5.js を書いて、動かして、そのまま見せる",
     description:
       "p5.js のスケッチをブラウザで書いて、そのまま共有できる場所。書いている様子は見ている人に届き、コードは自分の GitHub Gist に版ごと残ります。",
+    descriptionWithoutLive:
+      "p5.js のスケッチをブラウザで書いて、そのまま共有できる場所。コードは自分の GitHub Gist に版ごと残ります。",
     eyebrow: "p5.js スケッチの開発・共有プラットフォーム",
     headline1: "p5.js を書いて、",
     headline2: "動かして、",

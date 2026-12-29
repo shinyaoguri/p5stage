@@ -191,7 +191,7 @@ test("引っ込めた回のメモは、作者以外にはどこからも返ら�
   });
   expect(missing.status()).toBe(404);
 
-  // Dev だけ。本番には API も画面の入口も無い。
+  // 本番には API も画面の入口も無い。
   const production = { ...headers, "X-Test-Environment": "production" };
   const closed = await page.request.put(noteUrl(last), {
     headers: production,

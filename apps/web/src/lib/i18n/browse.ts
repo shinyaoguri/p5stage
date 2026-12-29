@@ -71,6 +71,9 @@ export const browseMessages = defineMessages(
     notFoundMessage:
       "The URL may be wrong, or the sketch was deleted or is no longer shared.",
     notFoundComment: "// nothing drawn here yet",
+    betaOnlyHeading: "This is only in Beta for now",
+    betaOnlyMessage: "Your sketches are the same in Beta.",
+    openInBeta: "Open in Beta",
     goHome: "Go home",
     newSketch: "New sketch",
   },
@@ -133,6 +136,9 @@ export const browseMessages = defineMessages(
     notFoundMessage:
       "URL が違うか、作品が削除されたか、公開範囲が変わった可能性があります。",
     notFoundComment: "// ここにはまだ何も描かれていません",
+    betaOnlyHeading: "この機能は Beta で使えます",
+    betaOnlyMessage: "作品は、Beta でも同じものが見えます。",
+    openInBeta: "Beta で開く",
     goHome: "トップへ戻る",
     newSketch: "スケッチを作る",
   }

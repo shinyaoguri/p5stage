@@ -4,6 +4,7 @@ import SiteLayout from "../../layouts/SiteLayout.astro";
 import type { Stage } from "../../lib/stages/model";
 import StageEditor from "./StageEditor.astro";
 import VenueSetup from "./VenueSetup.astro";
+import { onlyInBeta } from "../../lib/release/access";
 import { betaUrl } from "../../lib/release/beta-url";
 import { needsBetaMessage } from "../../lib/release/required-feature";
 import { stagePageMessages } from "../../lib/i18n/stages";
@@ -17,7 +18,7 @@ interface Props {
   venue?: number;
 }
 const { status, stage, copy, setup, venue } = Astro.props;
-const beta = betaUrl(Astro.url.href);
+const beta = betaUrl(Astro.url.href, Astro.locals.localeBase);
 const t = stagePageMessages(Astro.locals.locale);
 const Layout = status === 200 ? BaseLayout : SiteLayout;
 ---
@@ -31,6 +32,9 @@ const Layout = status === 200 ? BaseLayout : SiteLayout;
           <a href={"/stages/" + encodeURIComponent(Astro.params.id)}>
             {t.openDetail}
           </a>
+        )}{" "}
+        {beta && onlyInBeta(Astro.request, "stageEditing") && (
+          <a href={beta}>{t.openBeta}</a>
         )}
       </p>
     ) : status === 401 ? (

@@ -241,6 +241,8 @@ worktree は、自動の掃除で消えないようロックしてある。要�
 Durable Object の中では環境を替えられないため、配信中に段階を戻したときの再判定は、実物の
 `SketchChannel` に偽の接続を渡す `apps/web/test/live-release.test.ts` が見る。作品の API
 (`pages/api/sketches/`) を足したら、同じファイルの表にライブの扱いを書く (表に無いと落ちる)。
+残りの機能がすべて本番に出ている環境として試すときは、`X-Test-Others: production` を足す。今の段階のままの
+本番の姿は `e2e/release-scope.spec.ts` が見る (#1168)。
 Cast (#1203) の段階は `X-Test-Cast` で変える。環境 × 段階と、環境をまたぐ要求の総当たりは
 `apps/web/test/cast-release.test.ts` が実物の middleware を通して見る。
 英語を既定にする段階 (#1310) は `X-Test-English` で変える。E2E の既定では閉じているので、ヘッダーを
@@ -254,7 +256,7 @@ Cast (#1203) の段階は `X-Test-Cast` で変える。環境 × 段階と、環
 `eslint-disable-next-line p5stage/both-languages` で外す。API の応答の `message` は日本語だけでよいが、符号を足したら
 英語を `apps/web/src/lib/i18n/api-errors.ts` に足す (無いと `apps/web/test/api-errors.test.ts` が落ちる)。
 書き込む API (`POST`・`PUT`・`PATCH`・`DELETE`) を足したら、`apps/web/src/lib/release/beta-writes.ts` の表に、
-Beta でも受け付けるか、本番だけかを書く (#1235。表に無いと `apps/web/test/beta-writes.test.ts` が落ちる)。
+Beta でも受け付けるか、本番だけかを書く。本番に無い機能の戻せない操作には、機能の名前を書く (#1235・#1168。表に無いと `apps/web/test/beta-writes.test.ts` が落ちる)。
 上演 (#1213) の `e2e/cast-performance.spec.ts` は、出力窓に実際に出ている画素で確かめる。
 `cast.localhost` には本体のセッション cookie が載らないので、本体の API への要求は `e2e/cast-stage.ts` が
 セッションを載せて中継する。`npm run dev` で開いた Cast の画面も、同じ理由でログインしていない表示になる。

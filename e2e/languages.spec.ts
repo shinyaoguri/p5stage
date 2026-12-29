@@ -31,8 +31,7 @@ const OFFERED = {
   "X-Test-Environment": "production",
   "X-Test-English": "production",
   // 本番ではまだ提供していない画面 (#1168) も、両方の言語で確かめる。
-  "X-Test-Editing": "production",
-  "X-Test-Cast": "production",
+  "X-Test-Others": "production",
 };
 const SKETCH = "/@e2e-author/E2EPublicSketch0";
 

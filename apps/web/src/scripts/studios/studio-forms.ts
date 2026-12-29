@@ -656,7 +656,10 @@ export async function deleteCollection(
   collectionId: string,
   status: Element
 ): Promise<void> {
-  if (!(await askIrreversible(DELETE_COLLECTION_CONFIRM))) return;
+  if (
+    !(await askIrreversible(DELETE_COLLECTION_CONFIRM, "studioParticipation"))
+  )
+    return;
   const result = await sendJson(
     collectionUrl(studioId, collectionId),
     "DELETE"
@@ -730,20 +733,23 @@ export function startWithdrawButtons(
     if (!button) return;
     const { collectionId, sketchId } = button.dataset;
     if (collectionId === undefined || sketchId === undefined) return;
-    void askIrreversible({
-      title: c.withdrawAsk,
-      body: c.withdrawNote,
-      confirmLabel: c.withdraw,
-      run: async () => {
-        const result = await sendJson(
-          `${entriesUrl(studioId, collectionId)}/${encodeURIComponent(sketchId)}`,
-          "DELETE"
-        );
-        if (!result.ok) return result.message;
-        location.reload();
-        return null;
+    void askIrreversible(
+      {
+        title: c.withdrawAsk,
+        body: c.withdrawNote,
+        confirmLabel: c.withdraw,
+        run: async () => {
+          const result = await sendJson(
+            `${entriesUrl(studioId, collectionId)}/${encodeURIComponent(sketchId)}`,
+            "DELETE"
+          );
+          if (!result.ok) return result.message;
+          location.reload();
+          return null;
+        },
       },
-    });
+      "studioParticipation"
+    );
   });
 }
 
@@ -837,18 +843,21 @@ export function startMemberRemoval(root: HTMLElement, studioId: string): void {
     if (remove) {
       const { userId, login } = remove.dataset;
       if (userId === undefined) return;
-      void askIrreversible({
-        ...removeMemberConfirm(login ?? ""),
-        run: async () => {
-          const result = await sendJson(
-            `${base}/members/${encodeURIComponent(userId)}`,
-            "DELETE"
-          );
-          if (!result.ok) return result.message;
-          location.reload();
-          return null;
+      void askIrreversible(
+        {
+          ...removeMemberConfirm(login ?? ""),
+          run: async () => {
+            const result = await sendJson(
+              `${base}/members/${encodeURIComponent(userId)}`,
+              "DELETE"
+            );
+            if (!result.ok) return result.message;
+            location.reload();
+            return null;
+          },
         },
-      });
+        "studioParticipation"
+      );
       return;
     }
 
@@ -894,18 +903,21 @@ export function startDeleteStudio(
   const button = root.querySelector("button[data-studio-delete]");
   if (!(button instanceof HTMLButtonElement)) return;
   button.addEventListener("click", () => {
-    void askIrreversible({
-      // 名前は設定の中で変わる (`settings-autosave.ts`) ので、押したときに読む。
-      ...deleteStudioConfirm(root.dataset.studioTitle ?? ""),
-      run: async () => {
-        const result = await sendJson(
-          `/api/studios/${encodeURIComponent(studioId)}`,
-          "DELETE"
-        );
-        if (!result.ok) return result.message;
-        location.assign(pagePath(afterPath));
-        return null;
+    void askIrreversible(
+      {
+        // 名前は設定の中で変わる (`settings-autosave.ts`) ので、押したときに読む。
+        ...deleteStudioConfirm(root.dataset.studioTitle ?? ""),
+        run: async () => {
+          const result = await sendJson(
+            `/api/studios/${encodeURIComponent(studioId)}`,
+            "DELETE"
+          );
+          if (!result.ok) return result.message;
+          location.assign(pagePath(afterPath));
+          return null;
+        },
       },
-    });
+      "studioParticipation"
+    );
   });
 }

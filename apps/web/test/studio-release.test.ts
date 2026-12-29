@@ -224,6 +224,8 @@ function setPhases(participation: Environment, hosting: Environment) {
 }
 
 beforeEach(async () => {
+  // 提供している環境の応答を見る。今の段階は `release-access.test.ts` が固定する (#1168)。
+  setPhases("production", "production");
   viewer = HOST;
   sql = migratedSqlite();
   sql.exec(

@@ -277,7 +277,11 @@ test.describe("途中で事情が変わっても", () => {
     await relayCastApi(page, () =>
       Promise.resolve<Record<string, string>>(
         closed
-          ? { "X-Test-Environment": "production", "X-Test-Cast": "beta" }
+          ? {
+              "X-Test-Environment": "production",
+              "X-Test-Cast": "beta",
+              "X-Test-Others": "production",
+            }
           : {}
       )
     );
@@ -405,6 +409,7 @@ test.describe("途中で事情が変わっても", () => {
           ...route.request().headers(),
           "X-Test-Environment": "production",
           "X-Test-Cast": "beta",
+          "X-Test-Others": "production",
         },
       })
     );

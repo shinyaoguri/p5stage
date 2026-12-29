@@ -148,6 +148,8 @@ const VIEW_CLOSED = () => setPhases("beta", "production");
 const STUDIO_CLOSED = () => setPhases("production", "production", "beta");
 
 beforeEach(() => {
+  // 提供している環境の応答を見る。今の段階は `release-access.test.ts` が固定する (#1168)。
+  OPEN();
   viewer = null;
   sql = migratedSqlite();
   sql.exec(

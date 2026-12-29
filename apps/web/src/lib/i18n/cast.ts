@@ -10,6 +10,7 @@ export const castMessages = defineMessages(
   {
     intro: "Project p5stage sketches in a real space.",
     closed: "Cast isn't available here.",
+    openBeta: "Open in Beta",
     misconfigured: (reason: string) =>
       `Cast can't open because its settings are wrong: ${reason}`,
     // バー
@@ -252,6 +253,7 @@ export const castMessages = defineMessages(
   {
     intro: "p5stage の作品を、実際の会場に映すための画面です。",
     closed: "この環境では Cast を使えません。",
+    openBeta: "Beta で開く",
     misconfigured: (reason) => `設定に誤りがあり、cast を開けません: ${reason}`,
     chooseWork: "作品を選んでください",
     panels: "操作",
