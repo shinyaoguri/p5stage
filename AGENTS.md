@@ -27,9 +27,9 @@ Milestone の並びとその理由・原則は `docs/roadmap.md` (ADR 0074)。
   `## 持ち主が見ること` の節に `- **エディタ** 何をすると、どうなればよいか` と 1 行で書く。Dev に出ると Issue に載る。
   本番のデータ・ログイン・ライブにかかわりベータでしか見られない行は、頭に `ベータで: ` を付ける
 - 自動の検査で足りるものは書かない。無ければ節ごと消す。文は短くする
-- `lib/release/stages.ts` が `dev` か `beta` の機能と、ステージ・Cast の行は、この節に書かない。別の Issue
-  (ステージと Cast は [#1577](https://github.com/shinyaoguri/p5stage/issues/1577)、ほかは
-  [#1578](https://github.com/shinyaoguri/p5stage/issues/1578)) に足し、段階を上げる PR の節へ移す
+- `lib/release/stages.ts` が `beta` の機能の行は、頭に `ベータだけ: ` を付ける (本番には出ないので、昇格の前の確認に混ぜない)。
+  `dev` の機能の行はこの節に書かず [#1578](https://github.com/shinyaoguri/p5stage/issues/1578) に足す。段階を上げる PR の節に、
+  見ることを書く。ステージと Cast の残りは [#1577](https://github.com/shinyaoguri/p5stage/issues/1577) にある
 - マージの後に直すときは、開いている Issue の行を直す。チェックの付いた所を変えたら、そのチェックを外す
 - 持ち主が「変なところ」をコメントしていたら、起票して直し、番号を返信する
 

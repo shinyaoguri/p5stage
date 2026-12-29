@@ -38,7 +38,7 @@ const { ALWAYS, HEADING, KINDS, checksIn, parseIssue, plan } = checks as {
   checksIn: (number: number, body: string) => string[];
   parseIssue: (
     issue: Issue
-  ) => { kind: string; rows: Row[]; later: string[] } | null;
+  ) => { kind: string; rows: Row[]; betaOnly: Row[]; later: string[] } | null;
   plan: (
     repo: string,
     versions: Versions,
@@ -125,6 +125,7 @@ function github(pulls: Record<number, string>) {
         later,
       };
     },
+    issues: open,
     bodies: () => open().map(({ body }) => body),
     titles: () => open().map(({ title }) => title),
     always: () =>
@@ -279,6 +280,46 @@ describe("配信のたびに Issue を合わせる", () => {
     });
   });
 
+  it("ベータだけの機能の行は分けて並べ、ベータへ配っても本番の確認へ移さない", () => {
+    const gh = github({
+      1: pr(
+        "**保存** 甲",
+        "ベータだけ: **ライブ** 乙",
+        "ベータだけ: **ライブ** 丙"
+      ),
+      2: pr("ベータだけ: **スタジオ** 丁"),
+    });
+    const betaOnly = () =>
+      gh
+        .issues()
+        .flatMap((issue) => parseIssue(issue)!.betaOnly)
+        .map(({ text, checked }) => `${checked ? "x" : "_"} ${text}`);
+    gh.run(versions(0, 0, 2));
+    expect(gh.see("beta")).toEqual({ rows: ["_ **保存** 甲 (#1)"], later: [] });
+    expect(betaOnly()).toEqual([
+      "_ **ライブ** 乙 (#1)",
+      "_ **ライブ** 丙 (#1)",
+      "_ **スタジオ** 丁 (#2)",
+    ]);
+    gh.edit((body) => check("**スタジオ** 丁 (#2)")(body));
+    expect(gh.run(versions(0, 0, 2))).toBe(0);
+    gh.run(versions(0, 1, 2));
+    expect(gh.see("production")!.rows).toEqual(["_ **保存** 甲 (#1)"]);
+    expect(gh.see("beta")!.rows).toEqual([]);
+    expect(betaOnly()).toEqual(["x **スタジオ** 丁 (#2)"]);
+  });
+
+  it("人が頭に「ベータだけ: 」を付けた行も、次の更新で分ける", () => {
+    const gh = github({ 1: pr("**ライブ** 甲", "ベータで: 乙") });
+    gh.run(versions(0, 0, 1));
+    gh.edit((body) =>
+      body.replace("**ライブ** 甲", "ベータだけ: **ライブ** 甲")
+    );
+    gh.run(versions(0, 0, 1));
+    expect(gh.see("beta")).toEqual({ rows: [], later: ["乙 (#1)"] });
+    expect(gh.bodies()[0]).toContain("- [ ] **ライブ** 甲 (#1)");
+  });
+
   it("本番へ昇格すると閉じ、差が無ければ次を開かない", () => {
     const gh = github({ 1: pr("甲") });
     gh.run(versions(0, 0, 1));
@@ -294,12 +335,12 @@ describe("配信のたびに Issue を合わせる", () => {
     gh.run(versions(0, 0, 1));
     gh.run(versions(0, 1, 2));
     gh.edit((body) => check("甲 (#1)")(check(ALWAYS[0]!)(body)));
-    expect(gh.always()).toEqual([true, false, false, false]);
+    expect(gh.always()).toEqual([true, false, false]);
     gh.run(versions(0, 1, 2));
-    expect(gh.always()).toEqual([true, false, false, false]);
+    expect(gh.always()).toEqual([true, false, false]);
     gh.run(versions(0, 2, 2));
     expect(gh.see("production")!.rows).toEqual(["x 甲 (#1)", "_ 乙 (#2)"]);
-    expect(gh.always()).toEqual([false, false, false, false]);
+    expect(gh.always()).toEqual([false, false, false]);
   });
 
   it("どこで落ちても、次に動いたときに同じ形へ揃う", () => {
