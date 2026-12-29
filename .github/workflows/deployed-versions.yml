@@ -1,5 +1,6 @@
 # 本番・Beta・Dev の進み具合を `deployed-versions` ブランチの versions.json に置く (#1280 / ADR 1280)。
-# 中身は scripts/deployed-versions.mjs、見せるのは管理画面 (/admin/deployments)。
+# 中身は scripts/deployed-versions.mjs、見せるのは管理画面 (/admin/deployments)。続けて、持ち主が昇格の前に
+# 見ることの Issue を開け閉めする (#1576 / ADR 1576。scripts/release-checks.mjs)。
 #
 #   - 配信のワークフローの外に置く。ここが落ちても配信は止まらず、前の内容が残るだけ
 #   - 配信の成否は見ない。見送り・失敗でも、記録から読み直せば正しい内容になる
@@ -15,11 +16,13 @@ on:
 permissions:
   actions: read # 配信の記録を読む
   contents: write # deployed-versions ブランチへ置く (main は ruleset が守る)
+  issues: write # 見ることの Issue を開け閉めする
+  pull-requests: read # 見ることを PR の本文から読む
 
-# 続けて終わったら、最後の 1 回が全環境を読み直す。
+# 続けて終わったら、最後の 1 回が全環境を読み直す。Issue を書いている途中では止めない。
 concurrency:
   group: deployed-versions
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   update:
@@ -45,3 +48,5 @@ jobs:
             commit -qm "chore(ops): 3 環境の進み具合を更新する"
           git -c credential.helper='!gh auth git-credential' \
             push --force "https://github.com/$GITHUB_REPOSITORY.git" deployed-versions
+      - name: 見ることの Issue を、いま出ている版に合わせる
+        run: node scripts/release-checks.mjs "$RUNNER_TEMP/data/versions.json"

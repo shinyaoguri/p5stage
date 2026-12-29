@@ -20,11 +20,19 @@ Milestone の並びとその理由・原則は `docs/roadmap.md` (ADR 0074)。
 にまとめてある。複数のアカウントのエージェントが並行して進めているので、作業を選ぶ前に読み、そこに書かれた
 状態を変えたら該当する行を直す。#1304 自体は着手する Issue ではない。
 
-持ち主が Dev・Beta・本番で手で確かめることは [#1381](https://github.com/shinyaoguri/p5stage/issues/1381) だけに集める。
-持ち主が見ないと分からない変更 (見た目・操作感・本番のデータでの動き) をマージしたら、そこに 1 行足す。
-自動の検査で足りるものは足さない。書き方は #1381 の末尾にある。
+持ち主が昇格の前に手で確かめることは、ラベル [`release-check`](https://github.com/shinyaoguri/p5stage/issues?q=is%3Aopen+label%3Arelease-check)
+の Issue に、昇格の操作ごとに並ぶ (「ベータに配る前に開発環境で見る」と「本番に出す前にベータで見る」。ADR 1576)。開け閉めと引き継ぎは Actions が行う。
 
-<!-- repo-core:begin sha256=502d0694314a 生成物。直すのは shinyaoguri/claude-plugins の plugins/repo-standards/core/core.md -->
+- **書き足す所は PR の本文。** 持ち主が見ないと分からない変更 (見た目・操作感・本番のデータでの動き) なら、
+  `## 持ち主が見ること` の節に `- **エディタ** 何をすると、どうなればよいか` と 1 行で書く。Dev に出ると Issue に載る。
+  本番のデータ・ログイン・ライブにかかわりベータでしか見られない行は、頭に `ベータで: ` を付ける
+- 自動の検査で足りるものは書かない。無ければ節ごと消す。文は短くする
+- `lib/release/stages.ts` が `dev` か `beta` の機能と、ステージ・Cast の行は、この節に書かない。別の Issue
+  (ステージと Cast は [#1577](https://github.com/shinyaoguri/p5stage/issues/1577)、ほかは
+  [#1578](https://github.com/shinyaoguri/p5stage/issues/1578)) に足し、段階を上げる PR の節へ移す
+- マージの後に直すときは、開いている Issue の行を直す。チェックの付いた所を変えたら、そのチェックを外す
+- 持ち主が「変なところ」をコメントしていたら、起票して直し、番号を返信する
+
 ## 共通の核
 
 shinyaoguri のリポジトリに共通する最低限の規約。**食い違うときは、この節の外に書いたリポ固有の規約が優先する。**
