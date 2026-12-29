@@ -7,10 +7,13 @@
 #
 # 手動の起動は運営者だけが行う (資格情報を入れ替えた後や、凍結を解いた後の配り直し)。
 name: Deploy Dev
+# 一覧の題は、この run を起こした変更の題 (#1601)。昇格のコミットなど、配信を見送った run にも付く。
+# 実際に配った版は `dev deploy @ <SHA>` のジョブで分かる。
+run-name: ${{ github.event.workflow_run.display_title || format('手動の配り直し (main {0})', github.sha) }}
 
 on:
   workflow_run:
-    workflows: ["CI / Deploy"]
+    workflows: ["CI"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
