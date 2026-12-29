@@ -26,7 +26,7 @@
     "@fontsource/space-mono": "^6.0.1",
     "@fontsource/vt323": "^6.0.1",
     "@p5stage/shared": "*",
-    "diff": "^9.0.0",
+    "diff": "^10.0.1",
     "dompurify": "^3.5.2",
     "idb": "^8.0.4",
     "jsonc-parser": "^3.3.1",
