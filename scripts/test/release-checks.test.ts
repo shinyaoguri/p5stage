@@ -11,8 +11,13 @@ import { parse } from "yaml";
 import * as checks from "../release-checks.mjs";
 
 type Row = { text: string; checked: boolean };
-type Issue = { number: number; body: string };
-type Target = { number: number | null; body: string; changed: boolean } | null;
+type Issue = { number: number; title: string; body: string };
+type Target = {
+  number: number | null;
+  title: string;
+  body: string;
+  changed: boolean;
+} | null;
 type Change = { number: number | null };
 type Versions = {
   sha: { production: string; beta: string; dev: string };
@@ -72,7 +77,13 @@ function github(pulls: Record<number, string>) {
           if (!target?.changed) return [];
           const number = target.number ?? next++;
           return [
-            () => issues.set(number, { number, body: target.body, open: true }),
+            () =>
+              issues.set(number, {
+                number,
+                title: target.title,
+                body: target.body,
+                open: true,
+              }),
           ];
         }),
         ...closing.map(({ number }) => () => {
@@ -95,6 +106,7 @@ function github(pulls: Record<number, string>) {
         later,
       };
     },
+    titles: () => open().map(({ title }) => title),
     always: () =>
       open()
         .flatMap((issue) => parseIssue(issue)!.rows)
@@ -164,6 +176,27 @@ describe("配信のたびに Issue を合わせる", () => {
     expect(gh.readPulls).toEqual([1, 2]);
   });
 
+  it("タイトルに、並んでいる行の種類を入れる。毎回見る行の種類は出さない", () => {
+    const gh = github({
+      1: pr("**保存** 甲", "**保存** 乙", "種類の無い行"),
+      2: pr("**テーマ** 丙", "**系譜** 丁", "**解説** 戊", "**検索** 己"),
+    });
+    gh.run(versions(0, 0, 1));
+    expect(gh.titles()).toEqual(["ベータに配る前に開発環境で見る: 保存"]);
+    gh.run(versions(0, 0, 2));
+    expect(gh.titles()).toEqual([
+      "ベータに配る前に開発環境で見る: 保存・テーマ・系譜・解説 ほか",
+    ]);
+    gh.edit((body) => body.replaceAll("- [ ] **保存**", "- [x] **保存**"));
+    gh.run(versions(0, 2, 2));
+    expect(gh.titles()).toEqual([
+      "本番に出す前にベータで見る: テーマ・系譜・解説・検索",
+    ]);
+    gh.edit((body) => body.replace(/^- \[ \] \*\*(?!毎回).*\n/gm, ""));
+    gh.run(versions(0, 2, 2));
+    expect(gh.titles()).toEqual(["本番に出す前にベータで見る"]);
+  });
+
   it("ベータへ配ると閉じ、残した行とベータで見る行が次へ移る。配っていない PR の行は残る", () => {
     const gh = github({
       1: pr("甲", "https://dev.p5stage.org/ja/edit で乙", "ベータで: 丙"),
@@ -222,7 +255,7 @@ describe("配信のたびに Issue を合わせる", () => {
     const { closing } = plan(
       "o/r",
       versions(0, 0, 1),
-      [{ number: 9, body: "- [ ] 手で立てた" }],
+      [{ number: 9, title: "", body: "- [ ] 手で立てた" }],
       () => ""
     );
     expect(closing).toEqual([]);
