@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 本番・Beta・Dev の進み具合を JSON にする (#1280 / ADR 1280)。.github/workflows/deployed-versions.yml が
-// 呼び、`deployed-versions` ブランチへ置く。読むのは管理画面 (apps/web の /admin/deployments)。
+// 呼び、`deployed-versions` ブランチへ置く。読むのは管理画面 (apps/web の /admin/deployments) と、
+// 持ち主が見ることの Issue を開け閉めする scripts/release-checks.mjs。
 //
 // 版は配信の run の記録から読む。各環境の /api/revision は、Cloudflare のボット対策が Actions からの
 // 接続を止めるので使わない (#1207)。
@@ -78,7 +79,7 @@ function main() {
       "--jq",
       ".updated_at",
     ]).trim();
-    return { sha: found.sha, at };
+    return { ...found, at };
   };
   const production = deploymentFromGitHub(repo);
   const beta = onWorkers(BETA_WORKFLOW, betaJobName, BETA_STEP);
@@ -108,6 +109,8 @@ function main() {
     JSON.stringify(
       {
         updatedAt: new Date().toISOString(),
+        sha: { production: production.sha, beta: beta.sha, dev: dev.sha },
+        betaRun: beta.run,
         deployedAt: { production: production.at, beta: beta.at, dev: dev.at },
         waiting: {
           production: between(production.sha, beta.sha),
