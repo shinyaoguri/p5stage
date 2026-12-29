@@ -1,4 +1,4 @@
-// PR のデモの入口 (#1607 / ADR 1607)。手順は docs/operations.md の「PR のデモ」。
+// PR のデモの入口 (#1607 / ADR 1607・1617)。手順は docs/operations.md の「PR のデモ」。
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "p5stage-demo-gate",
@@ -38,7 +38,12 @@
       "simple": { "limit": 300, "period": 60 },
     },
   ],
+  "vars": {
+    // デモを開ける人 (GitHub の数値 ID)。
+    "OWNER_GITHUB_ID": "36407060",
+  },
+  // デモ専用の OAuth アプリ。client secret は通行証の署名の鍵も兼ねる。
   "secrets": {
-    "required": ["DEMO_PASSPHRASE"],
+    "required": ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"],
   },
 }

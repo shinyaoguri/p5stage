@@ -533,7 +533,7 @@ Beta は本番と同じ作品を保存するので、**作品を壊す不具合�
 ## PR のデモ (#1607 / ADR 1607)
 
 PR を出すと、マージ前のアプリに触れるデモが `https://pr<番号>-demo.p5stage.org` に出る。PR の画面の
-「View deployment」から開き、最初の 1 回だけ合言葉を入れる。見本の作品と偽の GitHub で動き、本番のデータには届かない。
+「View deployment」から開く。GitHub のログインで持ち主だと確かめる (ADR 1617) ので、覚えるものは無い。見本の作品と偽の GitHub で動き、本番のデータには届かない。
 同時に置けるのは 5 つで、番号を 5 で割った余りが同じ新しい PR に場所をゆずる。
 
 ### 用意する (1 度だけ・持ち主)
@@ -544,7 +544,8 @@ PR を出すと、マージ前のアプリに触れるデモが `https://pr<番�
    npm ci && node scripts/demo.ts setup
    ```
 
-   最後に**合言葉**と**ファイアウォールの規則**が 1 度だけ出る。合言葉はパスワード管理に保存し、Issue・PR・チャットに貼らない。
+   はじめに、デモ専用の OAuth アプリの登録画面へのリンクが出る。名前と戻り先は入っているので、そのまま登録し、Client ID と
+   Client secret を順に貼る。どちらも保存しなくてよい。最後に**ファイアウォールの規則**が出る。
 2. **ファイアウォールの規則を入れる。** Cloudflare の `p5stage.org` → Security → Security rules → Create rule → Custom rules。
    名前は「PR のデモ」、条件は Edit expression を押して出た規則を貼り、Action は Block にして Deploy する。
    これが無い間もデモは守られるが、断った要求も Worker の回数に数えられる。
@@ -562,12 +563,13 @@ PR を出すと、マージ前のアプリに触れるデモが `https://pr<番�
 ### 確かめる・止める・戻す
 
 - **守りを確かめる**: シークレットウィンドウで `https://pr1-demo.p5stage.org/` を開くと、Cloudflare の「Blocked」の画面が出る。
-  Cloudflare の画面ではない 403 なら、規則がまだ効いていない
+  GitHub のログインに移ったら、規則がまだ効いていない
 - **止める**: `DEMO_ENABLED` を消すと、新しいデモは出ない。今あるデモも閉じるなら、Cloudflare で `p5stage-demo-gate` のルートを外す
-- **合言葉を替える**: `node scripts/demo.ts setup` を打ち直し、規則も貼り直す。前の通行証はすべて効かなくなり、今あるデモは見本に置き換わる
+- **通行証をすべて無効にする**: OAuth アプリの client secret を作り直し、`node scripts/demo.ts setup` を打ち直して、規則も貼り直す。
+  今あるデモは見本に置き換わる
 - **「今ありません」と出る**: ほかの PR に場所をゆずった。PR の Checks で Demo を Re-run する
 - **入口を直したとき** (`apps/demo-gate`): CI は配らない。main に入った後、持ち主が
-  `npx wrangler deploy -c apps/demo-gate/wrangler.jsonc` を打つ。合言葉は変わらない
+  `npx wrangler deploy -c apps/demo-gate/wrangler.jsonc` を打つ。通行証はそのまま使える
 
 ## 研究用の統計の受け口 (#824 / ADR 0126)
 

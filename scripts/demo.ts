@@ -3,13 +3,12 @@
  *
  * - `node scripts/demo.ts build <PR番号>`: ビルドし、見本と実行環境を入れ、PR の接続先を書き入れる
  * - `node scripts/demo.ts deploy <PR番号>`: `build` の結果を PR の場所へ配る。CI が呼ぶ
- * - `node scripts/demo.ts setup`: 場所の Worker と入口を作り、合言葉を決める。持ち主が打つ
- *   (docs/operations.md の「PR のデモ」)。打ち直すと合言葉が変わる
+ * - `node scripts/demo.ts setup`: 場所の Worker と入口を作る。持ち主が打つ
+ *   (docs/operations.md の「PR のデモ」)
  *
  * Node で直接動かす (型注釈は実行時に落とされる)。
  */
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import {
   cpSync,
   mkdtempSync,
@@ -19,9 +18,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
-import { PASS_COOKIE, edgeMark } from "../apps/demo-gate/src/pass.ts";
+import {
+  CALLBACK_PATH,
+  LOGIN_HOST,
+  LOGIN_PATH,
+  PASS_COOKIE,
+  edgeMark,
+} from "../apps/demo-gate/src/pass.ts";
 import {
   DEMO_SLOTS,
   demoSlot,
@@ -99,26 +106,67 @@ export function firewallRule(mark: string): string {
     'ends_with(http.host, "-demo.p5stage.org")',
     `not http.cookie contains "${PASS_COOKIE}=${mark}."`,
     'http.request.method ne "OPTIONS"',
-    'http.request.uri.path ne "/_demo/login"',
+    `not http.request.uri.path in {"${LOGIN_PATH}" "${CALLBACK_PATH}"}`,
     'not (starts_with(http.host, "assets-") and starts_with(http.request.uri.path, "/a/"))',
   ].join(" and ");
 }
 
+/** 名前と戻り先を入れた、OAuth アプリの登録画面。 */
+export const oauthAppUrl = `https://github.com/settings/applications/new?${new URLSearchParams(
+  {
+    "oauth_application[name]": "p5stage PR demo",
+    "oauth_application[url]": "https://p5stage.org",
+    "oauth_application[callback_url]": `https://${LOGIN_HOST}${CALLBACK_PATH}`,
+  }
+)}`;
+
+/** 貼った値を受け取る。画面には出さない。 */
+async function ask(label: string, shape: RegExp): Promise<string> {
+  process.stdout.write(`${label} を貼って Enter (画面には出ません): `);
+  const reader = createInterface({
+    input: process.stdin,
+    output: new Writable({ write: (_chunk, _encoding, done) => done() }),
+    terminal: true,
+  });
+  try {
+    const answer = (await reader.question("")).trim();
+    if (!shape.test(answer)) throw new Error(`${label} の形が違います`);
+    return answer;
+  } finally {
+    reader.close();
+    process.stdout.write("\n");
+  }
+}
+
 /** 場所を全部作ってから入口を作る。入口は、つなぐ先の Worker が無いと作れない。 */
 async function setup(): Promise<void> {
+  console.log(`デモ専用の OAuth アプリを作ります。次を開いて「Register application」を押し、
+続けて「Generate a new client secret」を押してください。
+
+  ${oauthAppUrl}
+`);
+  const clientId = await ask("Client ID", /^[\w.]{16,40}$/);
+  const clientSecret = await ask("Client secret", /^\w{40,}$/);
+
   await build(DEMO_SLOTS);
   for (let slot = 0; slot < DEMO_SLOTS; slot++) {
     configure(DEMO_SLOTS + slot);
     deploy();
   }
 
-  const phrase = randomBytes(18).toString("base64url");
   const work = mkdtempSync(join(tmpdir(), "p5stage-demo-"));
   try {
     const secrets = join(work, "secrets.json");
-    writeFileSync(secrets, JSON.stringify({ DEMO_PASSPHRASE: phrase }), {
-      mode: 0o600,
-    });
+    writeFileSync(
+      secrets,
+      JSON.stringify({
+        GITHUB_CLIENT_ID: clientId,
+        GITHUB_CLIENT_SECRET: clientSecret,
+      }),
+      {
+        mode: 0o600,
+      }
+    );
     run("npx", [
       "wrangler",
       "deploy",
@@ -131,13 +179,9 @@ async function setup(): Promise<void> {
     rmSync(work, { recursive: true, force: true });
   }
   console.log(`
-デモの入口を作りました。次の 2 つは今しか表示しません。
+デモの入口を作りました。次は、このファイアウォールの規則を貼ります (docs/operations.md の「PR のデモ」):
 
-合言葉 (パスワード管理に保存する。ユーザー名は demo):
-  ${phrase}
-
-ファイアウォールの規則 (docs/operations.md の「PR のデモ」の手順で貼る):
-  ${firewallRule(await edgeMark(phrase))}
+  ${firewallRule(await edgeMark(clientSecret))}
 `);
 }
 
