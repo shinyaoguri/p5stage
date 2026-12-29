@@ -7,9 +7,13 @@
 #
 # 手動の起動は運営者だけが行う (資格情報を入れ替えた後や、凍結を解いた後の配り直し)。
 name: Deploy Dev
-# 一覧の題は、この run を起こした変更の題 (#1601)。昇格のコミットなど、配信を見送った run にも付く。
+# 一覧の題は、この run を起こした変更の題 (#1601)。CI が通らなかった変更 (続けてマージすると、待っていた CI が
+# 取り消される) はまだ配られないので、題で分ける。昇格のコミットなど、CI が通っても見送るものはある。
 # 実際に配った版は `dev deploy @ <SHA>` のジョブで分かる。
-run-name: ${{ github.event.workflow_run.display_title || format('手動の配り直し (main {0})', github.sha) }}
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && format('手動の配り直し (main {0})', github.sha) ||
+  github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.display_title ||
+  format('CI を通っていない: {0}', github.event.workflow_run.display_title) }}
 
 on:
   workflow_run:
