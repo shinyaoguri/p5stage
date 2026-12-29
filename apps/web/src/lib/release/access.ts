@@ -1,10 +1,8 @@
-import type { Environment } from "@p5stage/shared";
-
 import { env } from "cloudflare:workers";
 import type { GuideFeatures } from "../http/markdown-response";
 import { releaseContext } from "./context";
 import { isDeveloper } from "./developers";
-import type { Feature } from "./stages";
+import { offered, type Feature } from "./stages";
 
 /**
  * スタジオの操作 (#1172)。所属・主催の権限は `lib/studios/` が別に確かめる。
@@ -74,23 +72,6 @@ export type Operation =
       kind: "stage.edit" | "stage.save" | "own.view" | "own.export";
       ownerId: number;
     };
-
-/** その段階の機能を、この環境で提供しているか。 */
-export function offered(
-  environment: Environment | "local",
-  phase: Environment
-): boolean {
-  switch (phase) {
-    case "dev":
-      return environment === "dev" || environment === "local";
-    case "beta":
-      return environment !== "production";
-    case "production":
-      return true;
-    default:
-      return false;
-  }
-}
 
 /**
  * 本体の画面・API 共通の追加条件。session はこの要求の currentSession から、

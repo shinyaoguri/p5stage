@@ -8,7 +8,7 @@
 > 確かめた版を指定した [昇格 PR](#本番へ昇格する-1250--adr-1250) をマージすると、その版だけが本番に出る。
 >
 > **3 環境の差と、次に出る変更は、管理者が本番か Dev の `/admin/deployments` で見る**
-> ([ADR 1280](decisions/1280-deployments-page.md))。中身は配信が終わるたびに `deployed-versions.yml` が更新する。
+> ([ADR 1280](decisions/1280-deployments-page.md))。同じ版でも環境ごとに違う「使える機能」も、そこの表に出る。中身は配信が終わるたびに `deployed-versions.yml` が更新する。
 > 古いままなら Actions → Deployed versions → Run workflow で読み直す (配信には影響しない)。
 >
 > **昇格の前に見ることは、ラベル [`release-check`](https://github.com/shinyaoguri/p5stage/issues?q=is%3Aopen+label%3Arelease-check)

@@ -5,9 +5,14 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
+import { FEATURE_NAMES } from "../../apps/web/src/lib/admin/features.ts";
+import {
+  phaseOf,
+  type Feature,
+} from "../../apps/web/src/lib/release/stages.ts";
 import { DEPLOY_STEP, DEV_WORKFLOW, deployJobName } from "../deploy-dev.ts";
 // @ts-expect-error -- JS のスクリプト (型定義を持たない)。
-import { DEV, toChange } from "../deployed-versions.mjs";
+import { DEV, phasesIn, toChange } from "../deployed-versions.mjs";
 
 const SHA = "a".repeat(40);
 const web = ["apps/web/src/pages/index.astro"];
@@ -39,6 +44,31 @@ describe("toChange", () => {
     expect(change("perf(web): 甲 (#1)").kind).toBe("fix");
     expect(change("chore(web): 甲 (#1)").kind).toBe("other");
     expect(change("fix(ops): 甲 (#1)", ["scripts/a.mjs"]).kind).toBe("other");
+  });
+});
+
+describe("phasesIn", () => {
+  it("今の段階の表を、漏れなく読む (#1597)", () => {
+    const source = readFileSync(
+      fileURLToPath(
+        new URL("../../apps/web/src/lib/release/stages.ts", import.meta.url)
+      ),
+      "utf8"
+    );
+    // FEATURE_NAMES は、型検査がすべての機能を書かせる。
+    expect(phasesIn(source)).toEqual(
+      Object.fromEntries(
+        Object.keys(FEATURE_NAMES).map((f) => [f, phaseOf(f as Feature)])
+      )
+    );
+  });
+
+  it("読めない行や、表の無い版は断る", () => {
+    const table = (line: string) =>
+      `const stages = {\n  // 説明\n${line}\n} as const`;
+    expect(phasesIn(table('  a: "dev",'))).toEqual({ a: "dev" });
+    expect(() => phasesIn(table('  a: "dev",\n  b: later,'))).toThrow("later");
+    expect(() => phasesIn("export {}")).toThrow();
   });
 });
 

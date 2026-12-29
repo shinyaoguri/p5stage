@@ -14,6 +14,23 @@ const change = (
   url: `https://github.com/shinyaoguri/p5stage/pull/${number}`,
 });
 
+/** 段階の違いが一通り出る表 (#1597)。スタジオは次の昇格で、ライブはその次で本番に出る。 */
+const PHASES = {
+  englishDefault: "production",
+  stageViewing: "beta",
+  stageEditing: "beta",
+  studioParticipation: "beta",
+  studioHosting: "beta",
+  liveViewing: "beta",
+  liveBroadcasting: "beta",
+  castPerforming: "beta",
+};
+const BETA_PHASES = {
+  ...PHASES,
+  studioParticipation: "production",
+  studioHosting: "production",
+};
+
 export const DEPLOYMENTS = {
   updatedAt: "2026-12-26T07:05:00Z",
   deployedAt: {
@@ -34,5 +51,15 @@ export const DEPLOYMENTS = {
       change("fix", "閉じた画面が残るのを直す", 9007),
     ],
     dev: [],
+  },
+  phases: {
+    production: PHASES,
+    beta: BETA_PHASES,
+    dev: {
+      ...BETA_PHASES,
+      liveViewing: "production",
+      liveBroadcasting: "production",
+      revisionNotes: "dev",
+    },
   },
 };

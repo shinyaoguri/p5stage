@@ -55,6 +55,32 @@ export function toChange(repo, { sha, title, files }) {
   };
 }
 
+/** 機能の段階の表。 */
+const STAGES = "apps/web/src/lib/release/stages.ts";
+
+/**
+ * stages.ts から、機能ごとの段階を読む (#1597)。TypeScript は読み込まず、行の形で読む。
+ * 読めない行があれば、欠けた表を書かないよう投げる。
+ *
+ * @param {string} source
+ * @returns {Record<string, string>}
+ */
+export function phasesIn(source) {
+  const [, body] =
+    /^const stages = \{\n([\s\S]*?)^\} as const/m.exec(source) ?? [];
+  if (body === undefined) throw new Error(`${STAGES} の表が見つかりません`);
+  return Object.fromEntries(
+    body.split("\n").flatMap((line) => {
+      if (/^\s*(\/\/.*)?$/.test(line)) return [];
+      const [, feature, phase] =
+        /^\s*(\w+): "(dev|beta|production)",$/.exec(line) ?? [];
+      if (!feature || !phase)
+        throw new Error(`${STAGES} を読めません: ${line}`);
+      return [[feature, phase]];
+    })
+  );
+}
+
 /** @param {string[]} args */
 function git(args) {
   const r = spawnSync("git", args, { encoding: "utf8" });
@@ -105,6 +131,9 @@ function main() {
           : [toChange(repo, { sha, title: line.slice(41), files })];
       }
     );
+  // 段階は版ごとに違うので、それぞれの環境に出ている版から読む。
+  const phases = (/** @type {string} */ sha) =>
+    phasesIn(git(["show", `${sha}:${STAGES}`]).join("\n"));
   console.log(
     JSON.stringify(
       {
@@ -116,6 +145,11 @@ function main() {
           production: between(production.sha, beta.sha),
           beta: between(beta.sha, dev.sha),
           dev: between(dev.sha, "origin/main"),
+        },
+        phases: {
+          production: phases(production.sha),
+          beta: phases(beta.sha),
+          dev: phases(dev.sha),
         },
       },
       null,
