@@ -5,10 +5,13 @@
  * 1 本の線の上に 3 つの環境を置き、間の変更を点で打つ。点と、下の一覧の行は GitHub の PR へ
  * つながる。ハッシュは出さない。狭い画面では横の線を隠し、一覧の左に縦の線を引く。
  *
+ * 見出しの横から、それぞれのサイトを新しいタブで開く (#1602)。記録を読めなくても使える。
+ *
  * 同じ版でも、使える機能は環境ごとに違う。線の下の表で見せる (#1597)。
  *
  * 認可は `/admin` と同じで、管理者でなければ本文の無い 404。クライアントの JS は使わない (ADR 0034)。
  */
+import { environmentOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
 import SiteLayout from "../../layouts/SiteLayout.astro";
@@ -21,6 +24,7 @@ import {
 } from "../../lib/admin/deployments";
 import { featureRows, type FeatureRow } from "../../lib/admin/features";
 import { SERVER_TIME_ZONE } from "../../lib/time/date-time";
+import { ICONS } from "../../lib/ui/icons";
 
 export const prerender = false;
 
@@ -79,6 +83,19 @@ const kinds = Object.keys(KIND_LABELS) as ChangeKind[];
       <p class="note">
         <a href="/admin">管理の数字へ</a>
       </p>
+      <nav aria-label="サイトを新しいタブで開く">
+        {ENVIRONMENTS.map((environment) => (
+          <a
+            class="button"
+            href={environmentOrigins(environment).PUBLIC_WEB_ORIGIN}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {NAMES[environment]}
+            <span aria-hidden="true" set:html={ICONS.externalLink} />
+          </a>
+        ))}
+      </nav>
     </header>
 
     {view === null ? (
@@ -241,6 +258,18 @@ const kinds = Object.keys(KIND_LABELS) as ChangeKind[];
     flex-wrap: wrap;
     gap: 0.25rem 1rem;
     align-items: baseline;
+  }
+
+  nav {
+    display: flex;
+    gap: var(--unit);
+    margin-left: auto;
+  }
+
+  nav :global(svg) {
+    display: block;
+    width: var(--toolbar-icon-size);
+    height: var(--toolbar-icon-size);
   }
 
   h1,
@@ -466,6 +495,14 @@ const kinds = Object.keys(KIND_LABELS) as ChangeKind[];
 
   /* 狭い画面では、横の線の代わりに一覧の左へ縦の線を引く。 */
   @media (max-width: 48rem) {
+    nav {
+      width: 100%;
+    }
+
+    nav a {
+      flex: 1;
+    }
+
     .track {
       display: none;
     }

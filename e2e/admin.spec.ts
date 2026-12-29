@@ -157,6 +157,24 @@ test("配信の状況に、環境の差と次に出る変更が並ぶ (#1280)", 
     page.locator("[data-next='beta']").getByRole("listitem")
   ).toHaveCount(2);
 
+  // それぞれのサイトを新しいタブで開く (#1602)。
+  const sites = page
+    .getByRole("navigation", { name: "サイトを新しいタブで開く" })
+    .getByRole("link");
+  await expect(sites).toHaveText(["本番", "Beta", "Dev"]);
+  expect(
+    await sites.evaluateAll((links) =>
+      links.map((link) => [
+        link.getAttribute("href"),
+        link.getAttribute("target"),
+      ])
+    )
+  ).toEqual([
+    ["https://p5stage.org", "_blank"],
+    ["https://beta.p5stage.org", "_blank"],
+    ["https://dev.p5stage.org", "_blank"],
+  ]);
+
   // 使える機能の表。版の差とは別に、段階の違いが出る (#1597)。
   const row = (name: string) =>
     page.getByRole("row", { name }).getByRole("cell");
@@ -180,6 +198,7 @@ test("配信の状況に、環境の差と次に出る変更が並ぶ (#1280)", 
   // 狭い画面では、線を縦に引き直して横にはみ出さない。
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".track")).toBeHidden();
+  await expect(sites.last()).toBeInViewport();
   await expect(page.locator(".station")).toHaveText([/本番/, /Beta/, /Dev/]);
   expect(
     await page.evaluate(
