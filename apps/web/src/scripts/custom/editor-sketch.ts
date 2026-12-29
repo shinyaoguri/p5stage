@@ -83,6 +83,8 @@ export class EditorSketch {
   readonly #ran = new Map<ScriptSource, string>();
   #record: EditorSketchRecord | null;
   #answer: BackstageAnswer | null = null;
+  /** サーバーの答えを聞けたか。 */
+  #answered = false;
   #asking = false;
 
   constructor(options: EditorSketchOptions) {
@@ -95,6 +97,11 @@ export class EditorSketch {
   /** 全体に当てる作品。無いか、まだ分からなければ null。 */
   get backstageId(): string | null {
     return this.#answer?.sketchId ?? null;
+  }
+
+  /** 全体に当てる作品を聞けたか。聞けるまでは、`backstageId` が null でも、無いとは言えない。 */
+  get answered(): boolean {
+    return this.#answered;
   }
 
   /** 全体に当てる作品を開いているか。 */
@@ -120,6 +127,7 @@ export class EditorSketch {
       return;
     }
     this.#answer = answer;
+    this.#answered = true;
     // 別の人の端末の記録は使わない。
     if (answer === null || answer.userId !== this.#record?.userId)
       this.#setRecord(null);
@@ -148,6 +156,20 @@ export class EditorSketch {
         ({ css, script }) => css !== "" || !isBlank(script)
       ),
     });
+  }
+
+  /**
+   * 尋ねている間、CSS を外す。人の書いた CSS が、確かめる画面を別のものに見せられないようにする。
+   */
+  async askWithoutCss(ask: () => Promise<boolean>): Promise<boolean> {
+    this.#asking = true;
+    this.#options.setCss("", "");
+    try {
+      return await ask();
+    } finally {
+      this.#asking = false;
+      this.sync();
+    }
   }
 
   /** まだ答えていないスクリプトを、全体、個別の順に尋ねる。 */
@@ -182,14 +204,9 @@ export class EditorSketch {
 
   async #ask(source: ScriptSource): Promise<void> {
     const { script } = this.#files(source);
-    this.#asking = true;
-    this.#options.setCss("", "");
-    let run: boolean;
-    try {
-      run = await this.#options.ask(source, script);
-    } finally {
-      this.#asking = false;
-    }
+    const run = await this.askWithoutCss(() =>
+      this.#options.ask(source, script)
+    );
     const without = (answers: readonly string[] = []) =>
       answers.filter((answer) => answer !== script);
     const approved = without(this.#record?.approved);

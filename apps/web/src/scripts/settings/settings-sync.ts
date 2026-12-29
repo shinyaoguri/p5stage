@@ -13,24 +13,21 @@
 
 import { saveRequest } from "../autosave/save-request";
 import type { EditorSettings, SettingKey } from "./definitions";
-import { DEFAULT_SETTINGS, sanitizeSettings } from "./settings";
+import { DEFAULT_SETTINGS, sanitizeSettings, SYNCED_KEYS } from "./settings";
+import { readSettingsFile } from "./settings-file";
 import type { RescueStorage } from "./settings-store";
 
 const ENDPOINT = "/api/users/me/editor-settings";
 const SEND_DELAY_MS = 1000;
 
+/**
+ * `editor.json` をこの設定とつないだ backstage の作品 ID を、設定と一緒に残す名前 (#1585)。
+ * 画面の設定の項目ではない。
+ */
+const LINKED_KEY = "backstage";
+
 /** 送れていない項目の置き場 (localStorage のキー)。 */
 export const UNSENT_KEY = "p5stage:settings-unsent";
-
-/** 画面の大きさで決めるもの。揃えずに端末ごとに残す。 */
-const DEVICE_KEYS: ReadonlySet<SettingKey> = new Set<SettingKey>([
-  "layout",
-  "splitRatio",
-]);
-
-const SYNCED_KEYS = (Object.keys(DEFAULT_SETTINGS) as SettingKey[]).filter(
-  (key) => !DEVICE_KEYS.has(key)
-);
 
 export interface SettingsAnswer {
   readonly userId: number;
@@ -38,7 +35,9 @@ export interface SettingsAnswer {
   readonly settings: Readonly<Record<string, unknown>> | null;
 }
 
-export type SettingsPatch = Partial<Record<SettingKey, unknown>>;
+export type SettingsPatch = Partial<
+  Record<SettingKey | typeof LINKED_KEY, unknown>
+>;
 
 export interface SettingsSyncOptions {
   /** 起動時の設定 (画面に出ている値)。 */
@@ -87,6 +86,9 @@ export class SettingsSync {
   /** 送り先の人。確かめるまでは、前に揃えた人とみなして控えだけ残す。 */
   #userId: number | null;
   #state: "asking" | "on" | "off" = "asking";
+  #linked: string | null = null;
+  /** つないだが、まだ送れていないか。 */
+  #linkUnsent = false;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #sending = false;
 
@@ -98,6 +100,22 @@ export class SettingsSync {
     this.#storage =
       options.storage === undefined ? localStorageOrNull() : options.storage;
     this.#userId = this.#read()?.userId ?? null;
+  }
+
+  /**
+   * つないだ backstage の作品 ID。無ければ null。アカウントの答えを聞けていなければ undefined で、
+   * 答えの無いまま決めない。
+   */
+  get linkedId(): string | null | undefined {
+    return this.#state === "asking" ? undefined : this.#linked;
+  }
+
+  /** この作品の `editor.json` と、この設定をつないだ。 */
+  link(sketchId: string): void {
+    if (this.#state !== "on" || this.#linked === sketchId) return;
+    this.#linked = sketchId;
+    this.#linkUnsent = true;
+    this.#schedule();
   }
 
   /** アカウントの値を受け取り、送れていない分を送る。 */
@@ -120,6 +138,8 @@ export class SettingsSync {
     const samePerson = before === null || before.userId === answer.userId;
     this.#userId = answer.userId;
     this.#state = "on";
+    const linked = answer.settings?.[LINKED_KEY];
+    this.#linked = typeof linked === "string" ? linked : null;
     if (samePerson) for (const key of before?.keys ?? []) this.#unsent.add(key);
 
     if (answer.settings === null && samePerson) {
@@ -179,7 +199,7 @@ export class SettingsSync {
   async #flushUnsent(): Promise<void> {
     if (this.#timer !== null) clearTimeout(this.#timer);
     this.#timer = null;
-    if (this.#unsent.size === 0) return;
+    if (this.#unsent.size === 0 && !this.#linkUnsent) return;
     // 前の分の返事を待つ間に変えた項目は、返事の後に送る。並べて送ると順が入れ替わりうる。
     if (this.#sending) return;
     const sent = this.#current;
@@ -187,14 +207,17 @@ export class SettingsSync {
     const patch: SettingsPatch = {};
     for (const key of keys)
       patch[key] = sent[key] === DEFAULT_SETTINGS[key] ? null : sent[key];
+    const linked = this.#linked;
+    if (this.#linkUnsent) patch[LINKED_KEY] = linked;
     this.#sending = true;
     const ok = await this.#send(patch).catch(() => false);
     this.#sending = false;
     if (!ok) return;
+    if (this.#linked === linked) this.#linkUnsent = false;
     const done = keys.filter((key) => this.#current[key] === sent[key]);
     for (const key of done) this.#unsent.delete(key);
     this.#remember([], done);
-    if (this.#unsent.size > 0) this.#schedule();
+    if (this.#unsent.size > 0 || this.#linkUnsent) this.#schedule();
   }
 
   /** 控えを書き換える。ほかのタブが控えた項目は残す。 */
@@ -234,4 +257,23 @@ export class SettingsSync {
       // 控えられなくても、送れたかどうかには関わらない。
     }
   }
+}
+
+/**
+ * 設定とつないだ backstage を古い版に戻した (#1585)。その版の `editor.json` を、アカウントの設定にする。
+ * つないでいない作品や、`editor.json` の無い版・読めない版では何もしない。
+ */
+export async function restoreSettings(
+  sketchId: string,
+  file: string | undefined,
+  load = fetchSettings,
+  send = sendSettings
+): Promise<void> {
+  const content = file === undefined ? null : readSettingsFile(file);
+  if (content === null || !("values" in content)) return;
+  const answer = await load();
+  if (answer?.settings?.[LINKED_KEY] !== sketchId) return;
+  const patch: SettingsPatch = {};
+  for (const key of SYNCED_KEYS) patch[key] = content.values[key] ?? null;
+  await send(patch);
 }

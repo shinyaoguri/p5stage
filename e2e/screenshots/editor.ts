@@ -15,6 +15,7 @@ import {
   openEditor,
   openFile,
   openSettings,
+  openSettingsFile,
   openInfoPanel,
   openInspector,
   replaceEditorContent,
@@ -27,6 +28,7 @@ import {
   toasts,
   typeIntoEditor,
   useFreshViewer,
+  useSyncedSettings,
 } from "../helpers";
 import { FAKE_GITHUB_ORIGIN, WEB_ORIGIN } from "../origins";
 import {
@@ -140,6 +142,20 @@ const SHOTS = [
     file: "settings-custom.png",
     caption:
       "細かい設定を変えたエディタ (行番号・余白・括弧の色分け・折りたたみ・折り返し) #1376",
+  },
+  {
+    file: "settings-file-view.png",
+    caption:
+      "このスケッチだけ文字を大きくした所。変えた項目が editor.json に書かれる #1585",
+  },
+  {
+    file: "settings-file-panel.png",
+    caption: "項目ごとに、値をどこで決めたかを見せる設定のパネル #1585",
+  },
+  {
+    file: "settings-file-ask.png",
+    caption:
+      "人の backstage を派生して初めて開いた所。設定を替えるかを 1 度だけ尋ねる #1585",
   },
   {
     file: "backstage-new.png",
@@ -783,18 +799,66 @@ function scenes(): void {
     await page.screenshot({ path: shotPath("settings-custom.png") });
   });
 
+  test("設定のパネルと editor.json @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openEditor(page);
+    await openInspector(page, "view");
+    await page.locator('[data-param="fontSize"]').fill("18");
+    const scope = page.locator("#view-settings .setting-scope");
+    await scope.getByRole("button", { name: "このスケッチ" }).click();
+    await page.locator('[data-param="fontSize"]').fill("28");
+    await openFile(page, "editor.json");
+    await openInspector(page, "view");
+    await settle(page);
+    await page.screenshot({ path: shotPath("settings-file-view.png") });
+
+    await page.locator("#more-settings").click();
+    await (await settingControl(page, "folding")).check();
+    await (await settingControl(page, "cursorWidth")).fill("6");
+    await settle(page);
+    await page.screenshot({ path: shotPath("settings-file-panel.png") });
+  });
+
+  test("設定を替えるかの問い @shots", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await useFreshViewer(page);
+    useSyncedSettings(page);
+    await openEditor(page);
+    await login(page);
+    await openSettingsFile(page, "editor.json");
+    await expectGeneration(page, 1);
+    await replaceEditorContent(
+      page,
+      '{ "fontSize": 22, "bracketColors": true, "lineNumbers": "off" }'
+    );
+    const id = await saveNewSketch(page, "backstage", "unlisted");
+    const settings = "/api/users/me/editor-settings";
+    await expect
+      .poll(async () => (await page.request.get(settings)).text())
+      .toContain(id);
+    // まだつないでいない作品にする。人の backstage を派生した直後と同じ形になる。
+    await page.request.patch(settings, {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {
+        backstage: null,
+        fontSize: null,
+        bracketColors: null,
+        lineNumbers: null,
+      },
+    });
+    await page.goto(`/edit?sketch=${id}`);
+    await expect(confirmDialog(page)).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: shotPath("settings-file-ask.png") });
+  });
+
   test("backstage @shots", async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 800 });
     await useFreshViewer(page);
     await openEditor(page);
     await login(page);
-    await openInspector(page, "view");
-    await page.locator("#backstage-open").click();
-    await expect(fileTab(page, "editor.css")).toHaveAttribute(
-      "aria-selected",
-      "true"
-    );
+    await openSettingsFile(page, "editor.css");
     await expectGeneration(page, 1);
     await openInspector(page, "work");
     await replaceEditorContent(

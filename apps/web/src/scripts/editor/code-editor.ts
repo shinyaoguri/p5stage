@@ -26,7 +26,12 @@ import { registerCompletionSources } from "./completion-sources";
 import { ErrorMarks } from "./error-marks";
 import { nextActiveFile } from "./file-actions";
 import { htmlReferenceCompletionSource } from "./html-reference-completion-source";
-import { getJavaScriptWorker, javascriptDefaults, monaco } from "./monaco";
+import {
+  getJavaScriptWorker,
+  javascriptDefaults,
+  jsonDefaults,
+  monaco,
+} from "./monaco";
 import { resolveLanguage } from "./languages";
 import type { LoaderProject } from "./loader-completion";
 import { loaderCompletionSource } from "./loader-completion-source";
@@ -54,6 +59,12 @@ export interface CodeEditorOptions {
   readonly files: SketchFiles;
   /** 最初に開くファイル。files に無ければ先頭のファイル。 */
   readonly activeFile?: string;
+  /** 決まった名前の JSON に付ける、補完と確かめ。 */
+  readonly jsonSchemas?: readonly {
+    readonly uri: string;
+    readonly fileMatch: string[];
+    readonly schema: object;
+  }[];
   /** 見た目の設定 (検証済みのもの)。 */
   readonly settings: EditorSettings;
   /** いまのサイトの地 (ADR 1298)。既定の配色の影と構文色が従う。 */
@@ -233,6 +244,12 @@ export class CodeEditor {
     applySyntaxColors(options.settings, options.ground);
     configureJavaScriptDiagnostics(options.settings.semanticDiagnostics);
     configureP5Types();
+    if (options.jsonSchemas !== undefined) {
+      jsonDefaults.setDiagnosticsOptions({
+        ...jsonDefaults.diagnosticsOptions,
+        schemas: [...options.jsonSchemas],
+      });
+    }
 
     this.#onFilesChanged = options.onFilesChanged;
     this.#onChange = options.onChange;
@@ -465,6 +482,43 @@ export class CodeEditor {
     this.#onFilesChanged?.(this.fileNames, this.#activeFile);
   }
 
+  /**
+   * ファイル 1 つを、違う所だけ書き換える。無ければ足す。`writeFile` と違い、undo の履歴とカーソルを
+   * 残す。人も手で書くファイル (`editor.json`) を、パネルから直すときに使う。
+   */
+  rewriteFile(fileName: string, content: string): void {
+    const model = this.#models.get(fileName);
+    if (model === undefined) {
+      this.writeFile(fileName, content);
+      return;
+    }
+    const before = model.getValue();
+    if (before === content) return;
+    const shorter = Math.min(before.length, content.length);
+    let start = 0;
+    while (start < shorter && before[start] === content[start]) start += 1;
+    let tail = 0;
+    while (
+      tail < shorter - start &&
+      before.at(-1 - tail) === content.at(-1 - tail)
+    )
+      tail += 1;
+    model.pushEditOperations(
+      null,
+      [
+        {
+          range: monaco.Range.fromPositions(
+            model.getPositionAt(start),
+            model.getPositionAt(before.length - tail)
+          ),
+          text: content.slice(start, content.length - tail),
+        },
+      ],
+      () => null
+    );
+    if (fileName !== this.#activeFile) this.#onChange?.(fileName);
+  }
+
   /** ファイルを削除する。開いていたら隣のファイルへ移る。 */
   removeFile(fileName: string): void {
     const model = this.#models.get(fileName);
@@ -631,6 +685,14 @@ export class CodeEditor {
     this.open(location.file);
     this.#editor.setPosition(position);
     this.#editor.revealPositionInCenterIfOutsideViewport(position);
+    this.#editor.focus();
+  }
+
+  /** ファイルを開き、その行へカーソルを移す。 */
+  revealLine(fileName: string, lineNumber: number): void {
+    this.open(fileName);
+    this.#editor.setPosition({ lineNumber, column: 1 });
+    this.#editor.revealLineInCenterIfOutsideViewport(lineNumber);
     this.#editor.focus();
   }
 
