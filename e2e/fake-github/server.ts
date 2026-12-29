@@ -67,7 +67,7 @@ import {
   freshViewerByLogin,
   freshViewerByToken,
 } from "./viewer.ts";
-import { DEPLOYMENTS, DEPLOYMENTS_PATH } from "./deployments.ts";
+import { demoRecords, DEPLOYMENTS, DEPLOYMENTS_PATH } from "./deployments.ts";
 import { GistRepo, type FileContent } from "./git-repo.ts";
 import {
   blobSha,
@@ -955,6 +955,11 @@ const server = createServer((req, res) => {
     // 3 環境の進み具合 (#1280)。本物は raw.githubusercontent.com が配る。
     if (path === `/${DEPLOYMENTS_PATH}` && req.method === "GET") {
       json(res, 200, DEPLOYMENTS);
+      return;
+    }
+    const demos = req.method === "GET" ? demoRecords(path) : null;
+    if (demos !== null) {
+      json(res, 200, demos);
       return;
     }
 

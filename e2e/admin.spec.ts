@@ -186,6 +186,18 @@ test("配信の状況に、環境の差と次に出る変更が並ぶ (#1280)", 
   await expect(opened).toHaveURL("https://beta.p5stage.org/");
   await opened.close();
 
+  // デモが残っている PR だけ、行から開ける (#1614)。
+  await expect(next.getByRole("link", { name: /^デモ/ })).toHaveAttribute(
+    "href",
+    "https://pr9005-demo.p5stage.org/_demo/login"
+  );
+  const open = page.locator("[data-next='dev']");
+  await expect(open.getByRole("listitem")).toHaveCount(1);
+  await expect(open.getByRole("link", { name: /^デモ/ })).toHaveAttribute(
+    "href",
+    "https://pr9008-demo.p5stage.org/_demo/login"
+  );
+
   // 使える機能の表。版の差とは別に、段階の違いが出る (#1597)。
   const row = (name: string) =>
     page.getByRole("row", { name }).getByRole("cell");

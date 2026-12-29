@@ -7,6 +7,8 @@
  *
  * 環境の名前から、それぞれのサイトを新しいタブで開く (#1602)。
  *
+ * PR のデモ (#1607) が出ていれば、その PR の行から開ける (#1614)。
+ *
  * 同じ版でも、使える機能は環境ごとに違う。線の下の表で見せる (#1597)。
  *
  * 認可は `/admin` と同じで、管理者でなければ本文の無い 404。クライアントの JS は使わない (ADR 0034)。
@@ -14,8 +16,10 @@
 import { environmentOrigins } from "@p5stage/shared";
 import { env } from "cloudflare:workers";
 
+import ChangeRow from "../../components/admin/ChangeRow.astro";
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { currentAdmin } from "../../lib/admin/access";
+import { fetchDemos } from "../../lib/admin/demos";
 import {
   fetchDeployments,
   KIND_LABELS,
@@ -23,6 +27,8 @@ import {
   type ChangeKind,
 } from "../../lib/admin/deployments";
 import { featureRows, type FeatureRow } from "../../lib/admin/features";
+import { appAuth } from "../../lib/github/gist";
+import { githubOrigins, readOAuthConfig } from "../../lib/session/context";
 import { SERVER_TIME_ZONE } from "../../lib/time/date-time";
 
 export const prerender = false;
@@ -37,9 +43,13 @@ if (admin === null) {
   });
 }
 
-const deployments = await fetchDeployments(
-  (env as unknown as Record<string, string | undefined>).GITHUB_TEST_ORIGIN
-);
+const { clientId, clientSecret } = readOAuthConfig();
+const [deployments, demos] = await Promise.all([
+  fetchDeployments(
+    (env as unknown as Record<string, string | undefined>).GITHUB_TEST_ORIGIN
+  ),
+  fetchDemos(githubOrigins().api, appAuth(clientId, clientSecret)),
+]);
 
 const NAMES = { production: "本番", beta: "Beta", dev: "Dev" } as const;
 
@@ -200,20 +210,10 @@ const kinds = Object.keys(KIND_LABELS) as ChangeKind[];
                 ) : (
                   <ul>
                     {view.waiting[environment].map((change) => (
-                      <li data-kind={change.kind}>
-                        <svg width="18" height="18" aria-hidden="true">
-                          <circle cx="9" cy="9" r="6" data-kind={change.kind} />
-                        </svg>
-                        <a href={change.url}>
-                          <span class="sr-only">
-                            {KIND_LABELS[change.kind]}:{" "}
-                          </span>
-                          {change.title}
-                        </a>
-                        {change.number !== null && (
-                          <span class="number">#{change.number}</span>
-                        )}
-                      </li>
+                      <ChangeRow
+                        change={change}
+                        demo={demos.urls.get(change.number ?? 0)}
+                      />
                     ))}
                   </ul>
                 )}
@@ -226,6 +226,20 @@ const kinds = Object.keys(KIND_LABELS) as ChangeKind[];
             </strong>
             <span class="note">{time(view.deployedAt.dev)}</span>
           </p>
+          {/* まだマージしていない PR。デモを開けるものだけを並べる (#1614)。 */}
+          {demos.open.length > 0 && (
+            <section data-next="dev">
+              <h2>開いている PR</h2>
+              <ul>
+                {demos.open.map((change) => (
+                  <ChangeRow
+                    change={change}
+                    demo={demos.urls.get(change.number ?? 0)}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
 
         <ul class="legend note" aria-hidden="true">
@@ -428,6 +442,12 @@ const kinds = Object.keys(KIND_LABELS) as ChangeKind[];
     border-left: var(--stroke) solid var(--fg);
   }
 
+  section ~ section[data-next="dev"] {
+    grid-column: 1 / -1;
+    border-top: var(--stroke) solid var(--fg);
+    border-left: 0;
+  }
+
   h2 {
     margin-bottom: var(--unit);
     font-size: 1rem;
@@ -443,33 +463,6 @@ const kinds = Object.keys(KIND_LABELS) as ChangeKind[];
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-
-  section li {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 0.625rem;
-    align-items: center;
-    padding: 0.25rem 0;
-  }
-
-  section li a {
-    color: var(--fg);
-    text-decoration: none;
-  }
-
-  section li[data-kind="other"] a {
-    color: var(--muted);
-  }
-
-  section li a:hover {
-    text-decoration: underline;
-  }
-
-  .number {
-    color: var(--muted);
-    font-size: var(--text-meta);
-    font-variant-numeric: tabular-nums;
   }
 
   .legend {
@@ -548,7 +541,8 @@ const kinds = Object.keys(KIND_LABELS) as ChangeKind[];
     }
 
     section,
-    section ~ section {
+    section ~ section,
+    section ~ section[data-next="dev"] {
       padding: var(--unit) 0 calc(var(--unit) * 2);
       border: 0;
     }
@@ -556,16 +550,6 @@ const kinds = Object.keys(KIND_LABELS) as ChangeKind[];
     h2,
     section > .note {
       padding-left: 2rem;
-    }
-
-    section li {
-      position: relative;
-      gap: 0.875rem;
-    }
-
-    section circle {
-      stroke: var(--bg);
-      stroke-width: 3;
     }
   }
 </style>
