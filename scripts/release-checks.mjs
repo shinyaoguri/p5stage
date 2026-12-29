@@ -40,15 +40,20 @@ export const ALWAYS = [
 /**
  * @typedef {{ text: string, checked: boolean }} Row
  * @typedef {{ number: number, title: string, body: string }} Issue
- * @typedef {{ number: number | null }} Change
+ * @typedef {{ kind: string, title: string, number: number | null, url: string }} Change
  * @typedef {{ production: string, beta: string, dev: string }} Shas
  * @typedef {{
  *   sha: Shas,
  *   betaRun: number,
+ *   deployedAt: Shas,
  *   waiting: { production: Change[], beta: Change[], dev: Change[] },
  * }} Versions
  * @typedef {{ number: number | null, title: string, body: string, changed: boolean }} Target
  */
+
+const CHANGES = "## 出るもの";
+/** 種類の名前と並び。管理画面 (apps/web/src/lib/admin/deployments.ts) と揃える (テストが突き合わせる)。 */
+export const KINDS = { feature: "新機能", fix: "修正", other: "そのほか" };
 
 const MARK =
   /^<!-- release-check (beta|production) base=([0-9a-f]{40}) (?:read|to)=(\w+) -->/;
@@ -65,6 +70,8 @@ export function parseIssue({ number, title, body }) {
   /** @type {string[]} */
   const later = [];
   for (const line of body.split(/\r?\n/)) {
+    // ここから下の一覧は、見ることの行ではない。
+    if (line.startsWith(CHANGES)) break;
     const [, mark, text] = /^[-*] (?:\[([ xX])\] )?(.+)$/.exec(line) ?? [];
     if (!text) continue;
     if (mark === undefined) later.push(text.trim());
@@ -139,12 +146,83 @@ const NOTE =
   "<sub>着手する Issue ではない。行のほかは Actions が書き直す。行の書き方は AGENTS.md</sub>";
 
 /**
+ * いまの版と、次に出る版。日時は日本時間。
  * @param {string} repo
- * @param {{ base: string, read: number, rows: Row[], later: string[] }} content
+ * @param {Versions} versions
+ * @param {"beta" | "production"} to
  */
-function betaBody(repo, { base, read, rows, later }) {
+function versionsLine(repo, { sha, deployedAt }, to) {
+  const from = to === "beta" ? "dev" : "beta";
+  const commit = (/** @type {keyof Shas} */ key) =>
+    `[\`${sha[key].slice(0, 7)}\`](https://github.com/${repo}/commit/${sha[key]})`;
+  const time = (/** @type {keyof Shas} */ key) =>
+    new Date(deployedAt[key]).toLocaleString("ja-JP", {
+      timeZone: "Asia/Tokyo",
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  const names = { production: "本番", beta: "ベータ", dev: "開発環境" };
+  return `**${names[to]}** ${commit(to)} (${time(to)} から) → ${commit(from)} (${time(from)} に${names[from]}へ出た版)`;
+}
+
+/** 並べる変更の数。Issue の本文は 65,536 字までで、超えると書き込みごと失敗する。 */
+const MAX_CHANGES = 300;
+
+/**
+ * 配る・昇格すると出る変更。種類ごとに畳む。
+ * @param {Change[]} changes
+ */
+function changesOf(changes) {
+  const escape = (/** @type {string} */ text) =>
+    text.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const omitted = Math.max(0, changes.length - MAX_CHANGES);
+  const shown = new Set(changes.slice(omitted));
   return [
-    `<!-- release-check beta base=${base} read=${read} -->`,
+    `${CHANGES} (${changes.length} 件)`,
+    "",
+    `[図で見る](https://dev.p5stage.org/admin/deployments)${omitted > 0 ? `。古い ${omitted} 件は、ここでは省いた` : ""}`,
+    "",
+    ...Object.entries(KINDS).flatMap(([kind, name]) => {
+      const found = changes.filter((change) => change.kind === kind);
+      if (found.length === 0) return [];
+      return [
+        `<details><summary>${name} ${found.length} 件</summary>`,
+        "",
+        ...found
+          .filter((change) => shown.has(change))
+          .map(
+            ({ title, number, url }) =>
+              `- ${escape(title)} ([${number === null ? "commit" : `#${number}`}](${url}))`
+          ),
+        "",
+        "</details>",
+        "",
+      ];
+    }),
+  ];
+}
+
+/**
+ * @param {string} repo
+ * @param {Versions} versions
+ * @param {{ read: number, rows: Row[], later: string[] }} content
+ */
+function betaBody(repo, versions, { read, rows, later }) {
+  const { sha, waiting } = versions;
+  return [
+    `<!-- release-check beta base=${sha.beta} read=${read} -->`,
+    versionsLine(repo, versions, "beta"),
+    ...(waiting.production.length === 0
+      ? [
+          "",
+          "本番はベータと同じ版。本番に出すものは、ベータに配ると別の Issue に並ぶ。",
+        ]
+      : []),
+    "",
+    "## 見ること",
+    "",
     `[開発環境](https://dev.p5stage.org/ja/) で見て、${HELP}`,
     "",
     ...list(rows),
@@ -157,9 +235,10 @@ function betaBody(repo, { base, read, rows, later }) {
           ...later.map((text) => `- ${text}`),
         ]),
     "",
-    "---",
+    ...changesOf(waiting.beta),
+    "## 配る",
     "",
-    `見終えたら **[ベータに配る](https://github.com/${repo}/actions/workflows/deploy-beta.yml)** (Run workflow → 承認)。配るとこの Issue は閉じ、残した行は次の Issue へ移る。`,
+    `**[ベータに配る](https://github.com/${repo}/actions/workflows/deploy-beta.yml)** (Run workflow → 承認)。配るとこの Issue は閉じ、残した行は次の Issue へ移る。`,
     "",
     NOTE,
   ].join("\n");
@@ -167,19 +246,26 @@ function betaBody(repo, { base, read, rows, later }) {
 
 /**
  * @param {string} repo
- * @param {{ sha: Shas, betaRun: number, rows: Row[] }} content
+ * @param {Versions} versions
+ * @param {Row[]} rows
  */
-function productionBody(repo, { sha, betaRun, rows }) {
+function productionBody(repo, versions, rows) {
+  const { sha, betaRun, waiting } = versions;
   return [
     `<!-- release-check production base=${sha.production} to=${sha.beta} -->`,
+    versionsLine(repo, versions, "production"),
+    "",
+    "## 見ること",
+    "",
     `[ベータ](https://beta.p5stage.org/ja/) で見て、${HELP}`,
     "本番と同じ作品を書き換えるので、**試し用の作品**を使う。",
     "",
     ...list(rows),
     "",
-    "---",
+    ...changesOf(waiting.production),
+    "## 昇格する",
     "",
-    `見終えたら **[昇格 PR を作る](${promotionLink(repo, sha.beta, betaRun)})**。\`checked\` に見たことを一言書き、次の題と \`no-issue\` ラベルを付けて、自分でマージする。本番に出るとこの Issue は閉じる。`,
+    `**[昇格 PR を作る](${promotionLink(repo, sha.beta, betaRun)})**。\`checked\` に見たことを一言書き、次の題と \`no-issue\` ラベルを付けて、自分でマージする。本番に出るとこの Issue は閉じる。`,
     "",
     "```",
     promotionTitle(sha.beta),
@@ -206,7 +292,8 @@ const toBeta = (/** @type {string} */ text) =>
  * @param {(number: number) => string} bodyOf PR の本文を読む
  * @returns {{ production: Target | null, beta: Target | null, closing: { number: number, kind: string }[] }}
  */
-export function plan(repo, { sha, betaRun, waiting }, issues, bodyOf) {
+export function plan(repo, versions, issues, bodyOf) {
+  const { sha, waiting } = versions;
   const numbers = (/** @type {Change[]} */ changes) =>
     changes.flatMap(({ number }) => (number === null ? [] : [number]));
   /** 行に書かれた PR のどれかが、まだその中にあるか。 */
@@ -296,7 +383,7 @@ export function plan(repo, { sha, betaRun, waiting }, issues, bodyOf) {
             "production",
             production.current,
             productionRows,
-            productionBody(repo, { sha, betaRun, rows: productionRows })
+            productionBody(repo, versions, productionRows)
           ),
     beta:
       waiting.beta.length === 0 && betaRows.length + later.length === 0
@@ -305,8 +392,7 @@ export function plan(repo, { sha, betaRun, waiting }, issues, bodyOf) {
             "beta",
             beta.current,
             betaRows,
-            betaBody(repo, {
-              base: sha.beta,
+            betaBody(repo, versions, {
               read: onDev.at(-1) ?? read,
               rows: betaRows,
               later,

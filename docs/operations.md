@@ -13,7 +13,7 @@
 >
 > **昇格の前に見ることは、ラベル [`release-check`](https://github.com/shinyaoguri/p5stage/issues?q=is%3Aopen+label%3Arelease-check)
 > の Issue に並ぶ** ([ADR 1576](decisions/1576-checks-per-promotion.md))。「ベータに配る前に開発環境で見る」は Beta へ配ると、
-> 「本番に出す前にベータで見る」は昇格すると閉じ、見終わっていない行は次へ移る。同じワークフローが開け閉めする。
+> 「本番に出す前にベータで見る」は昇格すると閉じ、見終わっていない行は次へ移る。何が出るかの一覧も載る。同じワークフローが開け閉めする。
 >
 > **Beta の保存先は本番と共通にする** ([ADR 1214](decisions/1214-beta-shares-production-data.md))。
 > 設定ファイルは本番と同じ D1・R2・Durable Objects・OAuth アプリを指す (#1215)。
