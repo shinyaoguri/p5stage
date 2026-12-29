@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
+import { BETA_ORIGIN, expectBetaLink } from "./beta-origin";
 import { FAKE_VIEWER } from "./fake-github/viewer";
 import {
   login,
@@ -51,7 +52,7 @@ test("本番では、書いて共有する画面だけに入口があり、共�
     await expect(page.locator(`.site-nav a[href='${path}']`)).toHaveCount(1);
 });
 
-test("本番に無い画面の URL は、あるかどうかを言わずに Beta の同じ画面へ案内する", async ({
+test("本番に無い画面の URL は 404 にし、Beta を開放していれば同じ画面へ案内する", async ({
   page,
 }) => {
   await page.setExtraHTTPHeaders(PRODUCTION);
@@ -69,23 +70,17 @@ test("本番に無い画面の URL は、あるかどうかを言わずに Beta 
     const response = await page.goto(path);
     expect(response?.status(), path).toBe(404);
     expect(response?.headers()["cache-control"], path).toContain("no-store");
-    await expect(open, path).toHaveAttribute(
-      "href",
-      "https://beta.p5stage.org" + path
-    );
+    await expectBetaLink(open, BETA_ORIGIN + path);
   }
-  await page.goto("/ja/studios");
-  await expect(
-    page.getByRole("heading", { name: "この機能は Beta で使えます" })
-  ).toBeVisible();
 
   // ふつうの 404 には出さない。
   expect((await page.goto("/no-such-page"))?.status()).toBe(404);
   await expect(open).toHaveCount(0);
 
   expect((await page.goto(`${CAST_ORIGIN}/?stage=x`))?.status()).toBe(403);
-  await expect(page.locator("#cast-closed a")).toHaveAttribute(
-    "href",
+  await expect(page.locator("#cast-closed")).toBeVisible();
+  await expectBetaLink(
+    page.locator("#cast-closed a"),
     "https://cast-beta.p5stage.org/?stage=x"
   );
 });
@@ -124,9 +119,9 @@ test("本番でも、自分のステージは開いて取り出せる", async ({
   expect((await page.goto(`/stages/${id}`))?.status()).toBe(200);
   await expect(page.getByText("模型の設定（JSON）")).toBeVisible();
   expect((await page.goto(`/stages/${id}/edit`))?.status()).toBe(403);
-  await expect(page.getByRole("link", { name: "Beta で開く" })).toHaveAttribute(
-    "href",
-    `https://beta.p5stage.org/stages/${id}/edit`
+  await expectBetaLink(
+    page.getByRole("link", { name: "Beta で開く" }),
+    `${BETA_ORIGIN}/stages/${id}/edit`
   );
 });
 
