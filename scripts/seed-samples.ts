@@ -26,6 +26,7 @@ import {
   sampleObjects,
   sampleSql,
   sampleTemplate,
+  sampleThumbnailKey,
   type SampleObject,
 } from "./samples/plan.ts";
 
@@ -71,7 +72,7 @@ function putObjects(
  * 作品は `https://sample.invalid/` に置いたことにして中身を返し、p5.js の CDN は
  * 手元の `node_modules` の同じ版で答える (外へ出ない)。
  */
-async function captureThumbnails(
+export async function captureThumbnails(
   work: string,
   current: readonly SampleObject[],
   p5Url: string
@@ -87,7 +88,9 @@ async function captureThumbnails(
 
   let browser;
   try {
-    browser = await chromium.launch();
+    browser = await chromium.launch({
+      executablePath: process.env.PW_CHROMIUM_EXECUTABLE,
+    });
   } catch {
     console.warn(
       "chromium を起動できないのでサムネイルを撮らない (`npx playwright install chromium` で入る)"
@@ -185,7 +188,7 @@ async function main(): Promise<void> {
         current
           .filter((o) => shots.has(o.sketchId))
           .map((o) => ({
-            key: `thumbs/${o.gistId}/${o.revision}.png`,
+            key: sampleThumbnailKey(o),
             file: shots.get(o.sketchId) as string,
           }))
       );
@@ -208,4 +211,4 @@ async function main(): Promise<void> {
   ${origin}/studios/${SAMPLE_STUDIO.id}/join/${SAMPLE_STUDIO.inviteToken}   (スタジオの招待 URL)`);
 }
 
-await main();
+if (import.meta.main) await main();

@@ -1,0 +1,44 @@
+// PR のデモの入口 (#1607 / ADR 1607)。手順は docs/operations.md の「PR のデモ」。
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "p5stage-demo-gate",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-08-11",
+  "workers_dev": false,
+  "preview_urls": false,
+  // 断るだけの要求が大量に来ても、記録で費用を増やさない。
+  "observability": {
+    "enabled": false,
+  },
+  "limits": { "cpu_ms": 50 },
+  // ワイルドカードの DNS と証明書は、ほかの環境と同じものを使う (#1155)。
+  "routes": [
+    {
+      "pattern": "*-demo.p5stage.org/*",
+      "zone_name": "p5stage.org",
+    },
+  ],
+  // 場所。数と名前は packages/shared/src/demo.ts と揃える (scripts/test/demo.test.ts が見る)。
+  "services": [
+    { "binding": "SLOT_0", "service": "p5stage-demo-0" },
+    { "binding": "SLOT_1", "service": "p5stage-demo-1" },
+    { "binding": "SLOT_2", "service": "p5stage-demo-2" },
+    { "binding": "SLOT_3", "service": "p5stage-demo-3" },
+    { "binding": "SLOT_4", "service": "p5stage-demo-4" },
+  ],
+  "ratelimits": [
+    {
+      "name": "LOGIN_RATE_LIMITER",
+      "namespace_id": "1607001",
+      "simple": { "limit": 10, "period": 60 },
+    },
+    {
+      "name": "OPEN_RATE_LIMITER",
+      "namespace_id": "1607002",
+      "simple": { "limit": 300, "period": 60 },
+    },
+  ],
+  "secrets": {
+    "required": ["DEMO_PASSPHRASE"],
+  },
+}

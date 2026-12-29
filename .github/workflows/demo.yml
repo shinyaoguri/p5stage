@@ -1,0 +1,61 @@
+# PR ごとに、マージ前のアプリに触れるデモを置く (#1607 / ADR 1607)。手順は docs/operations.md の「PR のデモ」。
+#
+#   - 渡す資格情報は、デモの場所の Worker 5 つだけを書き換えられるトークン。本番・Beta・Dev には届かない
+#   - 出すのは所有者がこのリポジトリのブランチから出した PR だけ。fork と Dependabot の PR では動かない
+#   - 開く URL は Environment `demo` の記録に残り、PR の画面に「View deployment」で出る
+name: Demo
+run-name: "PR #${{ github.event.pull_request.number }} のデモ: ${{ github.event.pull_request.title }}"
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "apps/preview/**"
+      - "packages/shared/**"
+      - "scripts/demo*"
+      - "scripts/samples/**"
+      - "package-lock.json"
+      - ".github/workflows/demo.yml"
+      - "!**/test/**"
+      - "!**/*.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  demo:
+    # 入口を用意するまで (`DEMO_ENABLED` を入れるまで) は何もしない。
+    if: >-
+      vars.DEMO_ENABLED == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: demo
+      url: https://pr${{ github.event.pull_request.number }}-demo.p5stage.org/_demo/login
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: ./scripts/npm-ci.sh
+      # 見本のサムネイルは、runner に初めから入っている Chrome で撮る。撮れなくてもデモは出す。
+      - run: node scripts/demo.ts build "$PR_NUMBER"
+        env:
+          PW_CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+      - run: node scripts/demo.ts deploy "$PR_NUMBER"
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.DEMO_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DEMO_CLOUDFLARE_API_TOKEN }}

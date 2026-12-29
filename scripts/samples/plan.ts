@@ -124,6 +124,11 @@ export function sampleObjects(
   );
 }
 
+/** R2 に置くサムネイルの鍵。本体の `thumbnailKey` と同じ形にする。 */
+export function sampleThumbnailKey(object: SampleObject): string {
+  return `thumbs/${object.sketchId}/${object.revision}.png`;
+}
+
 /** 偽 GitHub に置く、サンプル作品の Gist 1 つ (デモモード — #326 / ADR 0053)。 */
 export interface SampleGist {
   readonly gistId: string;

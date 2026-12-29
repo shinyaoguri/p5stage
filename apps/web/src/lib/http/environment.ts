@@ -1,4 +1,4 @@
-import { checkOrigins } from "@p5stage/shared";
+import { checkOrigins, isDemoName } from "@p5stage/shared";
 
 function refuse(status: number): Response {
   return new Response(null, {
@@ -10,7 +10,11 @@ function refuse(status: number): Response {
 /** Beta は本番と同じ OAuth アプリと、同じ値の secret を使う (ADR 1214)。 */
 export function clientSecretName(environment: unknown): string {
   if (environment === "dev") return "DEV_GITHUB_CLIENT_SECRET";
-  if (environment === "beta" || environment === undefined)
+  if (
+    environment === "beta" ||
+    environment === undefined ||
+    isDemoName(environment)
+  )
     return "GITHUB_CLIENT_SECRET";
   throw new Error("不明な配信環境です");
 }
@@ -46,7 +50,7 @@ export function blockUnreleasedRequest(
   const environment = webEnvironment(values);
   if (environment === null) return refuse(503);
   const url = new URL(request.url);
-  if (environment === "local") {
+  if (environment === "local" && !isDemoName(values.P5STAGE_ENVIRONMENT)) {
     return /^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+\.localhost)$/.test(
       url.hostname
     )
