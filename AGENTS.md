@@ -33,6 +33,7 @@ Milestone の並びとその理由・原則は `docs/roadmap.md` (ADR 0074)。
 - マージの後に直すときは、開いている Issue の行を直す。チェックの付いた所を変えたら、そのチェックを外す
 - 持ち主が「変なところ」をコメントしていたら、起票して直し、番号を返信する
 
+<!-- repo-core:begin sha256=502d0694314a 生成物。直すのは shinyaoguri/claude-plugins の plugins/repo-standards/core/core.md -->
 ## 共通の核
 
 shinyaoguri のリポジトリに共通する最低限の規約。**食い違うときは、この節の外に書いたリポ固有の規約が優先する。**
