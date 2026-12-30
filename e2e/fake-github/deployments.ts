@@ -33,9 +33,9 @@ const BETA_PHASES = {
 
 /**
  * PR のデモの記録 (#1614)。GitHub の Deployments と、開いている PR の一覧の要る所だけ。
- * 9005 (Beta までマージ済み) と 9008 (開いている) のデモが残り、9003 は 9008 に場所をゆずった。
+ * 9005 (Beta までマージ済み) と 9013 (開いている) のデモが残り、9003 は 9013 に場所をゆずった。
  */
-const DEMO_PULLS = [9008, 9005, 9003];
+const DEMO_PULLS = [9013, 9005, 9003];
 export function demoRecords(path: string): unknown[] | null {
   const repo = "/repos/shinyaoguri/p5stage";
   if (path === `${repo}/deployments`) {
@@ -47,7 +47,7 @@ export function demoRecords(path: string): unknown[] | null {
   if (path === `${repo}/pulls`) {
     return [
       { number: 9009, title: "docs: デモの無い PR" },
-      { number: 9008, title: "feat(web): 作品の並びを選べるようにする" },
+      { number: 9013, title: "feat(web): 作品の並びを選べるようにする" },
     ];
   }
   const id = new RegExp(`^${repo}/deployments/(\\d+)/statuses$`).exec(
