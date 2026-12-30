@@ -25,6 +25,11 @@
     { "binding": "SLOT_2", "service": "p5stage-demo-2" },
     { "binding": "SLOT_3", "service": "p5stage-demo-3" },
     { "binding": "SLOT_4", "service": "p5stage-demo-4" },
+    { "binding": "SLOT_5", "service": "p5stage-demo-5" },
+    { "binding": "SLOT_6", "service": "p5stage-demo-6" },
+    { "binding": "SLOT_7", "service": "p5stage-demo-7" },
+    { "binding": "SLOT_8", "service": "p5stage-demo-8" },
+    { "binding": "SLOT_9", "service": "p5stage-demo-9" },
   ],
   "ratelimits": [
     {

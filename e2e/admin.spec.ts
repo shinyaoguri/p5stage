@@ -195,7 +195,7 @@ test("配信の状況に、環境の差と次に出る変更が並ぶ (#1280)", 
   await expect(open.getByRole("listitem")).toHaveCount(1);
   await expect(open.getByRole("link", { name: /^デモ/ })).toHaveAttribute(
     "href",
-    "https://pr9008-demo.p5stage.org/_demo/login"
+    "https://pr9013-demo.p5stage.org/_demo/login"
   );
 
   // 使える機能の表。版の差とは別に、段階の違いが出る (#1597)。

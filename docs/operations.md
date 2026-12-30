@@ -534,11 +534,11 @@ Beta は本番と同じ作品を保存するので、**作品を壊す不具合�
 
 PR を出すと、マージ前のアプリに触れるデモが `https://pr<番号>-demo.p5stage.org` に出る。PR の画面の
 「View deployment」から開く。GitHub のログインで持ち主だと確かめる (ADR 1617) ので、覚えるものは無い。見本の作品と偽の GitHub で動き、本番のデータには届かない。
-同時に置けるのは 5 つで、番号を 5 で割った余りが同じ新しい PR に場所をゆずる。
+同時に置けるのは 10 個で、番号の最後の 1 桁が同じ新しい PR に場所をゆずる。
 
 ### 用意する (1 度だけ・持ち主)
 
-1. **場所と入口を作る。** `npx wrangler login` した手元で、最新の main から打つ。Worker が 6 つできる。
+1. **場所と入口を作る。** `npx wrangler login` した手元で、最新の main から打つ。Worker が 11 個できる。
 
    ```sh
    npm ci && node scripts/demo.ts setup
@@ -550,7 +550,7 @@ PR を出すと、マージ前のアプリに触れるデモが `https://pr<番�
    名前は「PR のデモ」、条件は Edit expression を押して出た規則を貼り、Action は Block にして Deploy する。
    これが無い間もデモは守られるが、断った要求も Worker の回数に数えられる。
 3. **CI に渡す鍵を作る。** Cloudflare の [Account API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)
-   で、`p5stage-demo-0`〜`p5stage-demo-4` の 5 つだけを Editor で許す。入口 (`p5stage-demo-gate`)・D1・R2・ルート・ほかの Worker の権限は付けない。
+   で、`p5stage-demo-0`〜`p5stage-demo-9` の 10 個だけを Editor で許す。入口 (`p5stage-demo-gate`)・D1・R2・ルート・ほかの Worker の権限は付けない。
 4. **GitHub に登録する。** Settings → Environments に `demo` を作り、secret を 2 つ入れる。
 
    | secret | 中身 |

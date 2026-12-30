@@ -4,13 +4,13 @@
  * デモを配った Actions が残す GitHub の Deployments (環境名 `demo`) から読む。公開の記録だが、
  * 資格の無い呼び出しは回数の枠が小さいので、OAuth App の資格 (公開情報の読み出し専用) で読む。
  */
+import { demoSlot } from "@p5stage/shared";
+
 import { headers, type GistAuth } from "../github/gist";
 import type { Change, ChangeKind } from "./deployments";
 
 const REPO = "repos/shinyaoguri/p5stage";
 const TIMEOUT_MS = 5000;
-/** 同時に置ける数。番号をこれで割った余りが同じ PR どうしは、後から配った方だけが残る。 */
-const SLOTS = 5;
 /** 1 つの場所で、成功した配信をどこまでさかのぼって探すか。 */
 const LOOK_BACK = 3;
 
@@ -39,8 +39,8 @@ async function liveDemos(read: Read): Promise<Map<number, string>> {
   )) {
     const number = Number(/^refs\/pull\/(\d+)\//.exec(String(ref))?.[1]);
     if (typeof id !== "number" || !number) continue;
-    const slot = slots.get(number % SLOTS) ?? [];
-    slots.set(number % SLOTS, [...slot, { id, number }]);
+    const slot = slots.get(demoSlot(number)) ?? [];
+    slots.set(demoSlot(number), [...slot, { id, number }]);
   }
   const live = await Promise.all(
     [...slots.values()].map(async (deployments) => {
