@@ -11,8 +11,8 @@ import type { Change, ChangeKind } from "./deployments";
 
 const REPO = "repos/shinyaoguri/p5stage";
 const TIMEOUT_MS = 5000;
-/** 1 つの場所で、成功した配信をどこまでさかのぼって探すか。 */
-const LOOK_BACK = 3;
+/** 読む配信の数。1 件ごとに要求が要るので絞る。これより古いデモは、残っていても出ない。 */
+const LOOK_BACK = 30;
 
 export interface Demos {
   /** PR の番号から、デモを開く URL。 */
@@ -30,33 +30,35 @@ export const demoUrl = (number: number) =>
 type Fields = Record<string, unknown>;
 type Read = (path: string) => Promise<readonly Fields[]>;
 
-/** 場所ごとに、最後に成功した配信の PR を選ぶ。 */
+/**
+ * 場所ごとに、最後に成功した配信の PR を選ぶ。
+ *
+ * 一覧の `ref` はブランチの名前で、番号は成功した status の URL にしか無い。どの場所の配信かは
+ * status を読むまで分からないので、新しいものからまとめて読む。
+ */
 async function liveDemos(read: Read): Promise<Map<number, string>> {
-  const slots = new Map<number, { id: number; number: number }[]>();
   // 新しい順に返る。
-  for (const { id, ref } of await read(
-    `${REPO}/deployments?environment=demo&per_page=100`
-  )) {
-    const number = Number(/^refs\/pull\/(\d+)\//.exec(String(ref))?.[1]);
-    if (typeof id !== "number" || !number) continue;
-    const slot = slots.get(demoSlot(number)) ?? [];
-    slots.set(demoSlot(number), [...slot, { id, number }]);
-  }
-  const live = await Promise.all(
-    [...slots.values()].map(async (deployments) => {
-      for (const { id, number } of deployments.slice(0, LOOK_BACK)) {
-        const [latest] = await read(
-          `${REPO}/deployments/${id}/statuses?per_page=1`
-        );
-        if (latest?.state !== "success") continue;
-        // 記録にある URL が決まった形のときだけ、リンクにする。
-        const url = demoUrl(number);
-        return latest.environment_url === url ? [[number, url] as const] : [];
-      }
-      return [];
+  const deployments = await read(
+    `${REPO}/deployments?environment=demo&per_page=${LOOK_BACK}`
+  );
+  const latest = await Promise.all(
+    deployments.map(async ({ id }) => {
+      const [status] = await read(
+        `${REPO}/deployments/${String(id)}/statuses?per_page=1`
+      );
+      return status;
     })
   );
-  return new Map(live.flat());
+  const slots = new Map<number, number>();
+  for (const status of latest) {
+    if (status?.state !== "success") continue;
+    const url = String(status.environment_url);
+    const number = Number(/^https:\/\/pr(\d+)-/.exec(url)?.[1]);
+    // 記録にある URL が決まった形のときだけ、リンクにする。
+    if (!number || url !== demoUrl(number)) continue;
+    if (!slots.has(demoSlot(number))) slots.set(demoSlot(number), number);
+  }
+  return new Map([...slots.values()].map((n) => [n, demoUrl(n)]));
 }
 
 const KINDS: Record<string, ChangeKind> = {
