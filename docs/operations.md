@@ -544,13 +544,16 @@ PR を出すと、マージ前のアプリに触れるデモが `https://pr<番�
    npm ci && node scripts/demo.ts setup
    ```
 
-   はじめに、デモ専用の OAuth アプリの登録画面へのリンクが出る。名前と戻り先は入っているので、そのまま登録し、Client ID と
-   Client secret を順に貼る。どちらも保存しなくてよい。最後に**ファイアウォールの規則**が出る。
-2. **ファイアウォールの規則を入れる。** Cloudflare の `p5stage.org` → Security → Security rules → Create rule → Custom rules。
-   名前は「PR のデモ」、条件は Edit expression を押して出た規則を貼り、Action は Block にして Deploy する。
+   はじめに、デモ専用の OAuth アプリの登録画面へのリンクが出る。名前と戻り先は入っているので、そのまま登録し、次の画面に出る
+   Client ID と、「Generate a new client secret」で出る Client secret を順に貼る。どちらも保存しなくてよい。最後に**ファイアウォールの規則**が出る。
+2. **ファイアウォールの規則を入れる。** Cloudflare の `p5stage.org` の
+   [Security rules](https://dash.cloudflare.com/?to=/:account/:zone/security/security-rules) → Create rule → Custom rules。
+   名前は「PR のデモ」にする。条件は選択欄を使わず、「Expression Preview」の横の「Edit expression」を押して規則を貼る。
+   Action は Block にして Deploy する。
    これが無い間もデモは守られるが、断った要求も Worker の回数に数えられる。
-3. **CI に渡す鍵を作る。** Cloudflare の [Account API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)
-   で、`p5stage-demo-0`〜`p5stage-demo-9` の 10 個だけを Editor で許す。入口 (`p5stage-demo-gate`)・D1・R2・ルート・ほかの Worker の権限は付けない。
+3. **CI に渡す鍵を作る。** 1 のあとに作る (Worker が無いと選べない)。Cloudflare の
+   [Account API tokens](https://dash.cloudflare.com/?to=/:account/settings/api-tokens) で 1 個だけ作る。範囲は「Specified Workers」で
+   `p5stage-demo-0`〜`p5stage-demo-9` の 10 個、権限は「Individual Workers」の Editor だけ。入口 (`p5stage-demo-gate`)・D1・R2・ルート・ほかの Worker の権限は付けない。
 4. **GitHub に登録する。** Settings → Environments に `demo` を作り、secret を 2 つ入れる。
 
    | secret | 中身 |

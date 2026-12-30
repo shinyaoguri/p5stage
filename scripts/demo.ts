@@ -142,8 +142,8 @@ async function ask(label: string, minimum: number): Promise<string> {
 
 /** 場所を全部作ってから入口を作る。入口は、つなぐ先の Worker が無いと作れない。 */
 async function setup(): Promise<void> {
-  console.log(`デモ専用の OAuth アプリを作ります。次を開いて「Register application」を押し、
-続けて「Generate a new client secret」を押してください。
+  console.log(`デモ専用の OAuth アプリを作ります。次を開いて「Register application」を押してください。
+次の画面に Client ID が出ます。Client secret は「Generate a new client secret」を押すと 1 度だけ出ます。
 
   ${oauthAppUrl}
 `);
@@ -181,7 +181,9 @@ async function setup(): Promise<void> {
     rmSync(work, { recursive: true, force: true });
   }
   console.log(`
-デモの入口を作りました。次は、このファイアウォールの規則を貼ります (docs/operations.md の「PR のデモ」):
+デモの入口を作りました。次は、このファイアウォールの規則を貼ります (docs/operations.md の「PR のデモ」)。
+https://dash.cloudflare.com/?to=/:account/:zone/security/security-rules で Create rule → Custom rules を選び、
+「Expression Preview」の横の「Edit expression」を押すと、貼る欄が出ます:
 
   ${firewallRule(await edgeMark(clientSecret))}
 `);
