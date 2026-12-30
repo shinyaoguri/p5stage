@@ -26,10 +26,8 @@ function github(
       Response.json(
         pathname.endsWith("/pulls")
           ? pulls
-          : deployments.map(({ number }, id) => ({
-              id,
-              ref: `refs/pull/${number}/merge`,
-            }))
+          : // 実物の形。ref はブランチの名前で、PR の番号は status の URL にしか無い。
+            deployments.map((_, id) => ({ id, ref: `claude/topic-${id}` }))
       )
     );
   });
@@ -49,18 +47,24 @@ it("同じ場所では、最後に成功した配信の PR だけが残る", asy
     { number: 23, status: { state: "failure" } },
     { number: 13 },
     { number: 3 },
+    { number: 5, status: { state: "in_progress", environment_url: "" } },
     { number: 14 },
   ]);
   expect([...(await demos()).urls.keys()].sort()).toEqual([13, 14]);
 });
 
 it("決まった形でない URL は、リンクにしない", async () => {
-  github([
-    {
+  github(
+    [
+      "https://example.com/",
+      "https://pr7-demo.p5stage.org.example.com/_demo/login",
+      "https://pr7-demo.p5stage.org/",
+      "https://pr07-demo.p5stage.org/_demo/login",
+    ].map((environment_url) => ({
       number: 7,
-      status: { state: "success", environment_url: "https://example.com/" },
-    },
-  ]);
+      status: { state: "success", environment_url },
+    }))
+  );
   expect((await demos()).urls.size).toBe(0);
 });
 

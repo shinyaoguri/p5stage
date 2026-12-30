@@ -41,7 +41,7 @@ export function demoRecords(path: string): unknown[] | null {
   if (path === `${repo}/deployments`) {
     return DEMO_PULLS.map((number) => ({
       id: number,
-      ref: `refs/pull/${number}/merge`,
+      ref: `claude/topic-${number}`,
     }));
   }
   if (path === `${repo}/pulls`) {
