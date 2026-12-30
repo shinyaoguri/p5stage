@@ -120,21 +120,23 @@ export const oauthAppUrl = `https://github.com/settings/applications/new?${new U
   }
 )}`;
 
-/** 貼った値を受け取る。画面には出さない。 */
-async function ask(label: string, shape: RegExp): Promise<string> {
-  process.stdout.write(`${label} を貼って Enter (画面には出ません): `);
-  const reader = createInterface({
-    input: process.stdin,
-    output: new Writable({ write: (_chunk, _encoding, done) => done() }),
-    terminal: true,
-  });
-  try {
-    const answer = (await reader.question("")).trim();
-    if (!shape.test(answer)) throw new Error(`${label} の形が違います`);
-    return answer;
-  } finally {
-    reader.close();
-    process.stdout.write("\n");
+/** 貼った値を受け取る。画面には長さだけを出す。空か短すぎれば聞き直す。 */
+async function ask(label: string, minimum: number): Promise<string> {
+  for (;;) {
+    process.stdout.write(`${label} を貼って Enter (画面には出ません): `);
+    const reader = createInterface({
+      input: process.stdin,
+      output: new Writable({ write: (_chunk, _encoding, done) => done() }),
+      terminal: true,
+    });
+    const answer = (
+      await reader.question("").finally(() => reader.close())
+    ).trim();
+    if (answer.length >= minimum && !/\s/.test(answer)) {
+      console.log(`受け取りました (${answer.length} 文字)`);
+      return answer;
+    }
+    console.log("値が入っていないか、短すぎます。もう一度貼ってください");
   }
 }
 
@@ -145,8 +147,8 @@ async function setup(): Promise<void> {
 
   ${oauthAppUrl}
 `);
-  const clientId = await ask("Client ID", /^[\w.]{16,40}$/);
-  const clientSecret = await ask("Client secret", /^\w{40,}$/);
+  const clientId = await ask("Client ID", 16);
+  const clientSecret = await ask("Client secret", 30);
 
   await build(DEMO_SLOTS);
   for (let slot = 0; slot < DEMO_SLOTS; slot++) {

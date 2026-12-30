@@ -46,12 +46,12 @@ afterEach(() => {
 
 it("同じ場所では、最後に成功した配信の PR だけが残る", async () => {
   github([
-    { number: 12, status: { state: "failure" } },
-    { number: 7 },
-    { number: 2 },
-    { number: 8 },
+    { number: 23, status: { state: "failure" } },
+    { number: 13 },
+    { number: 3 },
+    { number: 14 },
   ]);
-  expect([...(await demos()).urls.keys()].sort()).toEqual([7, 8]);
+  expect([...(await demos()).urls.keys()].sort()).toEqual([13, 14]);
 });
 
 it("決まった形でない URL は、リンクにしない", async () => {

@@ -1,6 +1,6 @@
 # PR ごとに、マージ前のアプリに触れるデモを置く (#1607 / ADR 1607)。手順は docs/operations.md の「PR のデモ」。
 #
-#   - 渡す資格情報は、デモの場所の Worker 5 つだけを書き換えられるトークン。本番・Beta・Dev には届かない
+#   - 渡す資格情報は、デモの場所の Worker 10 個だけを書き換えられるトークン。本番・Beta・Dev には届かない
 #   - 出すのは所有者がこのリポジトリのブランチから出した PR だけ。fork と Dependabot の PR では動かない
 #   - 開く URL は Environment `demo` の記録に残り、PR の画面に「View deployment」で出る
 name: Demo

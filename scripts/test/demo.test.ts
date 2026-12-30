@@ -68,7 +68,7 @@ describe("デモの設定", () => {
 
   it("PR の番号から、場所と接続先が決まる", () => {
     const { name, vars } = demoConfig(demo, 1607);
-    expect(name).toBe("p5stage-demo-2");
+    expect(name).toBe("p5stage-demo-7");
     expect(vars.PUBLIC_WEB_ORIGIN).toBe("https://pr1607-demo.p5stage.org");
     expect(checkOrigins(vars, "web")).toBe("local");
     expect(() => demoConfig(demo, 0)).toThrow();
