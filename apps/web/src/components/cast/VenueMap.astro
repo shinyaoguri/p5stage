@@ -3,9 +3,13 @@
  * 会場を見回しながら、作品を配る面を選ぶ絵 (#1398)。模型と置いた作品は使い捨ての実行オリジンの
  * 受け側が描き、この画面は枠だけを重ねる。動きは `scripts/cast/surface-panel.ts`。
  */
+import "../../styles/field.css";
 import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
+import { stageSampleMessages } from "../../lib/i18n/stage-samples";
+import SampleOptions from "../stages/SampleOptions.astro";
 
 const t = castSurfaceMessages(Astro.locals.locale);
+const samples = stageSampleMessages(Astro.locals.locale);
 ---
 
 <div class="venue-map" data-surface="venue">
@@ -16,6 +20,15 @@ const t = castSurfaceMessages(Astro.locals.locale);
     role="img"
     aria-label={t.roam}
   ></svg>
+  <select
+    class="field field-dense venue-sample"
+    aria-label={samples.label}
+    data-surface="sample"
+    hidden
+    autocomplete="off"
+  >
+    <SampleOptions />
+  </select>
   <button
     type="button"
     class="button button-dense venue-simulate"
@@ -95,6 +108,13 @@ const t = castSurfaceMessages(Astro.locals.locale);
     stroke: var(--paper);
     pointer-events: all;
     cursor: nwse-resize;
+  }
+
+  /* 作品を映すまでの、サンプルの映像 */
+  .venue-sample {
+    position: absolute;
+    top: var(--unit);
+    left: var(--unit);
   }
 
   .venue-reset,

@@ -733,6 +733,22 @@ test.describe("ステージエディタの案 C (3D) (#906 / ADR 0151)", () => {
     await expect(part(app, "legend")).toBeHidden();
   });
 
+  test("サンプルの映像に替えると動き、出力の色に戻すと元の絵に戻る (#1633)", async ({
+    page,
+  }) => {
+    const app = await openEditor(page);
+    const modes = part(app, "modes");
+    const model = part(app, "model-view");
+    const looks = async () => (await model.screenshot()).toString("base64");
+    const outputs = await looks();
+    await modes.selectOption({ label: "▶ 波紋" });
+    const ringing = await looks();
+    expect(ringing).not.toBe(outputs);
+    await expect.poll(looks).not.toBe(ringing);
+    await modes.selectOption({ label: "出力の色" });
+    await expect.poll(looks).toBe(outputs);
+  });
+
   test("初回の場面は部屋とプロジェクタ 1 台で始まり、触るまでは作らず、触ると作って保存する", async ({
     page,
   }) => {

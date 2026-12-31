@@ -106,7 +106,10 @@ export class SurfacePanel {
       this.#part<HTMLTemplateElement>("row"),
       editor
     );
-    this.#pattern = new VenuePattern(this.#part("venue-picture"));
+    this.#pattern = new VenuePattern(
+      this.#part("venue-picture"),
+      this.#part("sample")
+    );
     this.#zooms = {
       art: new ZoomView(this.#part("art-frame"), this.#part("art")),
       front: new ZoomView(this.#part("front-frame"), this.#part("front")),

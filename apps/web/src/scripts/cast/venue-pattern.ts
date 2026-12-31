@@ -1,6 +1,6 @@
 /**
- * 作品を選ぶまで、会場の絵に出すテストパターン (#1630 / ADR 1629)。操作画面だけに描き、出力窓には送らない。
- * 柄はステージのページと同じ。視点は会場の絵のものを使う。
+ * 作品を映すまで、会場の絵に出すサンプルの映像 (#1630・#1633 / ADR 1629)。操作画面だけに描き、出力窓には送らない。
+ * 絵はステージのページと同じ。視点は会場の絵のものを使う。
  */
 import type { Size } from "@p5stage/shared";
 
@@ -18,9 +18,17 @@ export class VenuePattern {
   #model: StageModel | null = null;
   #venue: Venue | null = null;
   #camera: Optics | null = null;
+  readonly #picker: HTMLSelectElement;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, picker: HTMLSelectElement) {
     this.#container = container;
+    this.#picker = picker;
+    picker.addEventListener("change", () => this.#play());
+  }
+
+  #play(): void {
+    this.#model?.play(this.#picker.value);
+    if (this.#canvas) this.#canvas.dataset.picture = this.#picker.value;
   }
 
   show(venue: Venue, solids: StageScene["solids"], camera: Optics): void {
@@ -37,6 +45,7 @@ export class VenuePattern {
   hide(): void {
     this.#model?.dispose();
     this.#canvas?.remove();
+    this.#picker.hidden = true;
     this.#model = this.#canvas = this.#venue = this.#camera = null;
   }
 
@@ -68,6 +77,8 @@ export class VenuePattern {
         false
       );
       this.#model = model;
+      this.#picker.hidden = false;
+      this.#play();
       this.#draw(this.#camera);
     } catch {
       // WebGL を使えなければ、今までどおり何も出さない。

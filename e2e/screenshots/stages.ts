@@ -51,7 +51,8 @@ const SHOTS = [
   },
   {
     file: "stage-view.webp",
-    caption: "引いて回し、客席、上から、全体に切り替える #1629",
+    caption:
+      "引いて回し、客席、上から、全体に切り替え、サンプルの映像を動かす #1629 #1633",
   },
   {
     file: "stage-editor.png",
@@ -307,6 +308,10 @@ function scenes() {
       for (const name of ["客席から", "上から", "全体"]) {
         await page.getByRole("button", { name, exact: true }).click();
         await page.waitForTimeout(550);
+      }
+      for (const name of ["rings", "sweep"]) {
+        await page.getByLabel("サンプルの映像").selectOption(name);
+        await page.waitForTimeout(1200);
       }
       await saveMotion(page, info, { file: "stage-view.webp", from, clip });
       const narrow = await context.newPage();

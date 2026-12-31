@@ -128,6 +128,44 @@ test("ステージのページの模型は、開いてすぐ引いて回せる (
   expect(errors).toEqual([]);
 });
 
+test("サンプルの映像に替えると動き続け、出力の色に戻すと止まる (#1633)", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.text().includes("Shader Error")) errors.push(msg.text());
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/edit");
+  await login(page);
+  const stage = await save(page, "unlisted");
+  await page.goto("/stages/" + stage.id);
+  const model = page.locator("[data-stage-diagram]");
+  await expect(model).toHaveAttribute("data-turnable", "");
+  const samples = page.getByLabel("サンプルの映像");
+  const looks = async () => (await model.screenshot()).toString("base64");
+
+  // 動きを減らす設定では、どの映像も 1 コマの絵になる。絵は 6 つとも違う。
+  const names = await samples.locator("option").allInnerTexts();
+  const seen = new Set<string>();
+  for (const label of names) {
+    await samples.selectOption({ label });
+    await expect.poll(async () => seen.has(await looks())).toBe(false);
+    const still = await looks();
+    expect(await looks()).toBe(still);
+    seen.add(still);
+  }
+  expect(seen.size).toBe(6);
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await samples.selectOption({ label: "▶ 流れる色" });
+  const flowing = await looks();
+  await expect.poll(looks).not.toBe(flowing);
+  await samples.selectOption({ label: "出力の色" });
+  await expect.poll(async () => seen.has(await looks())).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test("WebGL を使えない端末では、ステージのページに略図を出す (#1629)", async ({
   page,
 }) => {
@@ -147,6 +185,7 @@ test("WebGL を使えない端末では、ステージのページに略図を�
   const model = page.locator("[data-stage-diagram]");
   await expect(model).toHaveAttribute("data-ready", "true");
   await expect(model).not.toHaveAttribute("data-turnable");
+  await expect(page.getByLabel("サンプルの映像")).toBeHidden();
   await expect(page.locator("[data-face-count]")).toHaveText(/投影面 \d+ 面/);
   await page.getByRole("button", { name: "上から" }).click();
   await expect(model).toHaveAttribute("data-view", "top");

@@ -17,6 +17,7 @@ import {
   type RoomDef,
   type Vec3,
 } from "../../lib/stages/model";
+import { sampleIndex, STAGE_SAMPLES } from "../../lib/stages/samples";
 import {
   contains,
   newRoom,
@@ -39,7 +40,7 @@ import { lensCameras, litSpots } from "./lit-spots";
 import {
   ballOf,
   cellOf,
-  CHECKER_GLSL,
+  PATTERN_GLSL,
   drawScreen,
   numberLabel,
   numberMaterial,
@@ -269,13 +270,13 @@ const VERT = /* glsl */ `
 
 /** 画面には映した絵だけを出し、当たった光は「当たり方」で重なりとして数える。 */
 const FRAG = /* glsl */ `
-  uniform int uMode; uniform vec3 uBase; uniform vec3 uFaceColor; uniform float uSel; uniform float uTime;
+  uniform int uMode; uniform vec3 uBase; uniform vec3 uFaceColor; uniform float uSel;
   uniform float uOn[16]; uniform mat4 uPM[16]; uniform vec3 uPP[16];
   uniform sampler2D uDepth;uniform sampler2D uMap;uniform bool uMapped;
   uniform float uNear; uniform float uFar;
   uniform vec3 uNone; uniform vec3 uOver; uniform vec3 uSelColor;
   varying vec2 vUv; varying vec2 vPlace; varying vec3 vW; varying vec3 vN;
-  ${CHECKER_GLSL}
+  ${PATTERN_GLSL}
 
   float lin(float z) { float n = z * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - n * (uFar - uNear)); }
 
@@ -305,7 +306,8 @@ const FRAG = /* glsl */ `
 
     vec3 col;
     if (uMode == 0) {
-      col = shown > 0 ? checker(vPlace, shade, found, shown) : base * 0.42;
+      vec3 plain = base * (uSample == 0 ? 0.42 : 0.04);
+      col = shown > 0 ? pattern(vPlace, vW, plain, shade, found, shown) : plain;
     } else if (uMode == 1) {
       if (cnt < 0.5) {
         float h = step(0.5, fract((vW.x + vW.y + vW.z) * 6.0));
@@ -433,6 +435,9 @@ export function mountStageEditor(
       value: Array.from({ length: MAX_OUTPUTS }, () => new THREE.Vector3()),
     },
     uCount: { value: 0 },
+    uSample: { value: 0 },
+    uMiddle: { value: new THREE.Vector3() },
+    uWhole: { value: 1 },
     uTone: {
       value: Array.from({ length: MAX_OUTPUTS }, (_, i) => outputColor(i)),
     },
@@ -1172,6 +1177,8 @@ export function mountStageEditor(
   }
 
   /* ---------- the test pattern ---------- */
+  /** 番号の札は、出力の色を見せているときだけ出す。 */
+  const numbered = () => shared.uMode.value === 0 && shared.uSample.value === 0;
   /** ますの大きさをそろえ、面ごとに番号を置き直す。ステージのページと同じ計算を使う。 */
   function drawPattern() {
     if (!renderer || gizmo?.dragging) return;
@@ -1179,7 +1186,10 @@ export function mountStageEditor(
       ([hash, { faces }]) => [hash, faces] as const
     );
     const venue = buildVenue(snapshot(), new Map(surfaces));
-    whole = wholeOf(ballOf(venue));
+    const ball = ballOf(venue);
+    whole = wholeOf(ball);
+    shared.uWhole.value = whole;
+    shared.uMiddle.value.copy(ball.center);
     for (const f of faces) {
       const { uCell, uScreen } = f.mesh.material.uniforms;
       uCell!.value = cellOf(f.extent, whole);
@@ -1205,7 +1215,7 @@ export function mountStageEditor(
         )
       );
     }
-    labels.visible = shared.uMode.value === 0;
+    labels.visible = numbered();
     redraw = true;
   }
 
@@ -3331,14 +3341,17 @@ export function mountStageEditor(
     part<HTMLButtonElement>("home").disabled = true;
   }
 
-  function setMode(m: number) {
+  /** 0 から 2 は面の見方、ほかはサンプルの映像の名前。 */
+  function setMode(name: string) {
+    const mode = Number(name) || 0;
     redraw = true;
-    shared.uMode.value = m;
-    labels.visible = m === 0;
-    modes.value = String(m);
-    part("legend").hidden = m !== 1;
+    shared.uMode.value = mode;
+    shared.uSample.value = sampleIndex(name);
+    labels.visible = numbered();
+    modes.value = name;
+    part("legend").hidden = mode !== 1;
   }
-  on(modes, "change", () => setMode(Number(modes.value)));
+  on(modes, "change", () => setMode(modes.value));
   on(gm, "click", (e) => {
     const mode = (e.target as HTMLElement).closest<HTMLElement>("[data-gizmo]")
       ?.dataset.gizmo;
@@ -3516,7 +3529,10 @@ export function mountStageEditor(
     shared.uTime.value = timer.getElapsed();
     orbit?.update();
     // 視点や選択だけを変えても各出力の影は変わらない。
-    if (!redraw && (sel?.type !== "face" || reduce.matches)) return;
+    const moving =
+      sel?.type === "face" ||
+      (shared.uMode.value === 0 && STAGE_SAMPLES[shared.uSample.value]!.moves);
+    if (!redraw && (!moving || reduce.matches)) return;
     redraw = false;
     shared.uCount.value = outputCount();
     if (reduce.matches) shared.uTime.value = 0;
@@ -3571,7 +3587,7 @@ export function mountStageEditor(
   /* ---------- boot ---------- */
   renderTools();
   renderHistory();
-  setMode(0);
+  setMode(modes.value);
   setView("all");
   computeCoverage();
   projectors.forEach(updateBeam);
