@@ -63,12 +63,14 @@ export const screenSlots = (screens: readonly (THREE.Vector4 | null)[]) =>
 
 /**
  * 映る所は出力の色の市松。重なる所は、届いている出力 (`found` の先頭から `count` 個) の色を
- * 1 ますずつ交互に出す。`place` は面の中央から右と下へ数えた m。
+ * 1 ますずつ交互に出す。`place` は面の中央から右と下へ数えた m。出力を調べる繰り返しは `uCount`
+ * (出力の数) で打ち切る。GPU の無い端末では、残りの分も描画の重さになる。
  */
 export const CHECKER_GLSL = /* glsl */ `
   uniform vec3 uTone[${MAX_OUTPUTS}];
   uniform vec4 uScreen[${MAX_OUTPUTS}];
   uniform bool uScreened;
+  uniform int uCount;
   uniform float uCell;
 
   bool screenAt(int i, vec2 place) {
@@ -123,28 +125,33 @@ export function numberTexture(
   return texture;
 }
 
+/** 番号の塗り。出力ごとに 1 つ作って使い回す (作り直すたびにシェーダーを組み立てさせない)。 */
+export const numberMaterial = (output: number, fill: string, ink: string) =>
+  new THREE.MeshBasicMaterial({
+    map: numberTexture(output, fill, ink),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+/** 番号の札の形。大きさは札ごとに変えるので、使い回す。 */
+const LABEL = new THREE.PlaneGeometry();
+
 /** 面に貼る番号。 */
 export function numberLabel(
   { at, size }: LitSpot,
   face: VenueSurface,
-  map: THREE.Texture
+  material: THREE.MeshBasicMaterial
 ): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
   const right = vec(face.right);
   const up = vec(face.down).negate();
-  const label = new THREE.Mesh(
-    new THREE.PlaneGeometry(size, size),
-    new THREE.MeshBasicMaterial({
-      map,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    })
-  );
+  const label = new THREE.Mesh(LABEL, material);
   label.applyMatrix4(
     new THREE.Matrix4()
       .makeBasis(right, up, right.clone().cross(up))
+      .scale(new THREE.Vector3(size, size, 1))
       .setPosition(...at)
   );
   return label;

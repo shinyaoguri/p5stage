@@ -12,6 +12,7 @@ import {
   cellOf,
   CHECKER_GLSL,
   numberLabel,
+  numberMaterial,
   numberTexture,
   outputColor,
   screenSlots,
@@ -47,7 +48,7 @@ const FRAGMENT = /* glsl */ `
     if (gl_FrontFacing) {
       int found[${MAX_OUTPUTS}];
       int count = 0;
-      for (int i = 0; i < ${MAX_OUTPUTS}; i++) {
+      for (int i = 0; i < uCount; i++) {
         bool on = uScreened ? screenAt(i, vPlace) : lightAt(i, vWorld, n);
         if (on) found[count++] = i;
       }
@@ -103,6 +104,7 @@ export function buildStageModel(
   const shared = {
     ...light.uniforms,
     uPlain: { value: new THREE.Color(paper).multiplyScalar(0.16) },
+    uCount: { value: outputs.length },
     uTone: {
       value: Array.from({ length: MAX_OUTPUTS }, (_, i) => outputColor(i)),
     },
@@ -164,7 +166,7 @@ export function buildStageModel(
   }
 
   /* ---------- 番号 ---------- */
-  const numbers = outputs.map((_, i) => numberTexture(i, paper, ink));
+  const numbers = outputs.map((_, i) => numberMaterial(i, paper, ink));
   for (const spot of litSpots(venue, cameras, whole / 45))
     over.add(
       numberLabel(spot, surfaces.get(spot.surface)!, numbers[spot.output]!)

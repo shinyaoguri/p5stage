@@ -18,9 +18,9 @@ interface Lit extends LitSpot {
   share: number;
 }
 
-/** 面の長い辺を割る数。面と台が多いときは粗くして、開くのを待たせない。 */
+/** 面の長い辺を割る数。面と台が多いときは粗くして、エディタで物を動かすたびの置き直しを待たせない。 */
 const DIVISIONS = [8, 24] as const;
-const SAMPLES = 60_000;
+const SAMPLES = 20_000;
 /** 映るのがこれより狭い出力の番号は、ほかの出力が受け持つ面には出さない。 */
 const SLIGHT = 0.12;
 

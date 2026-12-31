@@ -42,6 +42,7 @@ import {
   CHECKER_GLSL,
   drawScreen,
   numberLabel,
+  numberMaterial,
   numberTexture,
   outputColor,
   screenSlots,
@@ -295,7 +296,7 @@ const FRAG = /* glsl */ `
     float shade = 0.6 + 0.4 * max(dot(n, normalize(vec3(0.35, 0.85, 0.45))), 0.0);
     vec3 base = uBase * shade;if(uMapped)base*=texture2D(uMap,vUv).rgb;
     int found[16]; int shown = 0; float cnt = 0.0; vec3 one = vec3(0.0);
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < uCount; i++) {
       bool light = uOn[i] > 0.5 && lit(vec2(float(i % 4), float(i / 4)), uPM[i], uPP[i], n);
       bool pictured = uScreened && screenAt(i, vPlace);
       if (light || pictured) { cnt += 1.0; one = uTone[i]; }
@@ -431,6 +432,7 @@ export function mountStageEditor(
     uPP: {
       value: Array.from({ length: MAX_OUTPUTS }, () => new THREE.Vector3()),
     },
+    uCount: { value: 0 },
     uTone: {
       value: Array.from({ length: MAX_OUTPUTS }, (_, i) => outputColor(i)),
     },
@@ -492,7 +494,7 @@ export function mountStageEditor(
   /** 面に貼る出力の番号と、その絵。 */
   const labels = new THREE.Group();
   scene.add(labels);
-  const numbers: THREE.Texture[] = [];
+  const numbers: THREE.MeshBasicMaterial[] = [];
   /** 模型の全体の大きさ。 */
   let whole = 1;
 
@@ -1188,13 +1190,9 @@ export function mountStageEditor(
           screensOn(venue, output.surface, output.lit)
         );
     }
-    for (const label of labels.children as ReturnType<typeof numberLabel>[]) {
-      label.geometry.dispose();
-      label.material.dispose();
-    }
     labels.clear();
     for (const spot of litSpots(venue, lensCameras(venue), whole / 45)) {
-      numbers[spot.output] ??= numberTexture(
+      numbers[spot.output] ??= numberMaterial(
         spot.output,
         token("--paper"),
         token("--ink")
@@ -3520,6 +3518,7 @@ export function mountStageEditor(
     // 視点や選択だけを変えても各出力の影は変わらない。
     if (!redraw && (sel?.type !== "face" || reduce.matches)) return;
     redraw = false;
+    shared.uCount.value = outputCount();
     if (reduce.matches) shared.uTime.value = 0;
     if (shadows) {
       shadows = false;
@@ -3615,7 +3614,10 @@ export function mountStageEditor(
       for (const p of points) disposeTag(p.tag);
       atlas.depthTexture?.dispose();
       atlas.dispose();
-      numbers.forEach((texture) => texture.dispose());
+      for (const material of numbers) {
+        material?.map?.dispose();
+        material?.dispose();
+      }
       disposeObject(scene);
       renderer?.dispose();
       renderer?.forceContextLoss();
