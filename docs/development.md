@@ -137,7 +137,7 @@ npm run measure:entry -- --root <別の checkout> apps/web/src/pages/edit.astro 
 ## サンプル作品
 
 手元の開発サーバは作品が空から始まるので、派生・タグ・履歴などを画面で確かめられない。
-`npm run seed:samples` で、架空の作者 4 人の p5.js の小品 14 点とスタジオ 1 つを
+`npm run seed:samples` で、架空の作者 4 人の p5.js の小品 14 点とスタジオ 1 つ、ステージ 10 個を
 開発サーバの D1 / R2 (`apps/web/.wrangler/state`) に直に置く。マイグレーションを当てた後に流す。
 
 ```bash

@@ -2216,6 +2216,10 @@ test("GLB の面をまとめて保存し、再読込後に元の面へ戻せる"
   await saved(app);
   await page.getByRole("link", { name: "ステージの詳細" }).click();
   await expect(page.locator("[data-face-count]")).toHaveText(/投影面 \d+ 面/);
+  await expect(page.locator("[data-stage-diagram]")).toHaveAttribute(
+    "data-turnable",
+    ""
+  );
   await page.setViewportSize({ width: 768, height: 1024 });
   const models: string[] = [];
   page.on("request", (request) => {

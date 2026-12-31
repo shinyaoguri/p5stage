@@ -76,6 +76,82 @@ test("公開だけを一覧と持ち主に掲載し、限定公開は URL から
   await expect(page).toHaveURL(WEB_ORIGIN + "/stages");
   expect((await page.goto("/stages/missing"))?.status()).toBe(404);
 });
+test("ステージのページの模型は、開いてすぐ引いて回せる (#1629)", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (msg) => {
+    if (msg.text().includes("Shader Error")) errors.push(msg.text());
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.goto("/edit");
+  await login(page);
+  const stage = await save(page, "unlisted");
+  await page.goto("/stages/" + stage.id);
+  const model = page.locator("[data-stage-diagram]");
+  await expect(model).toHaveAttribute("data-turnable", "");
+  await expect(model).toHaveAttribute("data-view", "all");
+  const angle = (name: string) => page.getByRole("button", { name });
+  const box = (await model.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const looks = async () => (await model.screenshot()).toString("base64");
+
+  // 押していない模型の上では、スクロールをページに渡す。
+  const first = await looks();
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, 60);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(model).toHaveAttribute("data-view", "all");
+
+  await page.mouse.down();
+  await page.mouse.move(x + 160, y + 20, { steps: 4 });
+  await page.mouse.up();
+  await expect(model).toHaveAttribute("data-view", "free");
+  await expect(angle("全体")).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(looks).not.toBe(first);
+
+  // 視点のボタンで、最初の向きに戻る。
+  await angle("全体").click();
+  await expect(model).toHaveAttribute("data-view", "all");
+  await page.mouse.move(0, 0);
+  await model.focus();
+  await model.blur();
+  await expect.poll(looks).toBe(first);
+
+  await model.press("ArrowLeft");
+  await expect(model).toHaveAttribute("data-view", "free");
+  await model.press("Escape");
+  await expect(page).toHaveURL(WEB_ORIGIN + "/stages");
+  expect(errors).toEqual([]);
+});
+
+test("WebGL を使えない端末では、ステージのページに略図を出す (#1629)", async ({
+  page,
+}) => {
+  await page.goto("/edit");
+  await login(page);
+  const stage = await save(page, "unlisted");
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: Parameters<typeof original>
+    ) {
+      return args[0].startsWith("webgl") ? null : original.apply(this, args);
+    } as typeof original;
+  });
+  await page.goto("/stages/" + stage.id);
+  const model = page.locator("[data-stage-diagram]");
+  await expect(model).toHaveAttribute("data-ready", "true");
+  await expect(model).not.toHaveAttribute("data-turnable");
+  await expect(page.locator("[data-face-count]")).toHaveText(/投影面 \d+ 面/);
+  await page.getByRole("button", { name: "上から" }).click();
+  await expect(model).toHaveAttribute("data-view", "top");
+});
+
 test("模型を並べる一覧 A と、幅に合わせて操作を横と下に置く詳細 B", async ({
   page,
 }) => {

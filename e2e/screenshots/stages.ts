@@ -40,9 +40,19 @@ const SHOTS = [
     caption: "共通ナビから一覧を開き、ステージの作成に進む #1106",
   },
   { file: "stage-list.png", caption: "公開ステージ一覧 A #1101" },
-  { file: "stage-detail.png", caption: "出力の略図と操作を並べる詳細 B #1101" },
-  { file: "stage-detail-mobile.png", caption: "390px のステージ詳細 #1101" },
-  { file: "stage-view.webp", caption: "全体、客席、上からの切り替え #1101" },
+  {
+    file: "stage-detail.png",
+    caption:
+      "ステージの詳細。回せる模型と、映る所に出る出力ごとの色と番号 #1629",
+  },
+  {
+    file: "stage-detail-mobile.png",
+    caption: "390px のステージ詳細。指で回せる高さにする #1629",
+  },
+  {
+    file: "stage-view.webp",
+    caption: "引いて回し、客席、上から、全体に切り替える #1629",
+  },
   {
     file: "stage-editor.png",
     caption: "ステージエディタの展示室と3台の光 #1095",
@@ -70,7 +80,8 @@ const SHOTS = [
   },
   {
     file: "stage-detail-room.png",
-    caption: "6面の部屋の略図。手前の壁と天井は輪郭だけにする #1124",
+    caption:
+      "6面の部屋の詳細。手前の壁と天井は輪郭だけにして、中を見せる #1124 #1629",
   },
   {
     file: "stage-editor-measure.png",
@@ -215,6 +226,7 @@ function scenes() {
     await settle(page);
     await app.screenshot({ path: shotPath("stage-rejected.png") });
     const detail = await page.context().newPage();
+    await detail.emulateMedia({ reducedMotion: "reduce" });
     await detail.goto(path);
     await expect(detail.getByText("模型の設定（JSON）")).toBeVisible();
     await expect(detail.locator("[data-stage-diagram]")).toHaveAttribute(
@@ -229,6 +241,8 @@ function scenes() {
     const size = { width: 1180, height: 780 };
     const context = await browser.newContext({
       baseURL: WEB_ORIGIN,
+      // 開いたときの回る動きが終わる前の絵を撮らない。
+      reducedMotion: "reduce",
       viewport: size,
       recordVideo: { dir: info.outputPath("video"), size },
     });
@@ -284,6 +298,12 @@ function scenes() {
       if (!clip) throw new Error("模型を撮影できません");
       const from = (Date.now() - started) / 1000;
       await page.waitForTimeout(400);
+      const [x, y] = [clip.x + clip.width / 2, clip.y + clip.height / 3];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      for (const by of [180, -220, 0])
+        await page.mouse.move(x + by, y + Math.abs(by) / 5, { steps: 24 });
+      await page.mouse.up();
       for (const name of ["客席から", "上から", "全体"]) {
         await page.getByRole("button", { name, exact: true }).click();
         await page.waitForTimeout(550);
@@ -408,6 +428,8 @@ function scenes() {
     const size = { width: 1280, height: 900 };
     const context = await browser.newContext({
       baseURL: WEB_ORIGIN,
+      // 開いたときの回る動きが終わる前の絵を撮らない。
+      reducedMotion: "reduce",
       viewport: size,
       recordVideo: { dir: info.outputPath("video"), size },
     });
@@ -877,6 +899,7 @@ function scenes() {
     await app.locator('button[data-code="DP2"]').click();
     await settle(page);
     await app.screenshot({ path: shotPath("stage-editor-display.png") });
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(path);
     await expect(page.locator("[data-stage-diagram]")).toHaveAttribute(
       "data-ready",

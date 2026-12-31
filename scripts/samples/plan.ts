@@ -16,6 +16,7 @@ import {
   SAMPLE_USERS,
   type SampleSketch,
 } from "./catalog.ts";
+import SAMPLE_STAGES from "./stages.json" with { type: "json" };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -336,8 +337,23 @@ VALUES (${text(sketch.id)}, ${text(date)}, ${views});`
  WHERE id IN (${SAMPLE_SKETCH_IDS});`
   );
 
-  lines.push(...studioSql(now));
+  lines.push(...studioSql(now), ...stagesSql(now));
   return `${lines.join("\n\n")}\n`;
+}
+
+/** 見本のステージ。会場の形とプロジェクタの置き方が 1 つずつ違う。並びは定義の順。 */
+function stagesSql(now: number): string[] {
+  return SAMPLE_STAGES.map((stage, index) => {
+    const owner = SAMPLE_USERS[index % SAMPLE_USERS.length]!.id;
+    const at = now - (index + 1) * HOUR_MS;
+    return `INSERT INTO stages (id, owner_id, name, visibility, scene, created_at, updated_at)
+VALUES (${text(stage.id)}, ${owner}, ${text(stage.name)}, 'public',
+        ${text(JSON.stringify(stage.scene))}, ${at}, ${at})
+ON CONFLICT(id) DO UPDATE SET
+  owner_id = excluded.owner_id, name = excluded.name,
+  visibility = excluded.visibility, scene = excluded.scene,
+  updated_at = excluded.updated_at;`;
+  });
 }
 
 function studioSql(now: number): string[] {

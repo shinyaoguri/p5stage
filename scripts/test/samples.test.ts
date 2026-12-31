@@ -13,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { DEFAULT_SKETCH_FILES, validateSketchFiles } from "@p5stage/shared";
 import { describe, expect, it } from "vitest";
 
+import { parseStage } from "../../apps/web/src/lib/stages/model";
 import { isInviteToken, isStudioId } from "../../apps/web/src/lib/studios/id";
 import { isGistId } from "../../apps/web/src/lib/sketches/gist-ref";
 import { isSketchId } from "../../apps/web/src/lib/sketches/id";
@@ -32,6 +33,7 @@ import {
   sampleSql,
   sampleTemplate,
 } from "../samples/plan";
+import SAMPLE_STAGES from "../samples/stages.json";
 
 const SKETCHES_DIR = join(import.meta.dirname, "../samples/sketches");
 const P5_VERSION = (
@@ -147,6 +149,19 @@ describe("サンプルの定義", () => {
         expect(ids.has(item.sketch), item.sketch).toBe(true);
       }
     }
+  });
+});
+
+describe("見本のステージ", () => {
+  it.each(SAMPLE_STAGES)("$name は本体の検査を通る形のまま", (stage) => {
+    const parsed = parseStage({ ...stage, visibility: "public" });
+    expect(parsed.scene).toMatchObject(stage.scene);
+  });
+
+  it("ID が重ならない", () => {
+    expect(new Set(SAMPLE_STAGES.map((stage) => stage.id)).size).toBe(
+      SAMPLE_STAGES.length
+    );
   });
 });
 

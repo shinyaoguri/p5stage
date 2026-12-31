@@ -1,0 +1,1787 @@
+[
+  {
+    "id": "5a3e0000-0000-4000-8000-000000000001",
+    "name": "教室のスクリーン / Classroom",
+    "scene": {
+      "solids": [
+        {
+          "code": "奥",
+          "name": "奥の壁",
+          "kind": "plane",
+          "params": {
+            "w": 8,
+            "h": 3
+          },
+          "pos": [0, 1.5, -3.5],
+          "rot": [0, 0, 0],
+          "room": true,
+          "floorTone": false
+        },
+        {
+          "code": "左",
+          "name": "左の壁",
+          "kind": "plane",
+          "params": {
+            "w": 7,
+            "h": 3
+          },
+          "pos": [-4, 1.5, 0],
+          "rot": [0, 90, 0],
+          "room": true,
+          "floorTone": false
+        },
+        {
+          "code": "床",
+          "name": "床",
+          "kind": "plane",
+          "params": {
+            "w": 8,
+            "h": 7
+          },
+          "pos": [0, 0, 0],
+          "rot": [-90, 0, 0],
+          "room": true,
+          "floorTone": true
+        },
+        {
+          "code": "PS1",
+          "name": "プロジェクタの画面",
+          "kind": "display",
+          "params": {
+            "w": 3.32,
+            "h": 1.868
+          },
+          "pos": [0, 1.75, -3.46],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1920, 1080]
+        },
+        {
+          "code": "DP1",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 1.439,
+            "h": 0.809
+          },
+          "pos": [-2.85, 1.75, -3.1],
+          "rot": [0, 25, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1920, 1080]
+        },
+        {
+          "code": "DP2",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 1.439,
+            "h": 0.809
+          },
+          "pos": [2.85, 1.75, -3.1],
+          "rot": [0, -25, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1920, 1080]
+        },
+        {
+          "code": "T1",
+          "name": "台",
+          "kind": "box",
+          "params": {
+            "w": 1.5,
+            "h": 0.7,
+            "d": 0.6
+          },
+          "pos": [-2.2, 0.35, -0.4],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "T2",
+          "name": "台",
+          "kind": "box",
+          "params": {
+            "w": 1.5,
+            "h": 0.7,
+            "d": 0.6
+          },
+          "pos": [-2.2, 0.35, 1.4],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "T3",
+          "name": "台",
+          "kind": "box",
+          "params": {
+            "w": 1.5,
+            "h": 0.7,
+            "d": 0.6
+          },
+          "pos": [0, 0.35, -0.4],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "T4",
+          "name": "台",
+          "kind": "box",
+          "params": {
+            "w": 1.5,
+            "h": 0.7,
+            "d": 0.6
+          },
+          "pos": [0, 0.35, 1.4],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "T5",
+          "name": "台",
+          "kind": "box",
+          "params": {
+            "w": 1.5,
+            "h": 0.7,
+            "d": 0.6
+          },
+          "pos": [2.2, 0.35, -0.4],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "T6",
+          "name": "台",
+          "kind": "box",
+          "params": {
+            "w": 1.5,
+            "h": 0.7,
+            "d": 0.6
+          },
+          "pos": [2.2, 0.35, 1.4],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        }
+      ],
+      "projectors": [],
+      "seat": [0, 0, 3.4],
+      "rooms": [
+        {
+          "code": "部屋",
+          "w": 8,
+          "d": 7,
+          "h": 3,
+          "pos": [-4, 0, -3.5],
+          "faces": {
+            "back": "奥",
+            "left": "左",
+            "floor": "床"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "5a3e0000-0000-4000-8000-000000000002",
+    "name": "ショーウィンドウ / Shop window",
+    "scene": {
+      "solids": [
+        {
+          "code": "DP1",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.398,
+            "h": 0.708
+          },
+          "pos": [-2.539, 1.454, 0],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1080, 1920]
+        },
+        {
+          "code": "DP2",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.685,
+            "h": 1.218
+          },
+          "pos": [-1.877, 1.109, 0],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1080, 1920]
+        },
+        {
+          "code": "DP3",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.952,
+            "h": 0.535
+          },
+          "pos": [-0.938, 1.518, 0],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1920, 1080]
+        },
+        {
+          "code": "DP4",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.685,
+            "h": 1.218
+          },
+          "pos": [0, 1.409, 0],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1080, 1920]
+        },
+        {
+          "code": "DP5",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.952,
+            "h": 0.535
+          },
+          "pos": [0.938, 0.868, 0],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1920, 1080]
+        },
+        {
+          "code": "DP6",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.685,
+            "h": 1.218
+          },
+          "pos": [1.877, 0.959, 0],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1080, 1920]
+        },
+        {
+          "code": "DP7",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.398,
+            "h": 0.708
+          },
+          "pos": [2.539, 1.354, 0],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1080, 1920]
+        }
+      ],
+      "projectors": [],
+      "seat": [0, 0, 5.5]
+    }
+  },
+  {
+    "id": "5a3e0000-0000-4000-8000-000000000003",
+    "name": "床の水面 / Floor pool",
+    "scene": {
+      "solids": [
+        {
+          "code": "奥",
+          "name": "奥の壁",
+          "kind": "plane",
+          "params": {
+            "w": 4.4,
+            "h": 3.6
+          },
+          "pos": [0, 1.8, -2.3],
+          "rot": [0, 0, 0],
+          "room": true,
+          "floorTone": false
+        },
+        {
+          "code": "床",
+          "name": "床",
+          "kind": "plane",
+          "params": {
+            "w": 4.4,
+            "h": 4.6
+          },
+          "pos": [0, 0, 0],
+          "rot": [-90, 0, 0],
+          "room": true,
+          "floorTone": true
+        },
+        {
+          "code": "S1",
+          "name": "台",
+          "kind": "column",
+          "params": {
+            "h": 0.12
+          },
+          "pos": [-1.2, 0.06, 0.9],
+          "rot": [0, 25, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.34, 0],
+            [0.212, 0.226],
+            [-0.076, 0.282],
+            [-0.306, 0.125],
+            [-0.306, -0.125],
+            [-0.076, -0.282],
+            [0.212, -0.226]
+          ]
+        },
+        {
+          "code": "S2",
+          "name": "台",
+          "kind": "column",
+          "params": {
+            "h": 0.12
+          },
+          "pos": [-0.5, 0.06, 0.15],
+          "rot": [0, 50, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.3, 0],
+            [0.187, 0.199],
+            [-0.067, 0.249],
+            [-0.27, 0.111],
+            [-0.27, -0.111],
+            [-0.067, -0.249],
+            [0.187, -0.199]
+          ]
+        },
+        {
+          "code": "S3",
+          "name": "台",
+          "kind": "column",
+          "params": {
+            "h": 0.12
+          },
+          "pos": [0.35, 0.06, -0.3],
+          "rot": [0, 75, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.36, 0],
+            [0.224, 0.239],
+            [-0.08, 0.298],
+            [-0.324, 0.133],
+            [-0.324, -0.133],
+            [-0.08, -0.298],
+            [0.224, -0.239]
+          ]
+        },
+        {
+          "code": "S4",
+          "name": "台",
+          "kind": "column",
+          "params": {
+            "h": 0.12
+          },
+          "pos": [1.15, 0.06, -1.1],
+          "rot": [0, 100, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.32, 0],
+            [0.2, 0.213],
+            [-0.071, 0.265],
+            [-0.288, 0.118],
+            [-0.288, -0.118],
+            [-0.071, -0.265],
+            [0.2, -0.213]
+          ]
+        }
+      ],
+      "projectors": [
+        {
+          "code": "PJ1",
+          "pos": [0, 3.5, -1.05],
+          "target": [0, 0, -1.05],
+          "rot": [-90, 0, 0],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.78,
+          "shiftV": 0,
+          "mount": "天井"
+        },
+        {
+          "code": "PJ2",
+          "pos": [0, 3.5, 1.05],
+          "target": [0, 0, 1.05],
+          "rot": [-90, 0, 0],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.78,
+          "shiftV": 0,
+          "mount": "天井"
+        }
+      ],
+      "seat": [0, 0, 5],
+      "rooms": [
+        {
+          "code": "部屋",
+          "w": 4.4,
+          "d": 4.6,
+          "h": 3.6,
+          "pos": [-2.2, 0, -2.3],
+          "faces": {
+            "back": "奥",
+            "floor": "床"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "5a3e0000-0000-4000-8000-000000000004",
+    "name": "包まれる部屋 / Immersive room",
+    "scene": {
+      "solids": [
+        {
+          "code": "奥",
+          "name": "奥の壁",
+          "kind": "plane",
+          "params": {
+            "w": 6,
+            "h": 3
+          },
+          "pos": [0, 1.5, -3],
+          "rot": [0, 0, 0],
+          "room": true,
+          "floorTone": false
+        },
+        {
+          "code": "左",
+          "name": "左の壁",
+          "kind": "plane",
+          "params": {
+            "w": 6,
+            "h": 3
+          },
+          "pos": [-3, 1.5, 0],
+          "rot": [0, 90, 0],
+          "room": true,
+          "floorTone": false
+        },
+        {
+          "code": "床",
+          "name": "床",
+          "kind": "plane",
+          "params": {
+            "w": 6,
+            "h": 6
+          },
+          "pos": [0, 0, 0],
+          "rot": [-90, 0, 0],
+          "room": true,
+          "floorTone": true
+        },
+        {
+          "code": "右",
+          "name": "右の壁",
+          "kind": "plane",
+          "params": {
+            "w": 6,
+            "h": 3
+          },
+          "pos": [3, 1.5, 0],
+          "rot": [0, -90, 0],
+          "room": true,
+          "floorTone": false
+        }
+      ],
+      "projectors": [
+        {
+          "code": "PJ1",
+          "pos": [0, 2.62, 1.9],
+          "target": [0, 2.62, -3],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.8,
+          "shiftV": -0.33,
+          "mount": "天井・正面"
+        },
+        {
+          "code": "PJ2",
+          "pos": [1.9, 2.62, 0],
+          "target": [-3, 2.62, 0],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.8,
+          "shiftV": -0.33,
+          "mount": "天井"
+        },
+        {
+          "code": "PJ3",
+          "pos": [-1.9, 2.62, 0],
+          "target": [3, 2.62, 0],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.8,
+          "shiftV": -0.33,
+          "mount": "天井"
+        },
+        {
+          "code": "PJ4",
+          "pos": [0, 2.9, -1.4],
+          "target": [0, 0, -1.4],
+          "rot": [-90, 0, 0],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.47,
+          "shiftV": 0,
+          "mount": "天井"
+        },
+        {
+          "code": "PJ5",
+          "pos": [0, 2.9, 1.4],
+          "target": [0, 0, 1.4],
+          "rot": [-90, 0, 0],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.47,
+          "shiftV": 0,
+          "mount": "天井"
+        }
+      ],
+      "seat": [0, 0, 2.6],
+      "rooms": [
+        {
+          "code": "部屋",
+          "w": 6,
+          "d": 6,
+          "h": 3,
+          "pos": [-3, 0, -3],
+          "faces": {
+            "back": "奥",
+            "left": "左",
+            "floor": "床",
+            "right": "右"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "5a3e0000-0000-4000-8000-000000000005",
+    "name": "箱の街 / Box city",
+    "scene": {
+      "solids": [
+        {
+          "code": "A",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.9,
+            "h": 1.9,
+            "d": 0.9
+          },
+          "pos": [-1.9, 0.95, -0.9],
+          "rot": [0, 14, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "B",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.7,
+            "h": 0.7,
+            "d": 0.7
+          },
+          "pos": [-1.95, 2.25, -0.95],
+          "rot": [0, 38, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "C",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 1.1,
+            "h": 1,
+            "d": 0.9
+          },
+          "pos": [-0.75, 0.5, -0.6],
+          "rot": [0, -8, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "D",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.8,
+            "h": 1.2,
+            "d": 0.7
+          },
+          "pos": [-0.7, 1.6, -0.65],
+          "rot": [0, 12, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "E",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.45,
+            "h": 0.45,
+            "d": 0.45
+          },
+          "pos": [-0.72, 2.425, -0.65],
+          "rot": [0, 40, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "F",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.8,
+            "h": 2.6,
+            "d": 0.8
+          },
+          "pos": [0.45, 1.3, -1.2],
+          "rot": [0, 22, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "G",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 1,
+            "h": 0.8,
+            "d": 0.9
+          },
+          "pos": [1.5, 0.4, -0.5],
+          "rot": [0, -18, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "H",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.7,
+            "h": 0.9,
+            "d": 0.7
+          },
+          "pos": [1.45, 1.25, -0.55],
+          "rot": [0, 6, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "I",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.5,
+            "h": 0.5,
+            "d": 0.5
+          },
+          "pos": [1.5, 1.95, -0.55],
+          "rot": [0, 33, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "J",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.6,
+            "h": 0.6,
+            "d": 0.6
+          },
+          "pos": [-1.25, 0.3, 0.55],
+          "rot": [0, 30, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "K",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.7,
+            "h": 0.5,
+            "d": 0.6
+          },
+          "pos": [0.4, 0.25, 0.35],
+          "rot": [0, -24, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "L",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.42,
+            "h": 0.42,
+            "d": 0.42
+          },
+          "pos": [0.38, 0.71, 0.35],
+          "rot": [0, 10, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "M",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.8,
+            "h": 1.5,
+            "d": 0.7
+          },
+          "pos": [2.5, 0.75, -1.1],
+          "rot": [0, 28, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "N",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.5,
+            "h": 0.35,
+            "d": 0.5
+          },
+          "pos": [-2.5, 0.175, 0.35],
+          "rot": [0, -12, 0],
+          "room": false,
+          "floorTone": false
+        }
+      ],
+      "projectors": [
+        {
+          "code": "PJ1",
+          "pos": [-2.6, 2.7, 4.4],
+          "target": [-0.5, 1.2, -0.6],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.92,
+          "shiftV": 0,
+          "mount": "天井・左前"
+        },
+        {
+          "code": "PJ2",
+          "pos": [2.6, 2.7, 4.4],
+          "target": [0.5, 1.2, -0.6],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.92,
+          "shiftV": 0,
+          "mount": "天井・右前"
+        }
+      ],
+      "seat": [0, 0, 5.2]
+    }
+  },
+  {
+    "id": "5a3e0000-0000-4000-8000-000000000006",
+    "name": "夜の建物 / Building at night",
+    "scene": {
+      "solids": [
+        {
+          "code": "A",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 16,
+            "h": 6.4,
+            "d": 4
+          },
+          "pos": [0, 3.2, 0],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "B",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 3.4,
+            "h": 7.2,
+            "d": 5
+          },
+          "pos": [0, 3.6, 0.1],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "G",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [0, 7.2, 2.6],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-2.1, 0],
+            [2.1, 0],
+            [0, 1.9]
+          ]
+        },
+        {
+          "code": "D",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [0, 0, 2.66],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.9, 0],
+            [0.9, 0],
+            [0.9, 2.2],
+            [0.5, 2.85],
+            [0, 3.05],
+            [-0.5, 2.85],
+            [-0.9, 2.2]
+          ]
+        },
+        {
+          "code": "C",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [0, 5.4, 2.66],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.8, 0],
+            [0.739, 0.306],
+            [0.566, 0.566],
+            [0.306, 0.739],
+            [0, 0.8],
+            [-0.306, 0.739],
+            [-0.566, 0.566],
+            [-0.739, 0.306],
+            [-0.8, 0],
+            [-0.739, -0.306],
+            [-0.566, -0.566],
+            [-0.306, -0.739],
+            [0, -0.8],
+            [0.306, -0.739],
+            [0.566, -0.566],
+            [0.739, -0.306]
+          ]
+        },
+        {
+          "code": "W1",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [-6.6, 4.7, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W2",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [-6.6, 1.8, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W3",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [-4.6, 4.7, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W4",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [-4.6, 1.8, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W5",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [-2.6, 4.7, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W6",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [-2.6, 1.8, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W7",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [2.6, 4.7, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W8",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [2.6, 1.8, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W9",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [4.6, 4.7, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W10",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [4.6, 1.8, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W11",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [6.6, 4.7, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        },
+        {
+          "code": "W12",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [6.6, 1.8, 2.06],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [-0.55, -0.9],
+            [0.55, -0.9],
+            [0.55, 0.55],
+            [0.3, 0.85],
+            [0, 0.95],
+            [-0.3, 0.85],
+            [-0.55, 0.55]
+          ]
+        }
+      ],
+      "projectors": [
+        {
+          "code": "PJ1",
+          "pos": [-2.34, 3.4, 20],
+          "target": [-3.9, 6.9, 2],
+          "width": 1920,
+          "height": 1200,
+          "throwRatio": 1.95,
+          "shiftV": 0,
+          "mount": "新しい置き場所"
+        },
+        {
+          "code": "PJ2",
+          "pos": [2.34, 3.4, 20],
+          "target": [3.9, 6.9, 2],
+          "width": 1920,
+          "height": 1200,
+          "throwRatio": 1.95,
+          "shiftV": 0,
+          "mount": "新しい置き場所"
+        },
+        {
+          "code": "PJ3",
+          "pos": [-2.34, 3.4, 20],
+          "target": [-3.9, 2.3, 2],
+          "width": 1920,
+          "height": 1200,
+          "throwRatio": 1.95,
+          "shiftV": 0,
+          "mount": "新しい置き場所"
+        },
+        {
+          "code": "PJ4",
+          "pos": [2.34, 3.4, 20],
+          "target": [3.9, 2.3, 2],
+          "width": 1920,
+          "height": 1200,
+          "throwRatio": 1.95,
+          "shiftV": 0,
+          "mount": "新しい置き場所"
+        }
+      ],
+      "seat": [0, 0, 20]
+    }
+  },
+  {
+    "id": "5a3e0000-0000-4000-8000-000000000007",
+    "name": "机の上の舞台 / Tabletop theater",
+    "scene": {
+      "solids": [
+        {
+          "code": "T",
+          "name": "台",
+          "kind": "plane",
+          "params": {
+            "w": 1.4,
+            "h": 0.8
+          },
+          "pos": [0, 0.7, 0.1],
+          "rot": [-90, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "P1",
+          "name": "板",
+          "kind": "box",
+          "params": {
+            "w": 0.6,
+            "h": 0.45,
+            "d": 0.01
+          },
+          "pos": [-0.212, 0.925, -0.03],
+          "rot": [0, 45, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "P2",
+          "name": "板",
+          "kind": "box",
+          "params": {
+            "w": 0.6,
+            "h": 0.45,
+            "d": 0.01
+          },
+          "pos": [0.212, 0.925, -0.03],
+          "rot": [0, -45, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "B",
+          "name": "箱",
+          "kind": "box",
+          "params": {
+            "w": 0.18,
+            "h": 0.18,
+            "d": 0.18
+          },
+          "pos": [0, 0.79, 0.16],
+          "rot": [0, 32, 0],
+          "room": false,
+          "floorTone": false
+        }
+      ],
+      "projectors": [
+        {
+          "code": "PJ1",
+          "pos": [0.1, 1.45, 1.55],
+          "target": [0, 0.88, 0],
+          "width": 1280,
+          "height": 800,
+          "throwRatio": 1.45,
+          "shiftV": 0,
+          "mount": "新しい置き場所"
+        }
+      ],
+      "seat": [0, 0, 1.5]
+    }
+  },
+  {
+    "id": "5a3e0000-0000-4000-8000-000000000008",
+    "name": "浮かぶ結晶 / Floating crystals",
+    "scene": {
+      "solids": [
+        {
+          "code": "C1",
+          "name": "多面体",
+          "kind": "ico",
+          "params": {
+            "r": 0.55
+          },
+          "pos": [-1.9, 1.5, -0.4],
+          "rot": [5, 10, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "C2",
+          "name": "多面体",
+          "kind": "ico",
+          "params": {
+            "r": 0.42
+          },
+          "pos": [-0.95, 2.35, -0.9],
+          "rot": [20, 40, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "C3",
+          "name": "多面体",
+          "kind": "ico",
+          "params": {
+            "r": 0.36
+          },
+          "pos": [-0.75, 1, 0.3],
+          "rot": [35, 70, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "C4",
+          "name": "多面体",
+          "kind": "ico",
+          "params": {
+            "r": 0.72
+          },
+          "pos": [0.15, 1.75, -0.3],
+          "rot": [12.5, 25, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "C5",
+          "name": "多面体",
+          "kind": "ico",
+          "params": {
+            "r": 0.38
+          },
+          "pos": [1.15, 2.6, -0.7],
+          "rot": [27.5, 55, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "C6",
+          "name": "多面体",
+          "kind": "ico",
+          "params": {
+            "r": 0.48
+          },
+          "pos": [1.3, 1.15, 0.2],
+          "rot": [2.5, 5, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "C7",
+          "name": "多面体",
+          "kind": "ico",
+          "params": {
+            "r": 0.5
+          },
+          "pos": [2.2, 1.9, -0.5],
+          "rot": [16.5, 33, 0],
+          "room": false,
+          "floorTone": false
+        }
+      ],
+      "projectors": [
+        {
+          "code": "PJ1",
+          "pos": [-3.4, 1.6, 3.2],
+          "target": [-0.5, 1.8, -0.4],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 1.1,
+          "shiftV": 0,
+          "mount": "新しい置き場所"
+        },
+        {
+          "code": "PJ2",
+          "pos": [0, 2.6, 4.6],
+          "target": [0.1, 1.8, -0.4],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.95,
+          "shiftV": 0,
+          "mount": "天井・正面"
+        },
+        {
+          "code": "PJ3",
+          "pos": [3.6, 1.6, 3.2],
+          "target": [0.7, 1.8, -0.4],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 1.1,
+          "shiftV": 0,
+          "mount": "新しい置き場所"
+        }
+      ],
+      "seat": [0, 0, 4.6]
+    }
+  },
+  {
+    "id": "5a3e0000-0000-4000-8000-000000000009",
+    "name": "半円のパノラマ / Half-circle panorama",
+    "scene": {
+      "solids": [
+        {
+          "code": "P1",
+          "name": "板",
+          "kind": "plane",
+          "params": {
+            "w": 1.411,
+            "h": 2.5
+          },
+          "pos": [-3.939, 1.55, -0.695],
+          "rot": [0, 80, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "P2",
+          "name": "板",
+          "kind": "plane",
+          "params": {
+            "w": 1.411,
+            "h": 2.5
+          },
+          "pos": [-3.464, 1.55, -2],
+          "rot": [0, 60, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "P3",
+          "name": "板",
+          "kind": "plane",
+          "params": {
+            "w": 1.411,
+            "h": 2.5
+          },
+          "pos": [-2.571, 1.55, -3.064],
+          "rot": [0, 40, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "P4",
+          "name": "板",
+          "kind": "plane",
+          "params": {
+            "w": 1.411,
+            "h": 2.5
+          },
+          "pos": [-1.368, 1.55, -3.759],
+          "rot": [0, 20, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "P5",
+          "name": "板",
+          "kind": "plane",
+          "params": {
+            "w": 1.411,
+            "h": 2.5
+          },
+          "pos": [0, 1.55, -4],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "P6",
+          "name": "板",
+          "kind": "plane",
+          "params": {
+            "w": 1.411,
+            "h": 2.5
+          },
+          "pos": [1.368, 1.55, -3.759],
+          "rot": [0, -20, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "P7",
+          "name": "板",
+          "kind": "plane",
+          "params": {
+            "w": 1.411,
+            "h": 2.5
+          },
+          "pos": [2.571, 1.55, -3.064],
+          "rot": [0, -40, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "P8",
+          "name": "板",
+          "kind": "plane",
+          "params": {
+            "w": 1.411,
+            "h": 2.5
+          },
+          "pos": [3.464, 1.55, -2],
+          "rot": [0, -60, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "P9",
+          "name": "板",
+          "kind": "plane",
+          "params": {
+            "w": 1.411,
+            "h": 2.5
+          },
+          "pos": [3.939, 1.55, -0.695],
+          "rot": [0, -80, 0],
+          "room": false,
+          "floorTone": false
+        }
+      ],
+      "projectors": [
+        {
+          "code": "PJ1",
+          "pos": [0.346, 1.55, 0.2],
+          "target": [-3.464, 1.55, -2],
+          "width": 1920,
+          "height": 1200,
+          "throwRatio": 0.86,
+          "shiftV": 0,
+          "mount": "天井"
+        },
+        {
+          "code": "PJ2",
+          "pos": [0, 1.55, 0.4],
+          "target": [0, 1.55, -4],
+          "width": 1920,
+          "height": 1200,
+          "throwRatio": 0.86,
+          "shiftV": 0,
+          "mount": "天井"
+        },
+        {
+          "code": "PJ3",
+          "pos": [-0.346, 1.55, 0.2],
+          "target": [3.464, 1.55, -2],
+          "width": 1920,
+          "height": 1200,
+          "throwRatio": 0.86,
+          "shiftV": 0,
+          "mount": "天井"
+        }
+      ],
+      "seat": [0, 0, 1.2]
+    }
+  },
+  {
+    "id": "5a3e0000-0000-4000-8000-000000000010",
+    "name": "ライブの夜 / Live night",
+    "scene": {
+      "solids": [
+        {
+          "code": "S",
+          "name": "台",
+          "kind": "box",
+          "params": {
+            "w": 9,
+            "h": 0.6,
+            "d": 3.4
+          },
+          "pos": [0, 0.3, -0.6],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "B",
+          "name": "台",
+          "kind": "box",
+          "params": {
+            "w": 1.8,
+            "h": 1,
+            "d": 0.7
+          },
+          "pos": [0, 1.1, 0.35],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false
+        },
+        {
+          "code": "DP1",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 4.8,
+            "h": 2.7
+          },
+          "pos": [0, 2.75, -2],
+          "rot": [0, 0, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [1920, 1080]
+        },
+        {
+          "code": "DP2",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.6,
+            "h": 2.4
+          },
+          "pos": [-2.9, 1.85, -1.5],
+          "rot": [0, 18, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [480, 1920]
+        },
+        {
+          "code": "DP3",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.6,
+            "h": 2.4
+          },
+          "pos": [-3.75, 1.85, -1],
+          "rot": [0, 32, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [480, 1920]
+        },
+        {
+          "code": "W1",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [-3.1, 3.95, -1.3],
+          "rot": [0, 20, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.624, 0.36],
+            [0, 0.72],
+            [-0.624, 0.36],
+            [-0.624, -0.36],
+            [0, -0.72],
+            [0.624, -0.36]
+          ]
+        },
+        {
+          "code": "W2",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [-4.35, 3.4, -0.9],
+          "rot": [0, 28, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.624, 0.36],
+            [0, 0.72],
+            [-0.624, 0.36],
+            [-0.624, -0.36],
+            [0, -0.72],
+            [0.624, -0.36]
+          ]
+        },
+        {
+          "code": "W3",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [-4.4, 4.75, -0.9],
+          "rot": [0, 28, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.624, 0.36],
+            [0, 0.72],
+            [-0.624, 0.36],
+            [-0.624, -0.36],
+            [0, -0.72],
+            [0.624, -0.36]
+          ]
+        },
+        {
+          "code": "DP4",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.6,
+            "h": 2.4
+          },
+          "pos": [2.9, 1.85, -1.5],
+          "rot": [0, -18, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [480, 1920]
+        },
+        {
+          "code": "DP5",
+          "name": "ディスプレイ",
+          "kind": "display",
+          "params": {
+            "w": 0.6,
+            "h": 2.4
+          },
+          "pos": [3.75, 1.85, -1],
+          "rot": [0, -32, 0],
+          "room": false,
+          "floorTone": false,
+          "pixels": [480, 1920]
+        },
+        {
+          "code": "W4",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [3.1, 3.95, -1.3],
+          "rot": [0, -20, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.624, 0.36],
+            [0, 0.72],
+            [-0.624, 0.36],
+            [-0.624, -0.36],
+            [0, -0.72],
+            [0.624, -0.36]
+          ]
+        },
+        {
+          "code": "W5",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [4.35, 3.4, -0.9],
+          "rot": [0, -28, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.624, 0.36],
+            [0, 0.72],
+            [-0.624, 0.36],
+            [-0.624, -0.36],
+            [0, -0.72],
+            [0.624, -0.36]
+          ]
+        },
+        {
+          "code": "W6",
+          "name": "面",
+          "kind": "outline",
+          "params": {},
+          "pos": [4.4, 4.75, -0.9],
+          "rot": [0, -28, 0],
+          "room": false,
+          "floorTone": false,
+          "outline": [
+            [0.624, 0.36],
+            [0, 0.72],
+            [-0.624, 0.36],
+            [-0.624, -0.36],
+            [0, -0.72],
+            [0.624, -0.36]
+          ]
+        }
+      ],
+      "projectors": [
+        {
+          "code": "PJ1",
+          "pos": [-3, 4.6, 7],
+          "target": [-3.2, 3.7, -0.9],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 1.15,
+          "shiftV": 0,
+          "mount": "天井・左前"
+        },
+        {
+          "code": "PJ2",
+          "pos": [3, 4.6, 7],
+          "target": [3.2, 3.7, -0.9],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 1.15,
+          "shiftV": 0,
+          "mount": "天井・右前"
+        },
+        {
+          "code": "PJ3",
+          "pos": [0, 4.8, 7],
+          "target": [0, 0.8, 0.6],
+          "width": 1920,
+          "height": 1080,
+          "throwRatio": 0.85,
+          "shiftV": 0,
+          "mount": "天井・正面"
+        }
+      ],
+      "seat": [0, 0, 7.5]
+    }
+  }
+]
