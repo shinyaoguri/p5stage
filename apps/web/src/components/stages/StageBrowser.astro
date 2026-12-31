@@ -315,9 +315,11 @@ const views = [
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         observer.unobserve(entry.target);
-        void import("./diagram").then(({ diagram }) =>
-          diagram(entry.target as HTMLElement)
-        );
+        const root = entry.target as HTMLElement;
+        // 一覧の札は、数が多いので静止した略図にする (ADR 1096)。
+        if (root.matches(".detail"))
+          void import("./stage-page").then(({ openStage }) => openStage(root));
+        else void import("./diagram").then(({ diagram }) => diagram(root));
       }
     },
     { rootMargin: "320px" }
@@ -445,6 +447,26 @@ const views = [
     width: 100%;
     background: var(--surface);
     aspect-ratio: 480/272;
+  }
+  .detail .drawing {
+    /* 略図に戻ったときも、枠の形に合わせてゆがませない。 */
+    object-fit: contain;
+  }
+  .drawing[data-turnable] {
+    cursor: grab;
+  }
+  .drawing[data-turnable]:active {
+    cursor: grabbing;
+  }
+  .drawing:focus-visible {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: var(--focus-offset);
+  }
+  /* 狭い画面でも、指で回せる高さにする。 */
+  @container stage-browser (width < 34rem) {
+    .detail .drawing {
+      aspect-ratio: 1;
+    }
   }
   .rooms {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
