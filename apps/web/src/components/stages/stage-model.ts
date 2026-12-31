@@ -10,7 +10,7 @@ import { lensCameras, litSpots } from "./lit-spots";
 import {
   ballOf,
   cellOf,
-  CHECKER_GLSL,
+  PATTERN_GLSL,
   numberLabel,
   numberMaterial,
   numberTexture,
@@ -20,6 +20,7 @@ import {
   wholeOf,
 } from "./output-pattern";
 import { outputTone } from "./output-tone";
+import { sampleIndex, STAGE_SAMPLES } from "../../lib/stages/samples";
 
 const VERTEX = /* glsl */ `
   attribute vec2 place;
@@ -33,18 +34,19 @@ const VERTEX = /* glsl */ `
     gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
   }`;
 
+/** 映像を見せる間 (`uSample` が 0 でない) は、会場の明かりを落とす。 */
 const FRAGMENT = /* glsl */ `
   uniform vec3 uPlain;
   varying vec2 vPlace;
   varying vec3 vWorld;
   varying vec3 vNormal;
   ${LIGHT_GLSL}
-  ${CHECKER_GLSL}
+  ${PATTERN_GLSL}
 
   void main() {
     vec3 n = normalize(vNormal);
     float shade = 0.6 + 0.4 * max(dot(n, normalize(vec3(0.35, 0.85, 0.45))), 0.0);
-    vec3 color = uPlain * shade;
+    vec3 color = uPlain * shade * (uSample == 0 ? 1.0 : 0.22);
     if (gl_FrontFacing) {
       int found[${MAX_OUTPUTS}];
       int count = 0;
@@ -52,7 +54,7 @@ const FRAGMENT = /* glsl */ `
         bool on = uScreened ? screenAt(i, vPlace) : lightAt(i, vWorld, n);
         if (on) found[count++] = i;
       }
-      if (count > 0) color = checker(vPlace, shade, found, count);
+      if (count > 0) color = pattern(vPlace, vWorld, color, shade, found, count);
     } else {
       color *= 0.6;
     }
@@ -70,6 +72,8 @@ export interface StageModel {
   fit: (width: number, height: number) => boolean;
   /** 次のコマで 1 度だけ描く。 */
   draw: () => void;
+  /** 映すサンプルの映像を替える。動くものは、見えている間だけ描き続ける。 */
+  play: (sample: string) => void;
   dispose: () => void;
 }
 
@@ -105,6 +109,10 @@ export function buildStageModel(
     ...light.uniforms,
     uPlain: { value: new THREE.Color(paper).multiplyScalar(0.16) },
     uCount: { value: outputs.length },
+    uSample: { value: 0 },
+    uTime: { value: 0 },
+    uMiddle: { value: ball.center },
+    uWhole: { value: whole },
     uTone: {
       value: Array.from({ length: MAX_OUTPUTS }, (_, i) => outputColor(i)),
     },
@@ -166,9 +174,11 @@ export function buildStageModel(
   }
 
   /* ---------- 番号 ---------- */
+  const labels = new THREE.Group();
+  over.add(labels);
   const numbers = outputs.map((_, i) => numberMaterial(i, paper, ink));
   for (const spot of litSpots(venue, cameras, whole / 45))
-    over.add(
+    labels.add(
       numberLabel(spot, surfaces.get(spot.surface)!, numbers[spot.output]!)
     );
 
@@ -222,6 +232,14 @@ export function buildStageModel(
   /* ---------- 描く ---------- */
   let queued = 0;
   let shadows = true;
+  let seen = true;
+  let started: number | null = null;
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const watch = new IntersectionObserver((entries) => {
+    seen = entries.at(-1)!.isIntersecting;
+    if (seen) draw();
+  });
+  watch.observe(canvas);
   function draw(): void {
     if (queued === 0) queued = requestAnimationFrame(frame);
   }
@@ -233,6 +251,11 @@ export function buildStageModel(
       scene.remove(over);
       light.update(renderer, scene);
       scene.add(over);
+    }
+    if (STAGE_SAMPLES[shared.uSample.value]!.moves && !still.matches) {
+      started ??= now;
+      shared.uTime.value = (now - started) / 1000;
+      if (seen) draw();
     }
     renderer.render(scene, camera());
   }
@@ -253,7 +276,15 @@ export function buildStageModel(
       return true;
     },
     draw,
+    play(sample) {
+      shared.uSample.value = sampleIndex(sample);
+      labels.visible = shared.uSample.value === 0;
+      shared.uTime.value = 0;
+      started = null;
+      draw();
+    },
     dispose() {
+      watch.disconnect();
       cancelAnimationFrame(queued);
       renderer.dispose();
       renderer.forceContextLoss();

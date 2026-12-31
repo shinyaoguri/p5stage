@@ -1,4 +1,4 @@
-/** ステージのページの、回せる模型 (#1629 / ADR 1629)。動きがあるときだけ描く。 */
+/** ステージのページの、回せる模型 (#1629 / ADR 1629)。動く映像を映していなければ、動きがあるときだけ描く。 */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { StageScene, Vec3 } from "../../lib/stages/model";
@@ -20,7 +20,7 @@ export function mountStageView(
   venue: Venue,
   { seat, solids }: Pick<StageScene, "seat" | "solids">,
   onAngle: (angle: StageAngle | null) => void
-): { look: (angle: StageAngle) => void } {
+): { look: (angle: StageAngle) => void; play: (sample: string) => void } {
   const { mesh } = venue;
 
   // 止まっている模型を触らずに通り過ぎるスクロールは、ページに渡す。OrbitControls より先に聞く。
@@ -28,7 +28,7 @@ export function mountStageView(
     if (!event.ctrlKey && document.activeElement !== canvas)
       event.stopImmediatePropagation();
   });
-  const { ball, whole, fit, draw } = buildStageModel(
+  const { ball, whole, fit, draw, play } = buildStageModel(
     canvas,
     venue,
     solids,
@@ -154,6 +154,7 @@ export function mountStageView(
   draw();
 
   return {
+    play,
     look(name) {
       intro = null;
       angle = name;

@@ -8,6 +8,9 @@ import {
   featureOffered,
   needsBetaMessage,
 } from "../../lib/release/required-feature";
+import "../../styles/field.css";
+import { stageSampleMessages } from "../../lib/i18n/stage-samples";
+import SampleOptions from "./SampleOptions.astro";
 import StageExport from "./StageExport.astro";
 import { outputsOf, type Stage } from "../../lib/stages/model";
 import { userPath } from "../../lib/sketches/content";
@@ -65,6 +68,7 @@ const beta = betaUrl(Astro.url.href, localeBase);
 const card = stageCardMessages(locale);
 const t = stagePageMessages(locale);
 const names = stageNames(locale);
+const samples = stageSampleMessages(locale);
 const guide = stageGuideMessages(locale);
 const rough = stage?.scene.projectors.filter((p) => p.rough).length ?? 0;
 const views = [
@@ -153,7 +157,18 @@ const views = [
                   </button>
                 ))}
               </div>
-              <span class="key">{t.numbers}</span>
+              <div class="actions">
+                <span class="key">{t.numbers}</span>
+                <select
+                  class="field field-dense"
+                  aria-label={samples.label}
+                  data-sample
+                  hidden
+                  autocomplete="off"
+                >
+                  <SampleOptions />
+                </select>
+              </div>
             </div>
             <p role="status" data-notice></p>
           </div>

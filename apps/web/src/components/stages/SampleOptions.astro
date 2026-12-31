@@ -1,0 +1,11 @@
+---
+/** サンプルの映像の選択肢 (#1633)。動くものには印を付ける。`<select>` の中に置く。 */
+import { stageSampleMessages } from "../../lib/i18n/stage-samples";
+import { STAGE_SAMPLES } from "../../lib/stages/samples";
+
+const t = stageSampleMessages(Astro.locals.locale);
+---
+
+{STAGE_SAMPLES.map(({ id, moves }) => (
+  <option value={id}>{moves ? `▶ ${t[id]}` : t[id]}</option>
+))}

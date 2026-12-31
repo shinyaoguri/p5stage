@@ -16,13 +16,16 @@ interface Props {
 const { stage, copy, venue } = Astro.props;
 const { locale } = Astro.locals;
 const t = stageEditorMessages(locale);
+const samples = stageSampleMessages(locale);
 const backPath = stage ? "/stages/" + stage.id : "/stages";
 const cast = castEntryOrigin(Astro.request);
 const visibility = copy ? "unlisted" : (stage?.visibility ?? "unlisted");
 import { visibilityLabel } from "../../lib/sketches/sketch-about";
 import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
+import { stageSampleMessages } from "../../lib/i18n/stage-samples";
 import { outputTone } from "./output-tone";
+import SampleOptions from "./SampleOptions.astro";
 
 const SHELF = [
   { add: "room", label: t.room, icon: PAGE_ICONS.room },
@@ -316,9 +319,13 @@ const tones = [0, 1, 2, 3]
         <label class="se-picker se-modes">
           <Fragment set:html={PAGE_ICONS.layers} />
           <select aria-label={t.display} data-part="modes" autocomplete="off">
-            <option value="0">{t.testPattern}</option>
-            <option value="1">{t.byCoverage}</option>
-            <option value="2">{t.byFace}</option>
+            <optgroup label={samples.label}>
+              <SampleOptions />
+            </optgroup>
+            <optgroup label={t.inspect}>
+              <option value="1">{t.byCoverage}</option>
+              <option value="2">{t.byFace}</option>
+            </optgroup>
           </select>
           <Fragment set:html={ICONS.expand} />
         </label>

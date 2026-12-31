@@ -39,6 +39,14 @@ export async function openStage(root: HTMLElement): Promise<void> {
       button.addEventListener("click", () =>
         view.look(button.dataset.angle as StageAngle)
       );
+    const samples = root.querySelector(
+      "[data-sample]"
+    ) as unknown as HTMLSelectElement;
+    samples.addEventListener("change", () => {
+      view.play(samples.value);
+      canvas.dataset.picture = samples.value;
+    });
+    samples.hidden = false;
     show("all");
     canvas.tabIndex = 0;
     canvas.setAttribute("role", "application");

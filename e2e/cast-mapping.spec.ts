@@ -1454,6 +1454,14 @@ test("作品を映すまで、操作画面の会場にだけ、出力の色の�
   };
   await expect.poll(toned).toBeGreaterThan(0.02);
 
+  // サンプルの映像に替えられる (#1633)。
+  const samples = page.getByLabel("サンプルの映像");
+  const looks = async () => (await pattern.screenshot()).toString("base64");
+  const first = await looks();
+  await samples.selectOption({ label: "色の帯" });
+  await expect(pattern).toHaveAttribute("data-picture", "bars");
+  await expect.poll(looks).not.toBe(first);
+
   // 会場に映る窓は、作品を映すまで黒のまま。
   await openPanel(page, "output");
   const popup = page.waitForEvent("popup");
@@ -1471,8 +1479,9 @@ test("作品を映すまで、操作画面の会場にだけ、出力の色の�
   await page.locator('[data-control="start"]').click();
   await expect(page.locator('[data-part="state"]')).toHaveText("映しています");
   await expect(pattern).toHaveCount(0);
+  await expect(samples).toBeHidden();
   await page.locator('[data-control="end"]').click();
-  await expect(pattern).toBeVisible();
+  await expect(pattern).toHaveAttribute("data-picture", "bars");
 });
 
 test("作品・面・会場のパネルは大きさを変えて最小化でき、次に開いたときも残る (#1402)", async ({
