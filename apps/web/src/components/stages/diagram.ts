@@ -1,18 +1,22 @@
-// 保存した配置の正投影。各札に WebGL コンテキストを作らず、光の届き方は編集画面で扱う。
+// 保存した配置の正投影。各札に WebGL コンテキストを作らず、映る所は点で調べて塗る (#1630)。
 import { Euler, MathUtils, Vector3 } from "three";
 import { stageCardMessages, stagePageMessages } from "../../lib/i18n/stages";
 import {
   outputsOf,
   projected,
   projectorCode,
+  single,
   type StageScene,
   type Vec3,
 } from "../../lib/stages/model";
 import { THEME_CHANGE_EVENT } from "../../lib/theme";
 import { pageLocale } from "../../scripts/ui/page-locale";
+import { litTiles, type LitTile } from "./lit-tiles";
+import { outputTone, tileTone } from "./output-tone";
 import { wallsOf } from "./projected-walls";
 import { normalOf, polygons } from "./shapes";
 import type { Surface } from "./mesh";
+import { buildVenue } from "./venue-mesh";
 
 const card = stageCardMessages(pageLocale());
 
@@ -20,8 +24,10 @@ interface Face {
   points: Vector3[];
   room: boolean;
   floor: boolean;
-  /** プロジェクタが平らな面に映した絵。 */
-  light: boolean;
+  /** Cast での投影面の識別子。 */
+  surface: string;
+  /** プロジェクタが平らな面に映した絵なら、その機器の識別子。 */
+  light: string | null;
 }
 
 function rotation([x, y, z]: Vec3) {
@@ -46,13 +52,18 @@ export async function diagram(root: HTMLElement) {
   const faces: Face[] = [];
   const missing = scene.solids.filter((s) => s.hash);
   let count = 0;
-  function add(s: StageScene["solids"][number], points: Vector3[]) {
+  function add(
+    s: StageScene["solids"][number],
+    points: Vector3[],
+    surface: string
+  ) {
     const offset = new Vector3(...s.pos);
     const angles = rotation(s.rot ?? [0, 0, 0]);
     faces.push({
       room: !!s.room,
       floor: !!s.floorTone,
-      light: !!s.pixels && projected(s),
+      surface,
+      light: s.pixels && projected(s) ? s.code : null,
       points: points.map((p) =>
         p
           .clone()
@@ -66,13 +77,16 @@ export async function diagram(root: HTMLElement) {
   const walls = wallsOf(scene.solids);
   for (const s of scene.solids) {
     if (s.hash) continue;
-    const joined = (walls.get(s.code) ?? s).code !== s.code;
-    for (const [, points] of polygons(s)) {
-      add(s, points);
+    const wall = walls.get(s.code) ?? s;
+    const joined = wall.code !== s.code;
+    for (const [key, points] of polygons(s)) {
+      add(s, points, wall.code + (single(s.kind) ? "" : key));
       if (!joined) count++;
     }
   }
   const order = outputsOf(scene).map(({ code }) => code);
+  const toneOf = (code: string) => outputTone(order.indexOf(code));
+  const tiles = litTiles(buildVenue(scene, new Map()));
   function draw(view = "all") {
     const ctx = context!;
     const normal =
@@ -147,14 +161,29 @@ export async function diagram(root: HTMLElement) {
     const color = (key: string) => style.getPropertyValue("--" + key).trim();
     ctx.clearRect(0, 0, width, height);
     ctx.lineJoin = "round";
-    for (const { points, room, floor } of patches) {
+    const outline = (points: Vector3[]) => {
+      ctx.beginPath();
+      for (const p of points) ctx.lineTo(x(p), y(p));
+      ctx.closePath();
+    };
+    /** 面の輪郭の中に、映っているますを塗る。 */
+    const paint = (points: Vector3[], lit: LitTile[]) => {
+      ctx.save();
+      outline(points);
+      ctx.clip();
+      for (const { points: corners, output, bright } of lit) {
+        outline(corners.map(project));
+        ctx.fillStyle = tileTone(output, bright);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+    for (const { points, room, floor, surface } of patches) {
       const n = normalOf(points);
       if (Math.abs(n.z) < 0.00001) continue;
       // 手前の壁や天井を裏から見るときは、室内を隠さないよう輪郭だけにする。
       const behind = room && n.z > 0;
-      ctx.beginPath();
-      for (const p of points) ctx.lineTo(x(p), y(p));
-      ctx.closePath();
+      outline(points);
       ctx.fillStyle = color(floor ? "bg" : "surface");
       if (!behind) ctx.fill();
       if (!floor && !behind) {
@@ -165,6 +194,10 @@ export async function diagram(root: HTMLElement) {
         ctx.fill();
         ctx.globalAlpha = 1;
       }
+      const lit = tiles.get(surface);
+      // 表を向けている面だけ。
+      if (lit && n.z < 0) paint(points, lit);
+      outline(points);
       ctx.lineWidth = 2;
       ctx.strokeStyle = color("muted");
       ctx.stroke();
@@ -174,10 +207,10 @@ export async function diagram(root: HTMLElement) {
     ctx.textAlign = "center";
     ctx.fillStyle = color("fg");
     for (const p of marks) ctx.fillText("GLB", x(p), y(p));
-    ctx.strokeStyle = color("accent");
     ctx.lineWidth = 3;
     ctx.setLineDash([10, 8]);
-    for (const [a, b] of lamps) {
+    for (const [i, [a, b]] of lamps.entries()) {
+      ctx.strokeStyle = toneOf(projectorCode(scene.projectors[i]!, i));
       ctx.beginPath();
       ctx.moveTo(x(a), y(a));
       ctx.lineTo(x(b), y(b));
@@ -185,19 +218,18 @@ export async function diagram(root: HTMLElement) {
     }
     // 映った絵は、光と同じ点線で囲む。重ねた所が、両方の枠で見える。
     for (const { points, light } of patches) {
-      if (!light) continue;
-      ctx.beginPath();
-      for (const p of points) ctx.lineTo(x(p), y(p));
-      ctx.closePath();
+      if (light === null) continue;
+      ctx.strokeStyle = toneOf(light);
+      outline(points);
       ctx.stroke();
     }
     ctx.setLineDash([]);
     for (const { p, code } of badges) {
-      ctx.fillStyle = color("accent");
+      ctx.fillStyle = toneOf(code);
       ctx.beginPath();
       ctx.arc(x(p), y(p), 26, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = color("bg");
+      ctx.fillStyle = color("ink");
       ctx.fillText(String(order.indexOf(code) + 1), x(p), y(p));
     }
     tally.textContent = missing.length
@@ -238,7 +270,7 @@ export async function diagram(root: HTMLElement) {
       if (remaining < 0) break;
       for (const f of parts)
         for (let i = 0; i < f.points.length; i += 3)
-          add(s, f.points.slice(i, i + 3));
+          add(s, f.points.slice(i, i + 3), "");
       count += parts.length;
       missing.shift();
     }

@@ -181,13 +181,8 @@ function spread(found: Lit[], face: VenueSurface): void {
   }
 }
 
-/** `least` より小さくなる番号は出さない (m)。 */
-export function litSpots(
-  venue: Venue,
-  cameras: ReadonlyMap<number, THREE.PerspectiveCamera>,
-  least: number
-): LitSpot[] {
-  const { mesh, surfaces, outputs } = venue;
+/** 面の表 `front` にある点 `p` に、レンズ `camera` の光が届くかを調べる計算を作る。 */
+export function lightTest({ mesh }: Venue) {
   const blocked = blockers(
     mesh.parts.map(({ start, count, oneSided }) => {
       const geometry = new THREE.BufferGeometry();
@@ -206,6 +201,29 @@ export function litSpots(
       );
     })
   );
+  return (
+    camera: THREE.PerspectiveCamera,
+    p: THREE.Vector3,
+    front: THREE.Vector3
+  ): boolean => {
+    const to = camera.position.clone().sub(p);
+    if (front.dot(to) <= 0.02 * to.length()) return false;
+    const seen = p.clone().applyMatrix4(camera.matrixWorldInverse);
+    if (seen.z >= -LIGHT_NEAR) return false;
+    const start = camera.position.clone().lerp(p, LIGHT_NEAR / -seen.z);
+    seen.applyMatrix4(camera.projectionMatrix);
+    return Math.abs(seen.x) <= 1 && Math.abs(seen.y) <= 1 && !blocked(start, p);
+  };
+}
+
+/** `least` より小さくなる番号は出さない (m)。 */
+export function litSpots(
+  venue: Venue,
+  cameras: ReadonlyMap<number, THREE.PerspectiveCamera>,
+  least: number
+): LitSpot[] {
+  const { mesh, surfaces, outputs } = venue;
+  const reaches = lightTest(venue);
   // ディスプレイの画面と、平らな面のプロジェクタが映す面には、ほかの機器からは映さない。
   const screens = new Set(
     outputs.flatMap((o) => (o.kind === "projector" ? [] : [o.surface]))
@@ -220,15 +238,6 @@ export function litSpots(
       Math.sqrt(SAMPLES / Math.max(1, shown.length * cameras.size))
     )
   );
-
-  /** 点に光が届くか。 */
-  const reaches = (camera: THREE.PerspectiveCamera, p: THREE.Vector3) => {
-    const seen = p.clone().applyMatrix4(camera.matrixWorldInverse);
-    if (seen.z >= -LIGHT_NEAR) return false;
-    const start = camera.position.clone().lerp(p, LIGHT_NEAR / -seen.z);
-    seen.applyMatrix4(camera.projectionMatrix);
-    return Math.abs(seen.x) <= 1 && Math.abs(seen.y) <= 1 && !blocked(start, p);
-  };
 
   return shown.flatMap(([surface, face]) => {
     const found: Lit[] = [];
@@ -245,11 +254,7 @@ export function litSpots(
       const inside = grid.at.filter((p) => p !== null).length;
       const front = vec(face.down).cross(vec(face.right));
       for (const [output, camera] of cameras) {
-        const lit = grid.at.map((p) => {
-          if (p === null) return false;
-          const to = camera.position.clone().sub(p);
-          return front.dot(to) > 0.02 * to.length() && reaches(camera, p);
-        });
+        const lit = grid.at.map((p) => p !== null && reaches(camera, p, front));
         const count = lit.filter(Boolean).length;
         if (count === 0) continue;
         found.push({

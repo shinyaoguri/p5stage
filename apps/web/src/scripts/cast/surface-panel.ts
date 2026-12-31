@@ -25,7 +25,7 @@ import {
 import { castMessages } from "../../lib/i18n/cast";
 import { castSurfaceMessages } from "../../lib/i18n/cast-surfaces";
 import { project, type Optics } from "../../lib/stages/calibrate";
-import type { Vec3 } from "../../lib/stages/model";
+import type { StageScene, Vec3 } from "../../lib/stages/model";
 import {
   atSurface,
   frontView,
@@ -46,6 +46,7 @@ import { poseOf, posed, scaled, shifted, type Pose } from "./placement";
 import { ReceiverFrame } from "./receiver-frame";
 import { SpreadView } from "./spread-view";
 import { LINES, SurfaceList, surfaceLabel } from "./surface-list";
+import { VenuePattern } from "./venue-pattern";
 import { ZoomView } from "./zoom";
 
 const t = castSurfaceMessages(pageLocale());
@@ -77,11 +78,13 @@ export class SurfacePanel {
   readonly #panes: Panes;
   readonly #list: SurfaceList;
   readonly #pictures = new Map<Picture, ReceiverFrame>();
+  readonly #pattern: VenuePattern;
   readonly #zooms: Readonly<Record<"art" | "front", ZoomView>>;
   #view: EditorView | null = null;
   #runOrigin: string | null = null;
-  /** ステージを開いているか。開いていなければ、投影面には配れない。 */
-  #seat: Vec3 | null = null;
+  #playing = false;
+  /** 開いているステージ。開いていなければ、投影面には配れない。 */
+  #stage: Pick<StageScene, "seat" | "solids"> | null = null;
   #orbit: Orbit | null = null;
   #outputNames: readonly string[] = [];
   /** 会場の絵で、出力の絵を模型に当てて見せるか (#1404)。 */
@@ -103,6 +106,7 @@ export class SurfacePanel {
       this.#part<HTMLTemplateElement>("row"),
       editor
     );
+    this.#pattern = new VenuePattern(this.#part("venue-picture"));
     this.#zooms = {
       art: new ZoomView(this.#part("art-frame"), this.#part("art")),
       front: new ZoomView(this.#part("front-frame"), this.#part("front")),
@@ -112,9 +116,12 @@ export class SurfacePanel {
     new ResizeObserver(() => this.render()).observe(this.#part("venue"));
   }
 
-  /** ステージを開いた。`seat` から会場を見始める。 */
-  openStage(seat: Vec3, outputNames: readonly string[]): void {
-    this.#seat = seat;
+  /** ステージを開いた。客席から会場を見始める。 */
+  openStage(
+    stage: Pick<StageScene, "seat" | "solids">,
+    outputNames: readonly string[]
+  ): void {
+    this.#stage = stage;
     this.#outputNames = outputNames;
     this.#outputs.nameOutputs(outputNames);
     this.#spread = null;
@@ -142,7 +149,9 @@ export class SurfacePanel {
   }
 
   get #roaming(): boolean {
-    return this.#showing && !this.editing;
+    // 作品を映すまでは、テストパターンを当てた会場を見せる。
+    const idle = this.#stage !== null && !this.#playing;
+    return (this.#showing || idle) && !this.editing;
   }
 
   open(view: EditorView | null): void {
@@ -150,8 +159,10 @@ export class SurfacePanel {
     this.render();
   }
 
-  show(runOrigin: string | null): void {
+  /** 受け側を動かすオリジンを替える。`playing` は、作品を映しているか。 */
+  show(runOrigin: string | null, playing: boolean): void {
     this.#runOrigin = runOrigin;
+    this.#playing = playing;
     this.#outputs.show(runOrigin);
     this.#clearPictures();
     this.render();
@@ -194,7 +205,7 @@ export class SurfacePanel {
     this.#head<HTMLSelectElement>("fit").value = mapping.fit;
     this.#head("fit-note").hidden = editor.ownFit === null;
     // ステージを開いていなければ、投影面には配れない。
-    const placeable = this.#seat !== null || onSurfaces;
+    const placeable = this.#stage !== null || onSurfaces;
     this.#head("way").hidden = !placeable;
     this.#head("way-note").hidden = placeable;
     for (const button of this.#ways()) {
@@ -244,7 +255,7 @@ export class SurfacePanel {
     const { venue } = this.#editor;
     if (venue === null || venue === this.#seen) return;
     this.#seen = venue;
-    this.#orbit = orbitFrom(venue, this.#seat ?? [0, 0, 5]);
+    this.#orbit = orbitFrom(venue, this.#stage?.seat ?? [0, 0, 5]);
   }
 
   /** 最小化していないか。会場だけを見せている間は、並べ方によらない。 */
@@ -356,6 +367,8 @@ export class SurfacePanel {
       this.#part<HTMLButtonElement>("spread-apply").disabled =
         drafts.length === 0 || placements.length > MAX_CAST_PLACEMENTS;
     const simulate = (this.#simulate || this.#roaming) && spread === null;
+    if (this.#runOrigin === null)
+      this.#pattern.show(venue, this.#stage?.solids ?? [], camera);
     if (simulate)
       this.#draw(
         "venue",
@@ -724,6 +737,7 @@ export class SurfacePanel {
       ...(test.pattern && { pattern: test.pattern }),
     };
     const mesh = view ? (this.#editor.venue?.mesh ?? null) : null;
+    if (name === "venue") this.#pattern.hide();
     const picture = this.#pictures.get(name);
     if (picture !== undefined) picture.arrange(layout, mesh);
     else
@@ -741,6 +755,7 @@ export class SurfacePanel {
   }
 
   #drop(name: Picture): void {
+    if (name === "venue") this.#pattern.hide();
     this.#pictures.get(name)?.remove();
     this.#pictures.delete(name);
   }
@@ -872,8 +887,9 @@ export class SurfacePanel {
     const here = orbitOptics(this.#orbit, this.#venueSize());
     const output = venue.outputs[Number(from)];
     if (from !== "" && output?.kind === "projector") return output.optics;
-    if (from !== "seat" || this.#seat === null) return here;
-    const pos: Vec3 = [this.#seat[0], EYE, this.#seat[2]];
+    if (from !== "seat" || this.#stage === null) return here;
+    const [seatX, , seatZ] = this.#stage.seat;
+    const pos: Vec3 = [seatX, EYE, seatZ];
     const [x, y, z] = this.#orbit.center.map((n, i) => n - pos[i]!) as Vec3;
     const away = Math.hypot(x, z);
     return {

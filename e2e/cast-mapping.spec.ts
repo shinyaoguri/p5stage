@@ -5,6 +5,7 @@
  */
 
 import { expect, test, type Page } from "@playwright/test";
+import sharp from "sharp";
 
 import {
   quadHomography,
@@ -1425,6 +1426,53 @@ test("視点を決めて壁と箱へまとめて配ると、視点から見て�
     ],
     [BLACK, BLACK, RED, GREEN, BLUE, YELLOW]
   );
+});
+
+test("作品を映すまで、操作画面の会場にだけ、出力の色の柄を出す (#1630)", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto("/edit");
+  await login(page);
+  const work = await createWork(page, "赤", "public", paint("rgb(255, 0, 0)"));
+  const stage = await createStage(page, "展示室", exhibition);
+  await relayCastApi(page);
+  await openConsole(page, stage);
+
+  const pattern = page.locator('[data-part="venue-pattern"]');
+  await expect(pattern).toBeVisible();
+  /** 出力 1 の色 (緑がかった青) の割合。 */
+  const toned = async () => {
+    const { data } = await sharp(await pattern.screenshot())
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let n = 0;
+    for (let i = 0; i < data.length; i += 3)
+      if (data[i + 1]! > data[i]! * 1.25 && data[i + 2]! > data[i]! * 1.1) n++;
+    return (n * 3) / data.length;
+  };
+  await expect.poll(toned).toBeGreaterThan(0.02);
+
+  // 会場に映る窓は、作品を映すまで黒のまま。
+  await openPanel(page, "output");
+  const popup = page.waitForEvent("popup");
+  await page
+    .getByRole("button", { name: /を開く$/ })
+    .first()
+    .click();
+  const output = await popup;
+  await expect(pattern).toBeVisible();
+  await expectColors(output, CORNERS, Array<string>(4).fill(BLACK));
+
+  // 映すと、柄は消える。
+  await openPanel(page, "works");
+  await selectWork(page, work);
+  await page.locator('[data-control="start"]').click();
+  await expect(page.locator('[data-part="state"]')).toHaveText("映しています");
+  await expect(pattern).toHaveCount(0);
+  await page.locator('[data-control="end"]').click();
+  await expect(pattern).toBeVisible();
 });
 
 test("作品・面・会場のパネルは大きさを変えて最小化でき、次に開いたときも残る (#1402)", async ({

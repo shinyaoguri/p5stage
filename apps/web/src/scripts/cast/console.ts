@@ -218,9 +218,12 @@ export function setUpConsole(root: HTMLElement): void {
     }
   }
 
-  /** 面ごとの配置があれば、出力の絵の計算に使う模型を読む。読めなければ、出力は黒のまま。 */
+  /** 会場を見せるか、面ごとの配置があれば、模型を読む。読めなければ、出力は黒のまま。 */
   async function loadVenue(): Promise<void> {
-    const needed = simulating || editor.mapping.placements !== undefined;
+    const needed =
+      simulating ||
+      performance.state.playing === null ||
+      editor.mapping.placements !== undefined;
     if (unread === null || !needed) return;
     const stage = unread;
     const { id, scene } = stage;
@@ -277,7 +280,7 @@ export function setUpConsole(root: HTMLElement): void {
         ? disposableOrigin(runTemplate)
         : null);
     for (const output of outputs) output.show(runOrigin);
-    mapping.show(runOrigin);
+    mapping.show(runOrigin, next !== null);
   }
 
   /** 確認のための柄と枠線を替える。 */
@@ -1261,8 +1264,9 @@ export function setUpConsole(root: HTMLElement): void {
         targets.map(({ width, height, code }) => ({ width, height, code }))
       );
       outputNames = targets.map(({ name }) => names.name(name));
-      mapping.openStage(stage.scene.seat, outputNames);
+      mapping.openStage(stage.scene, outputNames);
       if (simulating) showSimulation(true);
+      else void loadVenue();
       render();
       status.textContent = t.stage(stage.name, stage.version, targets.length);
       await saves.start(stage);

@@ -33,6 +33,28 @@ function axesOf(vertices: Vector3[]) {
   return { right, down: right.clone().cross(normal).normalize() };
 }
 
+/** 面を収める長方形。中央・右・下は、どれも立体の座標。 */
+export function frameOf(vertices: Vector3[]) {
+  const { right, down } = axesOf(vertices);
+  const span = (axis: Vector3) => {
+    const at = vertices.map((p) => p.dot(axis));
+    // 引数の数に上限があるので、広げて渡さない。
+    return [
+      at.reduce((a, b) => Math.min(a, b)),
+      at.reduce((a, b) => Math.max(a, b)),
+    ] as const;
+  };
+  const [left, end] = span(right);
+  const [top, bottom] = span(down);
+  const normal = down.clone().cross(right);
+  const center = right
+    .clone()
+    .multiplyScalar((left + end) / 2)
+    .addScaledVector(down, (top + bottom) / 2)
+    .addScaledVector(normal, vertices[0]!.dot(normal));
+  return { center, right, down, width: end - left, height: bottom - top };
+}
+
 export function buildVenue(
   scene: StageScene,
   models: ReadonlyMap<string, readonly Surface[]>
@@ -49,23 +71,7 @@ export function buildVenue(
       number,
     ];
     const turn = new Euler(x, y, z, "YXZ");
-    const { right, down } = axesOf(vertices);
-    const span = (axis: Vector3) => {
-      const at = vertices.map((p) => p.dot(axis));
-      // 引数の数に上限があるので、広げて渡さない。
-      return [
-        at.reduce((a, b) => Math.min(a, b)),
-        at.reduce((a, b) => Math.max(a, b)),
-      ] as const;
-    };
-    const [left, end] = span(right);
-    const [top, bottom] = span(down);
-    const normal = down.clone().cross(right);
-    const center = right
-      .clone()
-      .multiplyScalar((left + end) / 2)
-      .addScaledVector(down, (top + bottom) / 2)
-      .addScaledVector(normal, vertices[0]!.dot(normal));
+    const { center, right, down, width, height } = frameOf(vertices);
     const offset = new Vector3(...s.pos);
     surfaces.set(code, {
       part: parts.length,
@@ -74,8 +80,8 @@ export function buildVenue(
       center: center.applyEuler(turn).add(offset).toArray(),
       right: right.applyEuler(turn).toArray(),
       down: down.applyEuler(turn).toArray(),
-      width: end - left,
-      height: bottom - top,
+      width,
+      height,
     });
     parts.push({
       start: numbers.length / 3,
