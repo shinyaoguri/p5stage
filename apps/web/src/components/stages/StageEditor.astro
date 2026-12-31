@@ -22,6 +22,7 @@ const visibility = copy ? "unlisted" : (stage?.visibility ?? "unlisted");
 import { visibilityLabel } from "../../lib/sketches/sketch-about";
 import { TITLE_MAX_LENGTH } from "../../lib/sketches/sketch";
 import { PAGE_ICONS } from "../../lib/ui/page-icons";
+import { outputTone } from "./output-tone";
 
 const SHELF = [
   { add: "room", label: t.room, icon: PAGE_ICONS.room },
@@ -36,12 +37,17 @@ const SHELF = [
 ] as const;
 
 const id = (name: string) => `stage-editor-${name}`;
+/** 凡例の「1 台から」の印。出力の色を先頭から 4 色並べる。 */
+const tones = [0, 1, 2, 3]
+  .map((i) => `${outputTone(i)} ${i * 25}% ${i * 25 + 25}%`)
+  .join(", ");
 ---
 
 <div
   class="se-app"
   data-stage-editor
   data-part="app"
+  style={`--se-tones: linear-gradient(90deg, ${tones})`}
   data-initial={JSON.stringify(stage)}
   data-copy={String(copy)}
   data-venue={venue}
@@ -1175,13 +1181,7 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   .se-app :global(.se-key-one) {
-    background: linear-gradient(
-      90deg,
-      var(--accent) 0 25%,
-      var(--info) 25% 50%,
-      var(--warn) 50% 75%,
-      var(--ok) 75%
-    );
+    background: var(--se-tones);
   }
 
   .se-app :global(.se-key-many) {
@@ -1361,7 +1361,7 @@ const id = (name: string) => `stage-editor-${name}`;
 
   .se-tree :global(.se-chip) {
     font-family: var(--code-font-family);
-    color: var(--se-c);
+    color: color-mix(in srgb, var(--se-c) 45%, var(--fg));
     border-bottom: var(--stroke) solid currentColor;
     min-width: 1em;
     text-align: center;
@@ -1619,7 +1619,7 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   .se-inspector :global(.se-hit-name) {
-    color: var(--se-c);
+    color: color-mix(in srgb, var(--se-c) 45%, var(--fg));
   }
 
   .se-inspector :global(.se-hit-pct) {
@@ -1691,7 +1691,7 @@ const id = (name: string) => `stage-editor-${name}`;
   }
 
   .se-pview-tabs :global(button[aria-pressed="true"]) {
-    color: var(--se-c);
+    color: color-mix(in srgb, var(--se-c) 45%, var(--fg));
     box-shadow: inset 0 -2px 0 var(--se-c);
   }
 
