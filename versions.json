@@ -1,0 +1,179 @@
+{
+  "updatedAt": "2026-12-31T05:41:16.097Z",
+  "sha": {
+    "production": "66221ae4d15e5eeeea80e092d5f68e50fed60e1a",
+    "beta": "7c6ae7685691d2ef508e967bb6e077f7202cbff0",
+    "dev": "65b60d2416ede1a504c79f76e1a9f363eb82bea7"
+  },
+  "betaRun": 52592739543,
+  "deployedAt": {
+    "production": "2026-12-29T18:11:09Z",
+    "beta": "2026-12-29T19:09:02Z",
+    "dev": "2026-12-31T05:40:41Z"
+  },
+  "waiting": {
+    "production": [
+      {
+        "kind": "other",
+        "title": "bump the minor-and-patch group with 11 updates",
+        "number": 1593,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1593"
+      },
+      {
+        "kind": "feature",
+        "title": "配信の状況に、環境ごとに使える機能の違いを出す",
+        "number": 1598,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1598"
+      }
+    ],
+    "beta": [
+      {
+        "kind": "other",
+        "title": "配信のワークフローの名前と、1 回ごとの run の題を分かりやすくする",
+        "number": 1603,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1603"
+      },
+      {
+        "kind": "feature",
+        "title": "配信の状況から、各環境のサイトを新しいタブで開けるようにする",
+        "number": 1605,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1605"
+      },
+      {
+        "kind": "fix",
+        "title": "Beta を開放するまで、本番から Beta へ案内しない",
+        "number": 1606,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1606"
+      },
+      {
+        "kind": "feature",
+        "title": "配信の状況の、図の環境の名前からサイトを開く",
+        "number": 1613,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1613"
+      },
+      {
+        "kind": "other",
+        "title": "CI を通っていない変更で起きた Deploy Dev の run を、題で見分けられるようにする",
+        "number": 1610,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1610"
+      },
+      {
+        "kind": "feature",
+        "title": "配信の状況から、PR のデモを開く",
+        "number": 1615,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1615"
+      },
+      {
+        "kind": "feature",
+        "title": "PR ごとに、合言葉で開けるデモを置く",
+        "number": 1616,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1616"
+      },
+      {
+        "kind": "feature",
+        "title": "PR のデモを GitHub のログインで開く",
+        "number": 1618,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1618"
+      },
+      {
+        "kind": "feature",
+        "title": "PR のデモの場所を 10 に増やす",
+        "number": 1620,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1620"
+      },
+      {
+        "kind": "other",
+        "title": "bump minimatch from 11.0.10 to 11.0.31",
+        "number": 1621,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1621"
+      },
+      {
+        "kind": "other",
+        "title": "共通の核の始まりの印を戻す",
+        "number": 1622,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1622"
+      },
+      {
+        "kind": "other",
+        "title": "共通の核に、クラウドで抜ける規約を足す",
+        "number": 1623,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1623"
+      },
+      {
+        "kind": "other",
+        "title": "用意の手順に、押す所と作る順番を書く",
+        "number": 1625,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1625"
+      },
+      {
+        "kind": "fix",
+        "title": "配信の状況で、本物の記録から PR のデモを読む",
+        "number": 1626,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1626"
+      },
+      {
+        "kind": "feature",
+        "title": "ステージのページを回せる 3D にし、映る所にテストパターンを出す",
+        "number": 1631,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1631"
+      },
+      {
+        "kind": "feature",
+        "title": "エディタ・一覧の札・作品を映す前の Cast を同じテストパターンにそろえる",
+        "number": 1632,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1632"
+      },
+      {
+        "kind": "feature",
+        "title": "ステージに映すサンプルの映像を、動くものも含めて選べるようにする",
+        "number": 1634,
+        "url": "https://github.com/shinyaoguri/p5stage/pull/1634"
+      }
+    ],
+    "dev": []
+  },
+  "phases": {
+    "production": {
+      "stageViewing": "beta",
+      "stageEditing": "beta",
+      "studioParticipation": "beta",
+      "studioHosting": "beta",
+      "liveViewing": "beta",
+      "liveBroadcasting": "beta",
+      "castPerforming": "beta",
+      "englishDefault": "production",
+      "personalCollections": "beta",
+      "followNotices": "beta",
+      "editorCustomization": "beta",
+      "revisionNotes": "beta"
+    },
+    "beta": {
+      "stageViewing": "beta",
+      "stageEditing": "beta",
+      "studioParticipation": "beta",
+      "studioHosting": "beta",
+      "liveViewing": "beta",
+      "liveBroadcasting": "beta",
+      "castPerforming": "beta",
+      "englishDefault": "production",
+      "personalCollections": "beta",
+      "followNotices": "beta",
+      "editorCustomization": "beta",
+      "revisionNotes": "beta"
+    },
+    "dev": {
+      "stageViewing": "beta",
+      "stageEditing": "beta",
+      "studioParticipation": "beta",
+      "studioHosting": "beta",
+      "liveViewing": "beta",
+      "liveBroadcasting": "beta",
+      "castPerforming": "beta",
+      "englishDefault": "production",
+      "personalCollections": "beta",
+      "followNotices": "beta",
+      "editorCustomization": "beta",
+      "revisionNotes": "beta"
+    }
+  }
+}
